@@ -22,7 +22,7 @@ func TestOutboundFailureMetricDimensions(t *testing.T) {
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	ctx := outboundTestContext()
 
-	hubNoWebhook := &model.MessageHub{Platform: "dingtalk", ConversationID: "cid-metric-a", Extra: model.JSONMap{}}
+	hubNoWebhook := &model.MessageHub{GroupCode: "dingtalk", ConversationID: "cid-metric-a", Extra: model.JSONMap{}}
 	releaseReplyClaimForTest(t, "evt-metric-a")
 	beforeExpired := outboundSendFailedTotal.WithLabel("dingtalk", "window_expired").Value()
 	sentA, errA := svc.sendOutbound(ctx, ChannelDingTalk, "7",
@@ -50,7 +50,7 @@ func TestOutboundFailureMetricDimensions(t *testing.T) {
 	}))
 	defer srv.Close()
 	hubErr := &model.MessageHub{
-		Platform:       "dingtalk",
+		GroupCode:      "dingtalk",
 		ConversationID: "cid-metric-b",
 		Extra: model.JSONMap{
 			"session_webhook":            srv.URL,
@@ -96,7 +96,7 @@ func TestRenderOverflowMetric(t *testing.T) {
 
 	content := strings.Repeat("好", 20010)
 	hub := &model.MessageHub{
-		Platform:       "dingtalk",
+		GroupCode:      "dingtalk",
 		ConversationID: "cid-metric-overflow",
 		Extra: model.JSONMap{
 			"session_webhook":            srv.URL,

@@ -40,7 +40,7 @@ func ensureIncomingDisposition(
 		return nil, ErrConversationDispositionScope
 	}
 	return svc.Ensure(ctx, model.ConversationMessageDisposition{
-		Platform:             string(in.Platform),
+		GroupCode:            string(in.GroupCode),
 		ChannelAccountID:     uint(accountID),
 		ConversationID:       conversationID,
 		MessageID:            messageID,
@@ -73,7 +73,7 @@ func incomingDispositionRef(in *IncomingContext) (ConversationDispositionRef, er
 		return ConversationDispositionRef{}, ErrConversationDispositionScope
 	}
 	return ConversationDispositionRef{
-		Platform: string(in.Platform), ChannelAccountID: uint(accountID),
+		GroupCode: string(in.GroupCode), ChannelAccountID: uint(accountID),
 		ConversationID: conversationID, MessageID: messageID,
 	}, nil
 }
@@ -107,7 +107,7 @@ func incomingDispositionBlind(in *IncomingContext, view *agentcontext.AgentConve
 		return ""
 	}
 	scope := agentcontext.ConversationScope{
-		TenantID: 0, Platform: string(in.Platform), ChannelAccountID: uint(accountID),
+		TenantID: 0, GroupCode: string(in.GroupCode), ChannelAccountID: uint(accountID),
 		ConversationID: in.ConversationID, StablePeerID: in.SenderID,
 		IsGroup: in.IsGroup, GroupID: in.GroupID, BusLLMSessionID: in.BusLLMSessionID,
 	}

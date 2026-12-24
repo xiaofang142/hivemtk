@@ -193,8 +193,8 @@ func TestWeCom_Dispatch_Ingest(t *testing.T) {
 	if hubMsg.Content != "你好" {
 		t.Errorf("content: %s", hubMsg.Content)
 	}
-	if hubMsg.Platform != "wecom" {
-		t.Errorf("platform: %s", hubMsg.Platform)
+	if hubMsg.GroupCode != "wecom" {
+		t.Errorf("platform: %s", hubMsg.GroupCode)
 	}
 }
 

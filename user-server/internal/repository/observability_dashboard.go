@@ -149,13 +149,13 @@ func (r *observabilityDashboardRepo) Delivery(ctx context.Context, since time.Ti
 	// 送达率的分母是「已了结」行（delivered + failed）；pending/acked 是「在途」，
 	// 塞进分母会把刚发出的消息算成「未送达」压低送达率——所以单列 inflight 展示。
 	err := r.db.WithContext(ctx).Table("message_hub").
-		Select("platform AS channel, "+
+		Select("group_code AS channel, "+
 			"COALESCE(SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END),0) AS delivered, "+
 			"COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END),0) AS failed, "+
 			"COALESCE(SUM(CASE WHEN status NOT IN ('delivered','failed') THEN 1 ELSE 0 END),0) AS inflight").
 		Where("direction = 'outbound' AND created_at >= ?", since).
-		Group("platform").
-		Order("platform asc").
+		Group("group_code").
+		Order("group_code asc").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -179,7 +179,7 @@ func (r *observabilityDashboardRepo) Funnel(ctx context.Context, since, until ti
 	}
 	var rows []model.MessageTrace
 	err := r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Model(&model.MessageTrace{}).
-		Select("tenant_id, channel, account_id, conversation_id, turn_id, msg_id, node, direction, status, span_kind, created_at, "+
+		Select("tenant_id, group_code AS channel, account_id, conversation_id, turn_id, msg_id, node, direction, status, span_kind, created_at, "+
 			"CASE WHEN node = 'outbound_enqueue' THEN input ELSE '' END AS input, "+
 			"CASE WHEN node IN ('outbound_enqueue','downlink_fetch','delivered_ack') THEN output ELSE '' END AS output").
 		Where("tenant_id = ?", tenantID).
@@ -198,11 +198,11 @@ func (r *observabilityDashboardRepo) ChannelAccounts(ctx context.Context, graceS
 	// 在线判定必须与其它三个读侧（渠道总览/主动触达/离线回扫）同一条 predicate：
 	// 各写一份 SQL 会量出互相矛盾的「在线数」。占位符顺序 (offline, graceSeconds)。
 	err := r.db.WithContext(ctx).Table("bridge_accounts").
-		Select("channel, COUNT(*) AS accounts, "+
+		Select("group_code AS channel, COUNT(*) AS accounts, "+
 			"COALESCE(SUM(CASE WHEN "+bridgeOnlineSQLPredicate+" THEN 1 ELSE 0 END),0) AS online",
 			bridgeStatusOffline, graceSeconds).
-		Group("channel").
-		Order("channel asc").
+		Group("group_code").
+		Order("group_code asc").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -213,7 +213,7 @@ func (r *observabilityDashboardRepo) ChannelAccounts(ctx context.Context, graceS
 func (r *observabilityDashboardRepo) SelectorHealthRows(ctx context.Context) ([]model.BridgeSelectorHealth, error) {
 	var rows []model.BridgeSelectorHealth
 	err := r.db.WithContext(ctx).
-		Order("channel asc, field asc").
+		Order("group_code asc, field asc").
 		Limit(BridgeSelectorHealthListLimit).
 		Find(&rows).Error
 	if err != nil {

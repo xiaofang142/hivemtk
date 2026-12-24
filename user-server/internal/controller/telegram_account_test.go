@@ -315,9 +315,9 @@ func TestTelegramWebhook_JoinEvent_E2E(t *testing.T) {
 	}
 	t.Logf("✅ Webhook 入群事件接收成功: event_id=%s, type=%s", resp.EventID, resp.EventType)
 
-	waitForWorker(t, database, "platform = ? AND msg_type = ?", "telegram", "event")
+	waitForWorker(t, database, "group_code = ? AND msg_type = ?", "telegram", "event")
 	var hub model.MessageHub
-	if err := database.Where("platform = ? AND msg_type = ?", "telegram", "event").First(&hub).Error; err != nil {
+	if err := database.Where("group_code = ? AND msg_type = ?", "telegram", "event").First(&hub).Error; err != nil {
 		t.Fatalf("MessageHub 中应入群事件记录: %v", err)
 	}
 	if hub.MsgID != "tg_join_-1009876543210_777" {
@@ -379,9 +379,9 @@ func TestTelegramWebhook_RegularMessage_E2E(t *testing.T) {
 		t.Errorf("accepted 应为 true, body: %s", w.Body.String())
 	}
 
-	waitForWorker(t, database, "platform = ? AND msg_type = ?", "telegram", "text")
+	waitForWorker(t, database, "group_code = ? AND msg_type = ?", "telegram", "text")
 	var hub model.MessageHub
-	if err := database.Where("platform = ? AND msg_type = ?", "telegram", "text").First(&hub).Error; err != nil {
+	if err := database.Where("group_code = ? AND msg_type = ?", "telegram", "text").First(&hub).Error; err != nil {
 		t.Fatalf("MessageHub 中应有 text 记录: %v", err)
 	}
 	if hub.Content != "你好，我想了解一下光子嫩肤的价格" {
@@ -429,9 +429,9 @@ func TestTelegramWebhook_LeftEvent_E2E(t *testing.T) {
 
 	assertWebhookAccepted(t, w)
 
-	waitForWorker(t, database, "platform = ? AND msg_id LIKE ?", "telegram", "tg_left_%")
+	waitForWorker(t, database, "group_code = ? AND msg_id LIKE ?", "telegram", "tg_left_%")
 	var count int64
-	database.Model(&model.MessageHub{}).Where("platform = ? AND msg_id LIKE ?", "telegram", "tg_left_%").Count(&count)
+	database.Model(&model.MessageHub{}).Where("group_code = ? AND msg_id LIKE ?", "telegram", "tg_left_%").Count(&count)
 	if count == 0 {
 		t.Error("应有退群事件记录 (msg_id LIKE tg_left_%)")
 	}
@@ -477,7 +477,7 @@ func TestTelegramWebhook_BotMembersSkipped(t *testing.T) {
 	eventID := assertWebhookAccepted(t, w)
 	waitWebhookEventProcessed(t, database, eventID)
 	var eventCount int64
-	if err := database.Model(&model.MessageHub{}).Where("platform = ? AND msg_type = ?", "telegram", "event").Count(&eventCount).Error; err != nil {
+	if err := database.Model(&model.MessageHub{}).Where("group_code = ? AND msg_type = ?", "telegram", "event").Count(&eventCount).Error; err != nil {
 		t.Fatal(err)
 	}
 	if eventCount > 0 {

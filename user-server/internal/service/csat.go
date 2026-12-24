@@ -67,7 +67,7 @@ func (s *CSATService) Trigger(ctx context.Context, sessionID, triggeredBy string
 		return survey, nil
 	}
 
-	platform := string(sess.Platform)
+	platform := string(sess.GroupCode)
 	accountID := sess.AccountID
 	if accountID == "" {
 		logger.Ctx(ctx).Warn().

@@ -177,7 +177,7 @@ func TestLeadMiningTenant_DurableCyclesIgnoreLegacyConfigAndRemainIsolated(t *te
 		if (tenantID != 41 && tenantID != 42) || scope.AccountID != "41" || scope.Namespace != AccountNamespacePlatform {
 			return nil, ErrChannelIdentityInvalid
 		}
-		return &model.ChannelAccount{ID: 91, TenantID: tenantID, ChannelID: 3, Status: 1,
+		return &model.ChannelAccount{ID: 91, TenantID: tenantID, Status: 1,
 			PrivateLeadEnabled: true, PrivateLeadMessageThreshold: 2, GroupLeadMessageThreshold: 2, LeadMiningAgentID: uintPtr(9)}, nil
 	}}
 	for _, tenantID := range []uint{41, 42} {

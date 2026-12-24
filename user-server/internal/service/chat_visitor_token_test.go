@@ -57,7 +57,6 @@ func newVisitorTokenTestService(t *testing.T) (*VisitorChatService, *gorm.DB) {
 	}
 	account := &model.ChannelAccount{
 		ID:           201,
-		ChannelID:    channel.ID,
 		Name:         "默认网页账号",
 		Type:         "dm",
 		Status:       1,

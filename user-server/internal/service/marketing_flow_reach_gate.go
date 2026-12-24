@@ -95,7 +95,7 @@ func enforceMarketingFlowOutboundGates(ctx context.Context, channel, recipient, 
 	}
 	return reach.enforceOutboundGates(ctx, ReachSubject{
 		Key:       reachApprovalKey("", "", channel, recipient),
-		Channel:   channel,
+		GroupCode: normalizeServiceGroupCode(channel),
 		Recipient: recipient,
 	})
 }

@@ -43,7 +43,7 @@ func TestInbox_NewMessageTriggersAI_HistoryDoesNot(t *testing.T) {
 
 	inEv := &model.MessageEvent{
 		EventID:        "e1",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "conv1",
 		SenderID:       "cust1",
 		SenderType:     "customer",
@@ -67,7 +67,7 @@ func TestInbox_NewMessageTriggersAI_HistoryDoesNot(t *testing.T) {
 
 	histEv := &model.MessageEvent{
 		EventID:        "e2",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "conv1",
 		SenderID:       "cust1",
 		Content:        "历史记录一条",
@@ -80,7 +80,7 @@ func TestInbox_NewMessageTriggersAI_HistoryDoesNot(t *testing.T) {
 	if tr.called != 1 {
 		t.Fatalf("历史消息不应触发 AI；期望调用次数仍为 1，实际 %d", tr.called)
 	}
-	historySource, err := svc.hubRepo.GetByEventIDInScope(fixture.ctx, histEv.Channel, "acc1", histEv.ConversationID, histEv.EventID)
+	historySource, err := svc.hubRepo.GetByEventIDInScope(fixture.ctx, histEv.GroupCode, "acc1", histEv.ConversationID, histEv.EventID)
 	if err != nil || historySource == nil || historySource.Direction != "inbound" || historySource.Content != histEv.Content {
 		t.Fatalf("历史对照必须真实入库，实际 %+v，错误 %v", historySource, err)
 	}
@@ -100,7 +100,7 @@ func TestInbox_GroupMessage_TriggersAI_WithMeta(t *testing.T) {
 
 	groupEv := &model.MessageEvent{
 		EventID:        "g1",
-		Channel:        "xiaohongshu",
+		GroupCode:      "xiaohongshu",
 		ConversationID: "group-1",
 		SenderID:       "group-1",
 		SenderType:     "customer",
@@ -144,7 +144,7 @@ func TestInbox_GroupMessage_TriggersAI_WithMeta(t *testing.T) {
 	svc, tr = privateFixture.svc, privateFixture.trigger
 	oneEv := &model.MessageEvent{
 		EventID:        "o1",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "cust-1",
 		SenderID:       "cust-1",
 		SenderType:     "customer",

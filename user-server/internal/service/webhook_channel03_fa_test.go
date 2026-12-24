@@ -28,7 +28,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	accountID := fmt.Sprintf("%d", account.ID)
 	agent := seedPlatformReplyPolicy(t, database, tenant.DefaultTenantID, string(ChannelCustom), accountID, true, false)
 	batchKEnforceReplyPolicy(t, ctx, database, string(ChannelCustom), accountID)
-	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: string(ChannelCustom), AccountID: accountID}
+	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, GroupCode: string(ChannelCustom), AccountID: accountID}
 	decision, err := NewAccountMessageGate().Decide(ctx, scope, AccountMessageReply)
 	if err != nil || !decision.Enabled || decision.Account == nil || decision.Account.TenantID != tenant.DefaultTenantID ||
 		decision.AgentID != agent.AgentID || decision.Threshold != 1 {
@@ -55,7 +55,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	engineCalls := 0
 	SetSalesEngineHandleFault(func(request *SalesRequest) error {
 		engineCalls++
-		if request.Platform != string(ChannelCustom) || request.AccountID != account.ID || request.SessionID != conversationID ||
+		if request.GroupCode != string(ChannelCustom) || request.AccountID != account.ID || request.SessionID != conversationID ||
 			request.CustomerID != payload.Sender || request.UserMessage != content || request.AgentContext == nil || request.AgentContext.AgentID != agent.AgentID {
 			t.Fatalf("恢复后的生成请求必须保留真实账号、绑定及消息，实际 %+v", request)
 		}
@@ -72,13 +72,13 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 		}
 		messageTime := time.Now()
 		hub := &model.MessageHub{
-			TenantID: tenant.WriteTenantID(dispatchCtx), Platform: string(channel), AccountID: callbackAccount,
+			TenantID: tenant.WriteTenantID(dispatchCtx), GroupCode: string(channel), AccountID: callbackAccount,
 			MsgID: parsed.EventID + ":hub", Direction: "inbound", MsgType: "text", Status: "received",
 			SenderID: parsed.Sender, Content: parsed.Content, ConversationID: parsed.ChatID, SentAt: messageTime,
 			Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform, "sender_type": "customer"},
 		}
 		if err := svc.messageHubRepo.CreateWithInboxTx(dispatchCtx, hub, svc.inboxConvRepo, repository.UpsertFromMessageInput{
-			Platform: hub.Platform, AccountID: hub.AccountID, CustomerID: hub.SenderID, ConversationID: hub.ConversationID,
+			GroupCode: hub.GroupCode, AccountID: hub.AccountID, CustomerID: hub.SenderID, ConversationID: hub.ConversationID,
 			LastMessagePreview: hub.Content, LastMessageAt: messageTime, LastMessageFrom: InboxFromCustomer,
 		}); err != nil {
 			return nil, nil, err
@@ -92,7 +92,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 		t.Fatalf("首次投递必须持久接受，实际 %+v，错误 %v", admitted, err)
 	}
 	var storedEvent model.WebhookEvent
-	if err := database.Where("platform = ? AND account_id = ? AND event_id = ?", string(ChannelCustom), accountID, eventID).Take(&storedEvent).Error; err != nil {
+	if err := database.Where("group_code = ? AND account_id = ? AND event_id = ?", string(ChannelCustom), accountID, eventID).Take(&storedEvent).Error; err != nil {
 		t.Fatalf("读取持久事件失败，错误 %v", err)
 	}
 	originalEventID := storedEvent.ID
@@ -156,13 +156,13 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	}
 	var quality model.AgentQualityReceipt
 	if err := database.Where("tenant_id = ? AND hub_id = ? AND module = ?", tenant.DefaultTenantID, recoveredSource.ID, "reply").Take(&quality).Error; err != nil ||
-		quality.AccountID != decision.Account.ID || quality.Platform != string(ChannelCustom) || quality.AgentID != agent.AgentID ||
+		quality.AccountID != decision.Account.ID || quality.GroupCode != string(ChannelCustom) || quality.AgentID != agent.AgentID ||
 		quality.PolicyVersion != 1 || quality.Mode != "enforce" || quality.Eligibility != "eligible" || quality.Partition != "fresh" ||
 		!quality.ReceivedAt.Equal(recoveredSource.CreatedAt) {
 		t.Fatalf("恢复来源必须有匹配真实账号及当前策略的资格快照，实际 %+v，错误 %v", quality, err)
 	}
 	var conversation model.InboxConversation
-	if err := database.Where("platform = ? AND account_id = ? AND customer_id = ?", string(ChannelCustom), accountID, payload.Sender).Take(&conversation).Error; err != nil ||
+	if err := database.Where("group_code = ? AND account_id = ? AND customer_id = ?", string(ChannelCustom), accountID, payload.Sender).Take(&conversation).Error; err != nil ||
 		conversation.ConversationID != conversationID || conversation.LastMessageID != recoveredSource.ID || conversation.TotalCount != 1 || conversation.UnreadCount != 1 {
 		t.Fatalf("恢复必须仅一次推进权威会话，实际 %+v，错误 %v", conversation, err)
 	}

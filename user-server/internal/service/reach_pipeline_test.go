@@ -61,7 +61,7 @@ func newReachPipelineReq(merchantID string) *CreatePipelineRequest {
 
 		Name:        "测试 Pipeline",
 		Description: "单元测试",
-		Channel:     "wecom",
+		GroupCode:   "wecom",
 		Steps:       DefaultPipelineSteps,
 		RetryPolicy: DefaultRetryPolicy(),
 		RateLimit:   DefaultRateLimit(),
@@ -280,7 +280,7 @@ func TestCreatePipeline_DefaultSteps(t *testing.T) {
 func TestCreatePipeline_InvalidChannel(t *testing.T) {
 	svc, _ := newReachTestService(t)
 	req := newReachPipelineReq("m-001")
-	req.Channel = "unknown"
+	req.GroupCode = "unknown"
 	_, err := svc.CreatePipeline(context.Background(), req)
 	if err != ErrReachInvalidChannel {
 		t.Errorf("expected ErrReachInvalidChannel, got %v", err)
@@ -314,13 +314,13 @@ func TestCreatePipeline_AllChannels(t *testing.T) {
 	for _, c := range channels {
 		svc, _ := newReachTestService(t)
 		req := newReachPipelineReq("m-001")
-		req.Channel = c
+		req.GroupCode = c
 		pipe, err := svc.CreatePipeline(context.Background(), req)
 		if err != nil {
 			t.Errorf("channel %s: %v", c, err)
 		}
-		if pipe.Channel != c {
-			t.Errorf("expected %s, got %s", c, pipe.Channel)
+		if pipe.GroupCode != c {
+			t.Errorf("expected %s, got %s", c, pipe.GroupCode)
 		}
 	}
 }
@@ -362,7 +362,7 @@ func TestUpdatePipeline_InvalidChannel(t *testing.T) {
 	svc, _ := newReachTestService(t)
 	pipe, _ := svc.CreatePipeline(context.Background(), newReachPipelineReq("m-001"))
 	req := newReachPipelineReq("m-001")
-	req.Channel = "unknown"
+	req.GroupCode = "unknown"
 	_, err := svc.UpdatePipeline(context.Background(), pipe.ID, req)
 	if err != ErrReachInvalidChannel {
 		t.Errorf("expected ErrReachInvalidChannel, got %v", err)
@@ -426,16 +426,16 @@ func TestListPipelines_All(t *testing.T) {
 func TestListPipelines_ByChannel(t *testing.T) {
 	svc, _ := newReachTestService(t)
 	req1 := newReachPipelineReq("m-001")
-	req1.Channel = "wecom"
+	req1.GroupCode = "wecom"
 	svc.CreatePipeline(context.Background(), req1)
 	req2 := newReachPipelineReq("m-001")
-	req2.Channel = "sms"
+	req2.GroupCode = "sms"
 	svc.CreatePipeline(context.Background(), req2)
 	list, total, _ := svc.ListPipelines(context.Background(), "sms", "", 1, 10)
 	if total != 1 {
 		t.Errorf("expected 1, got %d", total)
 	}
-	if len(list) != 1 || list[0].Channel != "sms" {
+	if len(list) != 1 || list[0].GroupCode != "sms" {
 		t.Errorf("expected sms, got %v", list)
 	}
 }
@@ -610,8 +610,8 @@ func TestEnqueueJob_DefaultChannel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
-	if job.Channel != "wecom" {
-		t.Errorf("expected wecom default, got %s", job.Channel)
+	if job.GroupCode != "wecom" {
+		t.Errorf("expected wecom default, got %s", job.GroupCode)
 	}
 }
 
@@ -714,7 +714,7 @@ func TestListJobs_ByChannel(t *testing.T) {
 	svc, _ := newReachTestService(t)
 	pipe1, _ := svc.CreatePipeline(context.Background(), newReachPipelineReq("m-001"))
 	req1 := newReachPipelineReq("m-001")
-	req1.Channel = "sms"
+	req1.GroupCode = "sms"
 	pipe2, _ := svc.CreatePipeline(context.Background(), req1)
 	j1 := newReachJobReq(pipe1.ID)
 	j1.Channel = "wecom"
@@ -1092,7 +1092,7 @@ func TestRunStep_MessageGen(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	job := &model.ReachJob{
 		CustomerID: "user-1",
-		Channel:    "wecom",
+		GroupCode:  "wecom",
 		Payload:    model.JSONMap{"content": "Hi {{customer_id}}"},
 	}
 	res := svc.runStep(context.Background(), StepMessageGen, job, &RateLimitConfig{})
@@ -1111,7 +1111,7 @@ func TestRunStep_Send(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	svc.SetReachSender(&reachStubSender{})
 	job := &model.ReachJob{
-		Channel:    "wecom",
+		GroupCode:  "wecom",
 		CustomerID: "user-1",
 	}
 	res := svc.runStep(context.Background(), StepSend, job, &RateLimitConfig{})
@@ -1128,7 +1128,7 @@ func TestRunStep_TrackResult(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	job := &model.ReachJob{
 		ID:         1,
-		Channel:    "wecom",
+		GroupCode:  "wecom",
 		CustomerID: "user-1",
 		Payload:    model.JSONMap{},
 	}
@@ -1159,7 +1159,7 @@ func TestRunStep_Report(t *testing.T) {
 	job := &model.ReachJob{
 		ID:         1,
 		PipelineID: 1,
-		Channel:    "wecom",
+		GroupCode:  "wecom",
 		CustomerID: "user-1",
 		StepResults: model.JSONArray{
 			map[string]any{
@@ -1206,7 +1206,7 @@ func TestRunStep_RateLimit_Deny(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	rl := RateLimitConfig{QPS: 1, Burst: 1}
 	svc.checkRateLimit(context.Background(), "wecom", "a", "u-1", &rl, false)
-	job := &model.ReachJob{Channel: "wecom", AccountID: "a", CustomerID: "u"}
+	job := &model.ReachJob{GroupCode: "wecom", AccountID: "a", CustomerID: "u"}
 	res := svc.runStep(context.Background(), StepRateLimit, job, &rl)
 	if res.Success {
 		t.Error("expected failure when rate limited")
@@ -1676,7 +1676,7 @@ func TestPrepareContent_FromStringTemplate(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	job := &model.ReachJob{
 		CustomerID: "u-1",
-		Channel:    "wecom",
+		GroupCode:  "wecom",
 		Payload:    model.JSONMap{"content": "Hi {{customer_id}}, welcome to {{channel}}!"},
 	}
 	got, err := svc.prepareContent(context.Background(), job)
@@ -1693,7 +1693,7 @@ func TestPrepareContent_FromPayloadVars(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	job := &model.ReachJob{
 		CustomerID: "u-1",
-		Channel:    "sms",
+		GroupCode:  "sms",
 		Payload: model.JSONMap{
 			"content": "Hi {{name}}, your code is {{code}}",
 			"name":    "Alice",
@@ -1751,7 +1751,7 @@ func TestGenerateMessage_ChannelFooter(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	job := &model.ReachJob{
 		CustomerID: "u-1",
-		Channel:    "wecom",
+		GroupCode:  "wecom",
 		Payload: model.JSONMap{
 			"content":                "Hello",
 			"include_channel_footer": true,
@@ -1770,7 +1770,7 @@ func TestGenerateMessage_NoFooter(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	job := &model.ReachJob{
 		CustomerID: "u-1",
-		Channel:    "wecom",
+		GroupCode:  "wecom",
 		Payload:    model.JSONMap{"content": "Hello"},
 	}
 	got, err := svc.generateMessage(context.Background(), job)
@@ -1792,7 +1792,7 @@ func TestDispatchOutbound_NilJob(t *testing.T) {
 
 func TestDispatchOutbound_UnsupportedChannel(t *testing.T) {
 	svc := NewReachPipelineService(nil)
-	job := &model.ReachJob{Channel: "unknown", CustomerID: "u-1"}
+	job := &model.ReachJob{GroupCode: "unknown", CustomerID: "u-1"}
 	_, err := svc.dispatchOutbound(context.Background(), job)
 	if err == nil {
 		t.Error("expected error on unsupported channel")
@@ -1801,7 +1801,7 @@ func TestDispatchOutbound_UnsupportedChannel(t *testing.T) {
 
 func TestDispatchOutbound_EmptyCustomerID(t *testing.T) {
 	svc := NewReachPipelineService(nil)
-	job := &model.ReachJob{Channel: "wecom"}
+	job := &model.ReachJob{GroupCode: "wecom"}
 	_, err := svc.dispatchOutbound(context.Background(), job)
 	if err == nil {
 		t.Error("expected error on empty customer_id")
@@ -1814,7 +1814,7 @@ func TestDispatchOutbound_SenderBackedChannels(t *testing.T) {
 	svc.SetReachSender(stub)
 	channels := []string{"wecom", "feishu", "telegram", "whatsapp", "sms", "email", "card", "dingtalk"}
 	for _, ch := range channels {
-		job := &model.ReachJob{Channel: ch, CustomerID: "u-1"}
+		job := &model.ReachJob{GroupCode: ch, CustomerID: "u-1"}
 		mid, err := svc.dispatchOutbound(context.Background(), job)
 		if err != nil {
 			t.Errorf("渠道 %s: unexpected error: %v", ch, err)
@@ -1833,7 +1833,7 @@ func TestDispatchOutbound_BridgeChannelsAttemptOutboxWithoutSender(t *testing.T)
 	svc := NewReachPipelineService(nil)
 	channels := []string{"douyin", "kuaishou", "xiaohongshu"}
 	for _, ch := range channels {
-		job := &model.ReachJob{Channel: ch, CustomerID: "u-1"}
+		job := &model.ReachJob{GroupCode: ch, CustomerID: "u-1"}
 		_, err := svc.dispatchOutbound(context.Background(), job)
 		if err == nil {
 			t.Errorf("渠道 %s: 外发台没接线时应当报错，got nil", ch)
@@ -1852,7 +1852,7 @@ func TestDispatchOutbound_BridgeChannelsAttemptOutboxWithoutSender(t *testing.T)
 // _last_send，再由 trackSendResult 抄进 _tracking 给运营台当回执。
 func TestDispatchOutbound_WithoutSenderRefuses(t *testing.T) {
 	svc := NewReachPipelineService(nil)
-	job := &model.ReachJob{Channel: "wecom", CustomerID: "u-1"}
+	job := &model.ReachJob{GroupCode: "wecom", CustomerID: "u-1"}
 	mid, err := svc.dispatchOutbound(context.Background(), job)
 	if err == nil {
 		t.Fatalf("没装发送器却回了成功，消息号=%q", mid)
@@ -1868,7 +1868,7 @@ func TestDispatchOutbound_WithoutSenderRefuses(t *testing.T) {
 func TestDispatchOutbound_SenderMessageIDLandsInPayload(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	svc.SetReachSender(&reachStubSender{})
-	job := &model.ReachJob{Channel: "wecom", CustomerID: "u-1"}
+	job := &model.ReachJob{GroupCode: "wecom", CustomerID: "u-1"}
 	mid, err := svc.dispatchOutbound(context.Background(), job)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -1897,7 +1897,7 @@ func TestTrackSendResult_WritesTracking(t *testing.T) {
 	svc := NewReachPipelineService(nil)
 	job := &model.ReachJob{
 		ID:         1,
-		Channel:    "wecom",
+		GroupCode:  "wecom",
 		CustomerID: "u-1",
 		State:      "running",
 		Payload: model.JSONMap{
@@ -2021,7 +2021,7 @@ func TestRenderReachTemplate_NilJob(t *testing.T) {
 func TestRenderReachTemplate_MultipleVars(t *testing.T) {
 	job := &model.ReachJob{
 		CustomerID: "u-1",
-		Channel:    "wecom",
+		GroupCode:  "wecom",
 		Payload:    model.JSONMap{"name": "Alice", "vip": true},
 	}
 	got := renderReachTemplate("Hi {{name}}, customer={{customer_id}}, channel={{channel}}, vip={{vip}}, today={{date}}", job)
@@ -2132,7 +2132,7 @@ func TestFullPipeline_FailOnUnimplementedChannel(t *testing.T) {
 	// 又不在 bridgeChannels 里，所以没装 sender 时必然落到"没有出口"那条分支。
 	const unimplemented = "wecom"
 	req := newReachPipelineReq("m-1")
-	req.Channel = unimplemented
+	req.GroupCode = unimplemented
 	pipe, _ := svc.CreatePipeline(context.Background(), req)
 	jobReq := &EnqueueJobRequest{
 		PipelineID: pipe.ID,

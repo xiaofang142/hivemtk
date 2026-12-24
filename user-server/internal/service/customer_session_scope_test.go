@@ -37,7 +37,7 @@ func TestCustomerSessionService_GetSessionByIDScoped_Forbidden(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	created, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "acct_scope",
 		UserID:    "user_scope",
 	})
@@ -66,19 +66,19 @@ func TestCustomerSessionService_GetSessionsScoped_Filter(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	mine, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformDouyin, AccountID: "acct_a", UserID: "u_mine",
+		GroupCode: model.PlatformDouyin, AccountID: "acct_a", UserID: "u_mine",
 	})
 	if err != nil {
 		t.Fatalf("CreateSession mine: %v", err)
 	}
 	other, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformDouyin, AccountID: "acct_b", UserID: "u_other",
+		GroupCode: model.PlatformDouyin, AccountID: "acct_b", UserID: "u_other",
 	})
 	if err != nil {
 		t.Fatalf("CreateSession other: %v", err)
 	}
 	unassigned, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformDouyin, AccountID: "acct_c", UserID: "u_pool",
+		GroupCode: model.PlatformDouyin, AccountID: "acct_c", UserID: "u_pool",
 	})
 	if err != nil {
 		t.Fatalf("CreateSession pool: %v", err)

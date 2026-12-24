@@ -138,12 +138,12 @@ func TestDeliverBridgeOutbound_NotReady(t *testing.T) {
 }
 
 func TestSetBridgeChannels_SingleSource(t *testing.T) {
-	setupBridgeWhitelistForTest(t, "douyin", "xianyu")
+	setupBridgeWhitelistForTest(t, "douyin", "telegram")
 
-	if !isBridgeChannel("douyin") || !isBridgeChannel("xianyu") {
+	if !isBridgeChannel("douyin") || !isBridgeChannel("telegram") {
 		t.Error("注入的渠道应在白名单内")
 	}
-	if isBridgeChannel("tiktok") {
+	if isBridgeChannel("feishu") {
 		t.Error("未注入渠道不应在白名单内")
 	}
 
@@ -152,8 +152,8 @@ func TestSetBridgeChannels_SingleSource(t *testing.T) {
 		t.Error("空注入应被忽略，白名单不应被清空")
 	}
 
-	SetBridgeChannels([]string{"kuaishou"})
-	if isBridgeChannel("douyin") || !isBridgeChannel("kuaishou") {
+	SetBridgeChannels([]string{"telegram"})
+	if isBridgeChannel("douyin") || !isBridgeChannel("telegram") {
 		t.Error("白名单应以最近一次注入为准（运行时单一来源）")
 	}
 }

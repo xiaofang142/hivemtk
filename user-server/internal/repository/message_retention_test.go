@@ -32,7 +32,7 @@ func seedRetentionHub(t *testing.T, db *gorm.DB, tenantID uint, conversationID, 
 	t.Helper()
 	row := model.MessageHub{
 		TenantID:       tenantID,
-		Platform:       "retention-test",
+		GroupCode:      "retention-test",
 		AccountID:      "acc",
 		MsgID:          fmt.Sprintf("%s-%d-%s", label, tenantID, conversationID),
 		Direction:      direction,
@@ -64,7 +64,7 @@ func seedRetentionSessionMessage(t *testing.T, db *gorm.DB, tenantID uint, sessi
 func seedRetentionInboxConversation(t *testing.T, db *gorm.DB, tenantID uint, customerID, conversationID string, createdAt time.Time, deletedAt *time.Time) model.InboxConversation {
 	t.Helper()
 	row := model.InboxConversation{
-		TenantID: tenantID, Platform: "retention-test", AccountID: "acc-" + conversationID,
+		TenantID: tenantID, GroupCode: "retention-test", AccountID: "acc-" + conversationID,
 		CustomerID: customerID, ConversationID: conversationID,
 		CreatedAt: createdAt, UpdatedAt: createdAt,
 	}
@@ -161,10 +161,10 @@ func TestArchiveAndDeleteBeforeBatch_WebhookOnlyProcessed(t *testing.T) {
 	old := cutoff.Add(-time.Hour)
 
 	for _, row := range []model.WebhookEvent{
-		{TenantID: 1, Platform: "p", EventID: "done-old", Processed: true, CreatedAt: old},
-		{TenantID: 1, Platform: "p", EventID: "queued-old", Processed: false, CreatedAt: old},
-		{TenantID: 1, Platform: "p", EventID: "dead-old", Processed: false, DeadLetteredAt: &old, CreatedAt: old},
-		{TenantID: 1, Platform: "p", EventID: "done-new", Processed: true, CreatedAt: now.Add(-time.Hour)},
+		{TenantID: 1, GroupCode: "p", EventID: "done-old", Processed: true, CreatedAt: old},
+		{TenantID: 1, GroupCode: "p", EventID: "queued-old", Processed: false, CreatedAt: old},
+		{TenantID: 1, GroupCode: "p", EventID: "dead-old", Processed: false, DeadLetteredAt: &old, CreatedAt: old},
+		{TenantID: 1, GroupCode: "p", EventID: "done-new", Processed: true, CreatedAt: now.Add(-time.Hour)},
 	} {
 		row := row
 		if err := db.Create(&row).Error; err != nil {
@@ -300,8 +300,8 @@ func TestPurge_ByCustomerMapsCustomerSessions(t *testing.T) {
 
 	seedRetentionInboxConversation(t, db, 1, "cust-map", "conv-map", old, nil)
 	for _, session := range []model.CustomerSession{
-		{TenantID: 1, SessionID: "sess_douyin_acc_cust-map", Platform: "retention-test", AccountID: "acc", UserID: "cust-map", OneID: "retention-test:cust-map", LastMessageAt: &now},
-		{TenantID: 1, SessionID: "sess-unrelated", Platform: "retention-test", AccountID: "acc", UserID: "cust-other", OneID: "retention-test:cust-other", LastMessageAt: &now},
+		{TenantID: 1, SessionID: "sess_douyin_acc_cust-map", GroupCode: "retention-test", AccountID: "acc", UserID: "cust-map", OneID: "retention-test:cust-map", LastMessageAt: &now},
+		{TenantID: 1, SessionID: "sess-unrelated", GroupCode: "retention-test", AccountID: "acc", UserID: "cust-other", OneID: "retention-test:cust-other", LastMessageAt: &now},
 	} {
 		row := session
 		if err := db.Create(&row).Error; err != nil {
@@ -332,8 +332,8 @@ func TestPurge_ByConversationMapsBridgeSessionWithinSameAccount(t *testing.T) {
 
 	seedRetentionInboxConversation(t, db, 1, "cust-bridge", "conv-bridge", old, nil)
 	for _, session := range []model.CustomerSession{
-		{TenantID: 1, SessionID: "sess_bridge_same_account", Platform: "retention-test", AccountID: "acc-conv-bridge", UserID: "cust-bridge", LastMessageAt: &now},
-		{TenantID: 1, SessionID: "sess_bridge_other_account", Platform: "retention-test", AccountID: "acc-other", UserID: "cust-bridge", LastMessageAt: &now},
+		{TenantID: 1, SessionID: "sess_bridge_same_account", GroupCode: "retention-test", AccountID: "acc-conv-bridge", UserID: "cust-bridge", LastMessageAt: &now},
+		{TenantID: 1, SessionID: "sess_bridge_other_account", GroupCode: "retention-test", AccountID: "acc-other", UserID: "cust-bridge", LastMessageAt: &now},
 	} {
 		row := session
 		if err := db.Create(&row).Error; err != nil {

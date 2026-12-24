@@ -18,8 +18,8 @@ import (
 func TestPlatformMessageID_FourChannelMatrix(t *testing.T) {
 	t.Run("TG 行键末段（tg-out-{acc}-{平台号}）", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform: "telegram",
-			MsgID:    "tg-out-acc-1-4242",
+			GroupCode: "telegram",
+			MsgID:     "tg-out-acc-1-4242",
 		}
 		got, err := platformMessageID(hub)
 		if err != nil {
@@ -32,8 +32,8 @@ func TestPlatformMessageID_FourChannelMatrix(t *testing.T) {
 
 	t.Run("飞书行键末段（feishu-out-{acc}-{平台id}）", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform: "feishu",
-			MsgID:    "feishu-out-acc-2-om_9f8e",
+			GroupCode: "feishu",
+			MsgID:     "feishu-out-acc-2-om_9f8e",
 		}
 		got, err := platformMessageID(hub)
 		if err != nil {
@@ -51,8 +51,8 @@ func TestPlatformMessageID_FourChannelMatrix(t *testing.T) {
 		// 是预留死代码（与预留列同罪）。这里钉住的是：万一未来有人把
 		// 分发顺序改反（先反查后判渠道），WA 会得到明确错误而不是猜一个 wamid。
 		hub := &model.MessageHub{
-			Platform: "whatsapp",
-			MsgID:    "wamid.7f3a2b9c0d1e",
+			GroupCode: "whatsapp",
+			MsgID:     "wamid.7f3a2b9c0d1e",
 		}
 		_, err := platformMessageID(hub)
 		if err == nil {
@@ -67,7 +67,7 @@ func TestPlatformMessageID_FourChannelMatrix(t *testing.T) {
 		// v3.82.0 迁移把 WA 出站行回填 platform_msg_id=wamid 本体：
 		// 列有值 ⇒ 反查直接用（撤回不支持，但回执对账等读路径共用这一列）。
 		hub := &model.MessageHub{
-			Platform:      "whatsapp",
+			GroupCode:     "whatsapp",
 			MsgID:         "wamid.7f3a2b9c0d1e",
 			PlatformMsgID: "wamid.7f3a2b9c0d1e",
 		}
@@ -82,8 +82,8 @@ func TestPlatformMessageID_FourChannelMatrix(t *testing.T) {
 
 	t.Run("TG 行键段数不足时报格式错而不是猜", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform: "telegram",
-			MsgID:    "tg-out", // 只有 2 段，切不出平台号
+			GroupCode: "telegram",
+			MsgID:     "tg-out", // 只有 2 段，切不出平台号
 		}
 		_, err := platformMessageID(hub)
 		if err == nil {
@@ -99,7 +99,7 @@ func TestPlatformMessageID_FourChannelMatrix(t *testing.T) {
 		// 四渠道同一判据——列是迁移 v3.82.0 起的一等合同，不该有渠道特权。
 		for _, p := range []string{"telegram", "feishu", "whatsapp", "wecom"} {
 			hub := &model.MessageHub{
-				Platform:      p,
+				GroupCode:     p,
 				MsgID:         "legacy-row-key",
 				PlatformMsgID: "pmid-from-column",
 			}
@@ -115,8 +115,8 @@ func TestPlatformMessageID_FourChannelMatrix(t *testing.T) {
 
 	t.Run("不支持反查的渠道报 unsupported 而不是伪装", func(t *testing.T) {
 		hub := &model.MessageHub{
-			Platform: "dingtalk",
-			MsgID:    "dt-out-abc",
+			GroupCode: "dingtalk",
+			MsgID:     "dt-out-abc",
 		}
 		_, err := platformMessageID(hub)
 		if err == nil {

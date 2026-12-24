@@ -302,7 +302,7 @@ func (n *leadProcessNotifier) NotifyOwner(context.Context, ArchiveClueInput, str
 func (n *leadProcessNotifier) EnqueueOwner(ctx context.Context, in ArchiveClueInput, customerID string) error {
 	tenantID, _ := tenant.FromContext(ctx)
 	_, err := n.repo.Enqueue(ctx, &model.LeadNotifyOutbox{TenantID: tenantID, ClueID: in.ClueID,
-		EventID: in.ClueID, CustomerID: customerID, Channel: model.LeadNotifyChannelInApp,
+		EventID: in.ClueID, CustomerID: customerID, GroupCode: model.LeadNotifyChannelInApp,
 		Recipient: "42", AccountID: 91, IdempotencyKey: "test-cycle:" + in.ClueID})
 	return err
 }
@@ -330,7 +330,7 @@ func newLeadProcessFixture(t *testing.T, cfg *model.LeadMiningConfig, judge LLMJ
 			if tenantID != 7 || scope.Namespace != AccountNamespacePlatform || scope.AccountID != "41" {
 				return nil, ErrChannelIdentityInvalid
 			}
-			return &model.ChannelAccount{ID: 91, TenantID: 7, ChannelID: 3, Status: 1,
+			return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1,
 				PrivateLeadEnabled: true, GroupLeadEnabled: true,
 				PrivateLeadMessageThreshold: 2, GroupLeadMessageThreshold: 2, LeadMiningAgentID: uintPtr(9)}, nil
 		}},
@@ -378,7 +378,7 @@ func restartLeadProcessFixture(svc *Service, database *gorm.DB) *Service {
 func sampleHub(platform, senderID, content string) *model.MessageHub {
 	return &model.MessageHub{
 		ID:             1,
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      "test-account",
 		SenderID:       senderID,
 		SenderName:     "张三",
@@ -435,7 +435,7 @@ func TestProcess_LeadDetected(t *testing.T) {
 	}
 	var c *model.Customer
 	for _, candidate := range fcr.byUID {
-		if candidate.SourceChannel == "qq" && candidate.SourceAccountID == "41" {
+		if normalizeServiceGroupCode(candidate.SourceChannel) == normalizeServiceGroupCode("qq") && candidate.SourceAccountID == "41" {
 			c = candidate
 			break
 		}

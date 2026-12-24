@@ -47,19 +47,14 @@ func inboundQualityAccount(tx *gorm.DB, hub *model.MessageHub) (*model.ChannelAc
 	}
 	namespace, _ := hub.Extra["account_namespace"].(string)
 	ref := strings.TrimSpace(hub.AccountID)
-	if ref == "" || hub.Platform == "" {
+	if ref == "" || hub.GroupCode == "" {
 		return nil, nil
 	}
 	numericID, parseErr := strconv.ParseUint(ref, 10, 63)
-	channelContext := tenant.WithSystemScope(tx.Statement.Context)
-	channels := tx.WithContext(channelContext).Model(&model.Channel{}).Select("id").Where(
-		"(tenant_id = ? OR tenant_id = 0) AND enabled AND (LOWER(code) = LOWER(?) OR LOWER(type) = LOWER(?))",
-		hub.TenantID, hub.Platform, hub.Platform,
-	)
 	findAccounts := func(condition string, args ...any) ([]model.ChannelAccount, error) {
 		var matches []model.ChannelAccount
 		err := tx.Model(&model.ChannelAccount{}).
-			Where("tenant_id = ? AND channel_id IN (?)", hub.TenantID, channels).
+			Where("tenant_id = ? AND LOWER(group_code) = LOWER(?)", hub.TenantID, hub.GroupCode).
 			Where(condition, args...).
 			Clauses(clause.Locking{Strength: "SHARE"}).
 			Order("id ASC").Limit(2).Find(&matches).Error
@@ -69,16 +64,7 @@ func inboundQualityAccount(tx *gorm.DB, hub *model.MessageHub) (*model.ChannelAc
 		if len(matches) != 1 {
 			return nil, nil
 		}
-		account := &matches[0]
-		channel, err := loadQualityChannel(tx, tx.Statement.Context, hub.TenantID, account.ChannelID)
-		if err != nil {
-			return nil, err
-		}
-		if channel == nil || !channel.Enabled ||
-			(!strings.EqualFold(channel.Code, hub.Platform) && !strings.EqualFold(channel.Type, hub.Platform)) {
-			return nil, nil
-		}
-		return account, nil
+		return &matches[0], nil
 	}
 	switch strings.ToLower(strings.TrimSpace(namespace)) {
 	case "platform":
@@ -86,7 +72,7 @@ func inboundQualityAccount(tx *gorm.DB, hub *model.MessageHub) (*model.ChannelAc
 			return nil, nil
 		}
 		var mapping model.PlatformChannelAccount
-		if err := tx.Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", hub.TenantID, hub.Platform, numericID).Limit(1).Find(&mapping).Error; err != nil || mapping.ChannelAccountID == 0 {
+		if err := tx.Where("tenant_id = ? AND group_code = ? AND platform_account_id = ?", hub.TenantID, hub.GroupCode, numericID).Limit(1).Find(&mapping).Error; err != nil || mapping.ChannelAccountID == 0 {
 			return nil, err
 		}
 		matches, err := findAccounts("id = ?", mapping.ChannelAccountID)
@@ -127,20 +113,6 @@ func inboundQualityAccount(tx *gorm.DB, hub *model.MessageHub) (*model.ChannelAc
 	default:
 		return nil, nil
 	}
-}
-
-func loadQualityChannel(database *gorm.DB, ctx context.Context, tenantID, channelID uint) (*model.Channel, error) {
-	var channel model.Channel
-	channelContext := tenant.WithSystemScope(ctx)
-	err := database.WithContext(channelContext).Where("id = ? AND (tenant_id = ? OR tenant_id = 0)", channelID, tenantID).
-		Order("tenant_id DESC").Limit(1).Find(&channel).Error
-	if err != nil {
-		return nil, err
-	}
-	if channel.ID == 0 {
-		return nil, nil
-	}
-	return &channel, nil
 }
 
 func isDecimalAccountReference(ref string) bool {

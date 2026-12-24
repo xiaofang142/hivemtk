@@ -76,7 +76,7 @@ func TestCheckStaleAgents_OfflineAndReturnSessionsToAI(t *testing.T) {
 	}
 	sess := &model.CustomerSession{
 		SessionID:   "sess_s3_return_1",
-		Platform:    model.PlatformDouyin,
+		GroupCode:   model.PlatformDouyin,
 		UserID:      "u_s3",
 		Status:      model.SessionStatusHumanHandling,
 		HandlerType: model.HandlerTypeHuman,

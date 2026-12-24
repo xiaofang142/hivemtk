@@ -21,9 +21,9 @@ func TestAnswerCacheIntent_NamespaceDoesNotRecordBusinessIntent(t *testing.T) {
 	recognizer := NewIntentRecognizer(nil, nil)
 	f.orch.engine.intent = recognizer
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-	in := &IncomingContext{Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA, Content: "这个多少钱？"}
+	in := &IncomingContext{GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA, Content: "这个多少钱？"}
 	session := &model.CustomerSession{TenantID: tenant.DefaultTenantID, SessionID: "cache-readonly-session",
-		Platform: in.Platform, AccountID: in.AccountID, UserID: in.SenderID}
+		GroupCode: in.GroupCode, AccountID: in.AccountID, UserID: in.SenderID}
 	agent := &AgentContext{AgentID: f.agentID, EnableRAG: true}
 	var writes atomic.Int32
 	written := make(chan struct{}, 8)

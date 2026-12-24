@@ -16,14 +16,14 @@ func replyBatchFixture(t *testing.T) (*gorm.DB, context.Context, ReplyMessageBat
 	t.Helper()
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	identity := ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: "platform", AccountID: "41", ConversationID: "group", IsGroup: true}
+	identity := ReplyMessageBatchIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: "platform", AccountID: "41", ConversationID: "group", IsGroup: true}
 	return database, ctx, identity, NewReplyMessageBatchRepositoryWithDB(database)
 }
 
 func createReplyBatchMessage(t *testing.T, ctx context.Context, hubRepository *MessageHubRepository, id int64, identity ReplyMessageBatchIdentity) {
 	t.Helper()
 	hub := &model.MessageHub{
-		ID: uint(id), TenantID: tenant.WriteTenantID(ctx), Platform: identity.Platform, AccountID: identity.AccountID,
+		ID: uint(id), TenantID: tenant.WriteTenantID(ctx), GroupCode: identity.GroupCode, AccountID: identity.AccountID,
 		MsgID: fmt.Sprintf("reply-batch-%d", id), Direction: "inbound", MsgType: "text", Content: "customer message",
 		ConversationID: identity.ConversationID, IsGroup: identity.IsGroup, GroupID: identity.ConversationID,
 		Extra: model.JSONMap{"account_namespace": identity.Namespace},
@@ -106,7 +106,7 @@ func TestReplyMessageBatch_DeliveryEvidenceUsesOneClock(t *testing.T) {
 				t.Fatalf("claim: %v", err)
 			}
 			outbound, err := messages.PrepareOutbound(ctx, &model.MessageHub{
-				Platform: identity.Platform, AccountID: identity.AccountID, ConversationID: identity.ConversationID,
+				GroupCode: identity.GroupCode, AccountID: identity.AccountID, ConversationID: identity.ConversationID,
 				Direction: "outbound", MsgID: "qq-out-clock", MsgType: "text", IsAIReply: true,
 			})
 			if err != nil {
@@ -287,7 +287,7 @@ func TestReplyMessageBatch_ClearsNonRunningActiveBatch(t *testing.T) {
 	if err := repo.Register(ctx, identity, 701); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Model(&model.ReplyMessageScope{}).Where("tenant_id = ? AND canonical_account_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?", 7, identity.CanonicalAccountID, identity.Platform, identity.AccountID, identity.ConversationID).
+	if err := database.Model(&model.ReplyMessageScope{}).Where("tenant_id = ? AND canonical_account_id = ? AND group_code = ? AND account_id = ? AND conversation_id = ?", 7, identity.CanonicalAccountID, identity.GroupCode, identity.AccountID, identity.ConversationID).
 		Update("active_batch_id", "missing-batch").Error; err != nil {
 		t.Fatal(err)
 	}

@@ -56,7 +56,7 @@ func TestOutboundPushBudgetMigration_UpAndShape(t *testing.T) {
 	// 先播种再摘列：顺序反了的话 gorm Create 会带着这两列去 INSERT，报的是「列不存在」，
 	// 红因落在预置而不是 Up 上，读起来像是迁移坏了。
 	legacy := &model.MessageHub{
-		Platform: "b20d_mig", MsgID: "legacy-1", AccountID: "acc-1", Direction: "outbound",
+		GroupCode: "b20d_mig", MsgID: "legacy-1", AccountID: "acc-1", Direction: "outbound",
 		Status: "pending", MsgType: "text", Content: "升级前就存在的待推行",
 	}
 	if err := db.Create(legacy).Error; err != nil {
@@ -117,7 +117,7 @@ func TestOutboundPushBudgetMigration_UpAndShape(t *testing.T) {
 		t.Error("Down 后 push_attempts 必须仍在（降级不销毁在用列）")
 	}
 	var n int
-	if err := db.Raw(`SELECT count(*) FROM message_hub WHERE platform='b20d_mig'`).Scan(&n).Error; err != nil {
+	if err := db.Raw(`SELECT count(*) FROM message_hub WHERE msg_id='legacy-1'`).Scan(&n).Error; err != nil {
 		t.Fatalf("统计失败: %v", err)
 	}
 	if n != 1 {

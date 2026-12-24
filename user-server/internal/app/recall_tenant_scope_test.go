@@ -31,7 +31,7 @@ func TestRecall_TenantScopedHubLookup(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	foreign := &model.MessageHub{
 		TenantID:       2,
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		MsgID:          "tg-out-900-777",
 		AccountID:      "900",
 		Direction:      "outbound",
@@ -86,7 +86,7 @@ func TestRecallAccountLookupIsTenantScoped(t *testing.T) {
 	hub := func(platform string, accountID uint) *model.MessageHub {
 		return &model.MessageHub{
 			TenantID:       2,
-			Platform:       platform,
+			GroupCode:      platform,
 			MsgID:          platform + "-out-1-1",
 			PlatformMsgID:  "1",
 			AccountID:      strconv.FormatUint(uint64(accountID), 10),
@@ -120,7 +120,7 @@ func TestRecallHub_RejectsForeignTenantRow(t *testing.T) {
 	a := &IntegrationReachAdapter{}
 	hub := &model.MessageHub{
 		TenantID:       2,
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		MsgID:          "tg-out-1-1",
 		PlatformMsgID:  "1",
 		AccountID:      "1",

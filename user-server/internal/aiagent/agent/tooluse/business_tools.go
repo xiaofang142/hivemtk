@@ -673,7 +673,7 @@ func (t *AfterSaleCreateTool) Execute(ctx context.Context, args map[string]any) 
 	}
 
 	req := &portcontract.AfterSaleRequest{
-		Platform:      getArgString(args, "platform"),
+		GroupCode:     getArgString(args, "platform"),
 		OrderID:       getArgString(args, "order_id"),
 		CustomerPhone: getArgString(args, "customer_phone"),
 		CustomerName:  getArgString(args, "customer_name"),

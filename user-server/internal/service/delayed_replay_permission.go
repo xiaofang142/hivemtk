@@ -31,7 +31,7 @@ func (p delayedReplayPermission) confirm(ctx context.Context, rec *model.Delayed
 	if tenantID == 0 || tenantID != rec.TenantID {
 		return nil, false, errors.New("delayed replay tenant unconfirmed")
 	}
-	session, err := p.sessions.ReplaySession(ctx, rec.Platform, rec.AccountID, rec.SenderID)
+	session, err := p.sessions.ReplaySession(ctx, rec.GroupCode, rec.AccountID, rec.SenderID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -42,7 +42,7 @@ func (p delayedReplayPermission) confirm(ctx context.Context, rec *model.Delayed
 	if err != nil || locked {
 		return nil, false, errors.New("delayed replay human state unconfirmed or held")
 	}
-	answered, err := p.messages.HasDeliveredReplySince(ctx, rec.Platform, rec.AccountID, rec.ConversationID, rec.CreatedAt)
+	answered, err := p.messages.HasDeliveredReplySince(ctx, rec.GroupCode, rec.AccountID, rec.ConversationID, rec.CreatedAt)
 	if err != nil {
 		return nil, false, err
 	}

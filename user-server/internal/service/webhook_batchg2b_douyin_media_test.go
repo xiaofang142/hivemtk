@@ -228,7 +228,7 @@ func g2bSetup(t *testing.T, clientKey string) (*WebhookService, context.Context,
 	t.Helper()
 	db := newD03DispatchDB(t)
 	acc := &model.IntegrationAccount{
-		Platform: string(ChannelDouyin), APIKey: clientKey, APISecret: gDySecret, Status: 1,
+		GroupCode: string(ChannelDouyin), APIKey: clientKey, APISecret: gDySecret, Status: 1,
 	}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("seed douyin account: %v", err)
@@ -275,7 +275,7 @@ func g2bWaitHubMediaURL(t *testing.T, db *gorm.DB, msgID string) model.MessageHu
 	var err error
 	for {
 		hub = model.MessageHub{}
-		err = db.Where("platform = ? AND msg_id = ?", "douyin", msgID).First(&hub).Error
+		err = db.Where("group_code = ? AND msg_id = ?", "sagex", msgID).First(&hub).Error
 		if err == nil && hub.MediaURL != "" {
 			return hub
 		}
@@ -1030,12 +1030,12 @@ func TestG2B_IncompleteOfficialIDsSkip(t *testing.T) {
 func TestG2B_TikTokNeverCallsDouyinEndpoint(t *testing.T) {
 	db := newD03DispatchDB(t)
 	for _, acc := range []*model.IntegrationAccount{
-		{Platform: string(ChannelTiktok), APIKey: "tt_" + "g2b" + "_tiktok", APISecret: gDySecret, Status: 1},
+		{GroupCode: string(ChannelTiktok), APIKey: "tt_" + "g2b" + "_tiktok", APISecret: gDySecret, Status: 1},
 		// 诱饵：douyinClientCreds 若按平台写死/回退取"任意一家"，TikTok 就会拿到这把。
-		{Platform: string(ChannelDouyin), APIKey: "tt_g" + "2b_do" + "uyin_bait", APISecret: gDySecret, Status: 1},
+		{GroupCode: string(ChannelDouyin), APIKey: "tt_g" + "2b_do" + "uyin_bait", APISecret: gDySecret, Status: 1},
 	} {
 		if err := db.Create(acc).Error; err != nil {
-			t.Fatalf("seed %s account: %v", acc.Platform, err)
+			t.Fatalf("seed %s account: %v", acc.GroupCode, err)
 		}
 	}
 	svc := NewWebhookService()
@@ -1090,7 +1090,7 @@ func TestG2B_TikTokNeverCallsDouyinEndpoint(t *testing.T) {
 func TestG2B_MissingClientKeySkips(t *testing.T) {
 	db := newD03DispatchDB(t)
 	if err := db.Create(&model.IntegrationAccount{
-		Platform: string(ChannelDouyin), APISecret: gDySecret, Status: 1,
+		GroupCode: string(ChannelDouyin), APISecret: gDySecret, Status: 1,
 	}).Error; err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -1153,7 +1153,7 @@ func TestG2B_OutboundEchoNeverFetches(t *testing.T) {
 		t.Errorf("出站回声起了 %d 次资源换取（官方只支持接收消息），want 0", called)
 	}
 	var row model.MessageHub
-	if err := db.Where("platform = ? AND msg_id = ?", "douyin", hub.MsgID).First(&row).Error; err != nil {
+	if err := db.Where("group_code = ? AND msg_id = ?", "sagex", hub.MsgID).First(&row).Error; err != nil {
 		t.Fatalf("读回回声行: %v", err)
 	}
 	if row.MediaURL != "" {

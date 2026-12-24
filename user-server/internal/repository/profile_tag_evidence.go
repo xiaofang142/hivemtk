@@ -252,7 +252,7 @@ func (r *profileTagEvidenceRepository) ValidateStoredEvidence(ctx context.Contex
 		trigger, triggerExists := sourceByID[item.TriggerHubID]
 		source, sourceExists := sourceByID[item.EvidenceHubID]
 		if !triggerExists || !sourceExists || !validPersistedProfileEvidenceSource(&trigger, &source) ||
-			item.Platform != source.Platform || !persistedProfileEvidenceAccountMatches(item.AccountID, &source) ||
+			item.GroupCode != source.GroupCode || !persistedProfileEvidenceAccountMatches(item.AccountID, &source) ||
 			item.ConversationID != persistedProfileEvidenceConversation(&trigger) {
 			continue
 		}
@@ -326,7 +326,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 		}
 		return nil, err
 	}
-	lockDigest := sha256.Sum256([]byte(fmt.Sprintf("profile-vocabulary:%d:%d:%s", tenantID, initial.AccountID, initial.Platform)))
+	lockDigest := sha256.Sum256([]byte(fmt.Sprintf("profile-vocabulary:%d:%d:%s", tenantID, initial.AccountID, initial.GroupCode)))
 	lockKey := int64(binary.BigEndian.Uint64(lockDigest[:8]) & 0x7fffffffffffffff)
 	var suggestion model.ProfileTagSuggestion
 	err = r.db.Session(&gorm.Session{NewDB: true, Context: ctx}).Transaction(func(tx *gorm.DB) error {
@@ -347,7 +347,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 			return ErrProfileTagSuggestionConflict
 		}
 		var currentVersion uint
-		if err := tx.Model(&model.ProfileTagVocabulary{}).Scopes(groupCodeScope(suggestion.Platform)).Where("tenant_id = ? AND account_id = ?", tenantID, suggestion.AccountID).
+		if err := tx.Model(&model.ProfileTagVocabulary{}).Scopes(groupCodeScope(suggestion.GroupCode)).Where("tenant_id = ? AND account_id = ?", tenantID, suggestion.AccountID).
 			Select("COALESCE(MAX(version), 0)").Scan(&currentVersion).Error; err != nil {
 			return err
 		}
@@ -358,7 +358,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 		if decision == "map" || decision == "create" {
 			var currentWords []model.ProfileTagVocabulary
 			if currentVersion > 0 {
-				if err := tx.Scopes(groupCodeScope(suggestion.Platform)).Where("tenant_id = ? AND account_id = ? AND version = ?", tenantID, suggestion.AccountID, currentVersion).Order("name ASC").Find(&currentWords).Error; err != nil {
+				if err := tx.Scopes(groupCodeScope(suggestion.GroupCode)).Where("tenant_id = ? AND account_id = ? AND version = ?", tenantID, suggestion.AccountID, currentVersion).Order("name ASC").Find(&currentWords).Error; err != nil {
 					return err
 				}
 			}
@@ -389,7 +389,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 				if !strings.EqualFold(strings.TrimSpace(suggestion.Name), strings.TrimSpace(canonicalTag)) {
 					synonyms = append(synonyms, suggestion.Name)
 				}
-				publishedWords = append(publishedWords, model.ProfileTagVocabulary{TenantID: tenantID, Platform: suggestion.Platform, AccountID: suggestion.AccountID, Version: publishedVersion, Name: canonicalTag, Category: category, Synonyms: synonyms, CreatedAt: publishedAt})
+				publishedWords = append(publishedWords, model.ProfileTagVocabulary{TenantID: tenantID, GroupCode: suggestion.GroupCode, AccountID: suggestion.AccountID, Version: publishedVersion, Name: canonicalTag, Category: category, Synonyms: synonyms, CreatedAt: publishedAt})
 			}
 			if err := tx.Create(&publishedWords).Error; err != nil {
 				return err
@@ -530,7 +530,7 @@ func (r *profileTagEvidenceRepository) ListMessagesForBatchEvidence(ctx context.
 }
 
 func profileEvidenceSourceQuery(db *gorm.DB, tenantID uint, trigger *model.MessageHub) *gorm.DB {
-	query := db.Model(&model.MessageHub{}).Scopes(groupCodeScope(trigger.Platform)).Where("tenant_id = ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
+	query := db.Model(&model.MessageHub{}).Scopes(groupCodeScope(trigger.GroupCode)).Where("tenant_id = ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
 		tenantID, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt, trigger.ID, profileNaturalTime(trigger), profileClientSequence(trigger), trigger.ID, model.MsgTypeText,
 	)
 	if trigger.IsGroup {
@@ -566,7 +566,7 @@ func (r *profileTagEvidenceRepository) ValidateMessageEvidence(ctx context.Conte
 	if !trigger.IsGroup && strings.TrimSpace(trigger.ConversationID) == "" {
 		return nil, errors.New("私聊画像证据缺少稳定会话 ID")
 	}
-	query := db.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(groupCodeScope(trigger.Platform)).Where("tenant_id = ? AND id IN ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
+	query := db.Clauses(clause.Locking{Strength: "UPDATE"}).Scopes(groupCodeScope(trigger.GroupCode)).Where("tenant_id = ? AND id IN ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
 		tenantID, evidenceIDs, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt, trigger.ID,
 		profileNaturalTime(trigger), profileClientSequence(trigger), trigger.ID, model.MsgTypeText,
 	)
@@ -754,7 +754,7 @@ func validateProfileEvidenceForPersist(tx *gorm.DB, tenantID uint, evidence []*m
 		trigger, triggerExists := sourceByID[item.TriggerHubID]
 		source, sourceExists := sourceByID[item.EvidenceHubID]
 		if !triggerExists || !sourceExists || !validPersistedProfileEvidenceSource(&trigger, &source) ||
-			item.Platform != source.Platform || !persistedProfileEvidenceAccountMatches(item.AccountID, &source) ||
+			item.GroupCode != source.GroupCode || !persistedProfileEvidenceAccountMatches(item.AccountID, &source) ||
 			item.ConversationID != persistedProfileEvidenceConversation(&trigger) || item.PolicyVersion == 0 {
 			return ErrProfileEvidenceChanged
 		}
@@ -765,7 +765,7 @@ func validateProfileEvidenceForPersist(tx *gorm.DB, tenantID uint, evidence []*m
 	}
 	for _, item := range suggestions {
 		trigger, triggerExists := sourceByID[item.TriggerHubID]
-		if !triggerExists || item.Platform != trigger.Platform || !persistedProfileEvidenceAccountMatches(item.AccountID, &trigger) ||
+		if !triggerExists || item.GroupCode != trigger.GroupCode || !persistedProfileEvidenceAccountMatches(item.AccountID, &trigger) ||
 			item.ConversationID != persistedProfileEvidenceConversation(&trigger) || item.PolicyVersion == 0 {
 			return ErrProfileEvidenceChanged
 		}
@@ -814,7 +814,7 @@ func profileEvidenceArrivalAfter(candidate, trigger *model.MessageHub) bool {
 func validPersistedProfileEvidenceSource(trigger, source *model.MessageHub) bool {
 	if trigger == nil || source == nil || trigger.ID == 0 || source.ID == 0 ||
 		trigger.TenantID != source.TenantID || trigger.TenantID == 0 ||
-		trigger.Platform != source.Platform || trigger.AccountID != source.AccountID ||
+		trigger.GroupCode != source.GroupCode || trigger.AccountID != source.AccountID ||
 		trigger.SenderID != source.SenderID || trigger.IsGroup != source.IsGroup ||
 		trigger.Direction != "inbound" || source.Direction != "inbound" ||
 		trigger.IsAIReply || source.IsAIReply || trigger.RecalledAt != nil || source.RecalledAt != nil ||

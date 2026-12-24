@@ -8,14 +8,14 @@ import (
 type Platform string
 
 const (
-	PlatformDouyin      Platform = "douyin"
-	PlatformKuaishou    Platform = "kuaishou"
-	PlatformXiaohongshu Platform = "xiaohongshu"
-	PlatformXianyu      Platform = "xianyu"
-	PlatformTiktok      Platform = "tiktok"
-	PlatformWeChat      Platform = "wechat"
-	PlatformWeb         Platform = "web"
-	PlatformWebEmbed    Platform = "web_embed"
+	PlatformDouyin      = "douyin"
+	PlatformKuaishou    = "kuaishou"
+	PlatformXiaohongshu = "xiaohongshu"
+	PlatformXianyu      = "xianyu"
+	PlatformTiktok      = "tiktok"
+	PlatformWeChat      = "wechat"
+	PlatformWeb         = "web"
+	PlatformWebEmbed    = "web_embed"
 )
 
 // MessageType 消息类型
@@ -35,7 +35,6 @@ type PlatformAccount struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	Platform      Platform   `gorm:"type:varchar(20);index;not null" json:"platform"`
 	GroupCode     string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID     string     `gorm:"type:varchar(50)" json:"account_id"`
 	AccountName   string     `gorm:"type:varchar(100)" json:"account_name"`

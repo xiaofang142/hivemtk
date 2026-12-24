@@ -152,7 +152,7 @@ func TestLeadRecallUsesKeywordOrSemantic(t *testing.T) {
 
 func TestLeadRecallSemanticUsesFrozenRule(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform, AccountID: "41", ConversationID: "conversation", Module: "lead"}
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: AccountNamespacePlatform, AccountID: "41", ConversationID: "conversation", Module: "lead"}
 	policy := leadCyclePolicy{Config: &model.LeadMiningConfig{}, Rule: &model.LeadMiningRule{Enabled: true, SemanticKeywords: model.JSONStrings{"需求"}}}
 	snapshot := model.LeadAnalysisSnapshot{FrozenAt: time.Unix(1700001000, 0)}
 	row := windowTestRow(1, "inbound", "member-1", time.Unix(1700000001, 0))
@@ -174,7 +174,7 @@ func TestLeadRecallSemanticUsesFrozenRule(t *testing.T) {
 
 func TestLeadSnapshotWindowLimitsSpan(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform, AccountID: "41", ConversationID: "conversation", Module: "lead"}
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: AccountNamespacePlatform, AccountID: "41", ConversationID: "conversation", Module: "lead"}
 	policy := leadCyclePolicy{WindowRounds: 3, Config: &model.LeadMiningConfig{}, Rule: &model.LeadMiningRule{Enabled: true}}
 	snapshot := model.LeadAnalysisSnapshot{FrozenAt: time.Unix(1700001000, 0)}
 	for i := 1; i <= 20; i++ {
@@ -220,7 +220,7 @@ func TestLeadSnapshotWindowLimitsSpan(t *testing.T) {
 }
 
 func windowTestRow(id uint, direction, sender string, at time.Time) model.MessageHub {
-	return model.MessageHub{ID: id, TenantID: 7, Platform: "qq", AccountID: "41", MsgID: fmt.Sprintf("source-%d", id),
+	return model.MessageHub{ID: id, TenantID: 7, GroupCode: "qq", AccountID: "41", MsgID: fmt.Sprintf("source-%d", id),
 		ConversationID: "conversation", SenderID: sender, SenderName: "成员", Content: fmt.Sprintf("消息-%d", id), Direction: direction,
 		MsgType: "text", Visibility: "public", SentAt: at, CreatedAt: at,
 		Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform, "analysis_account_id": "91"}}

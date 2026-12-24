@@ -82,7 +82,7 @@ func f4WxMediaSetup(t *testing.T, hubMsgID string) (*WechatService, uint, *gorm.
 		t.Fatalf("create wechat account: %v", err)
 	}
 	hub := &model.MessageHub{
-		MsgID: hubMsgID, Platform: "wechat", AccountID: fmt.Sprint(acc.ID),
+		MsgID: hubMsgID, GroupCode: "wechat", AccountID: fmt.Sprint(acc.ID),
 		Direction: "inbound", MsgType: model.MsgTypeImage, Content: "[图片]",
 		ConversationID: "wechat:" + fmt.Sprint(acc.ID) + ":o-f4-" + nonce,
 		Extra:          model.JSONMap{"media_id": "m-" + nonce, "channel_msg_id": hubMsgID},
@@ -101,7 +101,7 @@ func f4WxMediaURL(t *testing.T, database *gorm.DB, hubMsgID string, want bool) s
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		var hub model.MessageHub
-		if err := database.Where("platform = ? AND msg_id = ?", "wechat", hubMsgID).First(&hub).Error; err == nil {
+		if err := database.Where("group_code = ? AND msg_id = ?", "wechat_official", hubMsgID).First(&hub).Error; err == nil {
 			if hub.MediaURL != "" || !want || time.Now().After(deadline) {
 				return hub.MediaURL
 			}
@@ -199,7 +199,7 @@ func TestM01_WechatMediaErrorKeepsPlaceholder(t *testing.T) {
 		t.Errorf("接口返回错误 JSON 却上传了 %d 次，want 0（会把 errcode 体存成图片）", got)
 	}
 	var hub model.MessageHub
-	if err := database.Where("platform = ? AND msg_id = ?", "wechat", hubMsgID).First(&hub).Error; err != nil {
+	if err := database.Where("group_code = ? AND msg_id = ?", "wechat_official", hubMsgID).First(&hub).Error; err != nil {
 		t.Fatalf("读 hub: %v", err)
 	}
 	if hub.MediaURL != "" {

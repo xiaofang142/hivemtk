@@ -87,8 +87,8 @@ func seedWebhookSecret(t *testing.T, database *gorm.DB, platform, secret string)
 func cleanupOrderWebhookRows(t *testing.T, database *gorm.DB, platform string) {
 	t.Helper()
 	t.Cleanup(func() {
-		_ = database.Where("platform = ?", platform).Delete(&model.ExternalOrder{}).Error
-		_ = database.Where("platform = ?", platform).Delete(&model.WebhookEvent{}).Error
+		_ = database.Where("group_code = ?", platform).Delete(&model.ExternalOrder{}).Error
+		_ = database.Where("raw_data LIKE ?", "%"+platform+"%").Delete(&model.WebhookEvent{}).Error
 	})
 }
 
@@ -233,7 +233,7 @@ func TestOrderWebhook_EndToEndContract(t *testing.T) {
 	}
 
 	var orders []model.ExternalOrder
-	if err := database.Where("platform = ? AND order_id = ?", platform, orderID).Find(&orders).Error; err != nil {
+	if err := database.Where("group_code = ? AND order_id = ?", platform, orderID).Find(&orders).Error; err != nil {
 		t.Fatalf("查询镜像订单失败：%v", err)
 	}
 	if len(orders) != 1 {
@@ -243,7 +243,7 @@ func TestOrderWebhook_EndToEndContract(t *testing.T) {
 		t.Errorf("镜像字段不对：status=%q phone=%q", orders[0].Status, orders[0].UserPhone)
 	}
 	var events []model.WebhookEvent
-	if err := database.Where("platform = ?", platform).Find(&events).Error; err != nil {
+	if err := database.Where("raw_data LIKE ?", "%"+orderID+"%").Find(&events).Error; err != nil {
 		t.Fatalf("查询 webhook_events 失败：%v", err)
 	}
 	if len(events) != 1 {
@@ -258,7 +258,7 @@ func TestOrderWebhook_EndToEndContract(t *testing.T) {
 	} else {
 		replay.Body.Close()
 	}
-	if err := database.Where("platform = ? AND order_id = ?", platform, orderID).Find(&orders).Error; err != nil {
+	if err := database.Where("group_code = ? AND order_id = ?", platform, orderID).Find(&orders).Error; err != nil {
 		t.Fatalf("复查镜像失败：%v", err)
 	}
 	if len(orders) != 1 {
@@ -284,7 +284,7 @@ func TestOrderWebhook_EndToEndContract(t *testing.T) {
 		t.Fatalf("第二笔推送应 200，实际 %d：%s", got, drainBody(t, resp2))
 	}
 	resp2.Body.Close()
-	if err := database.Where("platform = ? AND order_id = ?", platform, orderID).Find(&orders).Error; err != nil {
+	if err := database.Where("group_code = ? AND order_id = ?", platform, orderID).Find(&orders).Error; err != nil {
 		t.Fatalf("再查镜像失败：%v", err)
 	}
 	if len(orders) != 1 {
@@ -298,7 +298,7 @@ func TestOrderWebhook_EndToEndContract(t *testing.T) {
 func countWebhookRows(t *testing.T, database *gorm.DB, platform string) int64 {
 	t.Helper()
 	var n int64
-	if err := database.Model(&model.ExternalOrder{}).Where("platform = ?", platform).Count(&n).Error; err != nil {
+	if err := database.Model(&model.ExternalOrder{}).Where("group_code = ?", platform).Count(&n).Error; err != nil {
 		t.Fatalf("计数失败：%v", err)
 	}
 	return n

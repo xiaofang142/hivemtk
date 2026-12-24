@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/dbstate"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -78,7 +79,7 @@ func DeliverBridgeOutboundMedia(ctx context.Context, channel, accountID, convers
 	if channel == "" || conversationID == "" {
 		return 0, "", fmt.Errorf("bridge outbound: channel/conversation_id required")
 	}
-	if _, ok := bridgeChannels[channel]; !ok {
+	if !isBridgeChannel(channel) {
 		return 0, "", fmt.Errorf("bridge: 不支持的桥接渠道 %q", channel)
 	}
 	if accountID == "" {
@@ -116,7 +117,7 @@ func DeliverBridgeOutboundMedia(ctx context.Context, channel, accountID, convers
 	// 显式拒绝——任何路径要么带对租户、要么出声失败，不再静默写孤儿。
 	if tid, ok := tenant.FromContext(ctx); !ok || tid == 0 {
 		if resolved, rerr := tenant.SingleTenantByKey(ctx, dbstate.Get(), "bridge_accounts",
-			"channel = ? AND account_id = ?", channel, accountID); rerr == nil && resolved != 0 {
+			"group_code = ? AND account_id = ?", normalizeServiceGroupCode(channel), accountID); rerr == nil && resolved != 0 {
 			ctx = tenant.OnlyTenant(ctx, resolved)
 		}
 	}
@@ -137,7 +138,7 @@ func DeliverBridgeOutboundMedia(ctx context.Context, channel, accountID, convers
 		// （上一段只对「ctx 无租户」做了反查，有租户时反而没落到行上）。
 		TenantID:       tenant.WriteTenantID(ctx),
 		MsgID:          msgID,
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountID,
 		Direction:      "outbound",
 		Status:         "pending",
@@ -194,6 +195,14 @@ func bridgeOutboundUndeliverable(accountID, conversationID string) (bool, string
 }
 
 func isBridgeChannel(channel string) bool {
-	_, ok := bridgeChannels[channel]
-	return ok
+	if _, ok := bridgeChannels[channel]; ok {
+		return true
+	}
+	normalized := channelgroup.LegacyChannelGroupCode(channel)
+	for name := range bridgeChannels {
+		if channelgroup.LegacyChannelGroupCode(name) == normalized {
+			return true
+		}
+	}
+	return false
 }

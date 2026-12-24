@@ -13,7 +13,7 @@ func goldenReplyChainView(tenantID uint, busSession string) *agentcontext.AgentC
 	return &agentcontext.AgentConversationContext{
 		SnapshotID: "snap-golden-" + busSession,
 		Scope: agentcontext.ConversationScope{
-			TenantID: tenantID, Platform: "wecom", ChannelAccountID: 11,
+			TenantID: tenantID, GroupCode: "wecom", ChannelAccountID: 11,
 			ConversationID: "conv-1", BusLLMSessionID: busSession,
 		},
 		Current: agentcontext.ContextMessage{

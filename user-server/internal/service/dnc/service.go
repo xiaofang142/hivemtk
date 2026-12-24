@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/identity"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/dbstate"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -183,10 +184,14 @@ func (s *DoNotContactService) Block(ctx context.Context, oneID, channel, source 
 		source = model.DNCSourceManual
 	}
 
+	groupCode := ""
+	if strings.TrimSpace(channel) != "" {
+		groupCode = channelgroup.LegacyChannelGroupCode(channel)
+	}
 	record := &model.CustomerDoNotContact{
-		OneID:   oneID,
-		Channel: channel,
-		Source:  source,
+		OneID:     oneID,
+		GroupCode: groupCode,
+		Source:    source,
 	}
 	created, err := s.repo.Create(ctx, record)
 	if err != nil {
@@ -315,9 +320,9 @@ func (s *DoNotContactService) blockFromPhoneCounted(ctx context.Context, phone, 
 		oneID = PhoneOneIDPrefix + phone
 	}
 	record := &model.CustomerDoNotContact{
-		OneID:   oneID,
-		Channel: model.DoNotContactChannelAll,
-		Source:  source,
+		OneID:     oneID,
+		GroupCode: model.DoNotContactChannelAll,
+		Source:    source,
 	}
 	created, err := s.repo.Create(ctx, record)
 	if err != nil {

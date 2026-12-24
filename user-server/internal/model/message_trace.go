@@ -40,7 +40,6 @@ type MessageTrace struct {
 	TraceID          string     `gorm:"type:varchar(64);index:idx_mt_trace" json:"trace_id"`
 	ConversationID   string     `gorm:"type:varchar(100);index:idx_mt_conv" json:"conversation_id"`
 	AccountID        string     `gorm:"type:varchar(100);index" json:"account_id"`
-	Channel          string     `gorm:"type:varchar(30);index:idx_mt_channel" json:"channel"`
 	GroupCode        string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	Node             string     `gorm:"type:varchar(40);index:idx_mt_node" json:"node"`
 	NodeOrder        int        `gorm:"index" json:"node_order"`

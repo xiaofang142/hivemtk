@@ -23,7 +23,7 @@ func TestInboxIngress_SelfEcho_ExactPlatformMsgID_Blocked(t *testing.T) {
 	)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          wamid,
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -37,7 +37,7 @@ func TestInboxIngress_SelfEcho_ExactPlatformMsgID_Blocked(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		Content:        "完全不同的内容——即使启发式不命中也应被精确 ID 拦截",
 		EventID:        "evt-in-1",
@@ -69,7 +69,7 @@ func TestInboxIngress_ExactMatch_InboundRowNotBlocked(t *testing.T) {
 	)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          msgID,
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "inbound",
 		MsgType:        "text",
@@ -82,7 +82,7 @@ func TestInboxIngress_ExactMatch_InboundRowNotBlocked(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		Content:        "客户的新消息",
 		EventID:        "evt-in-2",
@@ -103,8 +103,8 @@ func TestMessageHub_UpdateMsgID_DirectionGuard(t *testing.T) {
 	repo := repository.NewMessageHubRepositoryWithDB(db)
 	ctx := context.Background()
 
-	out := &model.MessageHub{MsgID: "wa-out-1", Platform: "whatsapp", AccountID: "a1", Direction: "outbound", MsgType: "text", ConversationID: "c1", Content: "x", SentAt: time.Now()}
-	in := &model.MessageHub{MsgID: "wamid.IN2", Platform: "whatsapp", AccountID: "a1", Direction: "inbound", MsgType: "text", ConversationID: "c1", Content: "y", SentAt: time.Now()}
+	out := &model.MessageHub{MsgID: "wa-out-1", GroupCode: "whatsapp", AccountID: "a1", Direction: "outbound", MsgType: "text", ConversationID: "c1", Content: "x", SentAt: time.Now()}
+	in := &model.MessageHub{MsgID: "wamid.IN2", GroupCode: "whatsapp", AccountID: "a1", Direction: "inbound", MsgType: "text", ConversationID: "c1", Content: "y", SentAt: time.Now()}
 	if err := db.Create(out).Error; err != nil {
 		t.Fatalf("create out: %v", err)
 	}

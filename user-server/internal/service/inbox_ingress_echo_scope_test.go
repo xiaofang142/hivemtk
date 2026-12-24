@@ -62,7 +62,7 @@ func TestInboxIngress_BaseHashEcho_RequiresMatchingScope(t *testing.T) {
 			old := time.Now().Add(-30 * 24 * time.Hour)
 			if tt.shadowInbound {
 				if err := db.Create(&model.MessageHub{
-					MsgID: "mh:1a2b3c4d", Platform: "douyin", AccountID: "other-account",
+					MsgID: "mh:1a2b3c4d", GroupCode: "douyin", AccountID: "other-account",
 					ConversationID: "other-conversation", Direction: "inbound", Status: "delivered",
 					MsgType: "text", Content: "其他会话的历史客户消息", SentAt: old, CreatedAt: old,
 				}).Error; err != nil {
@@ -70,7 +70,7 @@ func TestInboxIngress_BaseHashEcho_RequiresMatchingScope(t *testing.T) {
 				}
 			}
 			if err := db.Create(&model.MessageHub{
-				MsgID: "mh:1a2b3c4d", Platform: "douyin", AccountID: "scope-account",
+				MsgID: "mh:1a2b3c4d", GroupCode: "douyin", AccountID: "scope-account",
 				ConversationID: "scope-conversation", Direction: "outbound", Status: "delivered",
 				MsgType: "text", SenderID: "scope-account", Content: "历史发送气泡",
 				SentAt: old, CreatedAt: old,
@@ -78,7 +78,7 @@ func TestInboxIngress_BaseHashEcho_RequiresMatchingScope(t *testing.T) {
 				t.Fatalf("预置出站失败：%v", err)
 			}
 			event := &model.MessageEvent{
-				Channel: tt.channel, ConversationID: tt.conversation,
+				GroupCode: tt.channel, ConversationID: tt.conversation,
 				EventID: tt.eventID, SenderID: "customer-physical-id", SenderType: "customer",
 				SenderName: "作用域回归客户", Content: "客户独立发言",
 				Extra: map[string]interface{}{"account_id": tt.account},

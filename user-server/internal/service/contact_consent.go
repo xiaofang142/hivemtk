@@ -128,7 +128,7 @@ func (s *ContactConsentService) Record(ctx context.Context, in ConsentRecordInpu
 	ev := &model.ContactConsentEvent{
 		OneID:            oneID,
 		Purpose:          purpose,
-		ChannelScope:     strings.ToLower(strings.TrimSpace(in.ChannelScope)),
+		GroupCode:        strings.ToLower(strings.TrimSpace(in.GroupCode)),
 		Decision:         decision,
 		StatementVersion: in.StatementVersion,
 		Source:           source,
@@ -144,7 +144,7 @@ func (s *ContactConsentService) Record(ctx context.Context, in ConsentRecordInpu
 type ConsentRecordInput struct {
 	OneID            string
 	Purpose          string
-	ChannelScope     string
+	GroupCode        string
 	Decision         string
 	StatementVersion string
 	Source           string
@@ -173,7 +173,7 @@ func (s *ContactConsentService) SetPreference(ctx context.Context, oneID, purpos
 	return s.repo.UpsertPreference(ctx, &model.ContactPreference{
 		OneID:       oneID,
 		Purpose:     purpose,
-		Channel:     strings.ToLower(strings.TrimSpace(channel)),
+		GroupCode:   strings.ToLower(strings.TrimSpace(channel)),
 		Paused:      paused,
 		PausedUntil: pausedUntil,
 		Timezone:    strings.TrimSpace(timezone),

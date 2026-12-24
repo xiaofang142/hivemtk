@@ -53,7 +53,7 @@ func TestSupplyChainAccountGroupRepository_ReplaceMembersRejectsDisabledChannelA
 	if err := database.Create(&admin).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 7, ChannelID: 1, Name: "disabled-account", Type: "dm", Status: 0, IdentifyCode: "synthetic-disabled-group-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 7, Name: "disabled-account", Type: "dm", Status: 0, IdentifyCode: "synthetic-disabled-group-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	groupRepository := repository.NewSupplyChainAccountGroupRepositoryWithDB(database)

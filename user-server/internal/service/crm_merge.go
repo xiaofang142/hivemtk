@@ -318,7 +318,7 @@ func mergeCRMChannels(ctx context.Context, primaryOneID string, channels []model
 	byAccount := make(map[[2]string]model.CustomerChannel)
 	var removed []uint
 	for _, row := range channels {
-		key := [2]string{row.Channel, row.AccountID}
+		key := [2]string{row.GroupCode, row.AccountID}
 		previous, exists := byAccount[key]
 		if !exists {
 			byAccount[key] = row

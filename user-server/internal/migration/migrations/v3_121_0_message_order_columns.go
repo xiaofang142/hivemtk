@@ -96,7 +96,7 @@ func (m *MessageOrderColumnsMigration) Up(ctx context.Context) error {
 			WITH ranked AS (
 				SELECT id,
 				       ROW_NUMBER() OVER (
-				           PARTITION BY tenant_id, platform, account_id,
+				           PARTITION BY tenant_id, group_code, account_id,
 				                        COALESCE(NULLIF(conversation_key, ''), conversation_id)
 				           ORDER BY COALESCE(sent_at, created_at), id
 				       ) AS rn
@@ -114,13 +114,13 @@ func (m *MessageOrderColumnsMigration) Up(ctx context.Context) error {
 			UPDATE inbox_conversations AS ic
 			SET last_message_seq = s.max_seq
 			FROM (
-				SELECT tenant_id, platform, account_id, conversation_id, MAX(client_seq) AS max_seq
+				SELECT tenant_id, group_code, account_id, conversation_id, MAX(client_seq) AS max_seq
 				FROM message_hub
 				WHERE client_seq IS NOT NULL AND deleted_at IS NULL
-				GROUP BY tenant_id, platform, account_id, conversation_id
+				GROUP BY tenant_id, group_code, account_id, conversation_id
 			) AS s
 			WHERE ic.tenant_id = s.tenant_id
-			  AND ic.platform = s.platform
+			  AND ic.group_code = s.group_code
 			  AND ic.account_id = s.account_id
 			  AND ic.conversation_id = s.conversation_id
 			  AND ic.last_message_seq IS NULL
@@ -131,7 +131,7 @@ func (m *MessageOrderColumnsMigration) Up(ctx context.Context) error {
 		// 3) 索引：唯一索引只覆盖有序号且未软删的行；两个普通索引服务排序。
 		if err := tx.Exec(`
 			CREATE UNIQUE INDEX IF NOT EXISTS ` + messageHubClientSeqUniqueIndex + `
-			ON message_hub (tenant_id, platform, account_id,
+			ON message_hub (tenant_id, group_code, account_id,
 			                COALESCE(NULLIF(conversation_key, ''), conversation_id), client_seq)
 			WHERE client_seq IS NOT NULL AND deleted_at IS NULL
 		`).Error; err != nil {

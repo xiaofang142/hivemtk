@@ -10,16 +10,16 @@ import (
 
 func TestAnyExistsByMsgIDs_AcrossAccount_P0_6(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
-	if err := db.Exec("DELETE FROM message_hub WHERE platform = ?", "douyin_web").Error; err != nil {
+	if err := db.Exec("DELETE FROM message_hub WHERE group_code = ?", "sagex").Error; err != nil {
 		t.Fatalf("清空失败: %v", err)
 	}
 	repo := &MessageHubRepository{db: db}
 	ctx := context.Background()
 
 	seeds := []*model.MessageHub{
-		{Platform: "douyin_web", AccountID: "acc_A", ConversationID: "c1", MsgID: "m_same", MsgType: "text", Content: "self", Direction: "outbound", Status: "pending"},
-		{Platform: "douyin_web", AccountID: "acc_B", ConversationID: "c2", MsgID: "m_cross_out", MsgType: "text", Content: "cross out", Direction: "outbound", Status: "pending"},
-		{Platform: "douyin_web", AccountID: "acc_B", ConversationID: "c3", MsgID: "m_cross_in", MsgType: "text", Content: "cross in", Direction: "inbound", Status: "delivered"},
+		{GroupCode: "sagex", AccountID: "acc_A", ConversationID: "c1", MsgID: "m_same", MsgType: "text", Content: "self", Direction: "outbound", Status: "pending"},
+		{GroupCode: "sagex", AccountID: "acc_B", ConversationID: "c2", MsgID: "m_cross_out", MsgType: "text", Content: "cross out", Direction: "outbound", Status: "pending"},
+		{GroupCode: "sagex", AccountID: "acc_B", ConversationID: "c3", MsgID: "m_cross_in", MsgType: "text", Content: "cross in", Direction: "inbound", Status: "delivered"},
 	}
 	for _, h := range seeds {
 		if err := db.Create(h).Error; err != nil {
@@ -28,7 +28,7 @@ func TestAnyExistsByMsgIDs_AcrossAccount_P0_6(t *testing.T) {
 	}
 
 	probe := []string{"m_same", "m_cross_out", "m_cross_in", "m_not_exist"}
-	out, err := repo.AnyExistsByMsgIDs(ctx, "douyin_web", probe)
+	out, err := repo.AnyExistsByMsgIDs(ctx, "sagex", probe)
 	if err != nil {
 		t.Fatalf("AnyExistsByMsgIDs 失败: %v", err)
 	}
@@ -55,25 +55,25 @@ func TestAnyExistsByMsgIDs_GroupIsolation_P0_6(t *testing.T) {
 	ctx := context.Background()
 
 	if err := db.Create(&model.MessageHub{
-		Platform: "douyin_web", AccountID: "acc_dy", ConversationID: "c1", MsgID: "m_shared",
+		GroupCode: "sagex", AccountID: "acc_dy", ConversationID: "c1", MsgID: "m_shared",
 		MsgType: "text", Content: "dy", Direction: "outbound", Status: "pending",
 	}).Error; err != nil {
 		t.Fatalf("seed dy 失败: %v", err)
 	}
 	if err := db.Create(&model.MessageHub{
-		Platform: "xhs_web", AccountID: "acc_xhs", ConversationID: "c1", MsgID: "m_shared",
+		GroupCode: "sagex", AccountID: "acc_xhs", ConversationID: "c1", MsgID: "m_shared",
 		MsgType: "text", Content: "xhs", Direction: "outbound", Status: "pending",
 	}).Error; err != nil {
 		t.Fatalf("seed xhs 失败: %v", err)
 	}
 	if err := db.Create(&model.MessageHub{
-		Platform: "telegram", AccountID: "acc_tg", ConversationID: "c1", MsgID: "m_tg_only",
+		GroupCode: "telegram", AccountID: "acc_tg", ConversationID: "c1", MsgID: "m_tg_only",
 		MsgType: "text", Content: "tg", Direction: "outbound", Status: "pending",
 	}).Error; err != nil {
 		t.Fatalf("seed telegram 失败: %v", err)
 	}
 
-	out, err := repo.AnyExistsByMsgIDs(ctx, "douyin_web", []string{"m_shared", "m_tg_only"})
+	out, err := repo.AnyExistsByMsgIDs(ctx, "sagex", []string{"m_shared", "m_tg_only"})
 	if err != nil {
 		t.Fatalf("AnyExistsByMsgIDs 失败: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestAnyExistsByMsgIDs_GroupIsolation_P0_6(t *testing.T) {
 		t.Errorf("sagex 分组应命中 m_shared 且不命中 telegram 分组消息: %+v", out)
 	}
 
-	out2, err := repo.AnyExistsByMsgIDs(ctx, "xhs_web", []string{"m_shared", "m_tg_only"})
+	out2, err := repo.AnyExistsByMsgIDs(ctx, "sagex", []string{"m_shared", "m_tg_only"})
 	if err != nil {
 		t.Fatalf("AnyExistsByMsgIDs 失败: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestAnyExistsByMsgIDs_EmptyAndNil_P0_6(t *testing.T) {
 	repo := &MessageHubRepository{db: db}
 	ctx := context.Background()
 
-	out, err := repo.AnyExistsByMsgIDs(ctx, "douyin_web", nil)
+	out, err := repo.AnyExistsByMsgIDs(ctx, "sagex", nil)
 	if err != nil {
 		t.Errorf("空 msgIDs 不应报错: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestAnyExistsByMsgIDs_EmptyAndNil_P0_6(t *testing.T) {
 	}
 
 	var nilRepo *MessageHubRepository
-	out2, err := nilRepo.AnyExistsByMsgIDs(ctx, "douyin_web", []string{"x"})
+	out2, err := nilRepo.AnyExistsByMsgIDs(ctx, "sagex", []string{"x"})
 	if err != nil {
 		t.Errorf("nil repo 不应报错: %v", err)
 	}

@@ -61,8 +61,8 @@ func TestBusinessScopeService_ResolveDataScopeAll(t *testing.T) {
 func TestBusinessScopeService_ResolveRestrictedUser(t *testing.T) {
 	svc := NewBusinessScopeServiceWithReaders(
 		fakeBusinessScopeAuthReader{auths: []model.BusinessAccountAuthorization{
-			{UserID: 7, Channel: "wechat", AccountID: "wx-1"},
-			{UserID: 7, Channel: "douyin", AccountID: "dy-1"},
+			{UserID: 7, GroupCode: "wechat", AccountID: "wx-1"},
+			{UserID: 7, GroupCode: "douyin", AccountID: "dy-1"},
 		}},
 		fakeBusinessScopeUserReader{user: &model.SystemUser{ID: 7, Role: "staff", DataScope: model.DataScopeSelf}},
 	)
@@ -223,7 +223,7 @@ func (f *fakeCustomerRepoScoped) ListBySourceScope(_ context.Context, _ int, _ i
 var _ repository.CustomerRepository = (*fakeCustomerRepoScoped)(nil)
 
 func TestBusinessAccountScope_AllowsCrossChannelCaseInsensitive(t *testing.T) {
-	scope := BusinessAccountScope{Authorizations: []model.BusinessAccountAuthorization{{Channel: "WeChat", AccountID: "wx-1"}}}
+	scope := BusinessAccountScope{Authorizations: []model.BusinessAccountAuthorization{{GroupCode: "WeChat", AccountID: "wx-1"}}}
 	if !scope.Allows("wechat", "wx-1") {
 		t.Fatalf("channel match should be case-insensitive")
 	}
@@ -310,7 +310,7 @@ func TestCustomerQueryService_GetCustomerByID_ScopedDenied(t *testing.T) {
 			customer:               &model.Customer{ID: "c1", SourceChannel: "wechat", SourceAccountID: "wx-other"},
 		},
 		scopeSvc: NewBusinessScopeServiceWithReaders(
-			fakeBusinessScopeAuthReader{auths: []model.BusinessAccountAuthorization{{Channel: "wechat", AccountID: "wx-1"}}},
+			fakeBusinessScopeAuthReader{auths: []model.BusinessAccountAuthorization{{GroupCode: "wechat", AccountID: "wx-1"}}},
 			fakeBusinessScopeUserReader{user: &model.SystemUser{ID: 7, Role: "staff", DataScope: model.DataScopeSelf}},
 		),
 	}

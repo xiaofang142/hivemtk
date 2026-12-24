@@ -28,7 +28,7 @@ type LeadReactTask struct {
 	ContextView        *agentcontext.AgentConversationContext
 	Scope              *agentcontext.ConversationScope
 	Ledger             leadReactToolLedger
-	Platform           string
+	GroupCode          string
 	CanonicalAccountID uint
 	ChannelID          uint
 	AccountIDs         []string
@@ -129,16 +129,16 @@ func buildLeadReactTask(ctx context.Context, hub *model.MessageHub, jctx *LeadJu
 	if scope.tenantID != tid || (hub.TenantID != 0 && hub.TenantID != tid) {
 		return task
 	}
-	platform := strings.TrimSpace(scope.Platform)
+	platform := strings.TrimSpace(scope.GroupCode)
 	sourceRef := strings.TrimSpace(scope.sourceRef)
-	if platform == "" || sourceRef == "" || !strings.EqualFold(strings.TrimSpace(hub.Platform), platform) || strings.TrimSpace(hub.AccountID) != sourceRef {
+	if platform == "" || sourceRef == "" || !strings.EqualFold(strings.TrimSpace(hub.GroupCode), platform) || strings.TrimSpace(hub.AccountID) != sourceRef {
 		return task
 	}
 	if scope.IsGroup != hub.IsGroup {
 		return task
 	}
 	if jctx != nil {
-		if jctx.Platform != "" && !strings.EqualFold(strings.TrimSpace(jctx.Platform), platform) {
+		if jctx.GroupCode != "" && !strings.EqualFold(strings.TrimSpace(jctx.GroupCode), platform) {
 			return task
 		}
 		if jctx.AccountID != "" && strings.TrimSpace(jctx.AccountID) != sourceRef {
@@ -167,7 +167,7 @@ func buildLeadReactTask(ctx context.Context, hub *model.MessageHub, jctx *LeadJu
 		}
 		task.RawFallback = true
 	}
-	task.Platform = platform
+	task.GroupCode = platform
 	task.AccountIDs = uniqueNonEmptyLeadReact(aliases)
 	task.SourceRef = sourceRef
 	task.ScopeValid = true
@@ -176,11 +176,11 @@ func buildLeadReactTask(ctx context.Context, hub *model.MessageHub, jctx *LeadJu
 
 func validLeadReactTaskContext(ctx context.Context, task LeadReactTask) bool {
 	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || !task.ScopeValid || task.Platform == "" || task.SourceRef == "" || len(task.AccountIDs) == 0 {
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || !task.ScopeValid || task.GroupCode == "" || task.SourceRef == "" || len(task.AccountIDs) == 0 {
 		return false
 	}
 	if len(task.AccountIDs) > leadReactTaskMaxAccountIDs ||
-		!boundedLeadReactIdentifier(task.Platform) ||
+		!boundedLeadReactIdentifier(task.GroupCode) ||
 		!boundedLeadReactIdentifier(task.SourceRef) ||
 		!boundedLeadReactIdentifier(task.ConversationID) ||
 		!boundedLeadReactIdentifier(task.GroupID) ||

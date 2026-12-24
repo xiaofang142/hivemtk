@@ -325,6 +325,23 @@ func (r *MessageHubRepository) GetByMsgIDsInScope(ctx context.Context, platform,
 	return rows, nil
 }
 
+func (r *MessageHubRepository) GetOutboundByCorrelationInScope(ctx context.Context, platform, accountID, conversationID, correlationID string) (*model.MessageHub, error) {
+	if r == nil || r.db == nil || platform == "" || accountID == "" || conversationID == "" || strings.TrimSpace(correlationID) == "" {
+		return nil, nil
+	}
+	var rows []model.MessageHub
+	err := r.db.WithContext(ctx).
+		Scopes(groupCodeScope(platform)).
+		Where("account_id = ? AND conversation_id = ? AND direction = 'outbound'", accountID, conversationID).
+		Where("(right(msg_id, length(?) + 5) = '-out-' || ? OR COALESCE(NULLIF(extra, '')::jsonb->>'correlation_id', '') = ? OR COALESCE(NULLIF(extra, '')::jsonb->>'llm_correlation_id', '') = ?)",
+			correlationID, correlationID, correlationID, correlationID).
+		Order("id ASC").Limit(2).Find(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
 func (r *MessageHubRepository) GetByMsgIDsInScopeWithConv(ctx context.Context, platform, accountID, conversationID string, msgIDs []string) ([]model.MessageHub, error) {
 	if r == nil || r.db == nil || len(msgIDs) == 0 || platform == "" || accountID == "" {
 		return nil, nil
@@ -618,7 +635,7 @@ func (r *MessageHubRepository) ListOutboundUnknown(ctx context.Context, channel,
 	}
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("direction = 'outbound' AND status = ?", model.BridgeAckStatusUnknown).
-		Select("id, platform, account_id, conversation_id, msg_id, status, push_error, push_attempts, created_at, sent_at").
+		Select("id, group_code AS platform, account_id, conversation_id, msg_id, status, push_error, push_attempts, created_at, sent_at").
 		Order("id ASC").
 		Limit(limit).Offset(offset)
 	if channel != "" {

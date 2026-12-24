@@ -89,12 +89,12 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 	create(ctx71, &model.SystemUser{TenantID: tid, ID: staffID, Username: "supply-staff", Password: "x", Role: "staff", DataScope: model.DataScopeSelf, Enabled: true, Status: 1})
 	create(ctx71, &model.SystemUser{TenantID: tid, ID: otherStaffID, Username: "supply-other-staff", Password: "x", Role: "staff", DataScope: model.DataScopeSelf, Enabled: true, Status: 1})
 	create(ctx71, &model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
-	create(ctx71, &model.ChannelAccount{TenantID: tid, ID: 101, ChannelID: 1, Name: "账号甲", IdentifyCode: "code-a", DataScope: "{}", Status: 1})
-	create(ctx71, &model.ChannelAccount{TenantID: tid, ID: 102, ChannelID: 1, Name: "账号乙", IdentifyCode: "code-b", DataScope: "{}", Status: 1})
-	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: staffID, Channel: "wecom", AccountID: "101", Scope: "read"})
-	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: otherStaffID, Channel: "wecom", AccountID: "102", Scope: "read"})
-	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, Channel: "wecom", AccountID: "101", Scope: "read"})
-	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, Channel: "wecom", AccountID: "102", Scope: "read"})
+	create(ctx71, &model.ChannelAccount{TenantID: tid, ID: 101, Name: "账号甲", IdentifyCode: "code-a", DataScope: "{}", Status: 1})
+	create(ctx71, &model.ChannelAccount{TenantID: tid, ID: 102, Name: "账号乙", IdentifyCode: "code-b", DataScope: "{}", Status: 1})
+	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: staffID, GroupCode: "wecom", AccountID: "101", Scope: "read"})
+	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: otherStaffID, GroupCode: "wecom", AccountID: "102", Scope: "read"})
+	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, GroupCode: "wecom", AccountID: "101", Scope: "read"})
+	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, GroupCode: "wecom", AccountID: "102", Scope: "read"})
 	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	customerA := model.Customer{
 		TenantID: tid, ID: "customer-a", UnifiedID: "qq:member-a", Name: "客户甲",
@@ -109,12 +109,12 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 	create(ctx71, &customerA)
 	create(ctx71, &customerB)
 	hubActive := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-a", MsgID: "msg-a",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-a", MsgID: "msg-a",
 		Direction: "inbound", MsgType: "text", SenderID: "member-a", SenderName: "成员甲",
 		Content: "需要上海投流", SentAt: occurred,
 	}
 	hubOther := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "102", ConversationID: "conv-b", MsgID: "msg-b",
+		TenantID: tid, GroupCode: "qq", AccountID: "102", ConversationID: "conv-b", MsgID: "msg-b",
 		Direction: "inbound", MsgType: "text", SenderID: "member-b", SenderName: "成员乙",
 		Content: "承接上海投流", SentAt: occurred,
 	}
@@ -126,7 +126,7 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 		Industry: "广告", QQOpenID: "member-recalled", CRMOrigins: "[]",
 	})
 	hubRecalled := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-recalled", MsgID: "msg-recalled",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-recalled", MsgID: "msg-recalled",
 		Direction: "inbound", MsgType: "text", SenderID: "member-recalled", SenderName: "撤回成员",
 		Content: "已撤回原话", SentAt: occurred, RecalledAt: &occurred,
 	}
@@ -137,13 +137,13 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 		Industry: "广告", QQOpenID: "member-outbound", CRMOrigins: "[]",
 	})
 	hubOutbound := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-outbound", MsgID: "msg-outbound",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-outbound", MsgID: "msg-outbound",
 		Direction: "outbound", MsgType: "text", SenderID: "member-outbound", SenderName: "出站成员",
 		Content: "出站原话", SentAt: occurred,
 	}
 	create(ctx71, &hubOutbound)
 	hubOrphan := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-orphan", MsgID: "msg-orphan",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-orphan", MsgID: "msg-orphan",
 		Direction: "inbound", MsgType: "text", SenderID: "member-orphan", SenderName: "孤儿成员",
 		Content: "无客户来源原话", SentAt: occurred,
 	}
@@ -154,7 +154,7 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 		Industry: "广告", QQOpenID: "成员同名", CRMOrigins: "[]",
 	})
 	hubGroupName := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-group", MsgID: "msg-group",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-group", MsgID: "msg-group",
 		Direction: "inbound", MsgType: "text", SenderID: "成员同名", SenderName: "成员同名",
 		IsGroup: true, GroupID: "group-1", Content: "群昵称原话", SentAt: occurred,
 	}
@@ -165,7 +165,7 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 		Industry: "广告", QQOpenID: "member-channel-diff", CRMOrigins: "[]",
 	})
 	hubChannelDiff := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-channel-diff", MsgID: "msg-channel-diff",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-channel-diff", MsgID: "msg-channel-diff",
 		Direction: "inbound", MsgType: "text", SenderID: "member-channel-diff", SenderName: "渠道不符成员",
 		Content: "渠道不符原话", SentAt: occurred,
 	}
@@ -176,7 +176,7 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 		Industry: "广告", QQOpenID: "member-other-tenant", CRMOrigins: "[]",
 	})
 	hubOtherTenant := model.MessageHub{
-		TenantID: other, Platform: "qq", AccountID: "101", ConversationID: "conv-other-tenant", MsgID: "msg-other-tenant",
+		TenantID: other, GroupCode: "qq", AccountID: "101", ConversationID: "conv-other-tenant", MsgID: "msg-other-tenant",
 		Direction: "inbound", MsgType: "text", SenderID: "member-other-tenant", SenderName: "跨租户成员",
 		Content: "跨租户原话", SentAt: occurred,
 	}
@@ -245,8 +245,8 @@ func TestSupplyChainQueryRouteExecutorPushesCanonicalCustomerIDIntoRepository(t 
 	}
 	create(&model.SystemUser{TenantID: tid, ID: adminID, Username: "query-route-admin", Password: "x", Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Enabled: true, Status: 1})
 	create(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
-	create(&model.ChannelAccount{TenantID: tid, ID: 101, ChannelID: 1, Name: "账号甲", IdentifyCode: "route-code-a", DataScope: "{}", Status: 1})
-	create(&model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, Channel: "wecom", AccountID: "101", Scope: "read"})
+	create(&model.ChannelAccount{TenantID: tid, ID: 101, Name: "账号甲", IdentifyCode: "route-code-a", DataScope: "{}", Status: 1})
+	create(&model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, GroupCode: "wecom", AccountID: "101", Scope: "read"})
 	primary := model.Customer{TenantID: tid, ID: "route-customer-a", UnifiedID: "qq:route-a", Name: "路由客户甲", SourceAccountID: "101", Industry: "广告", CRMOrigins: "[]"}
 	secondary := model.Customer{TenantID: tid, ID: "route-customer-b", UnifiedID: "qq:route-b", Name: "路由客户乙", SourceAccountID: "101", Industry: "广告", CRMOrigins: "[]"}
 	create(&primary)

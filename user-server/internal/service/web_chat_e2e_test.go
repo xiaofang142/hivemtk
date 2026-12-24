@@ -177,7 +177,6 @@ func setupWebChatE2E(t *testing.T) (*VisitorChatService, *SmartCSOrchestrator, *
 		t.Fatalf("seed web_embed channel: %v", err)
 	}
 	account := &model.ChannelAccount{
-		ChannelID:    channel.ID,
 		Name:         "默认网页账号",
 		Type:         "dm",
 		Status:       1,

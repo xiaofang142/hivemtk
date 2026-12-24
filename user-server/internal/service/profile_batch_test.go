@@ -130,7 +130,7 @@ func newProfileBatchTestFixture(t *testing.T, tenantID uint, dispatcher *profile
 		t.Fatalf("create account: %v", err)
 	}
 	policy := &model.ProfileEvidencePolicy{
-		TenantID: tenantID, AccountID: 41, AgentID: agent.ID, Platform: "qq", Module: "profile",
+		TenantID: tenantID, AccountID: 41, AgentID: agent.ID, GroupCode: "qq", Module: "profile",
 		IsCurrent: true, Mode: "enforce", Version: 3, CutoverAt: &start, MaxHubID: 0, CreatedAt: start,
 	}
 	if err := database.WithContext(ctx).Create(policy).Error; err != nil {
@@ -159,7 +159,7 @@ func newProfileBatchTestFixture(t *testing.T, tenantID uint, dispatcher *profile
 func (f *profileBatchTestFixture) addGroupHub(t *testing.T, hubID uint, groupID, sender, content string, createdAt, sentAt time.Time) model.MessageHub {
 	t.Helper()
 	hub := model.MessageHub{
-		ID: hubID, TenantID: f.tenantID, Platform: "qq", AccountID: "41",
+		ID: hubID, TenantID: f.tenantID, GroupCode: "qq", AccountID: "41",
 		MsgID: fmt.Sprintf("batch-%d-%d", f.tenantID, hubID), SenderID: sender, SenderName: sender,
 		IsGroup: true, GroupID: groupID, ConversationID: "thread-" + sender,
 		Direction: "inbound", Visibility: model.VisibilityPublic, MsgType: model.MsgTypeText,
@@ -175,7 +175,7 @@ func (f *profileBatchTestFixture) addGroupHub(t *testing.T, hubID uint, groupID,
 func (f *profileBatchTestFixture) addVocabulary(t *testing.T, version uint, name, category string) {
 	t.Helper()
 	row := model.ProfileTagVocabulary{
-		TenantID: f.tenantID, Platform: "qq", AccountID: 41, Version: version,
+		TenantID: f.tenantID, GroupCode: "qq", AccountID: 41, Version: version,
 		Name: name, Category: category, Synonyms: model.JSONStrings{}, CreatedAt: f.start,
 	}
 	if err := f.database.WithContext(f.ctx).Create(&row).Error; err != nil {
@@ -225,6 +225,10 @@ func profileBatchSupportedOutput(hubID uint, tag string, category string, confid
 
 func profileBatchEmptyOutput(hubID uint) string {
 	return fmt.Sprintf(`{"hub_id":%d,"outcome":"no_evidence","tags":[]}`, hubID)
+}
+
+func profileTestUnifiedID(sender string) string {
+	return leadMiningUnifiedIDFor(normalizeServiceGroupCode("qq"), "41", sender)
 }
 
 func TestProfileBatchServiceEmitsIndependentRequestsAndCommitsAtomically(t *testing.T) {
@@ -298,7 +302,7 @@ func TestProfileBatchServiceEmitsIndependentRequestsAndCommitsAtomically(t *test
 	if progress.LastSettledHubID != 103 || progress.LastSettledAt == nil {
 		t.Fatalf("subject progress must settle through last hub, progress=%+v", progress)
 	}
-	customer, err := fixture.service.custRepo.GetByUnifiedID(fixture.ctx, "qq:甲")
+	customer, err := fixture.service.custRepo.GetByUnifiedID(fixture.ctx, profileTestUnifiedID("甲"))
 	if err != nil || customer == nil {
 		t.Fatalf("customer not created: %+v err=%v", customer, err)
 	}
@@ -584,7 +588,7 @@ func TestProfileBatchServiceMergesSameCustomerAcrossGroupsWithoutOverwritingNewe
 	})
 	fixture := newProfileBatchTestFixture(t, 12, dispatcher)
 	fixture.addVocabulary(t, 1, "游泳意向", "interest")
-	customer := model.Customer{TenantID: 12, ID: "customer-12", Name: "甲", UnifiedID: "qq:甲", Tags: `["人工标签"]`}
+	customer := model.Customer{TenantID: 12, ID: "customer-12", Name: "甲", UnifiedID: profileTestUnifiedID("甲"), Tags: `["人工标签"]`}
 	if err := fixture.database.WithContext(fixture.ctx).Create(&customer).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -807,7 +811,7 @@ func TestProfileBatchServiceLegacyCursorDoesNotSkipOtherSpeaker(t *testing.T) {
 	now := time.Now().UTC()
 	old := now.Add(-2 * time.Minute)
 	hubLow := &model.MessageHub{
-		TenantID: 7, Platform: "qq", AccountID: "41", MsgID: "legacy-low",
+		TenantID: 7, GroupCode: "qq", AccountID: "41", MsgID: "legacy-low",
 		SenderID: "乙", SenderName: "乙", ConversationID: fixture.conversation, IsGroup: true, GroupID: fixture.conversation,
 		Direction: "inbound", Visibility: model.VisibilityPublic, MsgType: model.MsgTypeText,
 		Content: "价格多少", SentAt: old, CreatedAt: old, Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},
@@ -816,7 +820,7 @@ func TestProfileBatchServiceLegacyCursorDoesNotSkipOtherSpeaker(t *testing.T) {
 		t.Fatal(err)
 	}
 	hubHigh := &model.MessageHub{
-		TenantID: 7, Platform: "qq", AccountID: "41", MsgID: "legacy-high",
+		TenantID: 7, GroupCode: "qq", AccountID: "41", MsgID: "legacy-high",
 		SenderID: "甲", SenderName: "甲", ConversationID: fixture.conversation, IsGroup: true, GroupID: fixture.conversation,
 		Direction: "inbound", Visibility: model.VisibilityPublic, MsgType: model.MsgTypeText,
 		Content: "想了解价格", SentAt: old, CreatedAt: old, Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},
@@ -838,7 +842,7 @@ func TestProfileBatchServiceLegacyCursorDoesNotSkipOtherSpeaker(t *testing.T) {
 	if judge.calls != 2 {
 		t.Fatalf("other speaker with lower hub must not be skipped by legacy cursor, calls=%d", judge.calls)
 	}
-	customerLow, err := fixture.service.custRepo.GetByUnifiedID(fixture.ctx, "qq:乙")
+	customerLow, err := fixture.service.custRepo.GetByUnifiedID(fixture.ctx, profileTestUnifiedID("乙"))
 	if err != nil || customerLow == nil {
 		t.Fatalf("low hub customer missing: %+v err=%v", customerLow, err)
 	}

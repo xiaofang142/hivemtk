@@ -74,7 +74,7 @@ func newSupplyChainAgentScopeFixture(t *testing.T) *supplyChainAgentScopeFixture
 		{33, "agent-scope-c"},
 	} {
 		account := model.ChannelAccount{
-			ID: spec.id, TenantID: 7, ChannelID: channel.ID, Name: spec.name, Type: "dm", Status: 1,
+			ID: spec.id, TenantID: 7, Name: spec.name, Type: "dm", Status: 1,
 			IdentifyCode: "agent-scope-" + spec.name, DataScope: "{}", OwnerUserIDs: model.JSONStrings{"1"},
 		}
 		if err := database.Create(&account).Error; err != nil {

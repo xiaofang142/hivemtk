@@ -23,10 +23,10 @@ func TestDelayedOutboundReconciliationIsTenantScopedAndIdempotent(t *testing.T) 
 	const otherTenantID = 8042
 	sendAt := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	rows := []*model.DelayedOutboundReply{
-		{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "audit-account", CorrelationID: "audit-first", Status: model.DelayedStatusUnknown, SendAt: sendAt, Content: "private-message-body"},
-		{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "audit-account", CorrelationID: "audit-second", Status: model.DelayedStatusUnknown, SendAt: sendAt.Add(time.Minute)},
-		{TenantID: otherTenantID, Platform: "douyin", AccountID: "audit-account", CorrelationID: "audit-other-tenant", Status: model.DelayedStatusUnknown, SendAt: sendAt},
-		{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "audit-account", CorrelationID: "audit-pending", Status: model.DelayedStatusPending, SendAt: sendAt.Add(2 * time.Hour)},
+		{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "audit-account", CorrelationID: "audit-first", Status: model.DelayedStatusUnknown, SendAt: sendAt, Content: "private-message-body"},
+		{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "audit-account", CorrelationID: "audit-second", Status: model.DelayedStatusUnknown, SendAt: sendAt.Add(time.Minute)},
+		{TenantID: otherTenantID, GroupCode: "douyin", AccountID: "audit-account", CorrelationID: "audit-other-tenant", Status: model.DelayedStatusUnknown, SendAt: sendAt},
+		{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "audit-account", CorrelationID: "audit-pending", Status: model.DelayedStatusPending, SendAt: sendAt.Add(2 * time.Hour)},
 	}
 	systemDatabase := database.WithContext(tenant.WithSystemScope(t.Context()))
 	if err := systemDatabase.Create(&rows).Error; err != nil {

@@ -24,7 +24,7 @@ var (
 type HistoryMessage struct {
 	agentcontext.ContextMessage
 	TenantID          uint
-	Platform          string
+	GroupCode         string
 	AccountID         string
 	ConversationID    string
 	IsGroup           bool
@@ -37,7 +37,7 @@ type HistoryMessage struct {
 
 type MessageHistoryQuery struct {
 	TenantID         uint
-	Platform         string
+	GroupCode        string
 	AccountIDs       []string
 	IsGroup          bool
 	ConversationID   string
@@ -82,7 +82,7 @@ func (r *MessageHistoryReader) List(ctx context.Context, query MessageHistoryQue
 	}
 
 	scope := repository.MessageHubHistoryScope{
-		Platform:   strings.TrimSpace(query.Platform),
+		GroupCode:  strings.TrimSpace(query.GroupCode),
 		AccountIDs: normalizedAccountIDs(query.AccountIDs),
 		IsGroup:    query.IsGroup,
 	}
@@ -121,7 +121,7 @@ func (r *MessageHistoryReader) List(ctx context.Context, query MessageHistoryQue
 			}
 			messages = append(messages, historyMessageFromSession(
 				row,
-				scope.Platform,
+				scope.GroupCode,
 				strings.TrimSpace(query.SessionAccountID),
 				strings.TrimSpace(query.ConversationID),
 				query.IsGroup,
@@ -145,7 +145,7 @@ func validateMessageHistoryQuery(ctx context.Context, query MessageHistoryQuery)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || query.TenantID != tid {
 		return ErrMessageHistoryScope
 	}
-	if strings.TrimSpace(query.Platform) == "" || len(normalizedAccountIDs(query.AccountIDs)) == 0 {
+	if strings.TrimSpace(query.GroupCode) == "" || len(normalizedAccountIDs(query.AccountIDs)) == 0 {
 		return ErrMessageHistoryScope
 	}
 	if query.IsGroup {
@@ -183,7 +183,7 @@ func normalizedAccountIDs(accountIDs []string) []string {
 
 func hubMatchesMessageHistoryQuery(hub model.MessageHub, query MessageHistoryQuery) bool {
 	if hub.TenantID != query.TenantID ||
-		hub.Platform != strings.TrimSpace(query.Platform) ||
+		hub.GroupCode != strings.TrimSpace(query.GroupCode) ||
 		hub.IsGroup != query.IsGroup ||
 		!accountIDInScope(hub.AccountID, normalizedAccountIDs(query.AccountIDs)) {
 		return false
@@ -211,7 +211,7 @@ func historyMessageFromHub(hub model.MessageHub) HistoryMessage {
 	messageID := "hub:" + strconv.FormatUint(uint64(hub.ID), 10)
 	metadata := map[string]string{
 		"msg_id":      hub.MsgID,
-		"platform_id": hub.Platform,
+		"platform_id": hub.GroupCode,
 		"account_id":  hub.AccountID,
 		"msg_type":    hub.MsgType,
 		"status":      hub.Status,
@@ -242,7 +242,7 @@ func historyMessageFromHub(hub model.MessageHub) HistoryMessage {
 			Audience:       append([]string{}, hub.AudienceJSON...),
 		},
 		TenantID:          hub.TenantID,
-		Platform:          hub.Platform,
+		GroupCode:         hub.GroupCode,
 		AccountID:         hub.AccountID,
 		ConversationID:    hub.ConversationID,
 		IsGroup:           hub.IsGroup,
@@ -279,7 +279,7 @@ func historyMessageFromSession(
 			Audience:       []string{},
 		},
 		TenantID:        row.TenantID,
-		Platform:        platform,
+		GroupCode:       platform,
 		AccountID:       accountID,
 		ConversationID:  conversationID,
 		IsGroup:         isGroup,
@@ -422,7 +422,7 @@ func compatibleHistoryDuplicate(left HistoryMessage, right HistoryMessage) bool 
 	if left.TenantID != 0 && right.TenantID != 0 && left.TenantID != right.TenantID {
 		return false
 	}
-	if left.Platform != "" && right.Platform != "" && left.Platform != right.Platform {
+	if left.GroupCode != "" && right.GroupCode != "" && left.GroupCode != right.GroupCode {
 		return false
 	}
 	if left.AccountID != "" && right.AccountID != "" && left.AccountID != right.AccountID {

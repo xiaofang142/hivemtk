@@ -208,7 +208,7 @@ func quietHoursSourceTurn(source *model.MessageHub) string {
 	if source == nil || source.Direction != "inbound" || source.IsAIReply || strings.TrimSpace(source.MsgID) == "" {
 		return ""
 	}
-	turnID := tracing.BusinessTurnID(source.TenantID, source.Platform, source.AccountID, source.ConversationID, source.MsgID)
+	turnID := tracing.BusinessTurnID(source.TenantID, source.GroupCode, source.AccountID, source.ConversationID, source.MsgID)
 	if supplied, exists := source.Extra["turn_id"]; exists && supplied != turnID {
 		return ""
 	}
@@ -217,7 +217,7 @@ func quietHoursSourceTurn(source *model.MessageHub) string {
 
 func quietHoursSourceMatches(row, source *model.MessageHub) bool {
 	turnID := quietHoursSourceTurn(source)
-	if row == nil || turnID == "" || row.TenantID != source.TenantID || row.Platform != source.Platform || row.AccountID != source.AccountID ||
+	if row == nil || turnID == "" || row.TenantID != source.TenantID || row.GroupCode != source.GroupCode || row.AccountID != source.AccountID ||
 		row.ConversationID != source.ConversationID || row.IsGroup != source.IsGroup || row.IsGroup && row.GroupID != source.GroupID ||
 		row.ReceiverID != source.SenderID || row.Extra["source_message_id"] != source.MsgID || row.Extra["turn_id"] != turnID {
 		return false
@@ -266,7 +266,7 @@ func (s *WebhookService) prepareOutboundWithQuietHours(ctx context.Context, stor
 			if row.IsGroup {
 				conversationID = row.GroupID
 			}
-			if claim.batch == nil || claim.batch.TenantID != row.TenantID || claim.identity.Platform != row.Platform ||
+			if claim.batch == nil || claim.batch.TenantID != row.TenantID || claim.identity.GroupCode != row.GroupCode ||
 				claim.identity.AccountID != row.AccountID || claim.identity.Namespace != row.Extra["account_namespace"] ||
 				claim.identity.IsGroup != row.IsGroup || claim.identity.ConversationID != conversationID || claim.batch.BatchID != row.Extra["reply_message_batch_id"] {
 				return repository.ErrReplyMessageBatchIdentity
@@ -352,7 +352,7 @@ func newDelayedOutboundRecord(ctx context.Context, channel WebhookChannel, accou
 	}
 	return &DelayedOutboundReply{
 		TenantID:           outboundTenantID(ctx, hubMsg),
-		Platform:           string(channel),
+		GroupCode:          string(channel),
 		AccountID:          accountID,
 		SenderID:           senderID,
 		Content:            content,
@@ -575,7 +575,7 @@ func (s *WebhookService) resolveDelayedReplayTenant(ctx context.Context, rec *De
 	if s == nil || s.bridgeAccountTenantRepo == nil {
 		return ctx, fmt.Errorf("bridge account tenant repository unavailable")
 	}
-	resolved, err := s.bridgeAccountTenantRepo.ResolveTenantID(ctx, string(rec.Platform), rec.AccountID)
+	resolved, err := s.bridgeAccountTenantRepo.ResolveTenantID(ctx, string(rec.GroupCode), rec.AccountID)
 	if err != nil {
 		return ctx, fmt.Errorf("resolve replay tenant: %w", err)
 	}
@@ -676,7 +676,7 @@ func (s *WebhookService) sendClaimedDelayedReply(ctx context.Context, rec *Delay
 	source := &model.MessageHub{
 		TenantID:           rec.TenantID,
 		MsgID:              sourceID,
-		Platform:           rec.Platform,
+		GroupCode:          rec.GroupCode,
 		AccountID:          rec.AccountID,
 		ConversationID:     rec.ConversationID,
 		SenderID:           rec.SenderID,
@@ -691,7 +691,7 @@ func (s *WebhookService) sendClaimedDelayedReply(ctx context.Context, rec *Delay
 		SentAt:             rec.CreatedAt,
 	}
 	payload := &ParsedPayload{EventID: fmt.Sprintf("delayed-%d-%s", rec.ID, rec.ClaimToken), Sender: rec.SenderID}
-	return s.sendOutboundWithLease(DelayedReplayToContext(ctx), WebhookChannel(rec.Platform), rec.AccountID, payload, rec.Content, source, cards, rec)
+	return s.sendOutboundWithLease(DelayedReplayToContext(ctx), WebhookChannel(rec.GroupCode), rec.AccountID, payload, rec.Content, source, cards, rec)
 }
 
 // abandonReplay 把重放行收口为终态 failed，并给这条客户消息留最后一次补触发机会：
@@ -721,7 +721,7 @@ func (s *WebhookService) rejectDuplicateDeliveredReply(ctx context.Context, chan
 	auditRow := &model.MessageHub{
 		TenantID:       tenantID,
 		MsgID:          legacyMsgID + ":dup",
-		Platform:       string(channel),
+		GroupCode:      string(channel),
 		AccountID:      accountID,
 		Direction:      "outbound",
 		MsgType:        "text",
@@ -776,7 +776,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 		if conversationID != "" {
 			hubMsg = &model.MessageHub{
 				TenantID:       ctxTenantID,
-				Platform:       string(channel),
+				GroupCode:      string(channel),
 				AccountID:      accountID,
 				MsgID:          p.EventID,
 				Direction:      "inbound",
@@ -897,7 +897,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 		logger.Ctx(ctx).Info().Str("event_id", eventID).Msg("skip duplicate outbound (event already replied)")
 		if replay == nil && !isDelayedReplay(ctx) && s.delayedRepo != nil && hubMsg != nil && OutboundOriginFromContext(ctx) == OutboundOriginAI {
 			turnID := quietHoursSourceTurn(hubMsg)
-			if turnID == "" || hubMsg.Platform != string(channel) || hubMsg.AccountID != accountID {
+			if turnID == "" || hubMsg.GroupCode != string(channel) || hubMsg.AccountID != accountID {
 				return false, nil
 			}
 			probe := newDelayedOutboundRecord(ctx, channel, accountID, p, content, hubMsg, cards, model.DelayedKindQuietHours)
@@ -987,7 +987,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 			quietHoursHandled = true
 			if isDelayedReplay(ctx) || existing.Kind != model.DelayedKindQuietHours || existing.HubExtra["quiet_hours_hold"] != true ||
 				existing.Status != model.DelayedStatusPending && existing.Status != model.DelayedStatusSending ||
-				hubMsg == nil || existing.Platform != string(channel) || existing.AccountID != accountID || existing.ConversationID != hubMsg.ConversationID ||
+				hubMsg == nil || existing.GroupCode != string(channel) || existing.AccountID != accountID || existing.ConversationID != hubMsg.ConversationID ||
 				existing.SenderID != hubMsg.SenderID || existing.IsGroup != hubMsg.IsGroup || existing.IsGroup && existing.GroupID != hubMsg.GroupID ||
 				existing.Origin != string(OutboundOriginFromContext(ctx)) {
 				return false, preSendFailure(channel, CategoryBadRequest, "同一逻辑回复已有延迟任务，禁止重复投递")
@@ -1016,14 +1016,14 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 		}); ok {
 			duplicate, findErr := finder.FindConflictingOutboundReply(ctx, &model.MessageHub{
 				TenantID:       tenantID,
-				Platform:       string(channel),
+				GroupCode:      string(channel),
 				AccountID:      accountID,
 				ConversationID: conversationID,
 				Direction:      "outbound",
 				Content:        content,
 			})
 			if findErr == nil && duplicate != nil && duplicate.Status == OutboundStatusPending && (quietHours || quietHoursHeld(duplicate) || replay != nil) &&
-				duplicate.MsgID == outboundHubMsgID(channel, correlationID) && hubCorrelationID(duplicate.Extra) == correlationID {
+				(duplicate.MsgID == outboundHubMsgID(channel, correlationID) || strings.HasSuffix(duplicate.MsgID, "-out-"+correlationID)) && hubCorrelationID(duplicate.Extra) == correlationID {
 				quietHoursHandled = true
 				if otherFinder, ok := store.(interface {
 					FindOtherQuietHoursConflict(context.Context, *model.MessageHub) (*model.MessageHub, error)
@@ -1059,7 +1059,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 					}
 					dupRow := &model.MessageHub{
 						TenantID:       tenantID,
-						Platform:       string(channel),
+						GroupCode:      string(channel),
 						AccountID:      accountID,
 						MsgID:          dupMsgID,
 						Direction:      "outbound",
@@ -1133,15 +1133,15 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 	} else if replay == nil {
 		canonical, err = lifecycle.Begin(ctx, request)
 	} else {
-		if !databaseStore || replay.TenantID != tenantID || replay.Platform != string(channel) || replay.AccountID != accountID ||
+		if !databaseStore || replay.TenantID != tenantID || replay.GroupCode != string(channel) || replay.AccountID != accountID ||
 			replay.ConversationID != convIDOrEmpty(hubMsg) || replay.CorrelationID != correlationID || replay.SessionID != request.SessionID {
 			return false, errDelayedReplyUnconfirmed
 		}
-		rows, lookupErr := messages.GetByMsgIDsInScopeWithConv(ctx, replay.Platform, accountID, replay.ConversationID, []string{outboundHubMsgID(channel, correlationID)})
-		if lookupErr != nil || len(rows) != 1 || rows[0].Status != OutboundStatusPending || hubCorrelationID(rows[0].Extra) != correlationID || !quietHoursSourceMatches(&rows[0], hubMsg) {
+		existingRow, lookupErr := messages.GetOutboundByCorrelationInScope(ctx, replay.GroupCode, accountID, replay.ConversationID, correlationID)
+		if lookupErr != nil || existingRow == nil || existingRow.Status != OutboundStatusPending || hubCorrelationID(existingRow.Extra) != correlationID || !quietHoursSourceMatches(existingRow, hubMsg) {
 			return false, errors.Join(errDelayedReplyUnconfirmed, lookupErr)
 		}
-		canonical = &rows[0]
+		canonical = existingRow
 	}
 	if err != nil {
 		if quietHoursHandled || errors.Is(err, errOutboundLifecycleStoreUnavailable) || errors.Is(err, errOutboundLifecycleSourceUnavailable) || errors.Is(err, errOutboundLifecycleTargetUnavailable) {
@@ -1232,7 +1232,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 	}
 	if replay != nil {
 		if replay.Origin == string(OutboundOriginAI) {
-			scope := messagePolicyScope(replay.Platform, replay.AccountID, replay.IsGroup, replay.HubExtra)
+			scope := messagePolicyScope(replay.GroupCode, replay.AccountID, replay.IsGroup, replay.HubExtra)
 			policyCtx, policyErr := s.accountReplyContext(ctx, scope)
 			if policyErr != nil {
 				return false, errors.Join(errDelayedReplyUnconfirmed, policyErr)
@@ -1382,7 +1382,7 @@ func quietHoursHeld(row *model.MessageHub) bool {
 }
 
 func pendingOutboundCanSend(row *model.MessageHub) bool {
-	if channelHasGroupCapability(row.Platform, groupCapabilityWeComCSReplyReservation) && row.Extra[repository.WeComCSReplyReservation] != nil {
+	if channelHasGroupCapability(row.GroupCode, groupCapabilityWeComCSReplyReservation) && row.Extra[repository.WeComCSReplyReservation] != nil {
 		return false
 	}
 	if row.ClaimedAt != nil || row.PushAttempts != 0 || row.PlatformMsgID != "" || row.RecalledAt != nil || row.Extra["delivery_kind"] == "audit" || strings.HasPrefix(row.PushError, "reconciled_unknown:") {

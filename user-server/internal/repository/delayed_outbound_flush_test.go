@@ -21,7 +21,7 @@ func TestFollowFlush_MarkDueByConversation(t *testing.T) {
 		{"other", "conv-other", model.DelayedKindSendRetry},
 	} {
 		reply := model.DelayedOutboundReply{
-			TenantID: 18, Platform: "xiaohongshu", AccountID: "acc-f", ConversationID: testCase.conversation,
+			TenantID: 18, GroupCode: "xiaohongshu", AccountID: "acc-f", ConversationID: testCase.conversation,
 			Kind: testCase.kind, Status: model.DelayedStatusPending, SendAt: future,
 			SenderID: "customer", CorrelationID: testCase.correlation,
 			HubExtra: model.JSONMap{"quiet_hours_hold": testCase.kind == model.DelayedKindQuietHours},

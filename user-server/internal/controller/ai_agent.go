@@ -615,7 +615,8 @@ func (ctrl *ChannelAgentBindingController) ListByAgent(c *gin.Context) {
 }
 
 type channelBindingReq struct {
-	ChannelType string `json:"channel_type" binding:"required"`
+	GroupCode   string `json:"group_code"`
+	ChannelType string `json:"channel_type"`
 	AccountID   string `json:"account_id" binding:"required"`
 	AgentID     uint   `json:"agent_id" binding:"required"`
 	// ChatID/ChatType/Priority 同样是 PATCH 语义（指针）：未传 = Update 保留原值。
@@ -638,17 +639,21 @@ func (ctrl *ChannelAgentBindingController) Create(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "请求参数错误：channel_type、account_id、agent_id 均为必填")
 		return
 	}
-	b := &model.ChannelAgentBinding{
-		ChannelType: service.NormalizeChannelType(req.ChannelType),
-		AccountID:   req.AccountID,
-		AgentID:     req.AgentID,
-		ChatID:      strOrEmpty(req.ChatID),
-		ChatType:    strOrEmpty(req.ChatType),
-		Priority:    intOrZero(req.Priority),
-		IsPrimary:   boolPtrOrDefaultTrue(req.IsPrimary),
-		Enabled:     boolPtrOrDefaultTrue(req.Enabled),
+	bindingGroup := req.GroupCode
+	if bindingGroup == "" {
+		bindingGroup = req.ChannelType
 	}
-	if err := service.ValidateBridgeOutboundCapabilityPreflight(b.ChannelType, b.AccountID); err != nil {
+	b := &model.ChannelAgentBinding{
+		GroupCode: service.NormalizeChannelType(bindingGroup),
+		AccountID: req.AccountID,
+		AgentID:   req.AgentID,
+		ChatID:    strOrEmpty(req.ChatID),
+		ChatType:  strOrEmpty(req.ChatType),
+		Priority:  intOrZero(req.Priority),
+		IsPrimary: boolPtrOrDefaultTrue(req.IsPrimary),
+		Enabled:   boolPtrOrDefaultTrue(req.Enabled),
+	}
+	if err := service.ValidateBridgeOutboundCapabilityPreflight(b.GroupCode, b.AccountID); err != nil {
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -678,7 +683,11 @@ func (ctrl *ChannelAgentBindingController) Update(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "请求参数错误：channel_type、account_id、agent_id 均为必填")
 		return
 	}
-	existing.ChannelType = service.NormalizeChannelType(req.ChannelType)
+	updateGroup := req.GroupCode
+	if updateGroup == "" {
+		updateGroup = req.ChannelType
+	}
+	existing.GroupCode = service.NormalizeChannelType(updateGroup)
 	existing.AccountID = req.AccountID
 	existing.AgentID = req.AgentID
 	// chat_id/chat_type/priority 允许修改（群组路由调整场景），未传保留原值
@@ -698,7 +707,7 @@ func (ctrl *ChannelAgentBindingController) Update(c *gin.Context) {
 	if req.Enabled != nil {
 		existing.Enabled = req.Enabled
 	}
-	if err := service.ValidateBridgeOutboundCapabilityPreflight(existing.ChannelType, existing.AccountID); err != nil {
+	if err := service.ValidateBridgeOutboundCapabilityPreflight(existing.GroupCode, existing.AccountID); err != nil {
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}

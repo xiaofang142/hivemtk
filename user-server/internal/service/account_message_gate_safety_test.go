@@ -28,7 +28,7 @@ func TestAccountMessageGate_RepositoryUnavailableFailsClosed(t *testing.T) {
 	db.SetTestDB(nil)
 	t.Cleanup(func() { db.SetTestDB(previousDB) })
 	ctx := tenant.WithTenantID(context.Background(), 1)
-	scope := AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "10"}
+	scope := AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "10"}
 	decision, err := NewAccountMessageGate().Decide(ctx, scope, AccountMessageReply)
 	if err == nil || decision.Enabled {
 		t.Fatalf("仓储不可用必须关闭模块，实际 %+v，错误 %v", decision, err)
@@ -40,7 +40,7 @@ func TestAccountMessageGate_RepositoryUnavailableFailsClosed(t *testing.T) {
 
 func TestAccountMessageGate_IdentityLookupFailuresRemainClosed(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 1)
-	scope := AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "10", CanonicalAccountID: 10}
+	scope := AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "10", CanonicalAccountID: 10}
 	for _, tc := range []struct {
 		name    string
 		account *model.ChannelAccount
@@ -68,7 +68,7 @@ func TestAccountMessageGate_IdentityLookupFailuresRemainClosed(t *testing.T) {
 
 func TestAccountMessageGate_BindingsRemainIndependent(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 1)
-	scope := AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "10"}
+	scope := AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: "qq", AccountID: "10"}
 	for _, ids := range [][2]uint{{0, 0}, {9, 0}, {0, 8}, {9, 8}} {
 		account := &model.ChannelAccount{
 			ID: 10, TenantID: 1, Status: 1,

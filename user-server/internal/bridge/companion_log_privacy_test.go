@@ -24,7 +24,7 @@ func TestCompanionOutboxLogsExcludeCredentialsAndPayload(t *testing.T) {
 	handler.ingress = service.NewInboxIngressService(func(context.Context, string, string, string, time.Time) error { return nil })
 	useRecordingRepo(t)
 	hub := model.MessageHub{
-		TenantID: fixture.TenantID, Platform: "personal_wx", AccountID: fixture.AccountID,
+		TenantID: fixture.TenantID, GroupCode: "personal_wx", AccountID: fixture.AccountID,
 		ConversationID: "private-conversation", MsgID: "private-message", Direction: "outbound",
 		Status: "pending", MsgType: "text", Content: "private-message-body-sentinel",
 		MediaURL: "https://example.invalid/private-media-sentinel",
@@ -59,7 +59,7 @@ func TestCompanionOutboxLogsExcludeCredentialsAndPayload(t *testing.T) {
 	if hub.ClaimedAt == nil {
 		t.Fatal("轮询必须返回可核对的租约")
 	}
-	body := protocol4AckBody(t, fixture, hub.Platform, *hub.ClaimedAt, BridgeOutboxAckItem{MsgID: hub.MsgID, ConversationID: hub.ConversationID, Status: "failed", Error: "private-ack-error-sentinel"})
+	body := protocol4AckBody(t, fixture, hub.GroupCode, *hub.ClaimedAt, BridgeOutboxAckItem{MsgID: hub.MsgID, ConversationID: hub.ConversationID, Status: "failed", Error: "private-ack-error-sentinel"})
 	ack := httptest.NewRecorder()
 	ackContext, _ := gin.CreateTestContext(ack)
 	ackContext.Request = httptest.NewRequest(http.MethodPost, "/outbox/ack?"+query, strings.NewReader(body))

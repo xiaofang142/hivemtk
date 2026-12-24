@@ -54,7 +54,7 @@ func TestIngress_InteractionCallback_NoMessageRow(t *testing.T) {
 	evt := &model.MessageEvent{
 		EventID:        "tg_cb_acct-interaction_cb-1",
 		EventType:      model.EventTypeInteractionCallback,
-		Channel:        model.ChannelTelegram,
+		GroupCode:      model.ChannelTelegram,
 		SenderID:       "u-1",
 		ConversationID: "chat-1",
 		Content:        "approve:42",
@@ -76,7 +76,7 @@ func TestIngress_InteractionCallback_NoMessageRow(t *testing.T) {
 		t.Fatal("结果应带出 interaction_id")
 	}
 	var hubCount int64
-	db.Model(&model.MessageHub{}).Where("platform=? AND account_id=?", model.ChannelTelegram, account).Count(&hubCount)
+	db.Model(&model.MessageHub{}).Where("group_code=? AND account_id=?", normalizeServiceGroupCode(string(model.ChannelTelegram)), account).Count(&hubCount)
 	if hubCount != 0 {
 		t.Fatalf("交互回调不得产生 message_hub 行，实际 %d", hubCount)
 	}
@@ -101,7 +101,7 @@ func TestIngress_InteractionCallback_DuplicateIsNoop(t *testing.T) {
 	evt := &model.MessageEvent{
 		EventID:        "tg_cb_acct-interaction-dup_cb-2",
 		EventType:      model.EventTypeInteractionCallback,
-		Channel:        model.ChannelTelegram,
+		GroupCode:      model.ChannelTelegram,
 		SenderID:       "u-2",
 		ConversationID: "chat-2",
 		Content:        "approve:43",
@@ -148,7 +148,7 @@ func TestIngress_InteractionCallback_MarkAnsweredOnlyOnce(t *testing.T) {
 	evt := &model.MessageEvent{
 		EventID:        "tg_cb_acct-answer_cb-3",
 		EventType:      model.EventTypeInteractionCallback,
-		Channel:        model.ChannelTelegram,
+		GroupCode:      model.ChannelTelegram,
 		SenderID:       "u-3",
 		ConversationID: "chat-3",
 		Content:        "ok",

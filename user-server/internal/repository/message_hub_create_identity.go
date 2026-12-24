@@ -58,7 +58,7 @@ func (r *MessageHubRepository) GetByMessageIdentity(ctx context.Context, message
 	err := r.db.WithContext(ctx).
 		Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND msg_id = ?",
 			tenant.WriteTenantID(ctx), message.AccountID, message.ConversationID, message.Direction, message.MsgID).
-		Scopes(groupCodeScope(message.Platform)).
+		Scopes(groupCodeScope(message.GroupCode)).
 		First(&existing).Error
 	if err != nil {
 		return nil, err
@@ -97,7 +97,7 @@ func (r *MessageHubRepository) resolveFreeClientSeq(ctx context.Context, tx *gor
 	for attempt := 0; attempt < 1000; attempt++ {
 		var occupied int
 		err := tx.WithContext(ctx).
-			Table("message_hub").Scopes(groupCodeScope(hub.Platform)).Where(`tenant_id = ? AND account_id = ?
+			Table("message_hub").Scopes(groupCodeScope(hub.GroupCode)).Where(`tenant_id = ? AND account_id = ?
 			       AND COALESCE(NULLIF(conversation_key, ''), conversation_id) = ?
 			       AND COALESCE(NULLIF(installation_id, ''), '') = ?
 			       AND client_seq = ? AND deleted_at IS NULL`,

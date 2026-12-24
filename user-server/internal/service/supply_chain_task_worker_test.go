@@ -93,7 +93,7 @@ func newSupplyChainWorkerFixture(t *testing.T, taskID string) *supplyChainWorker
 func (fixture *supplyChainWorkerFixture) seed() {
 	fixture.t.Helper()
 	account := model.ChannelAccount{
-		ID: 781, TenantID: supplyChainWorkerTenantID, ChannelID: 1, Name: "synthetic-worker-account",
+		ID: 781, TenantID: supplyChainWorkerTenantID, Name: "synthetic-worker-account",
 		Type: "dm", Status: 1, IdentifyCode: "synthetic-worker-identify-781",
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
@@ -132,7 +132,7 @@ func (fixture *supplyChainWorkerFixture) seed() {
 	fixture.scope = scope
 	occurredAt := fixture.now.Add(-time.Minute)
 	hub := model.MessageHub{
-		TenantID: supplyChainWorkerTenantID, Platform: "synthetic", AccountID: supplyChainWorkerAccountID,
+		TenantID: supplyChainWorkerTenantID, GroupCode: "synthetic", AccountID: supplyChainWorkerAccountID,
 		ConversationID: "conversation-" + fixture.taskID, MsgID: "msg-" + fixture.taskID,
 		Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: supplyChainWorkerCustomerID, SenderName: "合成客户",
@@ -347,14 +347,14 @@ func TestValidateSupplyChainTaskDraftEvidenceRequiresStructuredFields(t *testing
 	occurredAt := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	source := &model.MessageHub{
 		ID: 809, TenantID: 71, AccountID: "account-17", ConversationID: "conversation-4",
-		Platform: "synthetic", SenderID: "customer-23", Direction: "inbound",
+		GroupCode: "synthetic", SenderID: "customer-23", Direction: "inbound",
 		Content: "需要100件合金部件，上海现场，偏好合金", SentAt: occurredAt, OccurredAt: &occurredAt,
 	}
 	baseDraft := SupplyChainNormalizedDraft{
 		TaskID: "task-draft", Ordinal: 1, ModelVersion: "synthetic-model-v1", Role: model.SupplyChainRoleBuyer,
 		Status: SupplyChainSemanticStatusReviewRequired, PrincipalType: SupplyChainSemanticPrincipalSelf,
 		SystemMessageID: uint64(source.ID), SourceAccountID: source.AccountID, ConversationID: source.ConversationID,
-		Platform: source.Platform, SenderID: source.SenderID,
+		GroupCode: source.GroupCode, SenderID: source.SenderID,
 		Title: "合金部件采购", ProductServiceType: "合金部件", Description: "需要100件合金部件",
 		QuantityDelivery: map[string]string{"min_quantity": "100", "unit": "件"},
 		LocationRemote:   map[string]string{"location": "上海", "delivery_mode": "onsite_required"},
@@ -477,7 +477,7 @@ func TestSupplyChainExtractionModelItemDraftFieldsNormalizesQuantityDelivery(t *
 	occurredAt := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	source := &model.MessageHub{
 		ID: 809, TenantID: 71, AccountID: "account-17", ConversationID: "conversation-4",
-		Platform: "synthetic", SenderID: "customer-23", Direction: "inbound",
+		GroupCode: "synthetic", SenderID: "customer-23", Direction: "inbound",
 		Content: "需要20位达人", SentAt: occurredAt, OccurredAt: &occurredAt,
 	}
 	for _, test := range []struct {
@@ -835,7 +835,7 @@ func TestSupplyChainExtractionWorker_PersistsMultipleBuyerAndSellerItemsWithStab
 	fixture := newSupplyChainWorkerFixture(t, "task-multi")
 	historyOccurredAt := fixture.now.Add(-2 * time.Minute)
 	history := model.MessageHub{
-		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		TenantID: supplyChainWorkerTenantID, GroupCode: fixture.hub.GroupCode, AccountID: fixture.hub.AccountID,
 		ConversationID: fixture.hub.ConversationID, MsgID: "msg-history-" + fixture.taskID,
 		Direction: "inbound", Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID,
 		ReceiverID: "agent", Content: "之前确认需要一百件合金部件", Visibility: "private",
@@ -843,7 +843,7 @@ func TestSupplyChainExtractionWorker_PersistsMultipleBuyerAndSellerItemsWithStab
 	}
 	fixture.mustCreate(&history)
 	decoy := model.MessageHub{
-		TenantID: supplyChainWorkerTenantID, Platform: "synthetic", AccountID: "other-account",
+		TenantID: supplyChainWorkerTenantID, GroupCode: "synthetic", AccountID: "other-account",
 		ConversationID: "other-conversation", MsgID: "msg-decoy-" + fixture.taskID,
 		Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: "other-customer", SenderName: "越权来源", Content: "越权来源内容不得传给模型",
@@ -928,7 +928,7 @@ func TestSupplyChainExtractionWorker_PersistsHistoricalEvidenceSource(t *testing
 	historyOccurredAt := fixture.now.Add(-2 * time.Minute)
 	historicalContent := "历史确认：上海美业投流"
 	history := model.MessageHub{
-		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		TenantID: supplyChainWorkerTenantID, GroupCode: fixture.hub.GroupCode, AccountID: fixture.hub.AccountID,
 		ConversationID: fixture.hub.ConversationID, MsgID: "msg-historical-evidence-" + fixture.taskID,
 		Direction: "inbound", Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID,
 		ReceiverID: "agent", Content: historicalContent, Visibility: "private",
@@ -981,7 +981,7 @@ func TestSupplyChainExtractionWorker_RejectsChangedFrozenSourceBeforeSavingResul
 	historyOccurredAt := fixture.now.Add(-2 * time.Minute)
 	historicalContent := "历史确认：上海美业投流"
 	history := model.MessageHub{
-		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		TenantID: supplyChainWorkerTenantID, GroupCode: fixture.hub.GroupCode, AccountID: fixture.hub.AccountID,
 		ConversationID: fixture.hub.ConversationID, MsgID: "msg-frozen-source-changed-" + fixture.taskID,
 		Direction: "inbound", Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID,
 		ReceiverID: "agent", Content: historicalContent, Visibility: "private",
@@ -1061,7 +1061,7 @@ func TestSupplyChainExtractionWorker_RetryReusesPersistedExtractionAndOrdinals(t
 	firstTaskSnapshot := fixture.loadTask()
 	newerHistoryOccurredAt := fixture.now.Add(-30 * time.Second)
 	fixture.mustCreate(&model.MessageHub{
-		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		TenantID: supplyChainWorkerTenantID, GroupCode: fixture.hub.GroupCode, AccountID: fixture.hub.AccountID,
 		ConversationID: fixture.hub.ConversationID, MsgID: "msg-retry-newer-" + fixture.taskID,
 		Direction: "inbound", Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID,
 		ReceiverID: "agent", Content: "重试前新增的上下文", Visibility: "private",
@@ -1114,13 +1114,13 @@ func TestSupplyChainExtractionWorker_RecordsTruncatedContextCoverage(t *testing.
 	olderOccurredAt := fixture.now.Add(-4 * time.Minute)
 	newerOccurredAt := fixture.now.Add(-2 * time.Minute)
 	fixture.mustCreate(&model.MessageHub{
-		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		TenantID: supplyChainWorkerTenantID, GroupCode: fixture.hub.GroupCode, AccountID: fixture.hub.AccountID,
 		ConversationID: fixture.hub.ConversationID, MsgID: "msg-truncated-older", Direction: "inbound",
 		Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID, ReceiverID: "agent",
 		Content: "更早的一段历史", Visibility: "private", SentAt: olderOccurredAt, OccurredAt: &olderOccurredAt,
 	})
 	fixture.mustCreate(&model.MessageHub{
-		TenantID: supplyChainWorkerTenantID, Platform: fixture.hub.Platform, AccountID: fixture.hub.AccountID,
+		TenantID: supplyChainWorkerTenantID, GroupCode: fixture.hub.GroupCode, AccountID: fixture.hub.AccountID,
 		ConversationID: fixture.hub.ConversationID, MsgID: "msg-truncated-newer", Direction: "inbound",
 		Status: "received", MsgType: "text", SenderID: fixture.hub.SenderID, ReceiverID: "agent",
 		Content: "较新的历史消息", Visibility: "private", SentAt: newerOccurredAt, OccurredAt: &newerOccurredAt,
@@ -1512,7 +1512,7 @@ func TestSupplyChainExtractionWorker_VerifiedCorrectionAppendsRevisionOnLinkedIt
 	// 同库克隆第二条任务与消息行，避免新建 fixture 时清空已持久化条目
 	occurredAt := fixture.now.Add(-time.Minute)
 	correctionHub := model.MessageHub{
-		TenantID: supplyChainWorkerTenantID, Platform: "synthetic", AccountID: supplyChainWorkerAccountID,
+		TenantID: supplyChainWorkerTenantID, GroupCode: "synthetic", AccountID: supplyChainWorkerAccountID,
 		ConversationID: "conversation-task-correct-fix", MsgID: "msg-task-correct-fix",
 		Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: supplyChainWorkerCustomerID, SenderName: "合成客户",

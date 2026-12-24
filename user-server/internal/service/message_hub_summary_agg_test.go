@@ -31,7 +31,7 @@ func newAggSvc(database *gorm.DB, batchSize int) *MessageHubSummaryAggregationSe
 
 func hubRow(platform, conv string, isAI bool, direction string, at time.Time) *model.MessageHub {
 	return &model.MessageHub{
-		Platform:       platform,
+		GroupCode:      platform,
 		MsgID:          conv + "-" + platform + "-" + at.Format("150405.000000000"),
 		AccountID:      "acc1",
 		Direction:      direction,

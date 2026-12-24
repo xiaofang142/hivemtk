@@ -59,6 +59,17 @@ type resolverChannelRepoStub struct {
 	err       error
 }
 
+type resolverGroupRepoStub struct {
+	repository.ChannelGroupRepository
+	group *model.ChannelGroup
+	err   error
+}
+
+func (r *resolverGroupRepoStub) Available() bool { return true }
+func (r *resolverGroupRepoStub) GetByCode(context.Context, string) (*model.ChannelGroup, error) {
+	return r.group, r.err
+}
+
 func (r *legacyMissAccountRepo) Available() bool { return true }
 func (r *legacyMissAccountRepo) GetByIdentifyCode(context.Context, string) (*model.ChannelAccount, error) {
 	return nil, nil
@@ -133,13 +144,9 @@ func TestChannelResolver_ResolveByAccountRefIncompleteSearchDoesNotClaimLegacyMi
 
 func TestChannelResolver_ResolveByAccountRefDoesNotTreatChannelMismatchAsLegacyMiss(t *testing.T) {
 	accountRepo := &namedAccountRepo{account: model.ChannelAccount{
-		ID: 10, TenantID: 1, ChannelID: 2, Name: "store-account", Status: 1,
+		ID: 10, TenantID: 1, GroupCode: "sagex", Name: "store-account", Status: 1,
 	}}
-	channelRepo := &resolverChannelRepoStub{
-		available: true,
-		channel:   &model.Channel{ID: 2, TenantID: 1, Code: "qq", Type: "chat"},
-	}
-	resolver := NewChannelResolverWithRepos(accountRepo, channelRepo)
+	resolver := NewChannelResolverWithRepos(accountRepo, nil)
 	ctx := tenant.WithTenantID(context.Background(), 1)
 
 	_, err := resolver.ResolveByAccountRef(ctx, "telegram", "store-account")
@@ -148,16 +155,18 @@ func TestChannelResolver_ResolveByAccountRefDoesNotTreatChannelMismatchAsLegacyM
 	}
 }
 
-func TestChannelResolver_ResolveByAccountRefChannelStoreFailureIsNotLegacyMiss(t *testing.T) {
+func TestChannelResolver_ResolveByAccountRefGroupStoreFailureIsNotLegacyMiss(t *testing.T) {
 	accountRepo := &namedAccountRepo{account: model.ChannelAccount{
-		ID: 10, TenantID: 1, ChannelID: 2, Name: "store-account", Status: 1,
+		ID: 10, TenantID: 1, GroupCode: "telegram", Name: "store-account", Status: 1,
 	}}
-	resolver := NewChannelResolverWithRepos(accountRepo, &resolverChannelRepoStub{available: false})
+	resolver := NewChannelResolverWithRepos(accountRepo, nil)
+	storeErr := errors.New("group store down")
+	resolver.groupRepo = &resolverGroupRepoStub{err: storeErr}
 	ctx := tenant.WithTenantID(context.Background(), 1)
 
 	_, err := resolver.ResolveByAccountRef(ctx, "telegram", "store-account")
-	if !errors.Is(err, repository.ErrChannelStoreUnavailable) {
-		t.Fatalf("渠道仓储不可用必须保留故障，不得判为legacy未命中，实际 err=%v", err)
+	if !errors.Is(err, storeErr) {
+		t.Fatalf("分组仓储不可用必须保留故障，不得判为legacy未命中，实际 err=%v", err)
 	}
 }
 
@@ -176,7 +185,7 @@ func TestChannelResolver_ResolveByAccountRefRejectsMissingTenantInMultiTenantMod
 func TestChannelStatus_RequireRunnableBothSides(t *testing.T) {
 	ctx := context.Background()
 	ch := &model.Channel{ID: 1, TenantID: 1, Code: "telegram", Enabled: true}
-	acc := &model.ChannelAccount{ID: 10, TenantID: 1, ChannelID: 1, Status: 1, IdentifyCode: "cid_x"}
+	acc := &model.ChannelAccount{ID: 10, TenantID: 1, Status: 1, IdentifyCode: "cid_x"}
 	reader := &memStatusReader{ch: ch, acc: acc}
 	svc := NewChannelStatusServiceWithDeps(reader, &tenantChannelEnablementStub{enabled: true})
 
@@ -195,7 +204,7 @@ func TestChannelStatus_RequireRunnableBothSides(t *testing.T) {
 		t.Fatalf("账号停用必须拒绝，err=%v", err)
 	}
 	acc.Status = 1
-	acc.ChannelID = 2
+	acc.GroupCode = "sagex"
 	if _, err := svc.RequireRunnable(ctx, 1, 1, 10); !errors.Is(err, ErrChannelAccountDisabled) {
 		t.Fatalf("账号属于错误渠道必须拒绝，err=%v", err)
 	}
@@ -216,8 +225,8 @@ func TestChannelResolver_ResolveTrustedConflictRejects(t *testing.T) {
 	chRepo := newMemChannelRepo()
 	_ = chRepo.Create(ctx, &model.Channel{ID: 1, TenantID: 1, Code: "telegram", Enabled: true})
 	// 同渠道两账号：权威码解析命中后缺消歧信息时仓储会拒绝
-	accA := model.ChannelAccount{ID: 10, TenantID: 1, ChannelID: 1, Name: "a", IdentifyCode: "cid_a", Status: 1}
-	accB := model.ChannelAccount{ID: 11, TenantID: 1, ChannelID: 1, Name: "b", Status: 1}
+	accA := model.ChannelAccount{ID: 10, TenantID: 1, GroupCode: "telegram", Name: "a", IdentifyCode: "cid_a", Status: 1}
+	accB := model.ChannelAccount{ID: 11, TenantID: 1, GroupCode: "telegram", Name: "b", Status: 1}
 	accRepo := &memAccountRepo{rows: []model.ChannelAccount{accA, accB}, nextID: 12}
 	r := NewChannelResolverWithRepos(accRepo, chRepo)
 
@@ -232,10 +241,9 @@ func TestChannelResolver_ResolveTrustedConflictRejects(t *testing.T) {
 	if _, err := r.ResolveTrusted(ctx, "cid_a", "telegram", "11"); err == nil {
 		t.Fatalf("显式账号引用冲突必须拒绝")
 	}
-	// 渠道停用 → 拒绝
-	chRepo.byID[1].Enabled = false
-	if _, err := r.ResolveTrusted(ctx, "cid_a", "telegram", "10"); !errors.Is(err, ErrChannelDisabled) {
-		t.Fatalf("渠道停用必须拒绝，err=%v", err)
+	r.groupRepo = &resolverGroupRepoStub{group: &model.ChannelGroup{Code: "telegram", Enabled: false}}
+	if _, err := r.ResolveTrusted(ctx, "cid_a", "telegram", "10"); !errors.Is(err, ErrChannelIdentityInvalid) {
+		t.Fatalf("分组停用必须拒绝，err=%v", err)
 	}
 }
 
@@ -243,7 +251,7 @@ func TestChannelResolver_ResolveTrustedConflictRejects(t *testing.T) {
 
 func TestChannelIdentity_StableSelfAndUnknown(t *testing.T) {
 	ctx := context.Background()
-	acc := &model.ChannelAccount{ID: 10, TenantID: 1, ChannelID: 1, Type: "dm", IdentifyCode: "cid_a", SelfIdentifyName: "显示名"}
+	acc := &model.ChannelAccount{ID: 10, TenantID: 1, Type: "dm", IdentifyCode: "cid_a", SelfIdentifyName: "显示名"}
 	accRepo := &memAccountRepo{rows: []model.ChannelAccount{*acc}, nextID: 11}
 	r := &ChannelResolver{accountRepo: accRepo}
 	ir := NewChannelIdentityResolver(r)
@@ -309,7 +317,7 @@ func TestChannelInbound_ReplayOutOfOrderAndPersistFailure(t *testing.T) {
 	archive := &memInboundArchive{seen: map[string]bool{}}
 	trigger := &memInboundTrigger{}
 	o := NewChannelInboundOrchestrator(archive, nil, trigger)
-	base := &model.InboundMessage{EventID: "e1", Source: "webhook", Channel: "telegram", TenantID: 1, ConversationID: "c1", SenderID: "u1", Content: "hi", Timestamp: 100}
+	base := &model.InboundMessage{EventID: "e1", Source: "webhook", GroupCode: "telegram", TenantID: 1, ConversationID: "c1", SenderID: "u1", Content: "hi", Timestamp: 100}
 	out, err := o.DeliverAndArchive(ctx, base)
 	if err != nil || out.Status != "archived" || out.Automation != "skipped_unknown" || trigger.calls != 0 {
 		t.Fatalf("无身份应归档但跳过业务，out=%+v err=%v calls=%d", out, err, trigger.calls)
@@ -355,7 +363,7 @@ func (p *pagingAccountRepo) List(_ context.Context, opts repository.ChannelAccou
 	p.listCalled++
 	var out []model.ChannelAccount
 	for _, r := range p.rows {
-		if r.TenantID != opts.TenantID || r.ChannelID != opts.ChannelID || r.Status != 1 {
+		if r.TenantID != opts.TenantID || r.GroupCode != opts.GroupCode || r.Status != 1 {
 			continue
 		}
 		out = append(out, r)
@@ -373,11 +381,11 @@ func (p *pagingAccountRepo) List(_ context.Context, opts repository.ChannelAccou
 func TestChannelDispatch_StickyChannelAndPagination(t *testing.T) {
 	ctx := context.Background()
 	rows := []model.ChannelAccount{
-		{TenantID: 1, ID: 1, ChannelID: 1, Name: "a", Status: 1},
-		{TenantID: 1, ID: 2, ChannelID: 2, Name: "b", Status: 1},
+		{TenantID: 1, ID: 1, GroupCode: "telegram", Name: "a", Status: 1},
+		{TenantID: 1, ID: 2, GroupCode: "wecom", Name: "b", Status: 1},
 	}
 	accRepo := &pagingAccountRepo{rows: rows}
-	conv := &dispatchConversationRepoStub{conv: &model.InboxConversation{TenantID: 1, Platform: "telegram", AccountID: "2", ConversationID: "conv-1"}}
+	conv := &dispatchConversationRepoStub{conv: &model.InboxConversation{TenantID: 1, GroupCode: "telegram", AccountID: "2", ConversationID: "conv-1"}}
 	svc := NewChannelDispatchServiceWithRepos(nil, conv, accRepo)
 
 	// 粘性记录属于渠道 2，但请求渠道 1：必须拒绝，不能串发/换号
@@ -388,7 +396,7 @@ func TestChannelDispatch_StickyChannelAndPagination(t *testing.T) {
 	// 600 个候选：分页循环必须全部拿到，轮转覆盖 >500 的账号
 	rows = rows[:1]
 	for i := 3; i <= 602; i++ {
-		rows = append(rows, model.ChannelAccount{TenantID: 1, ID: uint(i), ChannelID: 1, Name: "acc" + strconv.Itoa(i), Status: 1})
+		rows = append(rows, model.ChannelAccount{TenantID: 1, ID: uint(i), GroupCode: "telegram", Name: "acc" + strconv.Itoa(i), Status: 1})
 	}
 	accRepo = &pagingAccountRepo{rows: rows}
 	svc = NewChannelDispatchServiceWithRepos(nil, &dispatchConversationRepoStub{}, accRepo)

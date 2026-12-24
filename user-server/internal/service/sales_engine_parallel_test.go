@@ -36,7 +36,7 @@ func TestSalesEngine_HandleParallel_Phase0(t *testing.T) {
 		SessionID:   "s1",
 		CustomerID:  "c1",
 		UserMessage: "你好",
-		Platform:    "wechat",
+		GroupCode:   "wechat",
 	}
 	resp, err := e.HandleParallel(context.Background(), req)
 	if err != nil {

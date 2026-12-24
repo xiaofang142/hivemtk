@@ -141,7 +141,7 @@ func TestAgentQualitySampleImmutableAndMutablePopulation(t *testing.T) {
 	}
 	candidates := []model.AgentQualitySampleCandidate{}
 	for _, id := range []string{"d-1", "d-2", "d-3"} {
-		candidates = append(candidates, model.AgentQualitySampleCandidate{ObjectType: "decision", ObjectID: id, Module: model.AgentQualityModuleReply, Layer: "reply_answered", AccountID: 42, Platform: "qq", Scene: "answer"})
+		candidates = append(candidates, model.AgentQualitySampleCandidate{ObjectType: "decision", ObjectID: id, Module: model.AgentQualityModuleReply, Layer: "reply_answered", AccountID: 42, GroupCode: "qq", Scene: "answer"})
 	}
 	rows, _, err := BuildAgentQualitySamplePlan(candidates, options)
 	if err != nil {
@@ -161,7 +161,7 @@ func TestAgentQualitySampleImmutableAndMutablePopulation(t *testing.T) {
 	}
 	changedOptions := options
 	changedOptions.Seed = "other-seed"
-	candidates = append(candidates, model.AgentQualitySampleCandidate{ObjectType: "decision", ObjectID: "d-4", Module: model.AgentQualityModuleReply, Layer: "reply_answered", AccountID: 42, Platform: "qq", Scene: "answer"})
+	candidates = append(candidates, model.AgentQualitySampleCandidate{ObjectType: "decision", ObjectID: "d-4", Module: model.AgentQualityModuleReply, Layer: "reply_answered", AccountID: 42, GroupCode: "qq", Scene: "answer"})
 	rows, _, err = BuildAgentQualitySamplePlan(candidates, changedOptions)
 	if err != nil {
 		t.Fatal(err)
@@ -210,25 +210,25 @@ func TestAgentQualitySampleGenerateWeeklyWindow(t *testing.T) {
 	now := time.Now().UTC()
 	windowStart := now.Add(-2 * time.Hour)
 	windowEnd := now.Add(time.Hour)
-	if err := db.Create(&model.MessageTrace{TenantID: 321, TraceID: "t-answered", Channel: "qq", AccountID: "42", Node: "ai_trigger_decision", Status: "completed", Output: `{"outcome":"answered"}`, CreatedAt: now.Add(-time.Hour)}).Error; err != nil {
+	if err := db.Create(&model.MessageTrace{TenantID: 321, TraceID: "t-answered", GroupCode: "qq", AccountID: "42", Node: "ai_trigger_decision", Status: "completed", Output: `{"outcome":"answered"}`, CreatedAt: now.Add(-time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.MessageTrace{TenantID: 321, TraceID: "t-silent", Channel: "qq", AccountID: "42", Node: "ai_trigger_decision", Status: "skipped", Output: `{"outcome":"skipped","reason":"no_actionable_request"}`, CreatedAt: now.Add(-30 * time.Minute)}).Error; err != nil {
+	if err := db.Create(&model.MessageTrace{TenantID: 321, TraceID: "t-silent", GroupCode: "qq", AccountID: "42", Node: "ai_trigger_decision", Status: "skipped", Output: `{"outcome":"skipped","reason":"no_actionable_request"}`, CreatedAt: now.Add(-30 * time.Minute)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.LeadMiningJudgement{TenantID: 321, JudgementID: "j-hit", Platform: "qq", ChannelAccountID: 42, Matched: true, IsClue: true, LeadRole: "demand", Qualification: "qualified", PolicyVersion: 4, EarliestEvidenceHubID: 501, CreatedAt: now.Add(-time.Hour)}).Error; err != nil {
+	if err := db.Create(&model.LeadMiningJudgement{TenantID: 321, JudgementID: "j-hit", GroupCode: "qq", ChannelAccountID: 42, Matched: true, IsClue: true, LeadRole: "demand", Qualification: "qualified", PolicyVersion: 4, EarliestEvidenceHubID: 501, CreatedAt: now.Add(-time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.LeadMiningJudgement{TenantID: 321, JudgementID: "j-miss", Platform: "qq", ChannelAccountID: 42, Matched: false, IsClue: false, LeadRole: "unknown", Qualification: "miss", PolicyVersion: 4, CreatedAt: now.Add(-50 * time.Minute)}).Error; err != nil {
+	if err := db.Create(&model.LeadMiningJudgement{TenantID: 321, JudgementID: "j-miss", GroupCode: "qq", ChannelAccountID: 42, Matched: false, IsClue: false, LeadRole: "unknown", Qualification: "miss", PolicyVersion: 4, CreatedAt: now.Add(-50 * time.Minute)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.LeadNotifyOutbox{TenantID: 321, IdempotencyKey: "notify-1", ClueID: "clue-1", EventID: "event-1", AccountID: 42, Channel: "feishu", PolicyVersion: 4, NextAttemptAt: now, CreatedAt: now.Add(-40 * time.Minute)}).Error; err != nil {
+	if err := db.Create(&model.LeadNotifyOutbox{TenantID: 321, IdempotencyKey: "notify-1", ClueID: "clue-1", EventID: "event-1", AccountID: 42, GroupCode: "feishu", PolicyVersion: 4, NextAttemptAt: now, CreatedAt: now.Add(-40 * time.Minute)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.ProfileTagEvidence{TenantID: 321, CustomerID: "cust-1", Tag: "游泳", Platform: "qq", AccountID: 42, AgentID: 10, ConversationID: "conv-1", TriggerHubID: 701, EvidenceHubID: 701, PolicyVersion: 5, EvidenceSHA256: strings.Repeat("a", 64), ProcessedAt: now.Add(-time.Hour)}).Error; err != nil {
+	if err := db.Create(&model.ProfileTagEvidence{TenantID: 321, CustomerID: "cust-1", Tag: "游泳", GroupCode: "qq", AccountID: 42, AgentID: 10, ConversationID: "conv-1", TriggerHubID: 701, EvidenceHubID: 701, PolicyVersion: 5, EvidenceSHA256: strings.Repeat("a", 64), ProcessedAt: now.Add(-time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.AgentQualityReceipt{TenantID: 321, HubID: 702, Module: model.AgentQualityModuleProfile, AccountID: 42, Platform: "qq", AgentID: 10, PolicyVersion: 5, Mode: "enforce", Eligibility: "eligible", Reason: "qualified", InitialPartition: "fresh", Partition: "fresh", ReceivedAt: now.Add(-time.Hour), ResultCode: "empty", EffectStatus: "none", CreatedAt: now.Add(-time.Hour)}).Error; err != nil {
+	if err := db.Create(&model.AgentQualityReceipt{TenantID: 321, HubID: 702, Module: model.AgentQualityModuleProfile, AccountID: 42, GroupCode: "qq", AgentID: 10, PolicyVersion: 5, Mode: "enforce", Eligibility: "eligible", Reason: "qualified", InitialPartition: "fresh", Partition: "fresh", ReceivedAt: now.Add(-time.Hour), ResultCode: "empty", EffectStatus: "none", CreatedAt: now.Add(-time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
 	service := NewAgentQualitySampleService(repository.NewAgentQualitySampleRepository(db), func(_ context.Context, userID uint) (CustomerDataScope, error) {
@@ -265,7 +265,7 @@ func TestAgentQualitySampleGenerateWeeklyWindow(t *testing.T) {
 	if profileResult.PopulationSize != 2 || profileResult.Layers["profile_tag"].PopulationSize != 1 || profileResult.Layers["profile_empty"].PopulationSize != 1 {
 		t.Fatalf("画像周抽样错误: %+v", profileResult)
 	}
-	if err := db.Create(&model.MessageTrace{TenantID: 321, TraceID: "t-late", Channel: "qq", AccountID: "42", Node: "ai_trigger_decision", Status: "completed", Output: `{"outcome":"answered"}`, CreatedAt: now.Add(-10 * time.Minute)}).Error; err != nil {
+	if err := db.Create(&model.MessageTrace{TenantID: 321, TraceID: "t-late", GroupCode: "qq", AccountID: "42", Node: "ai_trigger_decision", Status: "completed", Output: `{"outcome":"answered"}`, CreatedAt: now.Add(-10 * time.Minute)}).Error; err != nil {
 		t.Fatal(err)
 	}
 	rerun, err := service.GenerateWeeklySamples(ctx, 1, replyOptions)

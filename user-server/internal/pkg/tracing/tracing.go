@@ -112,7 +112,7 @@ type pendingSpan struct {
 	traceID          string
 	conversationID   string
 	accountID        string
-	channel          string
+	groupCode        string
 	node             string
 	nodeOrder        int
 	direction        string
@@ -277,7 +277,7 @@ type Carrier struct {
 	TraceID         string
 	ConversationID  string
 	AccountID       string
-	Channel         string
+	GroupCode       string
 	MsgID           string
 	Direction       string
 	TurnID          string
@@ -286,10 +286,10 @@ type Carrier struct {
 }
 
 // NewCarrier 构造新载体（自动生成 trace_id）。
-func NewCarrier(channel, account, conv string) *Carrier {
+func NewCarrier(groupCode, account, conv string) *Carrier {
 	return &Carrier{
 		TraceID:        GenerateTraceID(),
-		Channel:        channel,
+		GroupCode:      groupCode,
 		AccountID:      account,
 		ConversationID: conv,
 	}
@@ -510,7 +510,7 @@ func (s *Span) toPending(dur int64, status, errStr string) pendingSpan {
 		traceID:          tid,
 		conversationID:   c.ConversationID,
 		accountID:        c.AccountID,
-		channel:          c.Channel,
+		groupCode:        c.GroupCode,
 		node:             s.node,
 		nodeOrder:        s.order,
 		direction:        s.direction,
@@ -543,7 +543,7 @@ func toModelFromPending(p pendingSpan) *model.MessageTrace {
 		TraceID:          p.traceID,
 		ConversationID:   p.conversationID,
 		AccountID:        p.accountID,
-		Channel:          p.channel,
+		GroupCode:        p.groupCode,
 		Node:             p.node,
 		NodeOrder:        p.nodeOrder,
 		Direction:        p.direction,
@@ -577,7 +577,7 @@ type NodeSpan struct {
 	TraceID          string
 	ConversationID   string
 	AccountID        string
-	Channel          string
+	GroupCode        string
 	Node             string
 	NodeOrder        int
 	Direction        string
@@ -680,8 +680,8 @@ func nodeToPending(ctx context.Context, span NodeSpan) pendingSpan {
 	if span.AccountID == "" {
 		span.AccountID = carrier.AccountID
 	}
-	if span.Channel == "" {
-		span.Channel = carrier.Channel
+	if span.GroupCode == "" {
+		span.GroupCode = carrier.GroupCode
 	}
 	if span.NodeOrder == 0 {
 		span.NodeOrder = NodeOrder(span.Node)
@@ -708,7 +708,7 @@ func nodeToPending(ctx context.Context, span NodeSpan) pendingSpan {
 		traceID:          span.TraceID,
 		conversationID:   span.ConversationID,
 		accountID:        span.AccountID,
-		channel:          span.Channel,
+		groupCode:        span.GroupCode,
 		node:             span.Node,
 		nodeOrder:        span.NodeOrder,
 		direction:        span.Direction,
@@ -763,7 +763,7 @@ func ReportToolCall(ctx context.Context, ev ToolTraceEvent) {
 		traceID:          tid,
 		conversationID:   carrier.ConversationID,
 		accountID:        carrier.AccountID,
-		channel:          carrier.Channel,
+		groupCode:        carrier.GroupCode,
 		node:             kind,
 		nodeOrder:        NodeOrder(NodeAIDispatch),
 		direction:        "outbound",
@@ -789,14 +789,14 @@ func ReportToolCall(ctx context.Context, ev ToolTraceEvent) {
 }
 
 // RecordDownlinkFetchBatch 兼容没有操作计时的旧调用，不从写库时间反推认领耗时。
-func RecordDownlinkFetchBatch(ctx context.Context, channel, accountID string, hubs []*model.MessageHub) {
-	RecordDownlinkClaimBatch(ctx, channel, accountID, hubs, nil, nil)
+func RecordDownlinkFetchBatch(ctx context.Context, groupCode, accountID string, hubs []*model.MessageHub) {
+	RecordDownlinkClaimBatch(ctx, groupCode, accountID, hubs, nil, nil)
 }
 
 // RecordDownlinkClaimBatch 每个认领尝试独立可见；去重不参与业务投递决策。
 func RecordDownlinkClaimBatch(
 	ctx context.Context,
-	channel, accountID string,
+	groupCode, accountID string,
 	hubs []*model.MessageHub,
 	started, completed *time.Time,
 ) {
@@ -809,9 +809,9 @@ func RecordDownlinkClaimBatch(
 	}
 	ctx = tenant.WithTenantID(dbCtx(ctx), tenantID)
 	type claimKey struct {
-		tenantID                                  uint
-		channel, accountID, conversationID, msgID string
-		attempt                                   int
+		tenantID                                    uint
+		groupCode, accountID, conversationID, msgID string
+		attempt                                     int
 	}
 	type observation struct {
 		hub     model.MessageHub
@@ -827,8 +827,8 @@ func RecordDownlinkClaimBatch(
 		}
 		copyHub := *h
 		copyHub.TenantID = tenantID
-		if copyHub.Platform == "" {
-			copyHub.Platform = channel
+		if copyHub.GroupCode == "" {
+			copyHub.GroupCode = groupCode
 		}
 		if copyHub.AccountID == "" {
 			copyHub.AccountID = accountID
@@ -836,14 +836,14 @@ func RecordDownlinkClaimBatch(
 		if copyHub.Direction == "" {
 			copyHub.Direction = "outbound"
 		}
-		if copyHub.Platform != channel || copyHub.AccountID != accountID {
+		if copyHub.GroupCode != groupCode || copyHub.AccountID != accountID {
 			continue
 		}
 		c := CarrierForHub(ctx, &copyHub)
 		if c.TraceID == "" {
 			c.TraceID = TraceIDFromContext(ctx)
 		}
-		key := claimKey{tenantID, channel, accountID, h.ConversationID, h.MsgID, h.PushAttempts}
+		key := claimKey{tenantID, groupCode, accountID, h.ConversationID, h.MsgID, h.PushAttempts}
 		if _, ok := seen[key]; ok {
 			continue
 		}
@@ -858,15 +858,15 @@ func RecordDownlinkClaimBatch(
 	if d := db.GetDB(); d != nil {
 		rows := []model.MessageTrace{}
 		err := d.WithContext(ctx).Model(&model.MessageTrace{}).
-			Select("tenant_id, channel, account_id, conversation_id, msg_id, delivery_attempt").
-			Where("tenant_id = ? AND node = ? AND channel = ? AND account_id = ? AND msg_id IN ?",
-				tenantID, NodeDownlinkFetch, channel, accountID, msgIDs).
+			Select("tenant_id, group_code, account_id, conversation_id, msg_id, delivery_attempt").
+			Where("tenant_id = ? AND node = ? AND group_code = ? AND account_id = ? AND msg_id IN ?",
+				tenantID, NodeDownlinkFetch, groupCode, accountID, msgIDs).
 			Find(&rows).Error
 		if err != nil {
 			logger.Warnf("[tracing] claim observation dedup unavailable: %v", err)
 		} else {
 			for _, row := range rows {
-				existing[claimKey{row.TenantID, row.Channel, row.AccountID, row.ConversationID, row.MsgID, row.DeliveryAttempt}] = struct{}{}
+				existing[claimKey{row.TenantID, row.GroupCode, row.AccountID, row.ConversationID, row.MsgID, row.DeliveryAttempt}] = struct{}{}
 			}
 		}
 	}
@@ -883,7 +883,7 @@ func RecordDownlinkClaimBatch(
 			TraceID:          c.TraceID,
 			ConversationID:   h.ConversationID,
 			AccountID:        accountID,
-			Channel:          channel,
+			GroupCode:        groupCode,
 			Node:             NodeDownlinkFetch,
 			NodeOrder:        NodeOrder(NodeDownlinkFetch),
 			Direction:        "outbound",

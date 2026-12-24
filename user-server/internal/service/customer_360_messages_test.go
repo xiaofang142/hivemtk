@@ -32,7 +32,7 @@ func customer360MessageFixture(t *testing.T) (*gorm.DB, *Customer360Service, *mo
 	service.companyRepo, service.tagRepo, service.aiTagger = nil, nil, nil
 	service.rfmRepo, service.insightRepo = nil, nil
 	origin := model.MessageHub{
-		TenantID: customer.TenantID, Platform: "qq", AccountID: customer.SourceAccountID,
+		TenantID: customer.TenantID, GroupCode: "qq", AccountID: customer.SourceAccountID,
 		ConversationID: "thread", MsgID: "origin", MsgType: "text", Direction: "inbound",
 		SenderID: "member-a", SenderName: "同名成员", Content: "客户提问", SentAt: time.Now().Truncate(time.Second),
 	}
@@ -54,7 +54,7 @@ func TestCustomer360GroupHistory_WithoutSessions(t *testing.T) {
 	}
 	for _, change := range []func(*model.MessageHub){
 		func(row *model.MessageHub) { row.AccountID = "62002" },
-		func(row *model.MessageHub) { row.Platform = "telegram" },
+		func(row *model.MessageHub) { row.GroupCode = "telegram" },
 		func(row *model.MessageHub) { row.ConversationID = "different" },
 		func(row *model.MessageHub) { row.GroupID = "different" },
 		func(row *model.MessageHub) { row.Direction = "outbound" },
@@ -80,7 +80,7 @@ func TestCustomer360GroupHistory_WithoutSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := detail.MessageHistory
-	if len(history) != 2 || history[0].Content != "客户补充" || history[1].Content != "客户提问" || history[0].SenderType != "customer" || history[0].Platform != "qq" {
+	if len(history) != 2 || history[0].Content != "客户补充" || history[1].Content != "客户提问" || history[0].SenderType != "customer" || history[0].GroupCode != normalizeServiceGroupCode("qq") {
 		t.Fatalf("无客服会话时应按时间倒序显示该成员的两条发言，实际 %d 条", len(history))
 	}
 	verifiedScope, err := service.customerPermissions().Resolve(ctx, scope.UserID)
@@ -125,7 +125,7 @@ func TestCustomer360PrivateHistory_MergesSessionReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	service.sessionRepo = &customer360JourneySessions{oneIDSessions: map[string][]*model.CustomerSession{
-		customer.UnifiedID: {{SessionID: "support", Platform: "qq"}},
+		customer.UnifiedID: {{SessionID: "support", GroupCode: "qq"}},
 	}}
 	if err := database.Create(&[]model.SessionMessage{
 		{SessionID: "support", SenderType: "agent", Content: reply.Content, CorrelationID: "echo", CreatedAt: reply.SentAt},
@@ -138,7 +138,7 @@ func TestCustomer360PrivateHistory_MergesSessionReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := detail.MessageHistory
-	if len(history) != 4 || history[0].Content != "渠道回复" || history[0].SenderType != "agent" || history[0].Platform != "qq" ||
+	if len(history) != 4 || history[0].Content != "渠道回复" || history[0].SenderType != "agent" || history[0].GroupCode != normalizeServiceGroupCode("qq") ||
 		history[1].Content != "客服会话追问" || history[2].SessionID != "support" || history[2].SenderType != "agent" || history[3].SenderType != "customer" {
 		t.Fatalf("期望合并去重后仅含本客户的 4 条双向消息，实际 %d 条", len(history))
 	}

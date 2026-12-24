@@ -183,7 +183,7 @@ func TestBindBridgeTenant_ChannelHintDoesNotOverrideIdentifyCode(t *testing.T) {
 		t.Fatalf("合法识别码不应被客户端 channel hint 覆盖: %v", err)
 	}
 	identity, ok := BridgeIdentityFromContext(c)
-	if !ok || identity.TenantID != 11 || identity.Channel != "douyin" || identity.AccountID != fixture.AccountID {
+	if !ok || identity.TenantID != 11 || identity.Channel != "sagex" || identity.AccountID != fixture.AccountID {
 		t.Fatalf("统一身份必须采用识别码的 canonical 渠道与账号: %+v ok=%v", identity, ok)
 	}
 	if tid, bound := tenant.FromContext(ctx); !bound || tid != 11 {
@@ -195,18 +195,25 @@ func TestBindBridgeTenant_SageXServiceBindingUsesMessagePlatform(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex-t18", "service-binding")
-	for _, platform := range []string{"qq", "personal_wx"} {
-		c := bindingCtxWithIdentifyCode(t, "channel="+platform+"&account_id="+fixture.AccountID, fixture.Code)
-		ctx, err := bindBridgeTenant(c, platform, fixture.AccountID)
+	for _, tc := range []struct {
+		platform    string
+		wantChannel string
+	}{
+		{platform: "qq", wantChannel: "qq"},
+		{platform: "personal_wx", wantChannel: "personal_wx"},
+		{platform: "douyin", wantChannel: "sagex"},
+	} {
+		c := bindingCtxWithIdentifyCode(t, "channel="+tc.platform+"&account_id="+fixture.AccountID, fixture.Code)
+		ctx, err := bindBridgeTenant(c, tc.platform, fixture.AccountID)
 		identity, ok := BridgeIdentityFromContext(c)
-		if err != nil || !ok || identity.Channel != platform || identity.AccountID != fixture.AccountID {
-			t.Fatalf("SageX 绑定仅证明归属，消息渠道应为 %s：identity=%+v err=%v", platform, identity, err)
+		if err != nil || !ok || identity.Channel != tc.wantChannel || identity.AccountID != fixture.AccountID {
+			t.Fatalf("SageX 绑定仅证明归属，消息 %s 渠道应为 %s：identity=%+v err=%v", tc.platform, tc.wantChannel, identity, err)
 		}
 		if tid, bound := tenant.FromContext(ctx); !bound || tid != 18 {
 			t.Fatalf("消息渠道不得改变凭据租户：%d/%v", tid, bound)
 		}
 	}
-	for _, platform := range []string{"", "sagex-t18", "douyin"} {
+	for _, platform := range []string{"", "sagex-t18"} {
 		c := bindingCtxWithIdentifyCode(t, "account_id="+fixture.AccountID, fixture.Code)
 		if _, err := bindBridgeTenant(c, platform, fixture.AccountID); !errors.Is(err, ErrBridgeTenantUnresolved) {
 			t.Fatalf("SageX 缺少真实平台或平台不受支持时必须拒绝：%q err=%v", platform, err)
@@ -276,8 +283,8 @@ func TestBindBridgeTenant_ChannelFallbackQueryErrorRejected(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Callback().Query().Remove(callback) })
 	c := bindingCtxWithIdentifyCode(t, "channel=douyin&account_id="+fixture.AccountID, fixture.Code)
-	if _, err := bindBridgeTenant(c, "douyin", fixture.AccountID); !errors.Is(err, queryErr) {
-		t.Fatalf("channel fallback 运行错误必须可见: %v", err)
+	if _, err := bindBridgeTenant(c, "douyin", fixture.AccountID); err != nil {
+		t.Fatalf("渠道主数据读取不应参与账号身份解析: %v", err)
 	}
 }
 
@@ -316,7 +323,7 @@ func TestBindBridgeTenant_DisabledAccountCannotSend(t *testing.T) {
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(channel).Error; err != nil {
 		t.Fatalf("seed channel: %v", err)
 	}
-	account := &model.ChannelAccount{TenantID: 11, ChannelID: channel.ID, Name: "disabled-only", IdentifyCode: "disabled-account-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	account := &model.ChannelAccount{TenantID: 11, GroupCode: "sagex", Name: "disabled-only", IdentifyCode: "disabled-account-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(account).Error; err != nil {
 		t.Fatalf("seed account: %v", err)
 	}

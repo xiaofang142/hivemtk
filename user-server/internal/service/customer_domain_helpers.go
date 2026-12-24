@@ -14,7 +14,7 @@ import (
 func CustomerChannelBindings(rows []model.CustomerChannel) map[string]string {
 	out := make(map[string]string, len(rows))
 	for _, r := range rows {
-		ch := strings.TrimSpace(r.Channel)
+		ch := strings.TrimSpace(r.GroupCode)
 		id := strings.TrimSpace(r.ChannelUserID)
 		if ch == "" || id == "" {
 			continue

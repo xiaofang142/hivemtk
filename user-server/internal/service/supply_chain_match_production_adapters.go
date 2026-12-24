@@ -156,7 +156,7 @@ func (authorizer *SupplyChainProductionMatchAccessAuthorizer) AuthorizeSupplyCha
 		if message == nil || message.TenantID != request.TenantID || message.ID == 0 || message.RecalledAt != nil ||
 			message.Direction != "inbound" || message.AccountID != evidence.ChannelAccountID ||
 			message.ConversationID != evidence.ConversationID || message.SenderID != evidence.AuthorID ||
-			strings.TrimSpace(message.Platform) == "" || strings.TrimSpace(message.MsgID) == "" {
+			strings.TrimSpace(message.GroupCode) == "" || strings.TrimSpace(message.MsgID) == "" {
 			return false, nil
 		}
 		return true, nil

@@ -27,7 +27,7 @@ func TestMessageHubController_Recall_ChannelErrorReports502(t *testing.T) {
 	db.SetTestDB(database)
 
 	row := &model.MessageHub{
-		Platform:       "wecom",
+		GroupCode:      "wecom",
 		AccountID:      "acc1",
 		MsgID:          "wecom-1",
 		ConversationID: "conv-1",

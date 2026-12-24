@@ -112,7 +112,7 @@ func TestTB13_ServerSideIdentityResolution_E2E(t *testing.T) {
 	registry := tooluse.NewToolRegistry()
 	deps := tooluse.BusinessToolDeps{
 		Order: &tb13OrderPort{phones: map[string][]*portcontract.OrderView{
-			"13800007777": {{Platform: "taobao", OrderID: "TB-13-001", Status: "已发货待物流揽收"}},
+			"13800007777": {{GroupCode: "taobao", OrderID: "TB-13-001", Status: "已发货待物流揽收"}},
 		}},
 		CustomerStore: &tb13CustomerStore{customers: map[string]*model.Customer{
 			"cust-tb13-1": {ID: "cust-tb13-1", Name: "张三", Phone: "13800007777"},

@@ -125,7 +125,7 @@ func (s *TelegramDMOutreachService) recordDMOutreachEvent(ctx context.Context, a
 	}()
 
 	hub := &model.MessageHub{
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		AccountID:      accountID,
 		MsgID:          fmt.Sprintf("tg_dm_outreach_%d_%d_%s", time.Now().UnixNano(), userID, groupID),
 		Direction:      "outbound",

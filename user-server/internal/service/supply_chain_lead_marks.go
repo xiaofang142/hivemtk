@@ -254,7 +254,7 @@ func validSupplyChainLeadMarkMessageHub(hub model.MessageHub, tenantID uint, mes
 	if hub.Direction != "inbound" || hub.RecalledAt != nil || hub.DeletedAt.Valid {
 		return false
 	}
-	return strings.TrimSpace(hub.Platform) != "" &&
+	return strings.TrimSpace(hub.GroupCode) != "" &&
 		strings.TrimSpace(hub.MsgID) != "" &&
 		strings.TrimSpace(hub.AccountID) != "" &&
 		strings.TrimSpace(hub.ConversationID) != "" &&

@@ -70,7 +70,7 @@ type SupplyChainNormalizedDraft struct {
 	SystemMessageID      uint64
 	SourceAccountID      string
 	ConversationID       string
-	Platform             string
+	GroupCode            string
 	SenderID             string
 	Title                string
 	ProductServiceType   string
@@ -101,7 +101,7 @@ type SupplyChainNormalizedFieldEvidence struct {
 	MessageRef      string
 	SourceAccountID string
 	ConversationID  string
-	Platform        string
+	GroupCode       string
 	SenderID        string
 	OccurredAt      time.Time
 	ContentHash     string
@@ -143,12 +143,12 @@ func normalizeSupplyChainDraftWithContext(role string, input SupplyChainDraftFie
 	if role != model.SupplyChainRoleBuyer && role != model.SupplyChainRoleSeller {
 		return SupplyChainNormalizedDraft{}, fmt.Errorf("条目角色无效")
 	}
-	if source.ID == 0 || source.TenantID == 0 || source.Platform == "" || source.AccountID == "" || source.AccountID == "default" || source.ConversationID == "" || source.SenderID == "" || source.Direction != "inbound" || strings.TrimSpace(source.Content) == "" {
+	if source.ID == 0 || source.TenantID == 0 || source.GroupCode == "" || source.AccountID == "" || source.AccountID == "default" || source.ConversationID == "" || source.SenderID == "" || source.Direction != "inbound" || strings.TrimSpace(source.Content) == "" {
 		return SupplyChainNormalizedDraft{}, fmt.Errorf("来源消息身份无效")
 	}
 	contextByRef := make(map[string]model.MessageHub, len(contextMessages))
 	for _, contextMessage := range contextMessages {
-		if contextMessage.ID == 0 || contextMessage.TenantID != source.TenantID || contextMessage.Platform == "" || contextMessage.AccountID == "" || contextMessage.AccountID == "default" || contextMessage.ConversationID == "" || contextMessage.SenderID == "" || contextMessage.Direction != "inbound" || strings.TrimSpace(contextMessage.Content) == "" {
+		if contextMessage.ID == 0 || contextMessage.TenantID != source.TenantID || contextMessage.GroupCode == "" || contextMessage.AccountID == "" || contextMessage.AccountID == "default" || contextMessage.ConversationID == "" || contextMessage.SenderID == "" || contextMessage.Direction != "inbound" || strings.TrimSpace(contextMessage.Content) == "" {
 			return SupplyChainNormalizedDraft{}, fmt.Errorf("上下文消息身份无效")
 		}
 		ref := fmt.Sprintf("hub:%d", contextMessage.ID)
@@ -277,7 +277,7 @@ func normalizeSupplyChainDraftWithContext(role string, input SupplyChainDraftFie
 			MessageRef:      messageRef,
 			SourceAccountID: contextSource.AccountID,
 			ConversationID:  contextSource.ConversationID,
-			Platform:        contextSource.Platform,
+			GroupCode:       contextSource.GroupCode,
 			SenderID:        contextSource.SenderID,
 			OccurredAt:      supplyChainSourceOccurredAt(&contextSource),
 			ContentHash:     hex.EncodeToString(contentDigest[:]),
@@ -299,7 +299,7 @@ func normalizeSupplyChainDraftWithContext(role string, input SupplyChainDraftFie
 		SystemMessageID:    uint64(source.ID),
 		SourceAccountID:    source.AccountID,
 		ConversationID:     source.ConversationID,
-		Platform:           source.Platform,
+		GroupCode:          source.GroupCode,
 		SenderID:           source.SenderID,
 		Title:              input.Title,
 		ProductServiceType: input.ProductServiceType,

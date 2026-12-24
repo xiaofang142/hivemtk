@@ -159,7 +159,7 @@ func c01DouyinSampleEvent(eventID, conv, sender, accountID, content string) *mod
 	return &model.MessageEvent{
 		EventID:        eventID,
 		SessionID:      "", // 由 NormalizeEvent 派生 channel:sender（断言派生规则）
-		Channel:        c01Channel,
+		GroupCode:      c01Channel,
 		SenderID:       sender,
 		SenderType:     "customer",
 		ReceiverID:     accountID,
@@ -176,7 +176,7 @@ func c01DouyinSampleEvent(eventID, conv, sender, accountID, content string) *mod
 func c01InboundHub(eventID, conv, sender, accountID, content string) *model.MessageHub {
 	return &model.MessageHub{
 		MsgID:          eventID,
-		Platform:       c01Channel,
+		GroupCode:      c01Channel,
 		AccountID:      accountID,
 		ConversationID: conv,
 		SenderID:       sender,
@@ -319,7 +319,7 @@ func TestSmartCS01_SampleA_KnowledgeHit_AIReplyApprovedOutbound(t *testing.T) {
 	p := &ParsedPayload{EventID: c01EventA, Sender: c01CustA, Content: c01Question}
 	releaseReplyClaimForTest(t, c01EventA)
 	ws.runAIGeneration(ctx, ChannelDouyin, c01AccountA1, p, hubMsg, &IncomingContext{
-		Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+		GroupCode: string(c01Channel), AccountID: c01AccountA1,
 		SenderID: c01CustA, Content: c01Question, MessageID: c01EventA,
 	}, boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false))
 
@@ -358,7 +358,7 @@ func TestSmartCS01_SampleA_KnowledgeHit_AIReplyApprovedOutbound(t *testing.T) {
 
 	// 契约①：客户身份与会话关联（douyin open_id → customer 档案；会话行平台/账号归属）。
 	var sess model.CustomerSession
-	if err := db.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&sess).Error; err != nil {
+	if err := db.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("客户会话未落库: %v", err)
 	}
 	if sess.OneID != c01Channel+":"+c01CustA {
@@ -419,7 +419,7 @@ func TestSmartCS01_SampleB_LowConfidence_TransferToHuman_NoAIOutbound(t *testing
 		&ParsedPayload{EventID: evt, Sender: cust, Content: qLow},
 		c01InboundHub(evt, conv, cust, c01AccountA1, qLow),
 		&IncomingContext{
-			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+			GroupCode: string(c01Channel), AccountID: c01AccountA1,
 			SenderID: cust, Content: qLow, MessageID: evt,
 		}, boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false))
 
@@ -431,7 +431,7 @@ func TestSmartCS01_SampleB_LowConfidence_TransferToHuman_NoAIOutbound(t *testing
 		t.Fatalf("样本②应无命中，fake 却给了 %d 块", len(rag.chunks))
 	}
 	var sess model.CustomerSession
-	if err := db.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&sess).Error; err != nil {
+	if err := db.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("会话未落库: %v", err)
 	}
 	if sess.Status != model.SessionStatusWaiting {
@@ -524,7 +524,7 @@ func TestSmartCS01_ModelEmptyReply_FallbackNotMasqueradingAsKnowledgeHit(t *test
 		&ParsedPayload{EventID: evt, Sender: cust, Content: c01Question},
 		c01InboundHub(evt, conv, cust, c01AccountA1, c01Question),
 		&IncomingContext{
-			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+			GroupCode: string(c01Channel), AccountID: c01AccountA1,
 			SenderID: cust, Content: c01Question, MessageID: evt,
 		}, boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false))
 
@@ -565,7 +565,7 @@ func TestHandleIngressCS01_ReplayNegative_SameEventIDNoSecondInbound(t *testing.
 		t.Fatalf("重放样本账号应为 %q，实际 %q", c01AccountA1, accountID)
 	}
 	agent := seedCanonicalReplyPolicy(t, database, c01TenantA, accountID, true, false)
-	policy := model.AgentQualityPolicy{TenantID: c01TenantA, Platform: c01Channel, AccountID: 1, Module: "reply", AgentID: agent.AgentID, Version: 1, Mode: "enforce", IsCurrent: true}
+	policy := model.AgentQualityPolicy{TenantID: c01TenantA, GroupCode: c01Channel, AccountID: 1, Module: "reply", AgentID: agent.AgentID, Version: 1, Mode: "enforce", IsCurrent: true}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -740,7 +740,7 @@ func TestIngressCS01_CrossTenantNegative_TenantBIsolatedNoOutbound(t *testing.T)
 
 	// ③ 获准路径外发（A 租户），B 的桥来认领：一条都看不见 ⇒ B 0 外发。
 	ctxA = localBridgeSubmitContext(t, ctxA, c01Channel, c01AccountA1, "text")
-	reply := &model.MessageHub{TenantID: c01TenantA, Platform: c01Channel, AccountID: c01AccountA1, ConversationID: c01ConvA,
+	reply := &model.MessageHub{TenantID: c01TenantA, GroupCode: c01Channel, AccountID: c01AccountA1, ConversationID: c01ConvA,
 		MsgType: c01MsgType, Content: c01FAQAnswer, ReceiverID: c01CustA, MsgID: "cs01-evt-a-0009", Direction: "outbound", Status: "pending"}
 	outboundfixture.HumanReply(t, database.WithContext(ctxA), reply)
 	if err := svc.DeliverOutbound(ctxA, reply); err != nil {

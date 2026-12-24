@@ -38,7 +38,7 @@ func NewEmailUnsubscribeService(repo repository.EmailUnsubscribeRepository) *Ema
 
 func (s *MessageHubService) PushEmailOutbound(ctx context.Context, rec email.EmailOutboundRecord) {
 	_, _ = s.Push(ctx, &PushMessageRequest{
-		Platform:       model.ChannelEmail,
+		GroupCode:      model.ChannelEmail,
 		AccountID:      rec.AccountID,
 		MsgID:          rec.MsgID,
 		Direction:      "outbound",

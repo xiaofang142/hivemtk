@@ -84,7 +84,7 @@ func webhookCount[T any](t *testing.T, db *gorm.DB) int64 {
 func webhookOrder(t *testing.T, db *gorm.DB, platform, orderID string) *model.ExternalOrder {
 	t.Helper()
 	var row model.ExternalOrder
-	if err := db.First(&row, "platform = ? AND order_id = ?", platform, orderID).Error; err != nil {
+	if err := db.First(&row, "group_code = ? AND order_id = ?", platform, orderID).Error; err != nil {
 		t.Fatalf("读回订单 %s/%s 失败: %v", platform, orderID, err)
 	}
 	return &row

@@ -33,7 +33,7 @@ func TestEnforceCompliance_DisabledPolicyPasses(t *testing.T) {
 	svc := NewProactiveReachService(repository.NewProactiveReachRepository(nil), repository.NewCustomerDoNotContactRepository(nil), nil)
 
 	if err := svc.enforceCompliance(context.Background(), ReachSubject{
-		Channel: "sms", Recipient: "13800138000",
+		GroupCode: "sms", Recipient: "13800138000",
 	}); err != nil {
 		t.Fatalf("未配置策略时必须放行，实际: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestEnforceCompliance_DeniedChannelBlocksProactiveSend(t *testing.T) {
 	svc := NewProactiveReachService(repository.NewProactiveReachRepository(nil), repository.NewCustomerDoNotContactRepository(nil), nil)
 
 	err := svc.enforceCompliance(context.Background(), ReachSubject{
-		Channel: "sms", Recipient: "13800138000", CustomerID: "c1",
+		GroupCode: "sms", Recipient: "13800138000", CustomerID: "c1",
 		Industry: "medical",
 	})
 	if err == nil {
@@ -67,7 +67,7 @@ func TestEnforceCompliance_QuietHoursOnSyncPathDeniesWithHint(t *testing.T) {
 	svc := NewProactiveReachService(repository.NewProactiveReachRepository(nil), repository.NewCustomerDoNotContactRepository(nil), nil)
 
 	err := svc.enforceCompliance(context.Background(), ReachSubject{
-		Channel: "email", Recipient: "a@b.com", Region: "US",
+		GroupCode: "email", Recipient: "a@b.com", Region: "US",
 	})
 	if err == nil {
 		t.Fatal("静默窗口内应拒绝")
@@ -88,12 +88,12 @@ func TestEnforceCompliance_AllowedWithOptIn(t *testing.T) {
 	svc := NewProactiveReachService(repository.NewProactiveReachRepository(nil), repository.NewCustomerDoNotContactRepository(nil), nil)
 
 	if err := svc.enforceCompliance(context.Background(), ReachSubject{
-		Channel: "wecom", Recipient: "u1", Industry: "medical", OptIn: true,
+		GroupCode: "wecom", Recipient: "u1", Industry: "medical", OptIn: true,
 	}); err != nil {
 		t.Fatalf("已取得同意应放行，实际: %v", err)
 	}
 	if err := svc.enforceCompliance(context.Background(), ReachSubject{
-		Channel: "wecom", Recipient: "u1", Industry: "medical",
+		GroupCode: "wecom", Recipient: "u1", Industry: "medical",
 	}); err == nil {
 		t.Fatal("未取得同意必须拒绝")
 	}

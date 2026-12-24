@@ -80,7 +80,7 @@ func aggregateHubRows(rows []model.MessageHub) ([]repository.MsgHourlyDelta, int
 		k := summaryKey{
 			bucket:     h.CreatedAt.Truncate(time.Hour),
 			merchantID: 0,
-			platform:   h.Platform,
+			platform:   h.GroupCode,
 		}
 		a := accs[k]
 		if a == nil {

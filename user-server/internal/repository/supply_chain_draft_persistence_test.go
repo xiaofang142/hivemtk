@@ -29,7 +29,7 @@ func TestSupplyChainDraftRepository_SavesItemRevisionAndEvidenceAtomically(t *te
 	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-809", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 809, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 809, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC),
 		Title:      "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百件合金部件",
 		Specifications: map[string]string{"材质": "合金"}, Price: "面议", TimeWindow: "下月",
@@ -113,7 +113,7 @@ func TestSupplyChainDraftRepository_PersistsStructuredSemanticFields(t *testing.
 		TaskID: "task-semantic", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Status: "active", StatusReason: "normalized_active", PrincipalType: "self",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 820, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 820, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC),
 		Title:      "抖音投放", ProductServiceType: "信息流投放", Description: "上海美业抖音信息流投放",
 		Price: "预算人民币8000元/项目", PriceJSON: priceJSON,
@@ -173,7 +173,7 @@ func TestSupplyChainDraftRepository_SeparatesEvidenceProvenanceBranches(t *testi
 	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-provenance", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 821, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 821, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 		Description: "需要一百件合金部件", Price: "面议",
 		Evidence: []repository.SupplyChainEvidenceWrite{
@@ -241,7 +241,7 @@ func TestSupplyChainDraftRepository_RollsBackItemWhenRevisionFails(t *testing.T)
 	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-809", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 809, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 809, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: strings.Repeat("x", 241),
 		ProductServiceType: "合金部件", Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
 	})
@@ -286,7 +286,7 @@ func TestSupplyChainDraftRepository_RetryReturnsExistingItemWithoutNewRevision(t
 	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-retry", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 811, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 811, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 		Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
 	})
@@ -342,7 +342,7 @@ func TestSupplyChainDraftRepository_AllowsMultipleSameRoleItemsForOneTask(t *tes
 		draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 			TaskID: "task-multi", Ordinal: ordinal, ModelVersion: "synthetic-model-v1",
 			Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-			ConversationID: "conversation-4", SystemMessageID: 812, Platform: "synthetic", SenderID: "customer-23",
+			ConversationID: "conversation-4", SystemMessageID: 812, GroupCode: "synthetic", SenderID: "customer-23",
 			OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 			Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
 		})
@@ -387,7 +387,7 @@ func TestSupplyChainDraftRepository_RejectsMissingOrMismatchedTask(t *testing.T)
 	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-missing", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 913, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 913, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 		Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
 	})
@@ -521,7 +521,7 @@ func TestSupplyChainDraftRepository_RejectsLeaseChangeExpiryAndAuthorizationChan
 			draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 				TaskID: "task-guard", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 				Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-				ConversationID: "conversation-4", SystemMessageID: 830, Platform: "synthetic", SenderID: "customer-23",
+				ConversationID: "conversation-4", SystemMessageID: 830, GroupCode: "synthetic", SenderID: "customer-23",
 				OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 				Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
 			})
@@ -575,7 +575,7 @@ func TestSupplyChainDraftRepository_PersistsWithForeignKeysEnforced(t *testing.T
 	draft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-origin", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 815, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 815, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Title: "合金部件采购", ProductServiceType: "合金部件",
 		Description: "需要一百件合金部件", Evidence: []repository.SupplyChainEvidenceWrite{{Field: "title", Quote: "合金部件"}},
 	})
@@ -624,7 +624,7 @@ func createSupplyChainDraftTask(t *testing.T, database *gorm.DB, tenantID uint, 
 		t.Fatalf("解析合成账号失败: %s", accountID)
 	}
 	account := model.ChannelAccount{
-		ID: accountIDValue, TenantID: tenantID, ChannelID: 1, Name: "account-" + accountID, Type: "dm", Status: 1,
+		ID: accountIDValue, TenantID: tenantID, Name: "account-" + accountID, Type: "dm", Status: 1,
 		IdentifyCode: "identify-" + taskID, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
@@ -661,7 +661,7 @@ func createSupplyChainDraftTask(t *testing.T, database *gorm.DB, tenantID uint, 
 	}
 	occurredAt := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	hub := model.MessageHub{
-		ID: uint(messageID), TenantID: tenantID, Platform: "synthetic", AccountID: accountID,
+		ID: uint(messageID), TenantID: tenantID, GroupCode: "synthetic", AccountID: accountID,
 		ConversationID: "conversation-4", MsgID: "msg-" + taskID, Direction: "inbound",
 		Status: "received", MsgType: "text", SenderID: "customer-23", SenderName: "合成客户",
 		Content:    "合金部件 需要一百件合金部件 材质合金 面议 下月 抖音投放 信息流投放 预算人民币8000元/项目 上海",
@@ -725,7 +725,7 @@ func TestSupplyChainDraftRepository_AppendsVerifiedCorrectionRevisionOnLinkedIte
 	correctionTaskDraft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-811", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 911, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 911, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC),
 		Title:      "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百二十件合金部件",
 		Evidence: []repository.SupplyChainEvidenceWrite{
@@ -741,7 +741,7 @@ func TestSupplyChainDraftRepository_AppendsVerifiedCorrectionRevisionOnLinkedIte
 	correctedDraft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-812", Ordinal: 1, ModelVersion: "synthetic-model-v2",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 912, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 912, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 11, 0, 0, 0, time.UTC),
 		Title:      "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百五十件合金部件",
 		AssociationAction: "correct_item", LinkedItemID: created.ID, ExpectedRevision: 1,
@@ -776,7 +776,7 @@ func TestSupplyChainDraftRepository_AppendsVerifiedCorrectionRevisionOnLinkedIte
 	mismatchedDraft := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-813", Ordinal: 1, ModelVersion: "synthetic-model-v2",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 913, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 913, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC),
 		Title:      "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百六十件合金部件",
 		AssociationAction: "correct_item", LinkedItemID: created.ID, ExpectedRevision: 1,
@@ -841,7 +841,7 @@ func TestSupplyChainDraftRepository_ContinuePreservesUnspecifiedPriorFields(t *t
 	base := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-811", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 911, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 911, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC), Status: "active", StatusReason: "normalized_active",
 		Title: "上海浦东钢琴调音上门服务", ProductServiceType: "钢琴调音上门服务", Description: "每次预算260元，周末上门",
 		Specifications: map[string]string{"服务类型": "钢琴调音"}, Price: "每次预算260元", PriceJSON: priceJSON,
@@ -855,7 +855,7 @@ func TestSupplyChainDraftRepository_ContinuePreservesUnspecifiedPriorFields(t *t
 	continuation := supplyChainDraftWithLease(repository.SupplyChainDraftWrite{
 		TaskID: "task-continue-812", Ordinal: 1, ModelVersion: "synthetic-model-v2",
 		Role: model.SupplyChainRoleBuyer, CustomerID: "customer-23", SourceAccountID: "17",
-		ConversationID: "conversation-4", SystemMessageID: 912, Platform: "synthetic", SenderID: "customer-23",
+		ConversationID: "conversation-4", SystemMessageID: 912, GroupCode: "synthetic", SenderID: "customer-23",
 		OccurredAt: time.Date(2026, 12, 18, 11, 0, 0, 0, time.UTC), Status: "active", StatusReason: "normalized_active",
 		Title: "上海浦东钢琴调音上门服务", ProductServiceType: "钢琴调音上门服务", Description: "周末可以上门",
 		Specifications:    map[string]string{"服务时间": "周末"},

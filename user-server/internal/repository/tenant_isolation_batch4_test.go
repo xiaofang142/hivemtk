@@ -141,7 +141,7 @@ func TestInboxConversationRepository_ListByQuery_IsolatesTenant(t *testing.T) {
 
 	for i := 0; i < 2; i++ {
 		if err := db.WithContext(ctxA).Create(&model.InboxConversation{
-			Platform: "wecom", AccountID: "own-acc-" + strconv.Itoa(i),
+			GroupCode: "wecom", AccountID: "own-acc-" + strconv.Itoa(i),
 			CustomerID: "own-cust-" + strconv.Itoa(i),
 		}).Error; err != nil {
 			t.Fatalf("create A %d: %v", i, err)
@@ -149,7 +149,7 @@ func TestInboxConversationRepository_ListByQuery_IsolatesTenant(t *testing.T) {
 	}
 	for i := 0; i < 5; i++ {
 		if err := db.WithContext(ctxB).Create(&model.InboxConversation{
-			Platform: "wecom", AccountID: "oth-acc-" + strconv.Itoa(i),
+			GroupCode: "wecom", AccountID: "oth-acc-" + strconv.Itoa(i),
 			CustomerID: "oth-cust-" + strconv.Itoa(i),
 		}).Error; err != nil {
 			t.Fatalf("create B %d: %v", i, err)

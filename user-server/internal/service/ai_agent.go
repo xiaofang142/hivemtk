@@ -516,7 +516,7 @@ func NewChannelAgentBindingServiceWithRepos(
 // Create 创建绑定
 // 业务约束：agentID 必须存在且启用；若 is_primary=true，需先清除同账号其他主绑定
 func (s *ChannelAgentBindingService) Create(ctx context.Context, b *model.ChannelAgentBinding) error {
-	if b.ChannelType == "" {
+	if b.GroupCode == "" {
 		return errors.New("channel_type 不能为空")
 	}
 	if b.AccountID == "" {
@@ -535,7 +535,7 @@ func (s *ChannelAgentBindingService) Create(ctx context.Context, b *model.Channe
 			if repository.IsDuplicateKeyErr(err) {
 				return bizerr.New(bizerr.CodeConflict, fmt.Sprintf(
 					"渠道账号 %s/%s 已存在相同绑定，请改为更新现有绑定（或换用不同的 chat_id）",
-					b.ChannelType, b.AccountID))
+					b.GroupCode, b.AccountID))
 			}
 			return err
 		}
@@ -547,7 +547,7 @@ func (s *ChannelAgentBindingService) Create(ctx context.Context, b *model.Channe
 		if repository.IsDuplicateKeyErr(err) {
 			return bizerr.New(bizerr.CodeConflict, fmt.Sprintf(
 				"渠道账号 %s/%s 已存在相同绑定，请改为更新现有绑定（或换用不同的 chat_id）",
-				b.ChannelType, b.AccountID))
+				b.GroupCode, b.AccountID))
 		}
 		return err
 	}
@@ -597,12 +597,12 @@ func (s *ChannelAgentBindingService) Update(ctx context.Context, b *model.Channe
 	}
 	if boolOrDefaultTrue(b.IsPrimary) {
 		existing, _ := s.repo.GetByID(ctx, b.ID)
-		if existing != nil && (existing.ChannelType != b.ChannelType || existing.AccountID != b.AccountID) {
-			if err := s.repo.ClearPrimaryByChannelAccount(ctx, b.ChannelType, b.AccountID); err != nil {
+		if existing != nil && (existing.GroupCode != b.GroupCode || existing.AccountID != b.AccountID) {
+			if err := s.repo.ClearPrimaryByChannelAccount(ctx, b.GroupCode, b.AccountID); err != nil {
 				return err
 			}
 		} else if existing != nil {
-			if err := s.repo.ClearPrimaryByChannelAccount(ctx, existing.ChannelType, existing.AccountID); err != nil {
+			if err := s.repo.ClearPrimaryByChannelAccount(ctx, existing.GroupCode, existing.AccountID); err != nil {
 				return err
 			}
 		}

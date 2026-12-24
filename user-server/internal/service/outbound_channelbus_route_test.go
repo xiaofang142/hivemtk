@@ -28,7 +28,7 @@ func TestChannelBusReplyRoute_OnlyServerSelectsPrivateAIExit(t *testing.T) {
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			source := &model.MessageHub{
-				TenantID: 71, Platform: string(scenario.channel), AccountID: "1", MsgID: "source",
+				TenantID: 71, GroupCode: string(scenario.channel), AccountID: "1", MsgID: "source",
 				ConversationID: "chat", SenderID: "customer", SenderName: "测试客户", Direction: "inbound",
 				IsGroup: scenario.group, Extra: model.JSONMap{
 					"account_namespace": "channel", "reply_message_batch_id": "batch", "delivery_route": "forged",
@@ -41,7 +41,7 @@ func TestChannelBusReplyRoute_OnlyServerSelectsPrivateAIExit(t *testing.T) {
 			ctx := context.Background()
 			claim := &replyMessageBatchClaim{
 				identity: repository.ReplyMessageBatchIdentity{
-					CanonicalAccountID: 1, Platform: source.Platform, Namespace: "channel", AccountID: "1", ConversationID: "chat",
+					CanonicalAccountID: 1, GroupCode: source.GroupCode, Namespace: "channel", AccountID: "1", ConversationID: "chat",
 				},
 				batch: &model.ReplyMessageBatch{BatchID: "batch", TenantID: source.TenantID},
 			}

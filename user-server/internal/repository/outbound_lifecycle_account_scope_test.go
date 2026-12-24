@@ -26,7 +26,7 @@ func TestPrepareOutbound_AccountScopedIdentity(t *testing.T) {
 			ctx := tenant.WithTenantID(context.Background(), 18)
 			message := func(account, correlation string) *model.MessageHub {
 				return &model.MessageHub{
-					TenantID: 18, Platform: "douyin", AccountID: account,
+					TenantID: 18, GroupCode: "douyin", AccountID: account,
 					MsgID: "shared-event", ConversationID: "shared-conversation",
 					Direction: "outbound", Status: "pending", MsgType: "text",
 					Content: account + " original", SenderID: account, ReceiverID: "customer",
@@ -87,7 +87,7 @@ func TestPrepareOutbound_IdentityDimensions(t *testing.T) {
 		change func(*model.MessageHub)
 	}{
 		{name: "tenant", change: func(message *model.MessageHub) { message.TenantID = 19 }},
-		{name: "platform", change: func(message *model.MessageHub) { message.Platform = "telegram" }},
+		{name: "platform", change: func(message *model.MessageHub) { message.GroupCode = "telegram" }},
 		{name: "account", change: func(message *model.MessageHub) { message.AccountID = "account-b" }},
 		{name: "conversation", change: func(message *model.MessageHub) { message.ConversationID = "other-conversation" }},
 		{name: "direction", change: func(message *model.MessageHub) { message.Direction = "inbound" }},
@@ -192,7 +192,7 @@ func TestPrepareOutbound_IncompatibleSchemaRejectsWrite(t *testing.T) {
 			}
 			if schema == "legacy_five_columns" {
 				if err := systemDatabase.Exec(`CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv
-					ON message_hub (tenant_id, platform, msg_id, conversation_id, direction)`).Error; err != nil {
+					ON message_hub (tenant_id, group_code, msg_id, conversation_id, direction)`).Error; err != nil {
 					t.Fatalf("install legacy index: %v", err)
 				}
 			}
@@ -212,7 +212,7 @@ func TestPrepareOutbound_IncompatibleSchemaRejectsWrite(t *testing.T) {
 
 func accountScopedOutboundMessage(tenantID uint, accountID, correlationID string) *model.MessageHub {
 	return &model.MessageHub{
-		TenantID: tenantID, Platform: "douyin", AccountID: accountID,
+		TenantID: tenantID, GroupCode: "douyin", AccountID: accountID,
 		MsgID: "shared-event", ConversationID: "shared-conversation",
 		Direction: "outbound", Status: "pending", MsgType: "text",
 		Content: accountID + " original", SenderID: accountID, ReceiverID: "synthetic-customer",

@@ -197,7 +197,7 @@ func TestModelDispatchOutcome_StatusIsScopedAndReadOnly(t *testing.T) {
 	if err := database.WithContext(ctx).Create(&agent).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{TenantID: 7, CustomerProfileAgentID: &agent.ID, ChannelID: 1, Name: "fixture", DataScope: "{}"}
+	account := model.ChannelAccount{TenantID: 7, CustomerProfileAgentID: &agent.ID, Name: "fixture", DataScope: "{}"}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestModelDispatchOutcome_LeadVerdictAndReplyGeneration(t *testing.T) {
 	engine := &SalesEngine{dispatcher: dispatcher}
 	engine.SetModelDispatchOutcomeService(outcomeService)
 	replyReq := &SalesRequest{
-		SessionID: "sess-1", MessageID: "msg-1", UserMessage: "你好，请问怎么办理", Platform: "qq",
+		SessionID: "sess-1", MessageID: "msg-1", UserMessage: "你好，请问怎么办理", GroupCode: "qq",
 		Config: &SalesEngineConfig{MaxTokens: 128}, AccountID: 21, PolicyVersion: 4,
 		AgentContext: &AgentContext{AgentID: 42, LLMModel: "target"},
 	}

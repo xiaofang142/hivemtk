@@ -19,10 +19,10 @@ const BridgeSelectorHealthTableName = "bridge_selector_health"
 // 是**增量**不是快照：扩展把自己的计数差额报上来，服务端累加。
 // 这样扩展被浏览器休眠、断网、重装都不会丢历史（丢的只是它自己那一段）。
 type SelectorHealthDelta struct {
-	Channel  string
-	Field    string
-	Attempts uint64
-	Hits     uint64
+	GroupCode string
+	Field     string
+	Attempts  uint64
+	Hits      uint64
 	// ReportedAt 扩展侧的采集时刻，服务端用它做「这条增量有没有倒退」的兜底判断
 	// （时钟漂移时以服务端时间为准，见 Upsert 内注释）。
 	ReportedAt time.Time
@@ -61,7 +61,7 @@ func (r *bridgeSelectorHealthRepo) Upsert(ctx context.Context, deltas []Selector
 		// 不是本文件能假设的东西）；把它写进 ON CONFLICT 的推断里，等于让这张表的写入
 		// 依赖「另一个包在迁移期做对了什么」。两条语句的代价可以忽略——健康上报是分钟级。
 		res := r.db.WithContext(ctx).Model(&model.BridgeSelectorHealth{}).
-			Scopes(groupCodeScope(d.Channel)).Where("field = ?", d.Field).
+			Scopes(groupCodeScope(d.GroupCode)).Where("field = ?", d.Field).
 			Updates(map[string]any{
 				"attempts":       gorm.Expr("attempts + ?", d.Attempts),
 				"hits":           gorm.Expr("hits + ?", d.Hits),
@@ -75,7 +75,7 @@ func (r *bridgeSelectorHealthRepo) Upsert(ctx context.Context, deltas []Selector
 			continue
 		}
 		row := model.BridgeSelectorHealth{
-			Channel:      d.Channel,
+			GroupCode:    d.GroupCode,
 			Field:        d.Field,
 			Attempts:     d.Attempts,
 			Hits:         d.Hits,
@@ -86,7 +86,7 @@ func (r *bridgeSelectorHealthRepo) Upsert(ctx context.Context, deltas []Selector
 			if isSelectorHealthUniqueViolation(err) {
 				// 并发首建：另一路已经插进去了，把增量补加在它那行上。
 				if uerr := r.db.WithContext(ctx).Model(&model.BridgeSelectorHealth{}).
-					Scopes(groupCodeScope(d.Channel)).Where("field = ?", d.Field).
+					Scopes(groupCodeScope(d.GroupCode)).Where("field = ?", d.Field).
 					Updates(map[string]any{
 						"attempts":       gorm.Expr("attempts + ?", d.Attempts),
 						"hits":           gorm.Expr("hits + ?", d.Hits),
@@ -108,7 +108,7 @@ func (r *bridgeSelectorHealthRepo) List(ctx context.Context) ([]model.BridgeSele
 	// 上限与 bridge 账号列表同思路：这张表按 (渠道 × 字段) 收敛，正常规模是十几行；
 	// 没有上限时一行坏渠道名就能让运营面一次全表读。
 	err := r.db.WithContext(ctx).
-		Order("channel asc, field asc").
+		Order("group_code asc, field asc").
 		Limit(BridgeSelectorHealthListLimit).
 		Find(&rows).Error
 	if err != nil {

@@ -18,7 +18,7 @@ func TestDelayedOutboundLease_CreationUsesDatabaseTime(t *testing.T) {
 			db := quietHoursReplayDB(t)
 			ctx := tenant.OnlyTenant(context.Background(), 18)
 			task := model.DelayedOutboundReply{
-				TenantID: 18, Platform: "telegram", AccountID: "5", ConversationID: "creation-clock",
+				TenantID: 18, GroupCode: "telegram", AccountID: "5", ConversationID: "creation-clock",
 				SenderID: "customer", CorrelationID: "creation-" + kind, Content: "合成回复", Kind: kind,
 				SendAt: time.Now().Add(-time.Minute), Status: model.DelayedStatusPending,
 				HubExtra: model.JSONMap{"quiet_hours_hold": kind == model.DelayedKindQuietHours},
@@ -53,7 +53,7 @@ func TestDelayedOutboundLease_ImmediateConfirmation(t *testing.T) {
 			defer tx.Rollback()
 			repo := NewDelayedOutboundRepository(tx)
 			task := model.DelayedOutboundReply{
-				TenantID: 18, Platform: "telegram", AccountID: "5", ConversationID: "lease-clock",
+				TenantID: 18, GroupCode: "telegram", AccountID: "5", ConversationID: "lease-clock",
 				SenderID: "customer", CorrelationID: "lease-" + method, Content: "合成回复", Kind: model.DelayedKindSendRetry,
 				CreatedAt: time.Now().Add(-time.Minute), SendAt: time.Now().Add(-time.Second), Status: model.DelayedStatusPending,
 			}
@@ -69,7 +69,7 @@ func TestDelayedOutboundLease_ImmediateConfirmation(t *testing.T) {
 			switch method {
 			case "ClaimForReplay":
 				var claim *model.DelayedOutboundReply
-				claim, err = repo.ClaimForReplay(ctx, task.ID, task.Platform, task.AccountID)
+				claim, err = repo.ClaimForReplay(ctx, task.ID, task.GroupCode, task.AccountID)
 				if claim != nil {
 					claims = append(claims, *claim)
 				}
@@ -97,7 +97,7 @@ func TestDelayedOutboundLease_ClaimAndFence(t *testing.T) {
 	now := time.Now()
 
 	rec := &model.DelayedOutboundReply{
-		Platform: "telegram", AccountID: "5", ConversationID: "conv-lease-1",
+		GroupCode: "telegram", AccountID: "5", ConversationID: "conv-lease-1",
 		SenderID: "cust1", Content: "回复内容", SendAt: now.Add(-time.Minute),
 		TenantID: 18, CorrelationID: "lease-fence", Kind: model.DelayedKindSendRetry, Status: model.DelayedStatusPending,
 	}
@@ -150,7 +150,7 @@ func TestDelayedOutboundLease_ScheduleRetryClearsLease(t *testing.T) {
 	now := time.Now()
 
 	rec := &model.DelayedOutboundReply{
-		Platform: "telegram", ConversationID: "conv-lease-2", AccountID: "5", SenderID: "cust2",
+		GroupCode: "telegram", ConversationID: "conv-lease-2", AccountID: "5", SenderID: "cust2",
 		TenantID: 18, CorrelationID: "lease-retry", Kind: model.DelayedKindSendRetry,
 		Content: "r", SendAt: now.Add(-time.Minute), Status: model.DelayedStatusPending,
 	}
@@ -190,7 +190,7 @@ func TestDelayedOutboundLease_RecoverExpiredToUnknown(t *testing.T) {
 	now := time.Now()
 
 	crashed := &model.DelayedOutboundReply{
-		Platform: "telegram", ConversationID: "conv-lease-3",
+		GroupCode: "telegram", ConversationID: "conv-lease-3",
 		Content: "r", SendAt: now.Add(-time.Hour), Status: model.DelayedStatusSending,
 		ClaimToken: "expired-token",
 	}
@@ -200,14 +200,14 @@ func TestDelayedOutboundLease_RecoverExpiredToUnknown(t *testing.T) {
 		t.Fatalf("seed crashed: %v", err)
 	}
 	legacy := &model.DelayedOutboundReply{
-		Platform: "telegram", ConversationID: "conv-lease-4",
+		GroupCode: "telegram", ConversationID: "conv-lease-4",
 		Content: "r", SendAt: now.Add(-2 * time.Hour), Status: model.DelayedStatusSending,
 	}
 	if err := repo.CreatePending(ctx, legacy); err != nil {
 		t.Fatalf("seed legacy: %v", err)
 	}
 	active := &model.DelayedOutboundReply{
-		Platform: "telegram", ConversationID: "conv-lease-5",
+		GroupCode: "telegram", ConversationID: "conv-lease-5",
 		Content: "r", SendAt: now.Add(-time.Minute), Status: model.DelayedStatusSending,
 		ClaimToken: "live-token",
 	}

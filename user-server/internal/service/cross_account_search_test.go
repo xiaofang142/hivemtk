@@ -114,7 +114,7 @@ func TestCrossAccountSearchService_SearchCustomers_RestrictedAuthorizedFilters(t
 		total: 1,
 	}
 	scopeSvc := NewBusinessScopeServiceWithReaders(
-		fakeBusinessScopeAuthReader{auths: []model.BusinessAccountAuthorization{{Channel: "wechat", AccountID: "wx-1"}, {Channel: "douyin", AccountID: "dy-1"}}},
+		fakeBusinessScopeAuthReader{auths: []model.BusinessAccountAuthorization{{GroupCode: "wechat", AccountID: "wx-1"}, {GroupCode: "douyin", AccountID: "dy-1"}}},
 		fakeBusinessScopeUserReader{user: &model.SystemUser{ID: 7, Role: "staff", DataScope: model.DataScopeSelf}},
 	)
 	svc := newCrossAccountSearchForTest(repo, scopeSvc)

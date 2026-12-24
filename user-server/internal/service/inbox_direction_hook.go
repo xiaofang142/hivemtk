@@ -20,7 +20,7 @@ func (s *InboxIngressService) applyServerDirection(ctx context.Context, event *m
 	if s == nil || event == nil {
 		return
 	}
-	if !directionServerDecidedChannels[strings.ToLower(strings.TrimSpace(event.Channel))] {
+	if !directionServerDecidedChannels[strings.ToLower(strings.TrimSpace(event.GroupCode))] {
 		return
 	}
 	evidence := InboundDirectionEvidence{
@@ -38,7 +38,7 @@ func (s *InboxIngressService) applyServerDirection(ctx context.Context, event *m
 	decision := ResolveInboundDirection(evidence)
 	if ApplyInboundDirection(event, decision) {
 		logger.Ctx(ctx).Info().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("event_id", event.EventID).
 			Str("direction", decision.Direction).
 			Str("evidence", decision.Evidence).

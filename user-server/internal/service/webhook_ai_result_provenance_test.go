@@ -58,7 +58,7 @@ func aiResultProvenanceFixture(t *testing.T, database *gorm.DB, base context.Con
 	traceID := tracing.GenerateTraceID()
 	hubs := make([]model.MessageHub, 3)
 	for index := range hubs {
-		hubs[index] = model.MessageHub{TenantID: c01TenantA, Platform: "douyin", AccountID: accountID,
+		hubs[index] = model.MessageHub{TenantID: c01TenantA, GroupCode: "douyin", AccountID: accountID,
 			ConversationID: conversationID, TraceID: traceID, MsgID: fmt.Sprintf("ai-result-provenance-%d", index),
 			Direction: "inbound", MsgType: "text", SenderID: "synthetic-customer", Content: "合成私密触发正文",
 			SentAt: time.Now(), IsGroup: group, Extra: model.JSONMap{"account_namespace": namespace, "secret": "synthetic-extra-secret"}}
@@ -69,7 +69,7 @@ func aiResultProvenanceFixture(t *testing.T, database *gorm.DB, base context.Con
 			t.Fatalf("写入合成入站消息失败：%v", err)
 		}
 	}
-	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: uint(canonicalID), Platform: "douyin",
+	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: uint(canonicalID), GroupCode: "douyin",
 		Namespace: namespace, AccountID: accountID, ConversationID: hubs[2].ConversationID, IsGroup: group}
 	batches := repository.NewReplyMessageBatchRepositoryWithDB(database)
 	for index := 0; index < 2; index++ {
@@ -88,18 +88,18 @@ func aiResultProvenanceFixture(t *testing.T, database *gorm.DB, base context.Con
 	agentID := uint(701)
 	account := &model.ChannelAccount{ID: uint(canonicalID), TenantID: c01TenantA, Status: 1, AutoReplyAgentID: &agentID,
 		PrivateReplyEnabled: true, GroupReplyEnabled: true, PrivateReplyMessageThreshold: 2, GroupReplyMessageThreshold: 2}
-	scope := AccountMessageScope{Namespace: namespace, Platform: "douyin", AccountID: accountID,
+	scope := AccountMessageScope{Namespace: namespace, GroupCode: "douyin", AccountID: accountID,
 		CanonicalAccountID: uint(canonicalID), ConversationID: hubs[2].ConversationID, IsGroup: group}
 	ctx = context.WithValue(ctx, accountReplyContextKey{}, accountReplyPolicy{scope: scope,
 		decision: AccountMessageDecision{Account: account, Enabled: true, Threshold: 2, AgentID: agentID}})
 	ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, claim)
 	turn := tracing.BusinessTurnID(c01TenantA, "douyin", accountID, hubs[2].ConversationID, hubs[2].MsgID)
 	ctx = tracing.WithCarrier(ctx, &tracing.Carrier{TenantID: c01TenantA, TraceID: hubs[2].TraceID, TurnID: turn,
-		Channel: "douyin", AccountID: accountID, ConversationID: hubs[2].ConversationID, MsgID: hubs[2].MsgID, Direction: "inbound"})
+		GroupCode: "douyin", AccountID: accountID, ConversationID: hubs[2].ConversationID, MsgID: hubs[2].MsgID, Direction: "inbound"})
 	req := webhookReplyRequest{channel: ChannelDouyin, accountID: accountID, hub: &hubs[2],
 		payload: &ParsedPayload{EventID: "ai-result-provenance-event", ChatID: hubs[2].ConversationID, Sender: hubs[2].SenderID,
 			Content: "合成私密 payload 正文", Extra: map[string]any{"account_namespace": namespace, "selected_rule_snapshot": "untrusted-current-rule"}},
-		incoming: &IncomingContext{Platform: "douyin", AccountID: accountID, ConversationID: hubs[2].ConversationID,
+		incoming: &IncomingContext{GroupCode: "douyin", AccountID: accountID, ConversationID: hubs[2].ConversationID,
 			MessageID: hubs[2].MsgID, Content: "合成私密 incoming 触发正文"},
 		agent: &AgentContext{AgentID: agentID, SystemPrompt: "synthetic-private-prompt", Persona: "synthetic-private-persona",
 			FAQEntryIDs: []string{"current-faq-not-selected"}, SOPIDs: []string{"current-sop-not-selected"}}}
@@ -145,7 +145,7 @@ func assertAIResultProvenance(t *testing.T, row model.MessageTrace, ctx context.
 	digest := sha256.Sum256([]byte(req.incoming.Content))
 	want := map[string]any{
 		"version": float64(1), "tenant_id": float64(c01TenantA), "canonical_account_id": float64(claim.identity.CanonicalAccountID),
-		"namespace": claim.identity.Namespace, "platform": req.hub.Platform, "account_id": req.accountID,
+		"namespace": claim.identity.Namespace, "platform": req.hub.GroupCode, "account_id": req.accountID,
 		"conversation_id": claim.identity.ConversationID, "is_group": claim.identity.IsGroup,
 		"scope_id": claim.batch.ScopeID, "batch_id": claim.batch.BatchID, "batch_capture": "captured",
 		"counted_hub_ids": ids, "generation_hub_id": float64(req.hub.ID), "generation_msg_id": req.hub.MsgID,
@@ -211,9 +211,9 @@ func TestWebhookAIResultProvenance_GenerationFailedUsesSameEvidence(t *testing.T
 	service.messageGate = gate
 	service.ingressSvc.cache = newAIResultProvenanceCache(t)
 	reply := "合成已送达的重复答案"
-	if err := database.WithContext(ctx).Create(&model.MessageHub{TenantID: c01TenantA, Platform: req.hub.Platform, AccountID: req.accountID,
+	if err := database.WithContext(ctx).Create(&model.MessageHub{TenantID: c01TenantA, GroupCode: req.hub.GroupCode, AccountID: req.accountID,
 		ConversationID: req.hub.ConversationID, Direction: "outbound", Status: "delivered", MsgType: "text", Content: reply,
-		MsgID: ContentHashMsgID(req.hub.Platform, req.hub.ConversationID, reply), SentAt: time.Now()}).Error; err != nil {
+		MsgID: ContentHashMsgID(string(req.channel), req.hub.ConversationID, reply), SentAt: time.Now()}).Error; err != nil {
 		t.Fatalf("写入重复判定夹具失败：%v", err)
 	}
 	regenerations := 0
@@ -260,7 +260,7 @@ func TestWebhookAIResultProvenance_AcceptedIsNotPlatformDelivery(t *testing.T) {
 		t.Fatalf("入站 hub 与生成载体必须共享已持久化追踪：carrier=%+v hub_trace=%q", carrier, req.hub.TraceID)
 	}
 	expectedCarrier := *carrier
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, req.hub.Platform, req.accountID, "text")
+	ctx = localBridgeSubmitContextCustomEdition(t, ctx, req.hub.GroupCode, req.accountID, "text")
 	if actualCarrier := tracing.CarrierFromContext(ctx); actualCarrier == nil || *actualCarrier != expectedCarrier {
 		t.Fatalf("桥接授权上下文必须保留生成前载体：实际=%+v 预期=%+v", actualCarrier, expectedCarrier)
 	}
@@ -322,7 +322,7 @@ func TestWebhookAIResultProvenance_MismatchedBatchIsNotAttributed(t *testing.T) 
 func TestWebhookAIResultProvenance_MissingEvidenceIsExplicit(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageTrace{})
 	ctx := tracing.WithCarrier(tenant.WithTenantID(context.Background(), c01TenantA), &tracing.Carrier{
-		TenantID: c01TenantA, TraceID: "missing-provenance", Channel: "douyin", AccountID: "73", ConversationID: "missing-provenance-conversation"})
+		TenantID: c01TenantA, TraceID: "missing-provenance", GroupCode: "douyin", AccountID: "73", ConversationID: "missing-provenance-conversation"})
 	service := &WebhookService{}
 	service.deliverAIResult(ctx, webhookReplyRequest{payload: &ParsedPayload{EventID: "missing-provenance"}}, nil, nil)
 	row := aiResultProvenanceRows(t, database, ctx, 1)[0]
@@ -381,11 +381,11 @@ func TestWebhookAIResultProvenance_TerminalSkipFailureDoesNotCompleteRecovery(t 
 			}
 			resolver := &aiResultProvenanceRecoveryResolver{}
 			claim := &replyMessageBatchClaim{repository: store, identity: repository.ReplyMessageBatchIdentity{
-				CanonicalAccountID: 73, Platform: "douyin", Namespace: AccountNamespaceChannel, AccountID: "73", ConversationID: "terminal-conversation"},
+				CanonicalAccountID: 73, GroupCode: "douyin", Namespace: AccountNamespaceChannel, AccountID: "73", ConversationID: "terminal-conversation"},
 				batch: &model.ReplyMessageBatch{TenantID: c01TenantA, BatchID: "terminal-batch", LeaseToken: "synthetic-private-lease"}}
 			ctx := context.WithValue(tenant.WithTenantID(context.Background(), c01TenantA), replyMessageBatchClaimContextKey{}, claim)
 			service := &WebhookService{ingressSvc: &InboxIngressService{replyRecovery: resolver}}
-			req := webhookReplyRequest{hub: &model.MessageHub{TenantID: c01TenantA, Platform: "douyin", AccountID: "73",
+			req := webhookReplyRequest{hub: &model.MessageHub{TenantID: c01TenantA, GroupCode: "douyin", AccountID: "73",
 				ConversationID: "terminal-conversation", MsgID: "terminal-origin"}}
 			service.resolveTerminalAIReply(ctx, req, "no_reply")
 			if store.skipCalls != 1 || store.tenantID != c01TenantA || store.identity != claim.identity ||

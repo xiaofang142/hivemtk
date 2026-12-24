@@ -15,7 +15,7 @@ import (
 
 func seedBridgeAccountRow(t *testing.T, db *gorm.DB, channel, accountID, status string, lastSyncAt *time.Time) {
 	t.Helper()
-	acc := &model.BridgeAccount{Channel: channel, AccountID: accountID, Status: status, LastSyncAt: lastSyncAt}
+	acc := &model.BridgeAccount{GroupCode: channel, AccountID: accountID, Status: status, LastSyncAt: lastSyncAt}
 	if err := db.WithContext(context.Background()).Create(acc).Error; err != nil {
 		t.Fatalf("造渠道账号行失败: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestTouchLastSync_MarksChannelOnline(t *testing.T) {
 	}
 
 	var got model.BridgeAccount
-	if err := db.WithContext(ctx).Where("channel = ? AND account_id = ?", "douyin", "acc-touch").
+	if err := db.WithContext(ctx).Where("group_code = ? AND account_id = ?", "sagex", "acc-touch").
 		First(&got).Error; err != nil {
 		t.Fatalf("回读账号行失败: %v", err)
 	}

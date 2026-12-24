@@ -47,6 +47,8 @@ func setupChannelFullDB(t *testing.T) *gorm.DB {
 		&model.PlatformChannelAccount{},
 		&model.FeedbackRecordORM{}, &model.ChannelRouteRule{}, &model.DelayedOutboundReply{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
+		&model.AgentQualityPolicy{}, &model.ReplyGroupGrant{}, &model.ReplyDispatchDecision{},
+		&model.SessionMessage{}, &model.TenantConfigParam{},
 	)
 }
 
@@ -119,8 +121,8 @@ func TestE2E_Feishu_IngestMessage(t *testing.T) {
 	if hub == nil {
 		t.Fatal("expected hub")
 	}
-	if hub.Platform != "feishu" {
-		t.Errorf("expected feishu, got %s", hub.Platform)
+	if hub.GroupCode != "feishu" {
+		t.Errorf("expected feishu, got %s", hub.GroupCode)
 	}
 	if hub.SenderID != "ou_openid_001" {
 		t.Errorf("expected ou_openid_001, got %s", hub.SenderID)
@@ -133,7 +135,7 @@ func TestE2E_Feishu_IngestMessage(t *testing.T) {
 	}
 
 	var cnt int64
-	db.Model(&model.InboxConversation{}).Where("platform = ?", "feishu").Count(&cnt)
+	db.Model(&model.InboxConversation{}).Where("group_code = ?", "feishu").Count(&cnt)
 	if cnt != 1 {
 		t.Errorf("expected 1 inbox, got %d", cnt)
 	}
@@ -306,8 +308,8 @@ func TestE2E_Telegram_IngestMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
-	if hub.Platform != "telegram" {
-		t.Errorf("expected telegram, got %s", hub.Platform)
+	if hub.GroupCode != "telegram" {
+		t.Errorf("expected telegram, got %s", hub.GroupCode)
 	}
 	if hub.SenderID != "67890" {
 		t.Errorf("expected 67890, got %s", hub.SenderID)
@@ -392,8 +394,8 @@ func TestE2E_WhatsApp_IngestMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
-	if hub.Platform != "whatsapp" {
-		t.Errorf("expected whatsapp, got %s", hub.Platform)
+	if hub.GroupCode != "whatsapp" {
+		t.Errorf("expected whatsapp, got %s", hub.GroupCode)
 	}
 	if hub.SenderID != "+8613800000001" {
 		t.Errorf("sender mismatch: %s", hub.SenderID)
@@ -480,8 +482,8 @@ func TestE2E_WebhookService_DispatchTelegram(t *testing.T) {
 	if hub.Content != "hello" {
 		t.Errorf("content mismatch: %s", hub.Content)
 	}
-	if hub.Platform != "telegram" {
-		t.Errorf("expected telegram, got %s", hub.Platform)
+	if hub.GroupCode != "telegram" {
+		t.Errorf("expected telegram, got %s", hub.GroupCode)
 	}
 }
 
@@ -507,8 +509,8 @@ func TestE2E_WebhookService_DispatchFeishu(t *testing.T) {
 	if hub.Content != "hi" {
 		t.Errorf("content mismatch: %s", hub.Content)
 	}
-	if hub.Platform != "feishu" {
-		t.Errorf("expected feishu, got %s", hub.Platform)
+	if hub.GroupCode != "feishu" {
+		t.Errorf("expected feishu, got %s", hub.GroupCode)
 	}
 }
 
@@ -527,7 +529,7 @@ func TestE2E_WebhookService_DispatchFeishu_Challenge(t *testing.T) {
 	}
 
 	var cnt int64
-	db.Model(&model.MessageHub{}).Where("platform = ?", "feishu").Count(&cnt)
+	db.Model(&model.MessageHub{}).Where("group_code = ?", "feishu").Count(&cnt)
 	if cnt != 0 {
 		t.Errorf("expected 0 hub, got %d", cnt)
 	}
@@ -693,7 +695,7 @@ func TestE2E_SendOutbound_Feishu_RealPath(t *testing.T) {
 	defer svc.Stop(context.Background())
 
 	hub := &model.MessageHub{
-		Platform:       "feishu",
+		GroupCode:      "feishu",
 		AccountID:      fmt.Sprintf("%d", acc.ID),
 		MsgID:          "om_in_1",
 		Direction:      "inbound",
@@ -711,14 +713,16 @@ func TestE2E_SendOutbound_Feishu_RealPath(t *testing.T) {
 		Content: "原始消息",
 		ChatID:  "oc_chat_1",
 	}
-	svc.sendOutbound(outboundTestContext(), ChannelFeishu, fmt.Sprintf("%d", acc.ID), p, "智能体回复 Feishu", hub, nil)
+	if sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelFeishu, fmt.Sprintf("%d", acc.ID), p, "智能体回复 Feishu", hub, nil); !sent || sendErr != nil {
+		t.Fatalf("feishu outbound rejected: sent=%v err=%v", sent, sendErr)
+	}
 
 	if *counter < 1 {
 		t.Fatalf("expected at least 1 outbound http call, got %d", *counter)
 	}
 
 	var outCnt int64
-	db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "feishu", "outbound").Count(&outCnt)
+	db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "feishu", "outbound").Count(&outCnt)
 	if outCnt < 1 {
 		t.Errorf("expected feishu outbound in message_hub, got %d", outCnt)
 	}
@@ -760,7 +764,7 @@ func TestE2E_SendOutbound_Telegram_RealPath(t *testing.T) {
 	defer svc.Stop(context.Background())
 
 	hub := &model.MessageHub{
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		AccountID:      fmt.Sprintf("%d", acc.ID),
 		MsgID:          "tg_1",
 		Direction:      "inbound",
@@ -793,7 +797,7 @@ func TestE2E_SendOutbound_Telegram_RealPath(t *testing.T) {
 		t.Error("expected one telegram sendMessage call")
 	}
 	var outCnt int64
-	db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "telegram", "outbound").Count(&outCnt)
+	db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "telegram", "outbound").Count(&outCnt)
 	if outCnt < 1 {
 		t.Errorf("expected telegram outbound in hub, got %d", outCnt)
 	}
@@ -819,7 +823,7 @@ func TestE2E_SendOutbound_WhatsApp_RealPath(t *testing.T) {
 	defer svc.Stop(context.Background())
 
 	hub := &model.MessageHub{
-		Platform:       "whatsapp",
+		GroupCode:      "whatsapp",
 		AccountID:      fmt.Sprintf("%d", acc.ID),
 		MsgID:          "wamid.in",
 		Direction:      "inbound",
@@ -852,7 +856,7 @@ func TestE2E_SendOutbound_WhatsApp_RealPath(t *testing.T) {
 		t.Error("expected one WhatsApp messages call")
 	}
 	var outCnt int64
-	db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "whatsapp", "outbound").Count(&outCnt)
+	db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "whatsapp", "outbound").Count(&outCnt)
 	if outCnt < 1 {
 		t.Errorf("expected whatsapp outbound in hub, got %d", outCnt)
 	}
@@ -886,7 +890,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		event := &model.WebhookEvent{TenantID: account.TenantID, Platform: model.ChannelWeCom, AccountID: accountID, EventID: payload.EventID, EventType: payload.EventType, RawData: string(body)}
+		event := &model.WebhookEvent{TenantID: account.TenantID, GroupCode: model.ChannelWeCom, AccountID: accountID, EventID: payload.EventID, EventType: payload.EventType, RawData: string(body)}
 		if err := db.WithContext(ctx).Create(event).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -896,7 +900,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 			t.Fatalf("关闭应用 AI 后仍须完成回调处理，错误 %v", err)
 		}
 		var messages []model.MessageHub
-		if err := db.WithContext(ctx).Where("platform = ? AND account_id = ?", model.ChannelWeCom, accountID).Find(&messages).Error; err != nil {
+		if err := db.WithContext(ctx).Where("group_code = ? AND account_id = ?", model.ChannelWeCom, accountID).Find(&messages).Error; err != nil {
 			t.Fatal(err)
 		}
 		if len(messages) != 1 || messages[0].Direction != "inbound" || messages[0].SenderID != "user1" || messages[0].MsgID != "m_w_1" || messages[0].Content != "hi" {
@@ -925,7 +929,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 			body: []byte(`{"object":"whatsapp_business_account","entry":[{"id":"W","changes":[{"value":{"messages":[{"from":"+8613800000001","id":"w_in_1","timestamp":"1700000000","type":"text","text":{"body":"hi wa"}}],"contacts":[{"profile":{"name":"Alice"},"wa_id":"+8613800000001"}]},"field":"messages"}]}]}`),
 			verify: func(t *testing.T, db *gorm.DB, accountID string) {
 				var c int64
-				db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "whatsapp", "inbound").Count(&c)
+				db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "whatsapp", "inbound").Count(&c)
 				if c == 0 {
 					t.Error("expected whatsapp inbound hub")
 				}
@@ -944,7 +948,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 			body: []byte(`{"update_id":1,"message":{"message_id":100,"from":{"id":67890,"first_name":"Bob"},"chat":{"id":12345,"type":"private"},"date":1700000000,"text":"hi tg"}}`),
 			verify: func(t *testing.T, db *gorm.DB, accountID string) {
 				var c int64
-				db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "telegram", "inbound").Count(&c)
+				db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "telegram", "inbound").Count(&c)
 				if c == 0 {
 					t.Error("expected telegram inbound hub")
 				}
@@ -964,7 +968,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 			body: []byte(`{"schema":"2.0","header":{"event_type":"im.message.receive_v1","app_id":"a","event_id":"e_1","token":"v"},"event":{"sender":{"sender_id":{"open_id":"ou_user_1"}},"message":{"message_id":"om_e_1","chat_id":"oc_e_1","chat_type":"p2p","message_type":"text","content":"{\"text\":\"hi fs\"}"}}}`),
 			verify: func(t *testing.T, db *gorm.DB, accountID string) {
 				var c int64
-				db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "feishu", "inbound").Count(&c)
+				db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "feishu", "inbound").Count(&c)
 				if c == 0 {
 					t.Error("expected feishu inbound hub")
 				}
@@ -984,7 +988,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 				t.Fatalf("parse: %v", err)
 			}
 			evt := &model.WebhookEvent{
-				Platform:  string(c.channel),
+				GroupCode: string(c.channel),
 				EventID:   payload.EventID,
 				Processed: false,
 				CreatedAt: time.Now(),

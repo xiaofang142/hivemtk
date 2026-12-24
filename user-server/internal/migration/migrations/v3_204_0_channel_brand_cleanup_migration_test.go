@@ -25,8 +25,24 @@ func TestChannelLegacyBrandCleanupMigrationCleansHistoryAndIsIdempotent(t *testi
 		_ = database.Exec(`DROP TABLE IF EXISTS channel_migration_audits`).Error
 		_ = database.Exec(`DROP TYPE IF EXISTS channel_type_enum`).Error
 		_ = database.Exec(`DROP TYPE IF EXISTS platform_type_enum`).Error
+		_ = database.Exec(`ALTER TABLE channel_accounts DROP COLUMN IF EXISTS channel_id`).Error
+		_ = database.Exec(`ALTER TABLE message_hub DROP COLUMN IF EXISTS platform`).Error
+		_ = database.Exec(`ALTER TABLE channel_agent_bindings DROP COLUMN IF EXISTS channel_type`).Error
+		_ = database.Exec(`ALTER TABLE bridge_accounts DROP COLUMN IF EXISTS channel`).Error
+		_ = database.Exec(`ALTER TABLE platform_channel_accounts DROP COLUMN IF EXISTS platform`).Error
 		testutil.ResetSchema(t, database, &model.MessageHub{}, &model.ChannelAgentBinding{})
 	})
+	for _, stmt := range []string{
+		`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS channel_id bigint NOT NULL DEFAULT 0`,
+		`ALTER TABLE message_hub ADD COLUMN IF NOT EXISTS platform varchar(32)`,
+		`ALTER TABLE channel_agent_bindings ADD COLUMN IF NOT EXISTS channel_type varchar(32)`,
+		`ALTER TABLE bridge_accounts ADD COLUMN IF NOT EXISTS channel varchar(32) NOT NULL DEFAULT ''`,
+		`ALTER TABLE platform_channel_accounts ADD COLUMN IF NOT EXISTS platform varchar(32) NOT NULL DEFAULT ''`,
+	} {
+		if err := database.Exec(stmt).Error; err != nil {
+			t.Fatalf("add legacy columns: %v", err)
+		}
+	}
 	if err := database.Exec(`DROP TYPE IF EXISTS channel_type_enum`).Error; err != nil {
 		t.Fatalf("reset channel_type_enum: %v", err)
 	}
@@ -41,15 +57,18 @@ func TestChannelLegacyBrandCleanupMigrationCleansHistoryAndIsIdempotent(t *testi
 			t.Fatalf("seed channel %s: %v", channel.Code, err)
 		}
 	}
-	accountOne := model.ChannelAccount{TenantID: 77, ChannelID: douyin.ID, Name: "account-one", IdentifyCode: "cid-d-204-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
-	accountTwo := model.ChannelAccount{TenantID: 77, ChannelID: telegram.ID, GroupCode: "wechat", Name: "account-two", IdentifyCode: "cid-d-204-2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	accountOne := model.ChannelAccount{TenantID: 77, Name: "account-one", IdentifyCode: "cid-d-204-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	accountTwo := model.ChannelAccount{TenantID: 77, GroupCode: "wechat", Name: "account-two", IdentifyCode: "cid-d-204-2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	for _, account := range []*model.ChannelAccount{&accountOne, &accountTwo} {
 		if err := database.WithContext(ctx).Create(account).Error; err != nil {
 			t.Fatalf("seed account %s: %v", account.Name, err)
 		}
 	}
-	messageOne := model.MessageHub{TenantID: 77, Platform: "xhs_web", MsgID: "msg-d-204-1", Direction: "inbound", AccountID: "m-account-1", ConversationID: "m-conv-1", Status: "pending", MsgType: "text"}
-	messageTwo := model.MessageHub{TenantID: 77, Platform: "douyin", MsgID: "msg-d-204-2", Direction: "inbound", AccountID: "m-account-2", ConversationID: "m-conv-2", Status: "pending", MsgType: "text"}
+	if err := database.Exec(`UPDATE channel_accounts SET channel_id = ?, group_code = '' WHERE id = ?`, douyin.ID, accountOne.ID).Error; err != nil {
+		t.Fatalf("seed legacy account channel_id: %v", err)
+	}
+	messageOne := model.MessageHub{TenantID: 77, GroupCode: "xhs_web", MsgID: "msg-d-204-1", Direction: "inbound", AccountID: "m-account-1", ConversationID: "m-conv-1", Status: "pending", MsgType: "text"}
+	messageTwo := model.MessageHub{TenantID: 77, GroupCode: "douyin", MsgID: "msg-d-204-2", Direction: "inbound", AccountID: "m-account-2", ConversationID: "m-conv-2", Status: "pending", MsgType: "text"}
 	for _, message := range []*model.MessageHub{&messageOne, &messageTwo} {
 		if err := database.WithContext(ctx).Create(message).Error; err != nil {
 			t.Fatalf("seed message %s: %v", message.MsgID, err)
@@ -61,28 +80,32 @@ func TestChannelLegacyBrandCleanupMigrationCleansHistoryAndIsIdempotent(t *testi
 	if err := database.Exec(`UPDATE message_hub SET platform = 'douyin', group_code = 'douyin' WHERE id = ?`, messageTwo.ID).Error; err != nil {
 		t.Fatalf("reset message two: %v", err)
 	}
-	bridgeOne := model.BridgeAccount{TenantID: 77, Channel: "xhs_web", AccountID: "bridge-d-204-1", AccountName: "bridge-one"}
-	bridgeTwo := model.BridgeAccount{TenantID: 77, Channel: "mystery_legacy", AccountID: "bridge-d-204-2", AccountName: "bridge-two"}
+	bridgeOne := model.BridgeAccount{TenantID: 77, GroupCode: "xhs_web", AccountID: "bridge-d-204-1", AccountName: "bridge-one"}
+	bridgeTwo := model.BridgeAccount{TenantID: 77, GroupCode: "mystery_legacy", AccountID: "bridge-d-204-2", AccountName: "bridge-two"}
 	for _, bridge := range []*model.BridgeAccount{&bridgeOne, &bridgeTwo} {
 		if err := database.WithContext(ctx).Create(bridge).Error; err != nil {
 			t.Fatalf("seed bridge %s: %v", bridge.AccountID, err)
 		}
-		if err := database.Exec(`UPDATE bridge_accounts SET group_code = '' WHERE id = ?`, bridge.ID).Error; err != nil {
+		legacyChannel := "xhs_web"
+		if bridge.AccountID == "bridge-d-204-2" {
+			legacyChannel = "mystery_legacy"
+		}
+		if err := database.Exec(`UPDATE bridge_accounts SET channel = ?, group_code = '' WHERE id = ?`, legacyChannel, bridge.ID).Error; err != nil {
 			t.Fatalf("reset bridge %s group_code: %v", bridge.AccountID, err)
 		}
 	}
-	binding := model.ChannelAgentBinding{TenantID: 77, ChannelType: "feishu", AccountID: "binding-d-204-1", AgentID: 9}
+	binding := model.ChannelAgentBinding{TenantID: 77, GroupCode: "feishu", AccountID: "binding-d-204-1", AgentID: 9}
 	if err := database.WithContext(ctx).Create(&binding).Error; err != nil {
 		t.Fatalf("seed binding: %v", err)
 	}
-	if err := database.Exec(`UPDATE channel_agent_bindings SET group_code = '' WHERE id = ?`, binding.ID).Error; err != nil {
+	if err := database.Exec(`UPDATE channel_agent_bindings SET channel_type = 'feishu', group_code = '' WHERE id = ?`, binding.ID).Error; err != nil {
 		t.Fatalf("reset binding group_code: %v", err)
 	}
-	mapping := model.PlatformChannelAccount{TenantID: 77, Platform: "wecom", PlatformAccountID: 11, ChannelAccountID: 12}
+	mapping := model.PlatformChannelAccount{TenantID: 77, GroupCode: "wecom", PlatformAccountID: 11, ChannelAccountID: 12}
 	if err := database.WithContext(ctx).Create(&mapping).Error; err != nil {
 		t.Fatalf("seed mapping: %v", err)
 	}
-	if err := database.Exec(`UPDATE platform_channel_accounts SET group_code = '' WHERE tenant_id = ? AND platform = ? AND platform_account_id = ?`, mapping.TenantID, mapping.Platform, mapping.PlatformAccountID).Error; err != nil {
+	if err := database.Exec(`UPDATE platform_channel_accounts SET platform = ?, group_code = '' WHERE tenant_id = ? AND platform_account_id = ?`, mapping.GroupCode, mapping.TenantID, mapping.PlatformAccountID).Error; err != nil {
 		t.Fatalf("reset mapping group_code: %v", err)
 	}
 
@@ -205,7 +228,7 @@ func TestChannelLegacyBrandCleanupMigrationCleansHistoryAndIsIdempotent(t *testi
 	}
 	var mappingGroupCode string
 	if err := database.Raw(`SELECT group_code FROM platform_channel_accounts WHERE tenant_id = ? AND platform = ? AND platform_account_id = ?`,
-		mapping.TenantID, mapping.Platform, mapping.PlatformAccountID).Scan(&mappingGroupCode).Error; err != nil {
+		mapping.TenantID, mapping.GroupCode, mapping.PlatformAccountID).Scan(&mappingGroupCode).Error; err != nil {
 		t.Fatalf("read mapping: %v", err)
 	}
 	if mappingGroupCode != "wecom" {
@@ -253,11 +276,14 @@ func TestChannelLegacyBrandCleanupMigrationSkipsMissingGroupCodeAndFailsClosed(t
 		_ = database.Exec(`DROP TABLE IF EXISTS channel_migration_audits`).Error
 		testutil.ResetSchema(t, database, &model.BridgeAccount{})
 	})
-	bridge := model.BridgeAccount{TenantID: 88, Channel: "xhs_web", AccountID: "bridge-d-204-pending", AccountName: "pending"}
+	if err := database.Exec(`ALTER TABLE bridge_accounts ADD COLUMN IF NOT EXISTS channel varchar(32) NOT NULL DEFAULT ''`).Error; err != nil {
+		t.Fatalf("add legacy bridge channel column: %v", err)
+	}
+	bridge := model.BridgeAccount{TenantID: 88, GroupCode: "xhs_web", AccountID: "bridge-d-204-pending", AccountName: "pending"}
 	if err := database.WithContext(ctx).Create(&bridge).Error; err != nil {
 		t.Fatalf("seed bridge: %v", err)
 	}
-	if err := database.Exec(`UPDATE bridge_accounts SET group_code = '' WHERE id = ?`, bridge.ID).Error; err != nil {
+	if err := database.Exec(`UPDATE bridge_accounts SET channel = 'xhs_web', group_code = '' WHERE id = ?`, bridge.ID).Error; err != nil {
 		t.Fatalf("reset bridge group_code: %v", err)
 	}
 	if err := database.Exec(`ALTER TABLE bridge_accounts DROP COLUMN group_code`).Error; err != nil {

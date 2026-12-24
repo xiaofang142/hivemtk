@@ -133,7 +133,7 @@ func (r *InboxConversationRepository) AssignTx(ctx context.Context, in AssignTxI
 
 		hist := &model.InboxAssignment{
 			ConversationID: conv.ID,
-			Platform:       conv.Platform,
+			Platform:       conv.GroupCode,
 			AccountID:      conv.AccountID,
 			CustomerID:     conv.CustomerID,
 			Action:         in.Action,

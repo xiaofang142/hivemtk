@@ -54,7 +54,7 @@ FROM (
 	WHERE w.status = 1
 	ORDER BY w.account_id, w.to_user, w.content, w.created_at DESC
 ) AS sent
-WHERE hub.platform = 'wecom'
+WHERE hub.group_code = 'wecom'
 	AND hub.direction = 'outbound'
 	AND hub.status = 'pending'
 	AND COALESCE(hub.platform_msg_id, '') = ''

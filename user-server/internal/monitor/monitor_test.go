@@ -43,7 +43,7 @@ func TestTracingAndMonitoring(t *testing.T) {
 
 	inboundTrace := tracing.GenerateTraceID()
 	inHub := &model.MessageHub{
-		ConversationID: conv, AccountID: "acct-test", Platform: "xiaohongshu",
+		ConversationID: conv, AccountID: "acct-test", GroupCode: "xiaohongshu",
 		Direction: "inbound", Status: "received", MsgID: "m-in-" + conv,
 		TraceID: inboundTrace, Content: "hello",
 	}
@@ -52,12 +52,12 @@ func TestTracingAndMonitoring(t *testing.T) {
 	}
 	tracing.RecordNode(ctx, tracing.NodeSpan{
 		TraceID: inboundTrace, ConversationID: conv, AccountID: "acct-test",
-		Channel: "xiaohongshu", Node: tracing.NodeIngest, Direction: "inbound",
+		GroupCode: "xiaohongshu", Node: tracing.NodeIngest, Direction: "inbound",
 		MsgID: inHub.MsgID, Expected: "客户消息落库", Status: tracing.StatusOk,
 	})
 	tracing.RecordNode(ctx, tracing.NodeSpan{
 		TraceID: inboundTrace, ConversationID: conv, AccountID: "acct-test",
-		Channel: "xiaohongshu", Node: tracing.NodeInboxSync, Direction: "inbound",
+		GroupCode: "xiaohongshu", Node: tracing.NodeInboxSync, Direction: "inbound",
 		MsgID: inHub.MsgID, Expected: "inbox_conversations 同步", Status: tracing.StatusOk,
 	})
 
@@ -68,14 +68,14 @@ func TestTracingAndMonitoring(t *testing.T) {
 
 	tracing.RecordNode(ctx, tracing.NodeSpan{
 		TraceID: linked, ConversationID: conv, AccountID: "acct-test",
-		Channel: "xiaohongshu", Node: tracing.NodeOutboundEnqueue, Direction: "outbound",
+		GroupCode: "xiaohongshu", Node: tracing.NodeOutboundEnqueue, Direction: "outbound",
 		MsgID: "m-out-" + conv, Input: map[string]any{"content_len": 5},
 		Output:   map[string]any{"status": "pending"},
 		Expected: "AI 回复落库 outbox(pending)", Status: tracing.StatusOk,
 	})
 	tracing.RecordNode(ctx, tracing.NodeSpan{
 		TraceID: linked, ConversationID: conv, AccountID: "acct-test",
-		Channel: "xiaohongshu", Node: tracing.NodeDeliveredAck, Direction: "outbound",
+		GroupCode: "xiaohongshu", Node: tracing.NodeDeliveredAck, Direction: "outbound",
 		MsgID: "m-out-" + conv, Output: map[string]any{"status": "delivered"},
 		DurationMs: 42, Expected: "pending→delivered", Status: tracing.StatusOk,
 	})
@@ -124,13 +124,13 @@ func TestTracingAndMonitoring(t *testing.T) {
 	}
 	hit := false
 	for _, n := range nh {
-		if n.Channel == "xiaohongshu" && n.Total > 0 {
+		if n.Channel == "sagex" && n.Total > 0 {
 			hit = true
 			break
 		}
 	}
 	if !hit {
-		t.Fatalf("NodeHealthByChannel 应包含 xiaohongshu 的节点聚合")
+		t.Fatalf("NodeHealthByChannel 应包含 sagex 的节点聚合")
 	}
 
 	deleted, err := PurgeOld(ctx, 100*365*24*time.Hour)

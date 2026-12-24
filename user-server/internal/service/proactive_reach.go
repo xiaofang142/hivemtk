@@ -63,8 +63,7 @@ type ReachSubject struct {
 	OneID string
 	// CustomerID 客户主键（可能为空，同上）
 	CustomerID string
-	// Channel 已选定的外发渠道
-	Channel string
+	GroupCode  string
 	// Recipient 已选定的收件人标识
 	Recipient string
 	// AccountID 渠道账号ID；短信/邮箱/钉钉渠道恒为空，**因此它不参与判定键**
@@ -298,7 +297,7 @@ func (s *ProactiveReachService) enforcePreSendApproval(ctx context.Context, sub 
 	}
 	// 理由与渠道进日志（不含收件人），错误串里只带理由：这条错误会被调用方写进
 	// recovery_queue.last_result 与 HTTP 响应，收件人标识一旦进串就等于落进台账。
-	logger.Warnf("[ReachGate] 外发被拒 channel=%s key=%s reason=%s", sub.Channel, sub.Key, reason)
+	logger.Warnf("[ReachGate] 外发被拒 channel=%s key=%s reason=%s", sub.GroupCode, sub.Key, reason)
 	return fmt.Errorf("%w: 收件对象未获外发授权（%s）", ErrReachApprovalDenied, reason)
 }
 
@@ -326,7 +325,7 @@ func (s *ProactiveReachService) enforceOutboundGates(ctx context.Context, sub Re
 func (s *ProactiveReachService) enforceCompliance(ctx context.Context, sub ReachSubject) error {
 	policy := GlobalCompliancePolicy()
 	decision := policy.Decide(ctx, ComplianceInput{
-		Channel:     sub.Channel,
+		GroupCode:   sub.GroupCode,
 		CustomerID:  sub.CustomerID,
 		RecipientID: sub.Recipient,
 		Region:      sub.Region,
@@ -334,7 +333,7 @@ func (s *ProactiveReachService) enforceCompliance(ctx context.Context, sub Reach
 		OptIn:       sub.OptIn,
 	})
 	recordComplianceDecisionEntry(ctx, &ReachComplianceLog{
-		Channel:     sub.Channel,
+		GroupCode:   sub.GroupCode,
 		RecipientID: sub.Recipient,
 		Decision:    decision.Decision(),
 		Reason:      decision.Reason,
@@ -351,7 +350,7 @@ func (s *ProactiveReachService) enforceCompliance(ctx context.Context, sub Reach
 		reason = fmt.Sprintf("%s(可延后至 %s)", decision.Reason, decision.SendAt.Format(time.RFC3339))
 	}
 	logger.Warnf("[COMPLIANCE] 外发被合规策略拦截 channel=%s region=%s industry=%s reason=%s scope=%s",
-		sub.Channel, decision.Region, decision.Industry, decision.Reason, decision.PolicyScope)
+		sub.GroupCode, decision.Region, decision.Industry, decision.Reason, decision.PolicyScope)
 	return fmt.Errorf("%w: %s", ErrReachComplianceDenied, reason)
 }
 
@@ -417,7 +416,7 @@ func (s *ProactiveReachService) ReachByCustomer(ctx context.Context, req *Proact
 			return
 		}
 		GlobalCompliancePolicy().RecordSentInput(ctx, ComplianceInput{
-			Channel:     sentChannel,
+			GroupCode:   sentChannel,
 			CustomerID:  req.CustomerID,
 			RecipientID: sentRecipient,
 			Region:      req.Region,
@@ -438,7 +437,7 @@ func (s *ProactiveReachService) ReachByCustomer(ctx context.Context, req *Proact
 		if err := s.enforceOutboundGates(ctx, ReachSubject{
 			Key:   reachApprovalKey(req.OneID, req.CustomerID, "sms", req.Phone),
 			OneID: req.OneID, CustomerID: req.CustomerID,
-			Channel: "sms", Recipient: req.Phone, AccountID: req.AccountID,
+			GroupCode: "sms", Recipient: req.Phone, AccountID: req.AccountID,
 			Region: req.Region, Industry: req.Industry, OptIn: req.OptIn,
 		}); err != nil {
 			return nil, err
@@ -459,7 +458,7 @@ func (s *ProactiveReachService) ReachByCustomer(ctx context.Context, req *Proact
 		if err := s.enforceOutboundGates(ctx, ReachSubject{
 			Key:   reachApprovalKey(req.OneID, req.CustomerID, "email", normalized),
 			OneID: req.OneID, CustomerID: req.CustomerID,
-			Channel: "email", Recipient: normalized, AccountID: req.AccountID,
+			GroupCode: "email", Recipient: normalized, AccountID: req.AccountID,
 			Region: req.Region, Industry: req.Industry, OptIn: req.OptIn,
 		}); err != nil {
 			return nil, err
@@ -524,7 +523,7 @@ func (s *ProactiveReachService) ReachByCustomer(ctx context.Context, req *Proact
 	if err := s.enforceOutboundGates(ctx, ReachSubject{
 		Key:   reachApprovalKey(customer.UnifiedID, customer.ID, channel, recipient),
 		OneID: customer.UnifiedID, CustomerID: customer.ID,
-		Channel: channel, Recipient: recipient, AccountID: accountID,
+		GroupCode: normalizeServiceGroupCode(channel), Recipient: recipient, AccountID: accountID,
 		Region: req.Region, Industry: req.Industry, OptIn: req.OptIn,
 	}); err != nil {
 		return nil, err
@@ -622,8 +621,8 @@ func (s *ProactiveReachService) loadCustomerPreferredOrder(ctx context.Context, 
 	ordered := make([]string, 0, len(rows))
 	for _, r := range rows {
 		for _, f := range fallback {
-			if r.Channel == f {
-				ordered = append(ordered, r.Channel)
+			if r.GroupCode == f {
+				ordered = append(ordered, r.GroupCode)
 				break
 			}
 		}

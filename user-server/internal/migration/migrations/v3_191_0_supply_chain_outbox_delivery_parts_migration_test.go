@@ -75,7 +75,7 @@ func TestSupplyChainOutboxDeliveryPartsMigrationIsIdempotentAndConstrained(t *te
 	if err := database.WithContext(ctx).Create(&pair).Error; err != nil {
 		t.Fatal(err)
 	}
-	event := model.SupplyChainNotificationEvent{ID: "parts-event", TenantID: tenantID, PairID: pair.ID, ChannelAccountID: "parts-account", Channel: "wecom", GroupVersion: 1, ViewLevel: "safe_task", TemplateVersion: 1, Status: "pending"}
+	event := model.SupplyChainNotificationEvent{ID: "parts-event", TenantID: tenantID, PairID: pair.ID, ChannelAccountID: "parts-account", GroupCode: "wecom", GroupVersion: 1, ViewLevel: "safe_task", TemplateVersion: 1, Status: "pending"}
 	if err := database.WithContext(ctx).Create(&event).Error; err != nil {
 		t.Fatal(err)
 	}

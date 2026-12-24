@@ -110,7 +110,7 @@ func (c *MessageHubController) List(ctx *gin.Context) {
 	_ = ctx
 	q := service.ListQuery{
 
-		Platform:       ctx.Query("platform"),
+		GroupCode:      ctx.Query("platform"),
 		AccountID:      ctx.Query("account_id"),
 		ConversationID: ctx.Query("conversation_id"),
 		SenderID:       ctx.Query("sender_id"),

@@ -223,7 +223,7 @@ func (acl *supplyChainSourceACL) notificationEvent(
 	}
 	if event.TenantID != tenantID || event.ID != notificationID ||
 		strings.TrimSpace(event.PairID) == "" || strings.TrimSpace(event.ChannelAccountID) == "" ||
-		!supplyChainACLValidIdentitySource(event.Channel) || event.GroupVersion == 0 {
+		!supplyChainACLValidIdentitySource(event.GroupCode) || event.GroupVersion == 0 {
 		return model.SupplyChainNotificationEvent{}, false, nil
 	}
 	return event, true, nil
@@ -819,7 +819,7 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainNotificationDetail(
 	if !pairOK {
 		return denied, nil
 	}
-	eventChannelCode := strings.ToLower(strings.TrimSpace(event.Channel))
+	eventChannelCode := strings.ToLower(strings.TrimSpace(event.GroupCode))
 	if !supplyChainACLValidIdentitySource(eventChannelCode) {
 		return denied, nil
 	}
@@ -1296,7 +1296,7 @@ func (acl *supplyChainSourceACL) AuthorizeSupplyChainEmployeeAction(
 		binding.AccountGroupVersion != event.GroupVersion {
 		return false, nil
 	}
-	eventChannelCode := strings.ToLower(strings.TrimSpace(event.Channel))
+	eventChannelCode := strings.ToLower(strings.TrimSpace(event.GroupCode))
 	if !supplyChainACLValidIdentitySource(eventChannelCode) {
 		return false, nil
 	}

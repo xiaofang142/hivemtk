@@ -71,8 +71,8 @@ func (r *SalesCockpitRepository) ChannelHealth(ctx context.Context) ([]map[strin
 	}
 	out := []map[string]any{}
 	if err := r.db.WithContext(ctx).Table("platform_accounts").
-		Select("platform, status, COUNT(*) AS cnt").
-		Group("platform, status").
+		Select("group_code AS platform, status, COUNT(*) AS cnt").
+		Group("group_code, status").
 		Order("cnt DESC").Limit(30).
 		Scan(&out).Error; err != nil {
 		return nil, err

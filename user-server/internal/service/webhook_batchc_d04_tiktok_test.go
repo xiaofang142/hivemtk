@@ -93,7 +93,7 @@ func TestWebhookService_Verify_DouyinIgnoresLarkHeader(t *testing.T) {
 	s := NewWebhookService()
 	defer s.Stop(context.Background())
 
-	if err := db.Create(&model.IntegrationAccount{Platform: string(ChannelDouyin), APISecret: d04DouyinSecret, Status: 1}).Error; err != nil {
+	if err := db.Create(&model.IntegrationAccount{GroupCode: string(ChannelDouyin), APISecret: d04DouyinSecret, Status: 1}).Error; err != nil {
 		t.Fatalf("seed douyin: %v", err)
 	}
 	body := []byte(`{"event_id":"d04-lark","content":"hi"}`)
@@ -117,7 +117,7 @@ func TestWebhookService_Receive_Tiktok_ProviderSignatureIgnored(t *testing.T) {
 	s := NewWebhookService()
 	defer s.Stop(context.Background())
 
-	if err := db.Create(&model.IntegrationAccount{Platform: string(ChannelTiktok), APISecret: d04TiktokSecret, Status: 1}).Error; err != nil {
+	if err := db.Create(&model.IntegrationAccount{GroupCode: string(ChannelTiktok), APISecret: d04TiktokSecret, Status: 1}).Error; err != nil {
 		t.Fatalf("seed tiktok: %v", err)
 	}
 	// 非消息事件形状（官方 URL 校验/通知类回调）：既无 sender 也无会话内容。
@@ -199,8 +199,8 @@ func TestDispatchDouyin_SenderlessEventWritesNoHubRow(t *testing.T) {
 	if hub == nil {
 		t.Fatal("带 sender 的 tiktok 消息被判成了非消息事件（过度收紧）")
 	}
-	if hub.Platform != string(ChannelTiktok) || hub.SenderID != "u_d04_1" {
-		t.Errorf("落库字段错位 platform=%q sender=%q", hub.Platform, hub.SenderID)
+	if hub.GroupCode != string(ChannelTiktok) || hub.SenderID != "u_d04_1" {
+		t.Errorf("落库字段错位 platform=%q sender=%q", hub.GroupCode, hub.SenderID)
 	}
 	var hubRows int64
 	if err := db.Model(&model.MessageHub{}).Where("account_id IN ?", []string{"d04-nosender", "d04-sender"}).Count(&hubRows).Error; err != nil {

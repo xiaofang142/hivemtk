@@ -18,7 +18,7 @@ func setupDelayedOutboundTestDB(t *testing.T) *gorm.DB {
 func newPendingReply(t *testing.T, repo *DelayedOutboundRepository, status string, sendAt time.Time) *model.DelayedOutboundReply {
 	t.Helper()
 	rec := &model.DelayedOutboundReply{
-		Platform:       "tg",
+		GroupCode:      "tg",
 		AccountID:      "acc-1",
 		ConversationID: "conv-1",
 		SenderID:       "sender-1",

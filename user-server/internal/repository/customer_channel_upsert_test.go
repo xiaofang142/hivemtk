@@ -24,7 +24,7 @@ func TestCustomerChannel_SameOneIDTwoAccounts(t *testing.T) {
 
 	for _, acc := range []string{"acc-1", "acc-2"} {
 		err := repo.UpsertCustomerChannel(ctx, &model.CustomerChannel{
-			TenantID: 1, OneID: "phone:123", Channel: "telegram",
+			TenantID: 1, OneID: "phone:123", GroupCode: "telegram",
 			AccountID: acc, ChannelUserID: "u-" + acc,
 		})
 		if err != nil {
@@ -45,7 +45,7 @@ func TestCustomerChannel_UpsertIdempotent(t *testing.T) {
 
 	cc := func(name string) *model.CustomerChannel {
 		return &model.CustomerChannel{
-			TenantID: 1, OneID: "phone:9", Channel: "feishu",
+			TenantID: 1, OneID: "phone:9", GroupCode: "feishu",
 			AccountID: "acc", ChannelUserID: "u9", ChannelName: name,
 		}
 	}
@@ -71,7 +71,7 @@ func TestCustomerChannel_EmptyAccountNormalized(t *testing.T) {
 	ctx := context.Background()
 
 	if err := repo.UpsertCustomerChannel(ctx, &model.CustomerChannel{
-		TenantID: 1, OneID: "phone:7", Channel: "wecom", AccountID: "  ", ChannelUserID: "u7",
+		TenantID: 1, OneID: "phone:7", GroupCode: "wecom", AccountID: "  ", ChannelUserID: "u7",
 	}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
@@ -91,12 +91,12 @@ func TestCustomerChannel_IdentityAnchorWinsOverNewOneID(t *testing.T) {
 	ctx := context.Background()
 
 	if err := repo.UpsertCustomerChannel(ctx, &model.CustomerChannel{
-		TenantID: 1, OneID: "phone:old", Channel: "telegram", AccountID: "acc", ChannelUserID: "same-user",
+		TenantID: 1, OneID: "phone:old", GroupCode: "telegram", AccountID: "acc", ChannelUserID: "same-user",
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	if err := repo.UpsertCustomerChannel(ctx, &model.CustomerChannel{
-		TenantID: 1, OneID: "phone:new", Channel: "telegram", AccountID: "acc", ChannelUserID: "same-user",
+		TenantID: 1, OneID: "phone:new", GroupCode: "telegram", AccountID: "acc", ChannelUserID: "same-user",
 	}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestCustomerChannel_UpsertRevivesSoftDeleted(t *testing.T) {
 	ctx := context.Background()
 
 	if err := repo.UpsertCustomerChannel(ctx, &model.CustomerChannel{
-		TenantID: 1, OneID: "phone:revive", Channel: "qq", AccountID: "acc", ChannelUserID: "u-revive",
+		TenantID: 1, OneID: "phone:revive", GroupCode: "qq", AccountID: "acc", ChannelUserID: "u-revive",
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestCustomerChannel_UpsertRevivesSoftDeleted(t *testing.T) {
 	}
 
 	if err := repo.UpsertCustomerChannel(ctx, &model.CustomerChannel{
-		TenantID: 1, OneID: "phone:revive", Channel: "qq", AccountID: "acc", ChannelUserID: "u-revive",
+		TenantID: 1, OneID: "phone:revive", GroupCode: "qq", AccountID: "acc", ChannelUserID: "u-revive",
 		ChannelName: "revived", LastSeenAt: time.Now(),
 	}); err != nil {
 		t.Fatalf("revive upsert: %v", err)

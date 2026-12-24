@@ -256,7 +256,7 @@ func (s *ChannelOverviewService) BindChannel(ctx context.Context, req *dto.Custo
 
 	cc := &model.CustomerChannel{
 		OneID:         oneID,
-		Channel:       req.Channel,
+		GroupCode:     req.GroupCode,
 		ChannelUserID: req.ChannelUserID,
 		ChannelName:   req.ChannelName,
 		AccountID:     req.AccountID,
@@ -281,7 +281,7 @@ func (s *ChannelOverviewService) BindChannel(ctx context.Context, req *dto.Custo
 		"xiaohongshu": "xiaohongshu_id",
 		"xianyu":      "xianyu_id",
 	}
-	if field, ok := updateCustomerField[req.Channel]; ok {
+	if field, ok := updateCustomerField[req.GroupCode]; ok {
 		if err := s.repo.UpdateCustomerChannelField(ctx, oneID, field, req.ChannelUserID); err != nil {
 			logger.Warnf("[ChannelOverview] update customer %s field %s failed: %v", oneID, field, err)
 		}
@@ -289,7 +289,7 @@ func (s *ChannelOverviewService) BindChannel(ctx context.Context, req *dto.Custo
 
 	return map[string]any{
 		"one_id":   oneID,
-		"channel":  req.Channel,
+		"channel":  req.GroupCode,
 		"identity": req.ChannelUserID,
 	}, nil
 }

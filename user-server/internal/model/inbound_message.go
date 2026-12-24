@@ -15,7 +15,7 @@ type InboundMemberRole struct {
 type InboundMessage struct {
 	EventID        string
 	Source         string // bridge_http | channelgw_ws | webhook
-	Channel        string
+	GroupCode      string
 	AccountRef     string // 原始账号引用：可能是账号表 id，也可能是识别码
 	IdentifyCode   string // 已识别出的识别码（若有）
 	TenantID       uint

@@ -35,7 +35,7 @@ func normalizeHubBeforePersist(hub *model.MessageHub) {
 	// ── 1. Platform 归一 ─────────────────────────────────────────────
 	// 四个渠道里只有抖音/飞书写死小写字面量，其余从常量来。统一 trim + lower，
 	// 避免 "Douyin" / "douyin " 这类脏值让按 platform 聚合与索引命中失效。
-	hub.Platform = strings.ToLower(strings.TrimSpace(hub.Platform))
+	hub.GroupCode = strings.ToLower(strings.TrimSpace(hub.GroupCode))
 
 	// ── 2. Direction 兜底 ────────────────────────────────────────────
 	// MessageHub.direction 参与唯一索引 (platform,msg_id,conv,direction)，

@@ -62,7 +62,7 @@ func outboundAcceptanceFixture(t *testing.T, accountCount, messagesPerAccount in
 	config := outboundAcceptanceConfig{BatchSize: messagesPerAccount, ExpectedMessages: accountCount * messagesPerAccount}
 	for accountIndex := 0; accountIndex < accountCount; accountIndex++ {
 		account := model.ChannelAccount{
-			TenantID: 1, ChannelID: channel.ID, Name: fmt.Sprintf("029-acceptance-%d", accountIndex),
+			TenantID: 1, GroupCode: "sagex", Name: fmt.Sprintf("029-acceptance-%d", accountIndex),
 			IdentifyCode: fmt.Sprintf("029-acceptance-%d", accountIndex), Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 		}
 		if err := database.Create(&account).Error; err != nil {
@@ -74,7 +74,7 @@ func outboundAcceptanceFixture(t *testing.T, accountCount, messagesPerAccount in
 		for messageIndex := 0; messageIndex < messagesPerAccount; messageIndex++ {
 			conversation := fmt.Sprintf("029-conversation-%d-%d", accountIndex, messageIndex)
 			rows = append(rows, model.MessageHub{
-				TenantID: 1, Platform: "douyin", AccountID: accountID,
+				TenantID: 1, GroupCode: "sagex", AccountID: accountID,
 				MsgID: fmt.Sprintf("029-message-%d-%d", accountIndex, messageIndex), ConversationID: conversation, ReceiverID: conversation,
 				Direction: "outbound", MsgType: "text", Content: "029验收消息🙂 " + conversation, Status: "pending",
 			})
@@ -178,7 +178,7 @@ func TestBridgeOutboundAcceptance_ConcurrentHTTP(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	var onlineAccounts int64
 	if err := database.Model(&model.BridgeAccount{}).
-		Where("tenant_id = ? AND channel = ? AND status = ? AND last_sync_at IS NOT NULL", 1, "douyin", "online").
+		Where("tenant_id = ? AND group_code = ? AND status = ? AND last_sync_at IS NOT NULL", 1, "sagex", "online").
 		Count(&onlineAccounts).Error; err != nil {
 		t.Fatalf("读取并发拉取后的账号在线状态失败：%v", err)
 	}

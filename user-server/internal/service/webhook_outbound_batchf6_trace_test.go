@@ -106,8 +106,8 @@ func TestSendOutbound_BF6_DingTalkMissingWebhookLeavesTrace(t *testing.T) {
 	if row.Content != reply {
 		t.Errorf("轨迹行必须带上被丢弃的正文，否则事后无从知道回了什么，实得 %q", row.Content)
 	}
-	if row.Platform != "dingtalk" {
-		t.Errorf("轨迹行 platform 期望 dingtalk，实得 %s", row.Platform)
+	if row.GroupCode != "dingtalk" {
+		t.Errorf("轨迹行 platform 期望 dingtalk，实得 %s", row.GroupCode)
 	}
 	if !row.IsAIReply {
 		t.Errorf("轨迹行应标为 AI 回复，实得 is_ai_reply=%v", row.IsAIReply)
@@ -365,7 +365,7 @@ func TestOutboundSendFailed_BF6_PersistedOutboundMarksInPlace(t *testing.T) {
 
 	const conv = "bf6-inplace"
 	out := &model.MessageHub{
-		MsgID: "mh:out-bf6-inplace", Platform: "telegram", AccountID: "5",
+		MsgID: "mh:out-bf6-inplace", GroupCode: "telegram", AccountID: "5",
 		Direction: "outbound", Status: "pending", MsgType: "text",
 		SenderID: "5", ReceiverID: "cust1", Content: "已落库待发的回复",
 		ConversationID: conv, SentAt: time.Now(),
@@ -455,7 +455,7 @@ func TestOutboundSendFailed_BF6_OutboundShapeNeverPersistedStillCreatesRow(t *te
 	const conv = "bf6-outbound-unpersisted"
 	// 生产里 sendOutbound 的三个调用点都不会交出这种形状（AI 链路给入站行，重放给零方向行），
 	// 所以这一格是对"出站行落库"那一步补齐后的前射保护，用直调打桩。
-	memOut := &model.MessageHub{Platform: "telegram", AccountID: "5", Direction: "outbound",
+	memOut := &model.MessageHub{GroupCode: "telegram", AccountID: "5", Direction: "outbound",
 		MsgType: "text", SenderID: "5", ReceiverID: "cust-unpersisted",
 		Content: "只在内存里的出站行", ConversationID: conv, SentAt: time.Now()}
 	if memOut.ID != 0 {
@@ -495,7 +495,7 @@ func TestOutboundSendFailed_BF6_NoTraceTargetOnlyLogs(t *testing.T) {
 		&ChannelError{Channel: "telegram", Category: CategoryBadRequest, Retryable: false, Raw: "nil hub"})
 
 	// 有入站行但会话键为空：归属不到的轨迹只会变成一条谁也看不到的出站。
-	orphan := &model.MessageHub{MsgID: "mh:in-bf6-orphan", Platform: "telegram", AccountID: "5",
+	orphan := &model.MessageHub{MsgID: "mh:in-bf6-orphan", GroupCode: "telegram", AccountID: "5",
 		Direction: "inbound", MsgType: "text", Content: "hi", ConversationID: "", SentAt: time.Now()}
 	if err := db.Create(orphan).Error; err != nil {
 		t.Fatalf("seed orphan: %v", err)
@@ -528,7 +528,7 @@ func TestSendOutbound_BF6_InvalidBridgeAccountCannotCreateOutbound(t *testing.T)
 
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
 	useLegacyBridgeFixture(t)
-	ctx := localBridgeSubmitContext(t, context.Background(), hub.Platform, hub.AccountID, "text")
+	ctx := localBridgeSubmitContext(t, context.Background(), hub.GroupCode, hub.AccountID, "text")
 	sent, sendErr := svc.sendOutbound(ctx, ChannelDouyin, hub.AccountID, p,
 		"不可达账号的回复", hub, nil)
 	ce := bf6ChannelErr(t, conv, sent, sendErr)

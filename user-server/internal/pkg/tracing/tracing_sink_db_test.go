@@ -29,7 +29,7 @@ func TestSinkPersistsSpansToMessageTrace(t *testing.T) {
 
 	tid := fmt.Sprintf("tr-sink-%d", time.Now().UnixNano())
 	ctx := WithCarrier(context.Background(), &Carrier{
-		TraceID: tid, ConversationID: "sink-conv", AccountID: "sink-acct", Channel: "sink",
+		TraceID: tid, ConversationID: "sink-conv", AccountID: "sink-acct", GroupCode: "sink",
 	})
 
 	pubBefore, droppedBefore := Stats()
@@ -74,7 +74,7 @@ func TestSinkPersistsSpansToMessageTrace(t *testing.T) {
 	if ingest.NodeOrder != 1 || ingest.Direction != "inbound" || ingest.MsgID != "m-1" || ingest.Status != StatusOk {
 		t.Errorf("ingest 行字段错: %+v", ingest)
 	}
-	if ingest.ConversationID != "sink-conv" || ingest.AccountID != "sink-acct" || ingest.Channel != "sink" {
+	if ingest.ConversationID != "sink-conv" || ingest.AccountID != "sink-acct" || ingest.GroupCode != "sink" {
 		t.Errorf("载体归属未落到行上: %+v", ingest)
 	}
 	if ingest.SpanKind != model.SpanKindLifecycle || ingest.Expected != "消息进入" {
@@ -139,7 +139,7 @@ func TestSinkPersistsSpansToMessageTrace(t *testing.T) {
 		if r.MsgID != want || r.NodeOrder != 5 || r.Direction != "outbound" || r.Status != StatusOk {
 			t.Errorf("downlink_fetch 行 %d 错: %+v", i, r)
 		}
-		if r.ConversationID != "sink-conv" || r.AccountID != "sink-acct" || r.Channel != "sink" {
+		if r.ConversationID != "sink-conv" || r.AccountID != "sink-acct" || r.GroupCode != "sink" {
 			t.Errorf("downlink_fetch 归属列错: %+v", r)
 		}
 	}

@@ -29,7 +29,7 @@ func TestAckOutboundDeliveredDetailed_FailedStatus_P0_3(t *testing.T) {
 		accountID = "acc_failed"
 	)
 	hub := &model.MessageHub{
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountID,
 		ConversationID: "conv_fail",
 		MsgID:          "mh:fail_1",
@@ -80,7 +80,7 @@ func TestAckOutboundDeliveredDetailed_ConversationIDFilter_P0_1(t *testing.T) {
 	)
 	for _, conv := range []string{"conv_A", "conv_B"} {
 		h := &model.MessageHub{
-			Platform:       channel,
+			GroupCode:      channel,
 			AccountID:      accountID,
 			ConversationID: conv,
 			MsgID:          msgID,
@@ -133,7 +133,7 @@ func TestAckOutboundDeliveredDetailed_NotInScope_P0_8(t *testing.T) {
 		msgMissing = "mh:truly_missing"
 	)
 	h := &model.MessageHub{
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountB,
 		ConversationID: "conv_B",
 		MsgID:          msgInOther,
@@ -181,7 +181,7 @@ func TestAckOutboundDeliveredDetailed_ErrorField_P0_2(t *testing.T) {
 		accountID = "acc_err"
 	)
 	hub := &model.MessageHub{
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountID,
 		ConversationID: "conv_err",
 		MsgID:          "mh:err",
@@ -219,7 +219,7 @@ func TestAckBridgeOutbox_ScopedProtocol_P0_1(t *testing.T) {
 	accountID := fixture.AccountID
 	claimed := time.Now().UTC().Truncate(time.Microsecond)
 	hub := &model.MessageHub{
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		AccountID:      accountID,
 		ConversationID: "conv_v2",
 		MsgID:          "mh:v2_test",
@@ -285,7 +285,7 @@ func TestAckBridgeOutbox_FailedStatus_P0_3(t *testing.T) {
 	hub := &model.MessageHub{
 		// 库里只可能是规范名（ingest 入口归一后才落 message_hub）；下面的 HTTP 请求仍带
 		// 别名 douyin_web ⇒ 这一格同时锁住"ack 入口必须把别名归一后才能匹配上行"。
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		AccountID:      accountID,
 		ConversationID: "conv_h",
 		MsgID:          "mh:h_failed",
@@ -359,7 +359,7 @@ func TestAckOutboundDeliveredDetailed_CrossAccountProbe_NotInScope_P0_6(t *testi
 	ctx := context.Background()
 
 	if err := db.Create(&model.MessageHub{
-		Platform:       "douyin_web",
+		GroupCode:      "douyin_web",
 		AccountID:      "acc_B",
 		ConversationID: "conv_B",
 		MsgID:          "m_probe",
@@ -426,7 +426,7 @@ func TestAckBridgeOutbox_CrossAccountProbe_NotInScope_P0_6(t *testing.T) {
 	if err := db.Create(&model.MessageHub{
 		// 规范名入库才是现实形态（ingest 入口把别名归一后才落 message_hub）。
 		// 下面请求仍带别名 douyin_web ⇒ 这一格顺带锁住"ack 入口也必须归一"。
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		AccountID:      "acc_B",
 		ConversationID: "conv_B",
 		MsgID:          "m_probe_http",

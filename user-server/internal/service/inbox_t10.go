@@ -46,7 +46,7 @@ func inboxHubToMessage(h *model.MessageHub) map[string]any {
 		"source":          "hub",
 		"msg_id":          h.MsgID,
 		"conversation_id": h.ConversationID,
-		"platform":        h.Platform,
+		"platform":        h.GroupCode,
 		"account_id":      h.AccountID,
 		"sender_id":       h.SenderID,
 		"sender_name":     h.SenderName,

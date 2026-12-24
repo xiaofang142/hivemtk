@@ -42,7 +42,7 @@ type SupplyChainDraftWrite struct {
 	SourceAccountID      string
 	ConversationID       string
 	SystemMessageID      uint64
-	Platform             string
+	GroupCode            string
 	SenderID             string
 	OccurredAt           time.Time
 	Title                string
@@ -68,7 +68,7 @@ type SupplyChainEvidenceWrite struct {
 	SystemMessageID uint64
 	SourceAccountID string
 	ConversationID  string
-	Platform        string
+	GroupCode       string
 	MessageRef      string
 	OccurredAt      time.Time
 	ContentHash     string
@@ -162,7 +162,7 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 			return errors.Join(ErrSupplyChainDraftRepositoryUnavailable, err)
 		}
 		if uint64(hub.ID) != draft.SystemMessageID || hub.TenantID != tenantID || hub.AccountID != draft.SourceAccountID ||
-			hub.ConversationID != draft.ConversationID || hub.Platform != draft.Platform || hub.SenderID != draft.SenderID ||
+			hub.ConversationID != draft.ConversationID || hub.GroupCode != resolvedGroupCode(draft.GroupCode) || hub.SenderID != draft.SenderID ||
 			hub.Direction != "inbound" || hub.RecalledAt != nil || strings.TrimSpace(hub.Content) == "" {
 			return ErrSupplyChainDraftRepositoryUnavailable
 		}
@@ -598,7 +598,7 @@ func validSupplyChainDraftWrite(draft SupplyChainDraftWrite) bool {
 		len(strings.TrimSpace(draft.StatusReason)) <= 160 &&
 		(draft.Role == model.SupplyChainRoleBuyer || draft.Role == model.SupplyChainRoleSeller) && draft.CustomerID != "" &&
 		draft.SourceAccountID != "" && draft.SourceAccountID != "default" && draft.ConversationID != "" &&
-		draft.SystemMessageID != 0 && draft.Platform != "" && draft.SenderID == draft.CustomerID && !draft.OccurredAt.IsZero() && draft.Title != "" &&
+		draft.SystemMessageID != 0 && draft.GroupCode != "" && draft.SenderID == draft.CustomerID && !draft.OccurredAt.IsZero() && draft.Title != "" &&
 		draft.ProductServiceType != "" && draft.Description != "" && len(draft.Evidence) > 0
 }
 

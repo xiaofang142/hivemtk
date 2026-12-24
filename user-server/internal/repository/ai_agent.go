@@ -304,7 +304,7 @@ func (r *ChannelAgentBindingRepository) Create(ctx context.Context, b *model.Cha
 func (r *ChannelAgentBindingRepository) CreatePrimaryBinding(ctx context.Context, b *model.ChannelAgentBinding) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&model.ChannelAgentBinding{}).
-			Scopes(groupCodeScope(b.ChannelType)).Where("account_id = ?", b.AccountID).
+			Scopes(groupCodeScope(b.GroupCode)).Where("account_id = ?", b.AccountID).
 			Update("is_primary", false).Error; err != nil {
 			return err
 		}
@@ -316,7 +316,7 @@ func (r *ChannelAgentBindingRepository) CreatePrimaryBinding(ctx context.Context
 func createOrRestoreChannelBinding(tx *gorm.DB, b *model.ChannelAgentBinding) error {
 	var existing model.ChannelAgentBinding
 	err := tx.Unscoped().
-		Scopes(groupCodeScope(b.ChannelType)).Where("account_id = ? AND COALESCE(chat_id, '') = ? AND deleted_at IS NOT NULL", b.AccountID, b.ChatID).
+		Scopes(groupCodeScope(b.GroupCode)).Where("account_id = ? AND COALESCE(chat_id, '') = ? AND deleted_at IS NOT NULL", b.AccountID, b.ChatID).
 		First(&existing).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return tx.Create(b).Error
@@ -368,11 +368,11 @@ func (r *ChannelAgentBindingRepository) ReplacePrimaryBinding(ctx context.Contex
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			primary, enabled := true, true
 			b := &model.ChannelAgentBinding{
-				ChannelType: channelType,
-				AccountID:   accountID,
-				AgentID:     agentID,
-				IsPrimary:   &primary,
-				Enabled:     &enabled,
+				GroupCode: channelType,
+				AccountID: accountID,
+				AgentID:   agentID,
+				IsPrimary: &primary,
+				Enabled:   &enabled,
 			}
 			if err := tx.Create(b).Error; err != nil {
 				return err
@@ -517,12 +517,12 @@ func (r *ChannelAgentBindingRepository) GetBindingByChatID(ctx context.Context, 
 // 保留零值语义：is_primary/enabled 为 nil 时跳过（保留原值），显式 false 落库。
 func (r *ChannelAgentBindingRepository) Update(ctx context.Context, b *model.ChannelAgentBinding) error {
 	updates := map[string]any{
-		"channel_type": b.ChannelType,
-		"account_id":   b.AccountID,
-		"chat_id":      b.ChatID,
-		"chat_type":    b.ChatType,
-		"priority":     b.Priority,
-		"agent_id":     b.AgentID,
+		"group_code": b.GroupCode,
+		"account_id": b.AccountID,
+		"chat_id":    b.ChatID,
+		"chat_type":  b.ChatType,
+		"priority":   b.Priority,
+		"agent_id":   b.AgentID,
 	}
 	if b.IsPrimary != nil {
 		updates["is_primary"] = *b.IsPrimary

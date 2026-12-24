@@ -38,28 +38,42 @@ func TestBusinessGroupCodeMigrationBackfillsAndIsIdempotent(t *testing.T) {
 	)
 	context := context.Background()
 	now := time.Now()
+	for _, target := range businessGroupCodeTargets {
+		if database.Migrator().HasTable(target.table) {
+			if err := database.Exec("ALTER TABLE " + target.table + " ADD COLUMN IF NOT EXISTS " + target.legacyColumn + " varchar(64) NOT NULL DEFAULT ''").Error; err != nil {
+				t.Fatalf("add legacy column %s.%s: %v", target.table, target.legacyColumn, err)
+			}
+		}
+	}
+	t.Cleanup(func() {
+		for _, target := range businessGroupCodeTargets {
+			if database.Migrator().HasTable(target.table) {
+				_ = database.Exec("ALTER TABLE " + target.table + " DROP COLUMN IF EXISTS " + target.legacyColumn).Error
+			}
+		}
+	})
 	rows := []any{
-		&model.ReplyGroupGrant{TenantID: 7, AccountID: 1, Platform: "douyin", GroupID: "group-1", AgentID: 2, Version: 1, Topics: model.JSONStrings{}, HelpExpressions: model.JSONStrings{}, Exclusions: model.JSONStrings{}},
-		&model.CustomerChannel{TenantID: 7, OneID: "one-1", Channel: "xiaohongshu", AccountID: "account-1"},
-		&model.LeadNoticeEvent{TenantID: 7, EventID: "event-1", DemandID: "demand-1", EventType: "first_qualified", Channel: "feishu", RecipientDigest: "digest-1"},
-		&model.LeadNotifyOutbox{TenantID: 7, IdempotencyKey: "outbox-1", Channel: "in_app", NextAttemptAt: now},
+		&model.ReplyGroupGrant{TenantID: 7, AccountID: 1, GroupCode: "douyin", GroupID: "group-1", AgentID: 2, Version: 1, Topics: model.JSONStrings{}, HelpExpressions: model.JSONStrings{}, Exclusions: model.JSONStrings{}},
+		&model.CustomerChannel{TenantID: 7, OneID: "one-1", GroupCode: "xiaohongshu", AccountID: "account-1"},
+		&model.LeadNoticeEvent{TenantID: 7, EventID: "event-1", DemandID: "demand-1", EventType: "first_qualified", GroupCode: "feishu", RecipientDigest: "digest-1"},
+		&model.LeadNotifyOutbox{TenantID: 7, IdempotencyKey: "outbox-1", GroupCode: "in_app", NextAttemptAt: now},
 		&model.LeadNotifyDelivery{TenantID: 7, DeliveryKey: "delivery-1", Channel: "wecom"},
-		&model.IntegrationTemplate{TenantID: 7, Code: "template-1", Platform: "dingtalk", Name: "template"},
-		&model.ReachPipeline{TenantID: 7, Name: "pipeline", Channel: "douyin", Steps: model.JSONArray{}},
-		&model.ReachJob{TenantID: 7, PipelineID: 1, Channel: "wecom_listener", Payload: model.JSONMap{}},
-		&model.LLMSessionState{TenantID: 7, Platform: "whatsapp", ChannelAccountID: 1, LLMConversationID: "conversation-1", ScopeHash: "scope-1", BusLLMSessionIDEnc: []byte("enc"), BusLLMSessionIDBlind: "blind-1", ExecutionScenarioID: "scenario-1", Provider: "provider", Model: "model", Protocol: "protocol", Region: "region", PromptPrefixVersion: "v1", ContextSchemaVersion: "v1", CapabilityFingerprint: "fingerprint", ExpiresAt: now, LastUsedAt: now},
+		&model.IntegrationTemplate{TenantID: 7, Code: "template-1", GroupCode: "dingtalk", Name: "template"},
+		&model.ReachPipeline{TenantID: 7, Name: "pipeline", GroupCode: "douyin", Steps: model.JSONArray{}},
+		&model.ReachJob{TenantID: 7, PipelineID: 1, GroupCode: "wecom_listener", Payload: model.JSONMap{}},
+		&model.LLMSessionState{TenantID: 7, GroupCode: "whatsapp", ChannelAccountID: 1, LLMConversationID: "conversation-1", ScopeHash: "scope-1", BusLLMSessionIDEnc: []byte("enc"), BusLLMSessionIDBlind: "blind-1", ExecutionScenarioID: "scenario-1", Provider: "provider", Model: "model", Protocol: "protocol", Region: "region", PromptPrefixVersion: "v1", ContextSchemaVersion: "v1", CapabilityFingerprint: "fingerprint", ExpiresAt: now, LastUsedAt: now},
 		&model.LLMUsageDaily{TenantID: 7, StatDate: "2026-12-24", Channel: "web"},
-		&model.PlatformAccount{TenantID: 7, Platform: "feishu"},
-		&model.AfterSale{TenantID: 7, Platform: "taobao", OrderID: "order-1"},
-		&model.ChannelRouteRule{TenantID: 7, Channel: "douyin"},
-		&model.ContactConsentEvent{TenantID: 7, OneID: "one-2", Purpose: "marketing", ChannelScope: "email", Decision: "grant", OccurredAt: now},
-		&model.ContactPreference{TenantID: 7, OneID: "one-2", Purpose: "marketing", Channel: "wecom"},
-		&model.CustomerDoNotContact{TenantID: 7, OneID: "one-3", Channel: "telegram"},
-		&model.CustomerProfileTask{TenantID: 7, HubID: 1, SessionKey: "session-1", Platform: "xiaohongshu", NextAttemptAt: now},
-		&model.UserBlacklist{TenantID: 7, UserID: "user-1", Platform: "telegram"},
-		&model.BridgeSelectorHealth{TenantID: 7, Channel: "douyin", Field: "text", FirstSeenAt: now, LastReportAt: now},
-		&model.SupplyChainNotificationEvent{ID: "notification-1", TenantID: 7, PairID: "pair-1", ChannelAccountID: "account-2", Channel: "wecom_listener"},
-		&model.BusinessAccountAuthorization{TenantID: 7, UserID: 9, Channel: "wechat", AccountID: "account-3"},
+		&model.PlatformAccount{TenantID: 7, GroupCode: "feishu"},
+		&model.AfterSale{TenantID: 7, GroupCode: "taobao", OrderID: "order-1"},
+		&model.ChannelRouteRule{TenantID: 7, GroupCode: "douyin"},
+		&model.ContactConsentEvent{TenantID: 7, OneID: "one-2", Purpose: "marketing", GroupCode: "email", Decision: "grant", OccurredAt: now},
+		&model.ContactPreference{TenantID: 7, OneID: "one-2", Purpose: "marketing", GroupCode: "wecom"},
+		&model.CustomerDoNotContact{TenantID: 7, OneID: "one-3", GroupCode: "telegram"},
+		&model.CustomerProfileTask{TenantID: 7, HubID: 1, SessionKey: "session-1", GroupCode: "xiaohongshu", NextAttemptAt: now},
+		&model.UserBlacklist{TenantID: 7, UserID: "user-1", GroupCode: "telegram"},
+		&model.BridgeSelectorHealth{TenantID: 7, GroupCode: "douyin", Field: "text", FirstSeenAt: now, LastReportAt: now},
+		&model.SupplyChainNotificationEvent{ID: "notification-1", TenantID: 7, PairID: "pair-1", ChannelAccountID: "account-2", GroupCode: "wecom_listener"},
+		&model.BusinessAccountAuthorization{TenantID: 7, UserID: 9, GroupCode: "wechat", AccountID: "account-3"},
 	}
 	for _, row := range rows {
 		if err := database.Session(&gorm.Session{SkipHooks: true}).WithContext(context).Create(row).Error; err != nil {
@@ -67,6 +81,25 @@ func TestBusinessGroupCodeMigrationBackfillsAndIsIdempotent(t *testing.T) {
 		}
 	}
 
+	for _, seed := range []struct{ table, column, value string }{
+		{"reply_group_grants", "platform", "douyin"}, {"customer_channels", "channel", "xiaohongshu"},
+		{"lead_notice_events", "channel", "feishu"}, {"lead_notify_outbox", "channel", "in_app"},
+		{"lead_notify_deliveries", "channel", "wecom"}, {"integration_templates", "platform", "dingtalk"},
+		{"reach_pipelines", "channel", "douyin"}, {"reach_jobs", "channel", "wecom_listener"},
+		{"llm_session_states", "platform", "whatsapp"}, {"llm_usage_daily", "channel", "web"},
+		{"platform_accounts", "platform", "feishu"}, {"after_sales", "platform", "taobao"},
+		{"channel_route_rules", "channel", "douyin"}, {"contact_consent_events", "channel_scope", "email"},
+		{"contact_preferences", "channel", "wecom"}, {"customer_do_not_contact", "channel", "telegram"},
+		{"customer_profile_tasks", "platform", "xiaohongshu"}, {"user_blacklist", "platform", "telegram"},
+		{"bridge_selector_health", "channel", "douyin"}, {"supply_chain_notification_events", "channel", "wecom_listener"},
+		{"business_account_authorizations", "channel", "wechat"},
+	} {
+		if database.Migrator().HasTable(seed.table) {
+			if err := database.Exec("UPDATE "+seed.table+" SET "+seed.column+" = ?, group_code = '' WHERE tenant_id = 7", seed.value).Error; err != nil {
+				t.Fatalf("seed legacy %s.%s: %v", seed.table, seed.column, err)
+			}
+		}
+	}
 	migrationInstance := NewBusinessGroupCodeMigration(database)
 	for range 2 {
 		if err := migrationInstance.Up(context); err != nil {

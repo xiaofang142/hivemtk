@@ -41,6 +41,7 @@ func TestChannelTypeEnumBridgeValuesMigration(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = database.Exec(`DELETE FROM channel_agent_bindings WHERE account_id LIKE 'acc-enum92-%'`).Error
+		_ = database.Exec(`ALTER TABLE channel_agent_bindings DROP COLUMN IF EXISTS channel_type`).Error
 	})
 
 	// ① 空操作分支
@@ -61,6 +62,9 @@ func TestChannelTypeEnumBridgeValuesMigration(t *testing.T) {
 	// ② 重建 v3.22.2 存量形态：建表（varchar 列）→ 跑 v3.22.2（建 18 值 ENUM + 转列）
 	if err := database.AutoMigrate(&model.ChannelAgentBinding{}); err != nil {
 		t.Fatalf("② 重建 channel_agent_bindings 失败: %v", err)
+	}
+	if err := database.Exec(`ALTER TABLE channel_agent_bindings ADD COLUMN IF NOT EXISTS channel_type varchar(32)`).Error; err != nil {
+		t.Fatalf("② add legacy channel_type column: %v", err)
 	}
 	if err := NewEnumOptimizeMigration(database).Up(ctx); err != nil {
 		t.Fatalf("② 重建 v3.22.2 存量形态失败: %v", err)
@@ -119,11 +123,11 @@ func TestChannelTypeEnumBridgeValuesMigration(t *testing.T) {
 	isPrimary := true
 	for i, ch := range []string{"bilibili", "weibo", "jd", "personal_wx", "pdd"} {
 		row := &model.ChannelAgentBinding{
-			TenantID:    1,
-			ChannelType: ch,
-			AccountID:   "acc-enum92-" + ch,
-			AgentID:     uint(i + 1), //nolint:gosec // 测试序号无溢出面
-			IsPrimary:   &isPrimary,
+			TenantID:  1,
+			GroupCode: ch,
+			AccountID: "acc-enum92-" + ch,
+			AgentID:   uint(i + 1), //nolint:gosec // 测试序号无溢出面
+			IsPrimary: &isPrimary,
 		}
 		if err := database.Create(row).Error; err != nil {
 			t.Fatalf("⑤ 绑定行落库 ChannelType=%s 被 ENUM 拒写: %v", ch, err)

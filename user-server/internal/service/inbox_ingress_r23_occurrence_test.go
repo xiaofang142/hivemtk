@@ -148,7 +148,7 @@ func TestPersistBridgeHistory_OccurrenceSuffixPersistsSecondRow(t *testing.T) {
 	}
 	var count int64
 	if err := db.Model(&model.MessageHub{}).
-		Where("platform = ? AND conversation_id = ? AND md5(content) = md5(?)", platform, conv, content).
+		Where("group_code = ? AND conversation_id = ? AND md5(content) = md5(?)", normalizeServiceGroupCode(platform), conv, content).
 		Count(&count).Error; err != nil {
 		t.Fatalf("统计同内容行数: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestPersistBridgeHistory_ForeignIDStillCaughtByContentHash(t *testing.T) {
 	}
 	var count int64
 	db.Model(&model.MessageHub{}).
-		Where("platform = ? AND conversation_id = ? AND md5(content) = md5(?)", platform, conv, content).
+		Where("group_code = ? AND conversation_id = ? AND md5(content) = md5(?)", normalizeServiceGroupCode(platform), conv, content).
 		Count(&count)
 	if count != 1 {
 		t.Errorf("非发生次数形状的外来 id 仍要被内容哈希兜住，实际行数=%d（放宽过头＝回环防护消失）", count)

@@ -9,7 +9,7 @@ import (
 func TestValidatedLLMSessionRef(t *testing.T) {
 	view := &agentcontext.AgentConversationContext{
 		Scope: agentcontext.ConversationScope{
-			TenantID: 7, Platform: "telegram", ChannelAccountID: 42,
+			TenantID: 7, GroupCode: "telegram", ChannelAccountID: 42,
 			ConversationID: "conv-1", BusLLMSessionID: "llmsess_bound",
 		},
 	}

@@ -201,7 +201,7 @@ func (s *LLMSessionLeaseService) Release(ctx context.Context, lease *LLMSessionL
 }
 
 func validateLLMSessionLeaseQuery(query repository.LLMSessionStateQuery) error {
-	if strings.TrimSpace(query.Platform) == "" || query.ChannelAccountID == 0 ||
+	if strings.TrimSpace(query.GroupCode) == "" || query.ChannelAccountID == 0 ||
 		strings.TrimSpace(query.LLMConversationID) == "" || strings.TrimSpace(query.ScopeHash) == "" ||
 		len(query.BlindIndexes) == 0 || strings.TrimSpace(query.ExecutionScenarioID) == "" ||
 		strings.TrimSpace(query.Provider) == "" || strings.TrimSpace(query.Model) == "" ||
@@ -212,7 +212,7 @@ func validateLLMSessionLeaseQuery(query repository.LLMSessionStateQuery) error {
 }
 
 func llmSessionStateMatchesQuery(state *model.LLMSessionState, query repository.LLMSessionStateQuery) bool {
-	if state == nil || state.Platform != query.Platform || state.ChannelAccountID != query.ChannelAccountID ||
+	if state == nil || state.GroupCode != query.GroupCode || state.ChannelAccountID != query.ChannelAccountID ||
 		state.LLMConversationID != query.LLMConversationID || state.ScopeHash != query.ScopeHash ||
 		state.ExecutionScenarioID != query.ExecutionScenarioID || state.Provider != query.Provider ||
 		state.Model != query.Model || state.Protocol != query.Protocol || state.Region != query.Region {
@@ -239,7 +239,7 @@ func llmSessionLeaseTenantID(ctx context.Context) (uint, error) {
 
 func llmSessionLeaseKey(ctx context.Context, tenantID uint, query repository.LLMSessionStateQuery) string {
 	parts := []string{
-		fmt.Sprint(tenantID), query.Platform, fmt.Sprint(query.ChannelAccountID),
+		fmt.Sprint(tenantID), query.GroupCode, fmt.Sprint(query.ChannelAccountID),
 		query.LLMConversationID, query.ScopeHash, query.ExecutionScenarioID,
 		query.Provider, query.Model, query.Protocol, query.Region,
 	}

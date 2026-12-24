@@ -329,7 +329,7 @@ func (r *ExternalOrderRepository) Update(ctx context.Context, order *model.Exter
 		return gorm.ErrRecordNotFound
 	}
 	order.TenantID = tenantID
-	query := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(order.Platform)).Where("tenant_id = ? AND order_id = ?", tenantID, order.OrderID).
+	query := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(order.GroupCode)).Where("tenant_id = ? AND order_id = ?", tenantID, order.OrderID).
 		Where("source_account_id = '' OR source_account_id = ?", order.SourceAccountID).
 		Where("COALESCE(user_id, '') = '' OR user_id = ?", order.UserID)
 	return saveWholeRow(query, order)

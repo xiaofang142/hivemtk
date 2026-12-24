@@ -29,7 +29,7 @@ func TestHandleIngress_HumanLock_StillIdempotentByMsgID(t *testing.T) {
 	msgID := "mh:0000lockdedup"
 
 	if err := db.Create(&model.MessageHub{
-		MsgID: msgID, Platform: platform, AccountID: account, Direction: "inbound",
+		MsgID: msgID, GroupCode: platform, AccountID: account, Direction: "inbound",
 		Status: "delivered", MsgType: "text", ConversationID: conv, Content: content, SentAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatalf("预置已存在的 msg_id 失败: %v", err)
@@ -39,7 +39,7 @@ func TestHandleIngress_HumanLock_StillIdempotentByMsgID(t *testing.T) {
 	}
 
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelDouyin,
+		GroupCode:      model.ChannelDouyin,
 		SenderID:       "customer-lock-dedup",
 		SenderType:     "customer",
 		Content:        content,
@@ -82,7 +82,7 @@ func TestHandleIngress_HumanLock_NewMessagePersistsWithoutAI(t *testing.T) {
 	}
 
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelDouyin,
+		GroupCode:      model.ChannelDouyin,
 		SenderID:       "customer-lock-newmsg",
 		SenderType:     "customer",
 		Content:        content,
@@ -123,7 +123,7 @@ func TestHandleIngressBatch_HumanLock_StillIdempotentByMsgID(t *testing.T) {
 	msgID := "mh:0000lockdedupb"
 
 	if err := db.Create(&model.MessageHub{
-		MsgID: msgID, Platform: platform, AccountID: account, Direction: "inbound",
+		MsgID: msgID, GroupCode: platform, AccountID: account, Direction: "inbound",
 		Status: "delivered", MsgType: "text", ConversationID: conv, Content: content, SentAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatalf("预置已存在的 msg_id 失败: %v", err)
@@ -133,7 +133,7 @@ func TestHandleIngressBatch_HumanLock_StillIdempotentByMsgID(t *testing.T) {
 	}
 
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelDouyin,
+		GroupCode:      model.ChannelDouyin,
 		SenderID:       "customer-lock-dedup-batch",
 		SenderType:     "customer",
 		Content:        content,

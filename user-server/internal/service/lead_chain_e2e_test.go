@@ -39,7 +39,7 @@ func TestLeadChain_GroupDemandProducesClueAndMaskedNotification(t *testing.T) {
 			Summary:     "之前聊过户外装备",
 		}},
 		messageGate: &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
-			return &model.ChannelAccount{ID: 91, TenantID: 7, ChannelID: 3, Status: 1,
+			return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1,
 				GroupLeadEnabled: true, GroupLeadMessageThreshold: 2, LeadMiningAgentID: uintPtr(9)}, nil
 		}},
 		ruleService: NewLeadRuleServiceWithRepo(&lmRuleRepoStub{rows: map[string]*model.LeadMiningRule{

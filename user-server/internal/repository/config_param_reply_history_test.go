@@ -109,9 +109,9 @@ func TestTenantConfigParam_HistoryFreezeUsesTenantMaximumOnceAcrossRestart(t *te
 		t.Fatalf("设置 hold 失败：%+v %v", boundary, err)
 	}
 	for _, hub := range []model.MessageHub{
-		{ID: 701, TenantID: 7, Platform: "douyin", AccountID: "account-a", ConversationID: "freeze", MsgID: "old", Direction: "inbound"},
-		{ID: 705, TenantID: 7, Platform: "douyin", AccountID: "account-a", ConversationID: "freeze", MsgID: "deleted", Direction: "outbound"},
-		{ID: 999, TenantID: 8, Platform: "douyin", AccountID: "account-b", ConversationID: "other-tenant", MsgID: "other", Direction: "inbound"},
+		{ID: 701, TenantID: 7, GroupCode: "douyin", AccountID: "account-a", ConversationID: "freeze", MsgID: "old", Direction: "inbound"},
+		{ID: 705, TenantID: 7, GroupCode: "douyin", AccountID: "account-a", ConversationID: "freeze", MsgID: "deleted", Direction: "outbound"},
+		{ID: 999, TenantID: 8, GroupCode: "douyin", AccountID: "account-b", ConversationID: "other-tenant", MsgID: "other", Direction: "inbound"},
 	} {
 		if err := database.Create(&hub).Error; err != nil {
 			t.Fatal(err)
@@ -143,7 +143,7 @@ func TestTenantConfigParam_HistoryFreezeUsesTenantMaximumOnceAcrossRestart(t *te
 			t.Fatal(err)
 		}
 	}
-	if err := database.Create(&model.MessageHub{ID: 1001, TenantID: 7, Platform: "douyin", AccountID: "account-a", ConversationID: "freeze", MsgID: "future", Direction: "inbound"}).Error; err != nil {
+	if err := database.Create(&model.MessageHub{ID: 1001, TenantID: 7, GroupCode: "douyin", AccountID: "account-a", ConversationID: "freeze", MsgID: "future", Direction: "inbound"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	restarted := NewTenantConfigParamRepository(database)

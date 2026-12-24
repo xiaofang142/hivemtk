@@ -23,11 +23,11 @@ func TestEditionChannelAccountBoundaryMatrix(t *testing.T) {
 		}
 	}
 	accounts := []model.ChannelAccount{
-		{TenantID: 1, ChannelID: foreign.ID, Name: "foreign-1", IdentifyCode: "boundary-f1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: domestic.ID, Name: "domestic-1", IdentifyCode: "boundary-mixed", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: mixedForeign.ID, Name: "mixed-foreign", IdentifyCode: "boundary-mixed-foreign", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: domestic.ID, Name: "domestic-2", IdentifyCode: "boundary-domestic-2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: foreign.ID, Name: "foreign-2", IdentifyCode: "boundary-f2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "telegram", Name: "foreign-1", IdentifyCode: "boundary-f1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "sagex", Name: "domestic-1", IdentifyCode: "boundary-mixed", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "whatsapp", Name: "mixed-foreign", IdentifyCode: "boundary-mixed-foreign", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "sagex", Name: "domestic-2", IdentifyCode: "boundary-domestic-2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "telegram", Name: "foreign-2", IdentifyCode: "boundary-f2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	}
 	seedCtx := edition.WithContext(context.Background(), edition.TypeCustom)
 	for i := range accounts {

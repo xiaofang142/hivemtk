@@ -31,7 +31,7 @@ const (
 	// 号段不与 browser 域各租户锁重叠（同库并行跑时共用行号会互相污染计数）。
 	monTenantA = uint(91)
 	monTenantB = uint(92)
-	monChannel = "xiaohongshu"
+	monChannel = "sagex"
 )
 
 func monitorTenantDB(t *testing.T) (*gorm.DB, context.Context, context.Context) {
@@ -54,7 +54,7 @@ func monitorTenantDB(t *testing.T) (*gorm.DB, context.Context, context.Context) 
 func seedHub(t *testing.T, gdb *gorm.DB, ctx context.Context, conv, direction, status string, sentAt time.Time) {
 	t.Helper()
 	row := &model.MessageHub{
-		Platform: monChannel, AccountID: "acct-" + conv, MsgID: conv + "-" + direction + "-" + status,
+		GroupCode: monChannel, AccountID: "acct-" + conv, MsgID: conv + "-" + direction + "-" + status,
 		Direction: direction, Status: status, MsgType: "text",
 		ConversationID: conv, SentAt: sentAt,
 	}
@@ -67,7 +67,7 @@ func seedTrace(t *testing.T, gdb *gorm.DB, ctx context.Context, traceID, conv, n
 	t.Helper()
 	row := &model.MessageTrace{
 		TraceID: traceID, ConversationID: conv, AccountID: "acct-" + conv,
-		Channel: monChannel, Node: node, Direction: "inbound", Status: status,
+		GroupCode: monChannel, Node: node, Direction: "inbound", Status: status,
 		DurationMs: 10,
 	}
 	if err := gdb.WithContext(ctx).Create(row).Error; err != nil {
@@ -78,7 +78,7 @@ func seedTrace(t *testing.T, gdb *gorm.DB, ctx context.Context, traceID, conv, n
 func seedInbox(t *testing.T, gdb *gorm.DB, ctx context.Context, conv string) {
 	t.Helper()
 	row := &model.InboxConversation{
-		Platform: monChannel, AccountID: "acct-" + conv, CustomerID: "cust-" + conv,
+		GroupCode: monChannel, AccountID: "acct-" + conv, CustomerID: "cust-" + conv,
 		ConversationID: conv,
 	}
 	if err := gdb.WithContext(ctx).Create(row).Error; err != nil {

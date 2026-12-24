@@ -6,12 +6,12 @@ message_hub_schema_is_known() {
   [ -z "${extra:-}" ] || return 1
   [ "${version}" = message-hub-v2 ] && [ -n "${database}" ] && [ "${schema}" = public ] &&
     [ "${index}" = uni_message_hub_platform_msg_conv ] &&
-     { [ "${columns}" = platform,msg_id,conversation_id ] ||
-       [ "${columns}" = platform,msg_id,conversation_id,direction ] ||
-       [ "${columns}" = platform,account_id,msg_id,conversation_id,direction ] ||
-       [ "${columns}" = tenant_id,platform,msg_id,conversation_id ] ||
-       [ "${columns}" = tenant_id,platform,msg_id,conversation_id,direction ] ||
-       [ "${columns}" = tenant_id,platform,account_id,msg_id,conversation_id,direction ]; } &&
+     { [ "${columns}" = group_code,msg_id,conversation_id ] ||
+       [ "${columns}" = group_code,msg_id,conversation_id,direction ] ||
+       [ "${columns}" = group_code,account_id,msg_id,conversation_id,direction ] ||
+       [ "${columns}" = tenant_id,group_code,msg_id,conversation_id ] ||
+       [ "${columns}" = tenant_id,group_code,msg_id,conversation_id,direction ] ||
+       [ "${columns}" = tenant_id,group_code,account_id,msg_id,conversation_id,direction ]; } &&
     [ "${unique}" = true ] && [ "${valid}" = true ] && [ "${ready}" = true ] &&
     [ "${live}" = true ] && [ "${partial}" = false ] && [ "${expression}" = false ] &&
      [ "${deferrable}" = false ] && [ "${constraint_backed}" = false ] && [ "${access_method}" = btree ] &&

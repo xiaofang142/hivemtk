@@ -24,7 +24,7 @@ func AggregateTrace(ctx context.Context, repo *repository.TraceLearningRepositor
 			agg.ConversationID = s.ConversationID
 		}
 		if agg.Channel == "" {
-			agg.Channel = s.Channel
+			agg.Channel = s.GroupCode
 		}
 		if s.Status == "abnormal" {
 			agg.HasAbnormal = true

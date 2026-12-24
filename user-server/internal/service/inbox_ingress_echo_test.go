@@ -27,7 +27,7 @@ func TestInboxIngress_PlatformEchoAcrossDays(t *testing.T) {
 	oldTime := time.Now().Add(-50 * time.Hour)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          hashID,
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -40,7 +40,7 @@ func TestInboxIngress_PlatformEchoAcrossDays(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        model.ChannelDouyin,
+		GroupCode:      model.ChannelDouyin,
 		SenderID:       account,
 		SenderType:     "customer",
 		Content:        content,
@@ -61,7 +61,7 @@ func TestInboxIngress_PlatformEchoAcrossDays(t *testing.T) {
 
 	var inboundCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND conversation_id=? AND direction='inbound' AND content=?", platform, conv, content).
+		Where("group_code=? AND conversation_id=? AND direction='inbound' AND content=?", normalizeServiceGroupCode(platform), conv, content).
 		Count(&inboundCount)
 	if inboundCount != 0 {
 		t.Fatalf("平台回显不得落库为 inbound, 实际 inbound 条数=%d", inboundCount)
@@ -86,7 +86,7 @@ func TestInboxIngress_GenuineCustomerNotSkipped(t *testing.T) {
 	svc.SetAITrigger(trigger)
 
 	event := &model.MessageEvent{
-		Channel:        model.ChannelDouyin,
+		GroupCode:      model.ChannelDouyin,
 		SenderID:       "customer-real",
 		SenderType:     "customer",
 		Content:        content,
@@ -104,7 +104,7 @@ func TestInboxIngress_GenuineCustomerNotSkipped(t *testing.T) {
 
 	var inboundCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND conversation_id=? AND direction='inbound' AND content=?", platform, conv, content).
+		Where("group_code=? AND conversation_id=? AND direction='inbound' AND content=?", normalizeServiceGroupCode(platform), conv, content).
 		Count(&inboundCount)
 	if inboundCount != 1 {
 		t.Fatalf("真实客户消息应落库 1 条 inbound, 实际 %d", inboundCount)
@@ -135,7 +135,7 @@ func TestInboxIngress_PlatformEchoTextModified(t *testing.T) {
 	oldTime := time.Now().Add(-50 * time.Hour)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:aabbcc01",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -148,7 +148,7 @@ func TestInboxIngress_PlatformEchoTextModified(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       "customer-xhs",
 		SenderType:     "customer",
 		Content:        reported,
@@ -166,7 +166,7 @@ func TestInboxIngress_PlatformEchoTextModified(t *testing.T) {
 
 	var inboundCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND conversation_id=? AND direction='inbound' AND content=?", platform, conv, reported).
+		Where("group_code=? AND conversation_id=? AND direction='inbound' AND content=?", normalizeServiceGroupCode(platform), conv, reported).
 		Count(&inboundCount)
 	if inboundCount != 0 {
 		t.Fatalf("7天回声窗内的微调文本不得落库为 inbound, 实际 %d", inboundCount)

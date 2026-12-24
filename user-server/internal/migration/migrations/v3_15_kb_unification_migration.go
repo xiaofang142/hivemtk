@@ -148,7 +148,7 @@ BEGIN
         WHERE indexname = 'idx_channel_binding'
     ) THEN
         CREATE UNIQUE INDEX idx_channel_binding
-        ON channel_agent_bindings (channel_type, account_id);
+        ON channel_agent_bindings (group_code, account_id);
     END IF;
 END $$;
 `

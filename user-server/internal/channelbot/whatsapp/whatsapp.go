@@ -427,7 +427,7 @@ func (e *WebhookEvent) ToInbound(accountID string) *core.InboundMessage {
 		return nil
 	}
 	return &core.InboundMessage{
-		Platform:       "whatsapp",
+		GroupCode:      "whatsapp",
 		AccountID:      accountID,
 		MessageID:      msgID,
 		ConversationID: from,
@@ -467,7 +467,7 @@ func (e *WebhookEvent) Ingress(ctx context.Context, h core.IngressHandler, accou
 				}
 				ts, _ := strconv.ParseInt(m.Timestamp, 10, 64)
 				inbound := &core.InboundMessage{
-					Platform:       "whatsapp",
+					GroupCode:      "whatsapp",
 					AccountID:      accountID,
 					MessageID:      m.ID,
 					ConversationID: from,

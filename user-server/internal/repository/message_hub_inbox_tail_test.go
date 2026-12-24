@@ -15,7 +15,7 @@ func newInboxTailMessage(messageID, content string, sentAt time.Time) (*model.Me
 	message.ConversationID = "inbox_tail_conversation"
 	message.SentAt = sentAt
 	return message, UpsertFromMessageInput{
-		Platform:           message.Platform,
+		GroupCode:          message.GroupCode,
 		AccountID:          message.AccountID,
 		CustomerID:         "inbox_tail_customer",
 		ConversationID:     message.ConversationID,

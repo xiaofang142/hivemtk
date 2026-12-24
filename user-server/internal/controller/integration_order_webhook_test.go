@@ -50,8 +50,8 @@ func TestReceiveOrderWebhook_PublicEntryRejectsUnverified(t *testing.T) {
 	database := setupOrderWebhookControllerDB(t)
 	platform := "tp202c" + strconv.FormatInt(time.Now().UnixNano()%1_000_000, 10)
 	t.Cleanup(func() {
-		_ = database.Where("platform = ?", platform).Delete(&model.ExternalOrder{}).Error
-		_ = database.Where("platform = ?", platform).Delete(&model.WebhookEvent{}).Error
+		_ = database.Where("group_code = ?", platform).Delete(&model.ExternalOrder{}).Error
+		_ = database.Where("group_code = ?", platform).Delete(&model.WebhookEvent{}).Error
 	})
 
 	ctrl := NewIntegrationController()
@@ -65,7 +65,7 @@ func TestReceiveOrderWebhook_PublicEntryRejectsUnverified(t *testing.T) {
 		t.Fatalf("未挂 guard 的公开入口应 403，实际 %d：%s", w.Code, w.Body.String())
 	}
 	var n int64
-	if err := database.Model(&model.ExternalOrder{}).Where("platform = ?", platform).Count(&n).Error; err != nil {
+	if err := database.Model(&model.ExternalOrder{}).Where("group_code = ?", platform).Count(&n).Error; err != nil {
 		t.Fatalf("计数失败：%v", err)
 	}
 	if n != 0 {
@@ -79,8 +79,8 @@ func TestReceiveOrderWebhook_LegacyEntryStillServesWithoutGuard(t *testing.T) {
 	database := setupOrderWebhookControllerDB(t)
 	platform := "tp202l" + strconv.FormatInt(time.Now().UnixNano()%1_000_000, 10)
 	t.Cleanup(func() {
-		_ = database.Where("platform = ?", platform).Delete(&model.ExternalOrder{}).Error
-		_ = database.Where("platform = ?", platform).Delete(&model.WebhookEvent{}).Error
+		_ = database.Where("group_code = ?", platform).Delete(&model.ExternalOrder{}).Error
+		_ = database.Where("group_code = ?", platform).Delete(&model.WebhookEvent{}).Error
 	})
 
 	ctrl := NewIntegrationController()
@@ -93,7 +93,7 @@ func TestReceiveOrderWebhook_LegacyEntryStillServesWithoutGuard(t *testing.T) {
 		t.Fatalf("旧入口带凭证语义（此处由路由组保证）应 200，实际 %d：%s", w.Code, w.Body.String())
 	}
 	var n int64
-	if err := database.Model(&model.ExternalOrder{}).Where("platform = ?", platform).Count(&n).Error; err != nil {
+	if err := database.Model(&model.ExternalOrder{}).Where("group_code = ?", platform).Count(&n).Error; err != nil {
 		t.Fatalf("计数失败：%v", err)
 	}
 	if n != 1 {
@@ -108,7 +108,7 @@ func TestReceiveOrderWebhook_VerifiedPlatformMismatch(t *testing.T) {
 	database := setupOrderWebhookControllerDB(t)
 	platform := "tp202m" + strconv.FormatInt(time.Now().UnixNano()%1_000_000, 10)
 	t.Cleanup(func() {
-		_ = database.Where("platform = ?", platform).Delete(&model.ExternalOrder{}).Error
+		_ = database.Where("group_code = ?", platform).Delete(&model.ExternalOrder{}).Error
 	})
 
 	ctrl := NewIntegrationController()

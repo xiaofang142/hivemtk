@@ -19,10 +19,10 @@ func TestInboxReplyDelayedStatus(t *testing.T) {
 	}
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	delivery, msg, err := svc.Reply(ctx, &InboxReplyRequest{
-		Platform: model.PlatformTiktok, AccountID: "1", SessionID: "sess_tiktok_1_c1",
+		GroupCode: model.PlatformTiktok, AccountID: "1", SessionID: "sess_tiktok_1_c1",
 		Content: "hello", AgentID: 2, SenderName: "cs01",
 		Hub: &model.MessageHub{
-			TenantID: 1, Platform: "tiktok", AccountID: "1", ConversationID: "c1", SenderID: "u1",
+			TenantID: 1, GroupCode: "tiktok", AccountID: "1", ConversationID: "c1", SenderID: "u1",
 			Direction: "inbound", Visibility: model.VisibilityPublic, AudienceJSON: model.JSONStrings{"u1"},
 			VisibilityEvidence: model.JSONMap{"source": "channel_ingress"},
 		},
@@ -33,7 +33,7 @@ func TestInboxReplyDelayedStatus(t *testing.T) {
 	if msg == nil || msg.ID == 0 {
 		t.Fatalf("本地受理消息必须已落库，实际投递结果 %+v", delivery)
 	}
-	if delivery == nil || delivery.Status != InboxReplyDelayed || delivery.Channel != string(ChannelTiktok) {
+	if delivery == nil || delivery.Status != InboxReplyDelayed || delivery.Channel != normalizeServiceGroupCode(string(ChannelTiktok)) {
 		t.Fatalf("免打扰入队应返回 delayed，实际 %+v", delivery)
 	}
 }

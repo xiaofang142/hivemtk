@@ -191,7 +191,7 @@ func TestN08_DispatchWeCom_XMLFullPathLandsInHub(t *testing.T) {
 	}
 
 	var rows []model.MessageHub
-	if err := db.Where("platform = ? AND msg_id = ?", "wecom", "wecdn08_dup_1").Find(&rows).Error; err != nil {
+	if err := db.Where("group_code = ? AND msg_id = ?", "wecom", "wecdn08_dup_1").Find(&rows).Error; err != nil {
 		t.Fatalf("查询 hub: %v", err)
 	}
 	if len(rows) != 1 {
@@ -321,7 +321,7 @@ func TestN08_DispatchWeCom_NestedXMLFieldsReachHubContent(t *testing.T) {
 		t.Fatal("link 消息没有产出 hub 行")
 	}
 	var rows []model.MessageHub
-	if err := db.Where("platform = ? AND msg_id = ?", "wecom", "wecdn09_link_1").Find(&rows).Error; err != nil {
+	if err := db.Where("group_code = ? AND msg_id = ?", "wecom", "wecdn09_link_1").Find(&rows).Error; err != nil {
 		t.Fatalf("查询 hub: %v", err)
 	}
 	if len(rows) != 1 {
@@ -392,7 +392,7 @@ func TestN08_DispatchWeCom_NestedMediaIDReachesHubRow(t *testing.T) {
 		t.Fatal("图片消息没有产出 hub 行")
 	}
 	var rows []model.MessageHub
-	if err := db.Where("platform = ? AND msg_id = ?", "wecom", "wecdn09_img_2").Find(&rows).Error; err != nil {
+	if err := db.Where("group_code = ? AND msg_id = ?", "wecom", "wecdn09_img_2").Find(&rows).Error; err != nil {
 		t.Fatalf("查询 hub: %v", err)
 	}
 	if len(rows) != 1 {

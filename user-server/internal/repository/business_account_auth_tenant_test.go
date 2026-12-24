@@ -59,7 +59,7 @@ func TestBusinessAccountAuthUpsert_CrossTenantIDIsRejected(t *testing.T) {
 	ctxB := tenant.WithTenantID(context.Background(), businessAuthTenantB)
 
 	bRow := &model.BusinessAccountAuthorization{
-		UserID: 7, Channel: "whatsapp", AccountID: "b-account", Scope: "manage",
+		UserID: 7, GroupCode: "whatsapp", AccountID: "b-account", Scope: "manage",
 	}
 	if err := db.WithContext(ctxB).Create(bRow).Error; err != nil {
 		t.Fatalf("租户 B 种子行写入失败: %v", err)
@@ -71,7 +71,7 @@ func TestBusinessAccountAuthUpsert_CrossTenantIDIsRejected(t *testing.T) {
 	// 攻击形态：A 的 ctx + B 的行 id + 请求体自带的 B 租户。
 	err := repo.Upsert(ctxA, &model.BusinessAccountAuthorization{
 		ID: bRow.ID, TenantID: businessAuthTenantB, UserID: 7,
-		Channel: "whatsapp", AccountID: "hijacked", Scope: "manage",
+		GroupCode: "whatsapp", AccountID: "hijacked", Scope: "manage",
 	})
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("跨租户 id 的 Upsert 应回 ErrRecordNotFound，实际 %v", err)
@@ -96,7 +96,7 @@ func TestBusinessAccountAuthUpsert_MissingIDDoesNotResurrect(t *testing.T) {
 	ctxA := tenant.WithTenantID(context.Background(), businessAuthTenantA)
 
 	err := repo.Upsert(ctxA, &model.BusinessAccountAuthorization{
-		ID: 987654321, UserID: 1, Channel: "wechat", AccountID: "ghost", Scope: "read",
+		ID: 987654321, UserID: 1, GroupCode: "wechat", AccountID: "ghost", Scope: "read",
 	})
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("不存在的 id 应回 ErrRecordNotFound（而不是 Save 回退插行），实际 %v", err)
@@ -117,7 +117,7 @@ func TestBusinessAccountAuthUpsert_ForgedIDIsRejectedNotCreated(t *testing.T) {
 
 	row := &model.BusinessAccountAuthorization{
 		ID: 555, TenantID: businessAuthTenantB, UserID: 9,
-		Channel: "wechat", AccountID: "a-own", Scope: "write",
+		GroupCode: "wechat", AccountID: "a-own", Scope: "write",
 	}
 	if err := repo.Upsert(ctxA, row); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("伪造 ID 的 upsert 必须 ErrRecordNotFound，实际 %v", err)
@@ -137,7 +137,7 @@ func TestBusinessAccountAuthUpsert_CreateUsesContextTenantAndServerPK(t *testing
 
 	row := &model.BusinessAccountAuthorization{ // ID=0 ⇒ 新建；TenantID 伪造也必须被覆盖
 		TenantID: businessAuthTenantB, UserID: 9,
-		Channel: "wechat", AccountID: "a-own", Scope: "write",
+		GroupCode: "wechat", AccountID: "a-own", Scope: "write",
 	}
 	if err := repo.Upsert(ctxA, row); err != nil {
 		t.Fatalf("本租户新建失败: %v", err)
@@ -159,7 +159,7 @@ func TestBusinessAccountAuthUpsert_RawSaveFallbackIsBlocked(t *testing.T) {
 	ctxB := tenant.WithTenantID(context.Background(), businessAuthTenantB)
 
 	bRow := &model.BusinessAccountAuthorization{
-		UserID: 8, Channel: "telegram", AccountID: "b-tg", Scope: "read",
+		UserID: 8, GroupCode: "telegram", AccountID: "b-tg", Scope: "read",
 	}
 	if err := db.WithContext(ctxB).Create(bRow).Error; err != nil {
 		t.Fatalf("租户 B 种子行写入失败: %v", err)
@@ -169,7 +169,7 @@ func TestBusinessAccountAuthUpsert_RawSaveFallbackIsBlocked(t *testing.T) {
 	// INSERT ... ON CONFLICT (id) DO UPDATE(UpdateAll) 必须被 tenancyidx 拒绝。
 	err := db.WithContext(ctxA).Save(&model.BusinessAccountAuthorization{
 		ID: bRow.ID, TenantID: businessAuthTenantA, UserID: 8,
-		Channel: "telegram", AccountID: "moved", Scope: "manage",
+		GroupCode: "telegram", AccountID: "moved", Scope: "manage",
 	}).Error
 	if err == nil {
 		t.Fatal("裸 Save 的 UpdateAll 回退未被租户守卫拒绝（跨租户搬运仍可用）")

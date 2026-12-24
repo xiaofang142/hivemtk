@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
@@ -24,9 +25,9 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 		{"service_binding", "sagex-t18", "qq", ``, true},
 		{"qq_notification", "qq", "qq", `,"client_source":"sagex","source_package":"com.tencent.mobileqq"`, true},
 		{"wechat_notification", "personal_wx", "personal_wx", `,"client_source":"sagex","source_package":"com.tencent.mm"`, true},
-		{"ordinary_qq", "qq", "qq", ``, false},
+		{"ordinary_qq", "qq", "qq", ``, true},
 		{"other_platform_declaration", "douyin", "douyin", `,"client_source":"sagex","source_package":"com.tencent.mobileqq"`, false},
-		{"installation_is_not_source", "qq", "qq", `,"extra":{"sagex":true,"installation_id":"device"}`, false},
+		{"installation_is_not_source", "douyin", "douyin", `,"extra":{"sagex":true,"installation_id":"device"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
@@ -56,18 +57,19 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 			if marked != tc.wantSageX {
 				t.Errorf("SageX notification marker=%v, want %v; extra=%v", marked, tc.wantSageX, got.Extra)
 			}
-			if got.Channel != tc.platform || got.Extra["account_id"] != fixture.AccountID || got.Extra["tenant_id"] != "18" {
-				t.Fatalf("source changed authenticated identity: channel=%q extra=%v", got.Channel, got.Extra)
+			wantGroupCode := channelgroup.LegacyChannelGroupCode(tc.platform)
+			if got.GroupCode != wantGroupCode || got.Extra["account_id"] != fixture.AccountID || got.Extra["tenant_id"] != "18" {
+				t.Fatalf("source changed authenticated identity: group_code=%q want=%q extra=%v", got.GroupCode, wantGroupCode, got.Extra)
 			}
 			if tc.name == "qq_notification" && got.Extra["ctx.source_package"] != "com.tencent.mobileqq" {
 				t.Errorf("source package lost: %v", got.Extra)
 			}
-			if tc.accountChannel == "qq" {
+			if !tc.wantSageX {
 				if got.InstallationID != "" {
-					t.Errorf("unbound QQ installation_id must not be propagated: %q", got.InstallationID)
+					t.Errorf("unauthenticated source installation_id must not be propagated: %q", got.InstallationID)
 				}
 				if _, present := got.Extra["installation_id"]; present {
-					t.Errorf("unbound QQ installation_id must not be propagated: %v", got.Extra["installation_id"])
+					t.Errorf("unauthenticated source installation_id must not be propagated: %v", got.Extra["installation_id"])
 				}
 			}
 		})

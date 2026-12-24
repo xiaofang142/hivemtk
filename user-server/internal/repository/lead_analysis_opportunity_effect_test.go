@@ -27,8 +27,8 @@ func newLeadOpportunityEffectFixture(t *testing.T) leadOpportunityEffectFixture 
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.LeadAnalysisScope{}, &model.LeadAnalysisReceipt{},
 		&model.LeadAnalysisCycle{}, &model.LeadAnalysisEffect{}, &model.LeadMiningJudgement{}, &model.Opportunity{}, &model.OperationLog{})
 	ctx := tenant.OnlyTenant(context.Background(), 7)
-	identity := LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", AccountID: "41", Namespace: "platform", ConversationID: "group", IsGroup: true, Module: "lead"}
-	hub := &model.MessageHub{TenantID: 7, Platform: "qq", AccountID: "41", MsgID: "opportunity-effect",
+	identity := LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", AccountID: "41", Namespace: "platform", ConversationID: "group", IsGroup: true, Module: "lead"}
+	hub := &model.MessageHub{TenantID: 7, GroupCode: "qq", AccountID: "41", MsgID: "opportunity-effect",
 		SenderID: "speaker", Visibility: model.VisibilityPublic,
 		Direction: "inbound", MsgType: "text", Content: "咨询报价", IsGroup: true, GroupID: "group", ConversationID: "group",
 		Extra: model.JSONMap{"account_namespace": "platform", "analysis_eligible": true, "analysis_account_id": "91"}}

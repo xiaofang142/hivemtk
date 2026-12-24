@@ -54,7 +54,7 @@ func TestWeComOutboundRouting_MemberFailureCannotBecomeExternalContact(t *testin
 				},
 			})
 			row := &model.MessageHub{
-				TenantID: 1, Platform: "wecom", AccountID: "104", MsgID: "wecom-routing", ReceiverID: scenario.member,
+				TenantID: 1, GroupCode: "wecom", AccountID: "104", MsgID: "wecom-routing", ReceiverID: scenario.member,
 				ConversationID: "wecom-104-" + scenario.member, Direction: "outbound", Status: OutboundStatusPending, Content: "本地路由回归", IsAIReply: true,
 				Extra: model.JSONMap{"wecom_member_id": scenario.member, "wecom_external_contact": scenario.external},
 			}

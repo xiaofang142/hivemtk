@@ -39,7 +39,7 @@ func TestConversationDispositionRepositorySaveUsesCAS(t *testing.T) {
 	}
 	repo := NewConversationDispositionRepositoryWithDB(database)
 	item := &model.ConversationMessageDisposition{
-		ID: 42, TenantID: 7, Platform: "telegram", ChannelAccountID: 3,
+		ID: 42, TenantID: 7, GroupCode: "telegram", ChannelAccountID: 3,
 		ConversationID: "dm-1", MessageID: "hub:1", MessageCursor: "hub:1",
 		BusLLMSessionIDBlind: "blind-1", Status: model.ConversationDispositionProcessing, Version: 2,
 	}
@@ -89,7 +89,7 @@ func TestConversationDispositionRepositoryCreateMapsDuplicate(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewConversationDispositionRepositoryWithDB(database)
-	item := &model.ConversationMessageDisposition{Platform: "telegram", ChannelAccountID: 3, ConversationID: "dm-1", MessageID: "hub:1"}
+	item := &model.ConversationMessageDisposition{GroupCode: "telegram", ChannelAccountID: 3, ConversationID: "dm-1", MessageID: "hub:1"}
 	err := repo.Save(tenant.WithTenantID(context.Background(), 7), item)
 	if !errors.Is(err, ErrConversationDispositionVersionConflict) {
 		t.Fatalf("首建唯一冲突必须映射为版本冲突，实际 %v", err)

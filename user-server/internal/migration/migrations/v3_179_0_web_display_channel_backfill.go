@@ -53,8 +53,7 @@ SELECT
     '在线客服', 'active', 0, 0, true, 0.70,
     '', 0, NOW(), NOW()
 FROM channel_accounts a
-JOIN channels c ON c.id = a.channel_id
-WHERE lower(btrim(c.code)) IN ('web', 'web_embed')
+WHERE lower(btrim(a.group_code)) = 'web'
   AND NOT EXISTS (
       SELECT 1 FROM chat_channels cc
       WHERE cc.tenant_id = a.tenant_id AND cc.linked_account_id = a.id

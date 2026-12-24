@@ -32,8 +32,8 @@ func (s *BusinessAccountAuthService) Upsert(ctx context.Context, a *model.Busine
 	if !ok || tenant.IsSystemScope(ctx) || a == nil || a.ID < 0 || a.UserID == 0 {
 		return ErrAccountAuthorizationInvalid
 	}
-	a.AccountID, a.Channel, a.Scope = strings.TrimSpace(a.AccountID), strings.TrimSpace(a.Channel), strings.ToLower(strings.TrimSpace(a.Scope))
-	if a.AccountID == "" || a.Channel == "" || (a.Scope != "read" && a.Scope != "write" && a.Scope != "manage") {
+	a.AccountID, a.GroupCode, a.Scope = strings.TrimSpace(a.AccountID), strings.TrimSpace(a.GroupCode), strings.ToLower(strings.TrimSpace(a.Scope))
+	if a.AccountID == "" || a.GroupCode == "" || (a.Scope != "read" && a.Scope != "write" && a.Scope != "manage") {
 		return ErrAccountAuthorizationInvalid
 	}
 	user, err := s.users.GetByID(ctx, a.UserID)
@@ -44,13 +44,12 @@ func (s *BusinessAccountAuthService) Upsert(ctx context.Context, a *model.Busine
 	if err != nil || account == nil || account.TenantID != tid {
 		return ErrAccountAuthorizationTenantMismatch
 	}
-	channel, err := s.channels.GetByCode(ctx, a.Channel)
-	if err != nil {
-		return err
-	}
-	if channel == nil || channel.ID != account.ChannelID || (channel.TenantID != tid && channel.TenantID != repository.ChannelGlobalTenantID) {
+	requestedGroup := normalizeServiceGroupCode(a.GroupCode)
+	accountGroup := normalizeServiceGroupCode(account.GroupCode)
+	if requestedGroup == "" || accountGroup != requestedGroup {
 		return ErrAccountAuthorizationTenantMismatch
 	}
+	a.GroupCode = requestedGroup
 	a.TenantID, a.DeletedAt, a.GrantedBy = tid, nil, nil
 	if actor := OperatorFromContext(ctx); actor.UserID != 0 {
 		a.GrantedBy = &actor.UserID
@@ -76,7 +75,7 @@ type AccountGrant struct {
 	ID         int64     `json:"id"`
 	UserID     uint      `json:"user_id"`
 	Source     string    `json:"source"`
-	Channel    string    `json:"channel"`
+	GroupCode  string    `json:"group_code"`
 	AccountID  string    `json:"account_id"`
 	Industries []string  `json:"industries"`
 	OnlyOwned  bool      `json:"only_owned"`
@@ -141,7 +140,7 @@ func (s *BusinessAccountAuthService) ListGrants(ctx context.Context, userID uint
 			scope = "write"
 		}
 		result.List = append(result.List, AccountGrant{
-			ID: row.ID, Source: "business", UserID: row.UserID, AccountID: row.AccountID, Channel: row.Channel,
+			ID: row.ID, Source: "business", UserID: row.UserID, AccountID: row.AccountID, GroupCode: row.GroupCode,
 			Scope: scope, Industries: []string{}, CreatedAt: row.CreatedAt, Invalid: scope != "read" && scope != "write" && scope != "manage",
 		})
 	}

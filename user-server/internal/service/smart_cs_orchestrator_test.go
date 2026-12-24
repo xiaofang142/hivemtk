@@ -199,7 +199,7 @@ func TestSmartCSOrchestrator_IsAgentOnline_NilRepo(t *testing.T) {
 // TestSmartCSOrchestrator_IncomingContext 入站上下文构造
 func TestSmartCSOrchestrator_IncomingContext(t *testing.T) {
 	in := &IncomingContext{
-		Platform:   model.Platform("wecom"),
+		GroupCode:  string("wecom"),
 		AccountID:  "acc1",
 		SenderID:   "user1",
 		SenderName: "张三",
@@ -208,7 +208,7 @@ func TestSmartCSOrchestrator_IncomingContext(t *testing.T) {
 		MediaURL:   "https://example.com/img.jpg",
 		OneID:      "one_001",
 	}
-	if in.Platform != model.Platform("wecom") {
+	if in.GroupCode != string("wecom") {
 		t.Error("Platform 不匹配")
 	}
 	if in.SenderName != "张三" {
@@ -260,7 +260,7 @@ func TestSmartCSOrchestrator_FindOrCreateSession_DerivesOneIDFromPlatformSender(
 	ctx := context.Background()
 
 	in := &IncomingContext{
-		Platform:  model.Platform("web"),
+		GroupCode: string("web"),
 		AccountID: "acct-1",
 		SenderID:  "visitor-007",
 		Content:   "你好",
@@ -280,8 +280,8 @@ func TestSmartCSOrchestrator_FindOrCreateSession_DerivesOneIDFromPlatformSender(
 	if sess.UserID != "visitor-007" {
 		t.Fatalf("UserID 不匹配: got=%q", sess.UserID)
 	}
-	if sess.Platform != model.Platform("web") {
-		t.Fatalf("Platform 不匹配: got=%q", sess.Platform)
+	if sess.GroupCode != string("web") {
+		t.Fatalf("Platform 不匹配: got=%q", sess.GroupCode)
 	}
 }
 
@@ -295,7 +295,7 @@ func TestSmartCSOrchestrator_FindOrCreateSession_GroupScoped(t *testing.T) {
 	ctx := context.Background()
 
 	in1 := &IncomingContext{
-		Platform:   model.Platform("xhs"),
+		GroupCode:  string("xhs"),
 		AccountID:  "acct-1",
 		SenderID:   "group-1",
 		SenderName: "张三",
@@ -321,7 +321,7 @@ func TestSmartCSOrchestrator_FindOrCreateSession_GroupScoped(t *testing.T) {
 	}
 
 	in2 := &IncomingContext{
-		Platform:   model.Platform("xhs"),
+		GroupCode:  string("xhs"),
 		AccountID:  "acct-1",
 		SenderID:   "group-1",
 		SenderName: "李四",
@@ -349,7 +349,7 @@ func TestSmartCSOrchestrator_FindOrCreateSession_HonorsExplicitOneID(t *testing.
 	ctx := context.Background()
 
 	in := &IncomingContext{
-		Platform:  model.Platform("telegram"),
+		GroupCode: string("telegram"),
 		AccountID: "tg-acct-1",
 		SenderID:  "tg-user-9",
 		Content:   "hi",
@@ -375,7 +375,7 @@ func TestSmartCSOrchestrator_FindOrCreateSession_DerivedOneIDMergesSameUser(t *t
 	ctx := context.Background()
 
 	first, err := o.findOrCreateSession(ctx, &IncomingContext{
-		Platform:  model.Platform("web"),
+		GroupCode: string("web"),
 		AccountID: "acct-1",
 		SenderID:  "visitor-008",
 		Content:   "first",
@@ -389,7 +389,7 @@ func TestSmartCSOrchestrator_FindOrCreateSession_DerivedOneIDMergesSameUser(t *t
 	}
 
 	second, err := o.findOrCreateSession(ctx, &IncomingContext{
-		Platform:  model.Platform("web"),
+		GroupCode: string("web"),
 		AccountID: "acct-1",
 		SenderID:  "visitor-008",
 		Content:   "second",

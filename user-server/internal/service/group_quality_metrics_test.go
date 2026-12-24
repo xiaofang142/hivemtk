@@ -11,7 +11,7 @@ import (
 
 func groupFixtureScope() agentcontext.ConversationScope {
 	return agentcontext.ConversationScope{
-		TenantID: 7, Platform: "feishu", ChannelAccountID: 31,
+		TenantID: 7, GroupCode: "feishu", ChannelAccountID: 31,
 		IsGroup: true, GroupID: "group-quality", ConversationID: "thread-1",
 	}
 }

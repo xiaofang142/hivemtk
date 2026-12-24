@@ -64,7 +64,7 @@ type SupplyChainNotificationEventWrite struct {
 	GroupID          string
 	GroupVersion     uint
 	TemplateVersion  uint
-	Channel          string
+	GroupCode        string
 	Recipients       []SupplyChainNotificationRecipientWrite
 }
 
@@ -436,7 +436,7 @@ func persistSupplyChainNotificationEvent(ctx context.Context, transaction *gorm.
 		TenantID:         write.TenantID,
 		PairID:           pairID,
 		ChannelAccountID: notificationWrite.ChannelAccountID,
-		Channel:          notificationWrite.Channel,
+		GroupCode:        notificationWrite.GroupCode,
 		GroupVersion:     notificationWrite.GroupVersion,
 		ViewLevel:        SupplyChainNotificationPublicationViewSafeTask,
 		TemplateVersion:  notificationWrite.TemplateVersion,
@@ -448,11 +448,11 @@ func persistSupplyChainNotificationEvent(ctx context.Context, transaction *gorm.
 	}
 	if createdEvent.RowsAffected == 0 {
 		var existing model.SupplyChainNotificationEvent
-		if err := transaction.Scopes(groupCodeScope(notificationWrite.Channel)).Where("tenant_id = ? AND pair_id = ? AND channel_account_id = ?", write.TenantID, pairID, notificationWrite.ChannelAccountID).First(&existing).Error; err != nil {
+		if err := transaction.Scopes(groupCodeScope(notificationWrite.GroupCode)).Where("tenant_id = ? AND pair_id = ? AND channel_account_id = ?", write.TenantID, pairID, notificationWrite.ChannelAccountID).First(&existing).Error; err != nil {
 			return SupplyChainNotificationPublicationEventResult{}, err
 		}
 		if existing.GroupVersion != notificationWrite.GroupVersion || existing.TemplateVersion != notificationWrite.TemplateVersion ||
-			existing.Channel != notificationWrite.Channel || existing.ViewLevel != SupplyChainNotificationPublicationViewSafeTask {
+			existing.GroupCode != notificationWrite.GroupCode || existing.ViewLevel != SupplyChainNotificationPublicationViewSafeTask {
 			return SupplyChainNotificationPublicationEventResult{}, fmt.Errorf("%w: notification event snapshot conflict", ErrSupplyChainNotificationPublicationConflict)
 		}
 		event = existing
@@ -486,7 +486,7 @@ func persistSupplyChainNotificationRecipient(ctx context.Context, transaction *g
 			binding.AccountGroupVersion != notificationWrite.GroupVersion {
 			return SupplyChainNotificationPublicationRecipientResult{}, fmt.Errorf("%w: recipient account binding is not current", ErrSupplyChainNotificationPublicationConflict)
 		}
-		matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel, recipientWrite.ChannelIdentity)
+		matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.GroupCode, recipientWrite.ChannelIdentity)
 		if ownerErr != nil {
 			return SupplyChainNotificationPublicationRecipientResult{}, ownerErr
 		}
@@ -495,11 +495,11 @@ func persistSupplyChainNotificationRecipient(ctx context.Context, transaction *g
 		}
 	} else {
 		var snapshotErr error
-		eventSnapshot, snapshotErr = loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel)
+		eventSnapshot, snapshotErr = loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, notificationWrite.ChannelAccountID, notificationWrite.GroupID, notificationWrite.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.GroupCode)
 		if snapshotErr != nil {
 			return SupplyChainNotificationPublicationRecipientResult{}, snapshotErr
 		}
-		if eventSnapshot == nil || eventSnapshot.ChannelIdentity != recipientWrite.ChannelIdentity || eventSnapshot.IdentitySource != notificationWrite.Channel {
+		if eventSnapshot == nil || eventSnapshot.ChannelIdentity != recipientWrite.ChannelIdentity || eventSnapshot.IdentitySource != notificationWrite.GroupCode {
 			return SupplyChainNotificationPublicationRecipientResult{}, fmt.Errorf("%w: recipient is not a current group snapshot member", ErrSupplyChainNotificationPublicationConflict)
 		}
 	}
@@ -654,7 +654,7 @@ func supplyChainPublicationRecipientIsMember(ctx context.Context, transaction *g
 			if !bindingOK || binding.AccountGroupID != proof.GroupID || binding.AccountGroupVersion != proof.GroupVersion {
 				continue
 			}
-			matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, transaction, write.TenantID, accountID, proof.GroupID, proof.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel, recipientWrite.ChannelIdentity)
+			matched, ownerErr := supplyChainOwnerSnapshotContains(ctx, transaction, write.TenantID, accountID, proof.GroupID, proof.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.GroupCode, recipientWrite.ChannelIdentity)
 			if ownerErr != nil {
 				return false, ownerErr
 			}
@@ -666,14 +666,14 @@ func supplyChainPublicationRecipientIsMember(ctx context.Context, transaction *g
 	}
 	if proof.AccountID == notificationWrite.ChannelAccountID && proof.GroupID == notificationWrite.GroupID && proof.GroupVersion == notificationWrite.GroupVersion {
 		return eventSnapshot != nil && eventSnapshot.EmployeeUserID == recipientWrite.EmployeeUserID &&
-			eventSnapshot.ChannelIdentity == recipientWrite.ChannelIdentity && eventSnapshot.IdentitySource == notificationWrite.Channel, nil
+			eventSnapshot.ChannelIdentity == recipientWrite.ChannelIdentity && eventSnapshot.IdentitySource == notificationWrite.GroupCode, nil
 	}
-	snapshot, err := loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, proof.AccountID, proof.GroupID, proof.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.Channel)
+	snapshot, err := loadSupplyChainPublicationGroupSnapshot(transaction, write.TenantID, proof.AccountID, proof.GroupID, proof.GroupVersion, recipientWrite.EmployeeUserID, notificationWrite.GroupCode)
 	if err != nil {
 		return false, err
 	}
 	return snapshot != nil && snapshot.EmployeeUserID == recipientWrite.EmployeeUserID &&
-		snapshot.ChannelIdentity == recipientWrite.ChannelIdentity && snapshot.IdentitySource == notificationWrite.Channel, nil
+		snapshot.ChannelIdentity == recipientWrite.ChannelIdentity && snapshot.IdentitySource == notificationWrite.GroupCode, nil
 }
 
 func loadSupplyChainPublicationSources(transaction *gorm.DB, tenantID uint, itemID string, revision uint, sourceAccountID string) ([]model.SupplyChainItemEvidence, error) {
@@ -750,7 +750,7 @@ func supplyChainPublicationOutboxKey(write SupplyChainNotificationPublicationWri
 	}
 	payload := fmt.Sprintf("%d|%s|%s|%s|%d|%d|%d|%s",
 		write.TenantID, write.PairID, write.MaterialEventID, event.ChannelAccountID, event.GroupVersion,
-		recipient.EmployeeUserID, recipient.IdentityVersion, notificationWrite.Channel)
+		recipient.EmployeeUserID, recipient.IdentityVersion, notificationWrite.GroupCode)
 	hash := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(hash[:])
 }
@@ -772,11 +772,11 @@ func validSupplyChainNotificationPublicationWrite(write SupplyChainNotificationP
 	seenNotificationIDs := make(map[string]bool, len(write.Notifications))
 	seenOutboxKeys := make(map[string]bool)
 	for _, notificationWrite := range write.Notifications {
-		accountChannelKey := notificationWrite.ChannelAccountID + "\x00" + notificationWrite.Channel
+		accountChannelKey := notificationWrite.ChannelAccountID + "\x00" + notificationWrite.GroupCode
 		if !validSupplyChainPublicationIdentifier(notificationWrite.NotificationID, 64) ||
 			!validSupplyChainPublicationIdentifier(notificationWrite.ChannelAccountID, 128) ||
 			!validSupplyChainPublicationIdentifier(notificationWrite.GroupID, 64) || notificationWrite.GroupVersion == 0 ||
-			notificationWrite.TemplateVersion == 0 || !validSupplyChainNotificationChannel(notificationWrite.Channel) ||
+			notificationWrite.TemplateVersion == 0 || !validSupplyChainNotificationChannel(notificationWrite.GroupCode) ||
 			len(notificationWrite.Recipients) == 0 ||
 			seenAccounts[accountChannelKey] || seenNotificationIDs[notificationWrite.NotificationID] {
 			return false
@@ -875,7 +875,7 @@ func supplyChainPublicationOrderedNotifications(notifications []SupplyChainNotif
 		if ordered[left].ChannelAccountID != ordered[right].ChannelAccountID {
 			return ordered[left].ChannelAccountID < ordered[right].ChannelAccountID
 		}
-		return ordered[left].Channel < ordered[right].Channel
+		return ordered[left].GroupCode < ordered[right].GroupCode
 	})
 	return ordered
 }

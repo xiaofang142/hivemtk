@@ -42,7 +42,7 @@ func TestPlatformAccountService_GetAccounts(t *testing.T) {
 	db := database
 	for i := 0; i < 3; i++ {
 		db.Create(&model.PlatformAccount{
-			Platform:    model.PlatformDouyin,
+			GroupCode:   model.PlatformDouyin,
 			AccountID:   "acc-" + string(rune('0'+i)),
 			AccountName: "测试账号" + string(rune('0'+i)),
 			Status:      1,
@@ -66,7 +66,7 @@ func TestPlatformAccountService_GetAccounts(t *testing.T) {
 func TestPlatformAccountService_GetAccountByID(t *testing.T) {
 	database := setupPlatformAccountServiceTestDB(t)
 	account := &model.PlatformAccount{
-		Platform:    model.PlatformDouyin,
+		GroupCode:   model.PlatformDouyin,
 		AccountID:   "acc-001",
 		AccountName: "测试账号",
 		Status:      1,
@@ -104,7 +104,7 @@ func TestPlatformAccountService_CreateAccount(t *testing.T) {
 	service := NewPlatformAccountServiceWithRepo(repo)
 
 	req := &CreatePlatformAccountRequest{
-		Platform:    model.PlatformDouyin,
+		GroupCode:   model.PlatformDouyin,
 		AccountID:   "acc-001",
 		AccountName: "新账号",
 		Config:      `{"key": "value"}`,
@@ -127,7 +127,7 @@ func TestPlatformAccountService_CreateAccount(t *testing.T) {
 func TestPlatformAccountService_UpdateAccount(t *testing.T) {
 	database := setupPlatformAccountServiceTestDB(t)
 	account := &model.PlatformAccount{
-		Platform:    model.PlatformDouyin,
+		GroupCode:   model.PlatformDouyin,
 		AccountID:   "acc-001",
 		AccountName: "旧账号名",
 		Config:      `{"old": "config"}`,
@@ -174,7 +174,7 @@ func TestPlatformAccountService_UpdateAccount_NotFound(t *testing.T) {
 func TestPlatformAccountService_DeleteAccount(t *testing.T) {
 	database := setupPlatformAccountServiceTestDB(t)
 	account := &model.PlatformAccount{
-		Platform:    model.PlatformDouyin,
+		GroupCode:   model.PlatformDouyin,
 		AccountID:   "acc-del",
 		AccountName: "待删除",
 		Status:      1,
@@ -233,7 +233,7 @@ func (r *platformAccountRepoForTest) GetAll(ctx context.Context) ([]*model.Platf
 
 func (r *platformAccountRepoForTest) GetByPlatform(ctx context.Context, platform model.Platform) ([]*model.PlatformAccount, error) {
 	var accounts []*model.PlatformAccount
-	if err := r.db.Where("platform = ?", platform).Find(&accounts).Error; err != nil {
+	if err := r.db.Where("group_code = ?", platform).Find(&accounts).Error; err != nil {
 		return nil, err
 	}
 	return accounts, nil

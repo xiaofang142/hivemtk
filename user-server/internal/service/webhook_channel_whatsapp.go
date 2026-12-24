@@ -85,7 +85,7 @@ func (s *WebhookService) dispatchWhatsApp(ctx context.Context, accountID string,
 				}
 
 				hub := &model.MessageHub{
-					Platform:       "whatsapp",
+					GroupCode:      "whatsapp",
 					AccountID:      accountID,
 					MsgID:          msg.ID,
 					Direction:      "inbound",

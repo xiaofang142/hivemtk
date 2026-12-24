@@ -77,7 +77,7 @@ func (t *openPrivateSessionTool) Execute(ctx context.Context, args map[string]an
 		return ErrorResult(t.Name(), errStr("SessionPort not injected")), nil
 	}
 	session, err := t.sessionPort.CreateSession(ctx, &portcontract.CreateSessionInput{
-		Platform:  platform,
+		GroupCode: platform,
 		AccountID: accountID,
 		UserID:    userID,
 		UserName:  userName,

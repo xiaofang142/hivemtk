@@ -48,9 +48,9 @@ func xcrmMergeFixture(t *testing.T, extra ...any) (*gorm.DB, context.Context, *m
 		&model.Clue{CustomerID: secondary.ID, OneID: secondary.UnifiedID},
 		&model.CustomerSession{SessionID: "sess", OneID: secondary.UnifiedID},
 		&model.CustomerSession{TenantID: 2, SessionID: "other-tenant", OneID: secondary.UnifiedID},
-		&model.CustomerChannel{OneID: primary.UnifiedID, Channel: "wecom", AccountID: "11"},
-		&model.CustomerChannel{OneID: secondary.UnifiedID, Channel: "wecom", AccountID: "11"},
-		&model.CustomerChannel{OneID: secondary.UnifiedID, Channel: "wecom", AccountID: "22"},
+		&model.CustomerChannel{OneID: primary.UnifiedID, GroupCode: "wecom", AccountID: "11"},
+		&model.CustomerChannel{OneID: secondary.UnifiedID, GroupCode: "wecom", AccountID: "11"},
+		&model.CustomerChannel{OneID: secondary.UnifiedID, GroupCode: "wecom", AccountID: "22"},
 	} {
 		require.NoError(t, database.WithContext(ctx).Create(row).Error)
 	}
@@ -145,7 +145,7 @@ func TestXCRM10MergeKeepsBothOriginsAndMovesRelationsOnce(t *testing.T) {
 func TestXCRM10AccountAliasKeepsInheritedAndExplicitAssignments(t *testing.T) {
 	database, ctx, primary, secondary := xcrmMergeFixture(t, &model.Channel{}, &model.ChannelAccount{})
 	require.NoError(t, database.Create(&model.Channel{ID: 908, Code: "xcrm-alias", Name: "CRM", Type: "web"}).Error)
-	require.NoError(t, database.Create(&model.ChannelAccount{ID: 908, ChannelID: 908, IdentifyCode: "xcrm-test-account", DataScope: "{}"}).Error)
+	require.NoError(t, database.Create(&model.ChannelAccount{ID: 908, IdentifyCode: "xcrm-test-account", DataScope: "{}"}).Error)
 	require.NoError(t, database.Model(secondary).Update("source_account_id", "xcrm-test-account").Error)
 	account := uint(11)
 	require.NoError(t, database.Create(&model.Contact{Name: "已绑定", CustomerID: secondary.ID, ChannelAccountID: &account}).Error)

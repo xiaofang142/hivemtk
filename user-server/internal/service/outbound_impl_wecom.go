@@ -34,7 +34,7 @@ func (s *WebhookService) outboundWeCom(ctx context.Context, req *OutboundRequest
 		return fail(preSendFailure(ChannelWeCom, CategoryBadRequest, "企业微信应用未配置或已禁止下发"))
 	}
 	row := req.Hub
-	if row == nil || row.ID == 0 || row.Platform != model.ChannelWeCom || row.AccountID != req.AccountID || row.TenantID == 0 || row.TenantID != tenant.WriteTenantID(ctx) || row.Direction != "outbound" || row.Status != OutboundStatusPending || row.Content != req.Content || strings.TrimSpace(req.Content) == "" || len(req.Content) > 2048 {
+	if row == nil || row.ID == 0 || row.GroupCode != model.ChannelWeCom || row.AccountID != req.AccountID || row.TenantID == 0 || row.TenantID != tenant.WriteTenantID(ctx) || row.Direction != "outbound" || row.Status != OutboundStatusPending || row.Content != req.Content || strings.TrimSpace(req.Content) == "" || len(req.Content) > 2048 {
 		return fail(preSendFailure(ChannelWeCom, CategoryBadRequest, "企业微信需要匹配的待发记录和 2048 字节以内的正文"))
 	}
 	member, _ := row.Extra["wecom_member_id"].(string)
@@ -57,7 +57,7 @@ func (s *WebhookService) outboundWeCom(ctx context.Context, req *OutboundRequest
 		if row.IsGroup {
 			lockTarget = row.GroupID
 		}
-		if locked, _ := s.ingressSvc.IsSessionHumanLocked(ctx, inboxAISessionID(row.Platform, row.AccountID, lockTarget)); locked {
+		if locked, _ := s.ingressSvc.IsSessionHumanLocked(ctx, inboxAISessionID(row.GroupCode, row.AccountID, lockTarget)); locked {
 			return fail(preSendFailure(ChannelWeCom, CategoryBadRequest, "企业微信会话已由人工接管"))
 		}
 	}

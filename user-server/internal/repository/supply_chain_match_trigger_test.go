@@ -342,7 +342,7 @@ func TestSupplyChainMatchItemTriggerRepositoryResolvesActiveAgentIdentity(t *tes
 	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{ID: 9401, TenantID: tenantID, ChannelID: channel.ID, Name: "触发授权账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "trigger-agent-identity-account"}
+	account := model.ChannelAccount{ID: 9401, TenantID: tenantID, Name: "触发授权账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "trigger-agent-identity-account"}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}

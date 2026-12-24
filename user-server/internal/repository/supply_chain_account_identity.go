@@ -81,7 +81,7 @@ func canonicalizeSupplyChainMessageHub(
 		return nil, false, nil
 	}
 	canonical, valid, err := canonicalSupplyChainAccountID(
-		ctx, database, tenantID, message.Platform, supplyChainAccountNamespace(message), rawAccountID,
+		ctx, database, tenantID, message.GroupCode, supplyChainAccountNamespace(message), rawAccountID,
 	)
 	if err != nil || !valid {
 		return nil, false, err

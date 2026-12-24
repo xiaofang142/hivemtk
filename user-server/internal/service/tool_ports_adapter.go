@@ -124,7 +124,7 @@ func (a *SessionPortAdapter) CreateSession(ctx context.Context, in *portcontract
 		return nil, ErrInvalidDTO
 	}
 	return a.svc.CreateSession(ctx, &CreateSessionRequest{
-		Platform:  model.Platform(in.Platform),
+		GroupCode: in.GroupCode,
 		AccountID: in.AccountID,
 		UserID:    in.UserID,
 		UserName:  in.UserName,
@@ -244,7 +244,7 @@ func externalOrderToView(o *model.ExternalOrder) *portcontract.OrderView {
 		return nil
 	}
 	v := &portcontract.OrderView{
-		Platform:       o.Platform,
+		GroupCode:      o.GroupCode,
 		OrderID:        o.OrderID,
 		OrderNo:        o.OrderNo,
 		UserName:       o.UserName,

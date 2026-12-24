@@ -20,7 +20,7 @@ import (
 
 func misattribEvent(nonce, eventID, conv, content string) *model.MessageEvent {
 	return &model.MessageEvent{
-		Channel:        model.ChannelDouyin,
+		GroupCode:      model.ChannelDouyin,
 		SenderID:       "customer-" + nonce,
 		SenderName:     "示例会话" + nonce,
 		SenderType:     "customer",
@@ -55,7 +55,7 @@ func TestIngress_MisattributedSameMsgIDAcrossConversationsBlocked(t *testing.T) 
 		t.Fatalf("首条不该被拦：%s", d1.Reason)
 	}
 	if err := db.Create(&model.MessageHub{
-		TenantID: 1, Platform: model.ChannelDouyin, MsgID: eventID, AccountID: "acct-" + nonce,
+		TenantID: 1, GroupCode: model.ChannelDouyin, MsgID: eventID, AccountID: "acct-" + nonce,
 		Direction: "inbound", Status: "received", MsgType: model.MsgTypeText,
 		SenderID: "customer-" + nonce, Content: content,
 		ConversationID: "conv:A-" + nonce, SentAt: time.Now(),
@@ -88,7 +88,7 @@ func TestIngress_MisattribGateAllowsOccurrenceSuffixAndExpiredWindow(t *testing.
 
 	seed := func(msgID, conv string, createdAt time.Time) {
 		if err := db.Create(&model.MessageHub{
-			TenantID: 1, Platform: model.ChannelDouyin, MsgID: msgID, AccountID: "acct-" + nonce,
+			TenantID: 1, GroupCode: model.ChannelDouyin, MsgID: msgID, AccountID: "acct-" + nonce,
 			Direction: "inbound", Status: "received", MsgType: model.MsgTypeText,
 			SenderID: "customer-" + nonce, Content: "内容 " + nonce,
 			ConversationID: conv, SentAt: createdAt, CreatedAt: createdAt,

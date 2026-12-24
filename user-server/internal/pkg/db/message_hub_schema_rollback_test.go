@@ -67,7 +67,7 @@ func TestMessageHubAccountIndex_LegacyRollback(t *testing.T) {
 					t.Fatalf("remove account index: %v", err)
 				}
 				if err := systemDatabase.Exec(`ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv
-					UNIQUE (tenant_id, platform, msg_id, conversation_id, direction) DEFERRABLE`).Error; err != nil {
+					UNIQUE (tenant_id, group_code, msg_id, conversation_id, direction) DEFERRABLE`).Error; err != nil {
 					t.Fatalf("install deferrable legacy identity: %v", err)
 				}
 			}
@@ -112,9 +112,9 @@ func TestMessageHubAccountIndex_LegacyRollback(t *testing.T) {
 				t.Fatal("rollback changed or removed a synthetic message")
 			}
 			unique, partial, columns, exists := batchM5IndexShape(t, systemDatabase, batchM5HubIndexName)
-			wantColumns := "tenant_id,platform,msg_id,conversation_id,direction"
+			wantColumns := "tenant_id,group_code,msg_id,conversation_id,direction"
 			if scenario.legacyCollision {
-				wantColumns = "tenant_id,platform,account_id,msg_id,conversation_id,direction"
+				wantColumns = "tenant_id,group_code,account_id,msg_id,conversation_id,direction"
 			} else if scenario.unexpectedIndex {
 				wantColumns = "tenant_id,id"
 			}
@@ -122,10 +122,10 @@ func TestMessageHubAccountIndex_LegacyRollback(t *testing.T) {
 				t.Fatalf("unexpected rollback index: exists=%v unique=%v partial=%v columns=%s", exists, unique, partial, columns)
 			}
 			if scenario.wantError == "" {
-				duplicate := batchM5HubRow(first.Platform, first.MsgID, first.ConversationID)
+				duplicate := batchM5HubRow(first.GroupCode, first.MsgID, first.ConversationID)
 				duplicate.AccountID = first.AccountID
 				result := systemDatabase.Clauses(clause.OnConflict{
-					Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
+					Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "group_code"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
 					DoNothing: true,
 				}).Create(duplicate)
 				if result.Error != nil || result.RowsAffected != 0 {

@@ -41,7 +41,7 @@ func (j *leadAnalysisBudgetJudge) JudgeWithContext(ctx context.Context, in *Lead
 func leadAnalysisBudgetFixture(t *testing.T, count int) (*Service, *leadAnalysisBudgetJudge, context.Context, *LeadJudgeContext, *model.MessageHub) {
 	t.Helper()
 	ctx, identity, policy, snapshot := leadAnalysisContextFixture(count, true)
-	scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: "qq", AccountIDs: []string{"41"}, IsGroup: true}, tenantID: 7, accountID: 91, channelID: 3, sourceRef: "41"}
+	scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{GroupCode: "qq", AccountIDs: []string{"41"}, IsGroup: true}, tenantID: 7, accountID: 91, channelID: 3, sourceRef: "41"}
 	ctx = context.WithValue(ctx, leadHistoryScopeKey{}, scope)
 	jctx, current, err := buildLeadAnalysisContext(ctx, "cycle-budget", identity, policy, snapshot)
 	if err != nil {
@@ -247,7 +247,7 @@ func TestLeadAnalysisBudget_RejectsTamperedContextBeforeModel(t *testing.T) {
 		edit func(*LeadJudgeContext)
 	}{
 		{"canonical-scope", func(j *LeadJudgeContext) { j.ContextView.Scope.ChannelAccountID = 92 }},
-		{"platform-scope", func(j *LeadJudgeContext) { j.ContextView.Scope.Platform = "wecom" }},
+		{"platform-scope", func(j *LeadJudgeContext) { j.ContextView.Scope.GroupCode = "wecom" }},
 		{"conversation-scope", func(j *LeadJudgeContext) { j.ContextView.Scope.GroupID = "other" }},
 		{"group-conversation-root", func(j *LeadJudgeContext) { j.ContextView.Scope.ConversationID = "other" }},
 		{"peer-scope", func(j *LeadJudgeContext) { j.ContextView.Scope.StablePeerID = "other" }},

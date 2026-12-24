@@ -44,7 +44,7 @@ func TestHTTPAfterSaleClient_RejectsWithoutCapabilityEvidenceBeforeHTTPDo(t *tes
 
 	client := NewAfterSaleExternalClientFromConfig(AfterSaleIntegration{BaseURL: server.URL})
 	_, err := client.Create(tenant.WithTenantID(context.Background(), 501), &portcontract.AfterSaleRequest{
-		Platform: "douyin_shop", OrderID: "order-local-test", Type: portcontract.AfterSaleRefund,
+		GroupCode: "douyin_shop", OrderID: "order-local-test", Type: portcontract.AfterSaleRefund,
 	})
 	if err == nil {
 		t.Fatalf("缺少可信店铺动作证据时必须在 HTTP Do 前拒绝售后 submit，实际 HTTP 命中 %d 次", hits)

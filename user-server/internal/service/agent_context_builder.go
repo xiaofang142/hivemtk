@@ -108,7 +108,7 @@ func (b *ConversationContextBuilder) Build(ctx context.Context, input AgentConte
 
 func builderMessageQuery(input AgentContextBuilderInput) (MessageHistoryQuery, error) {
 	scope := input.Scope
-	if scope.Platform == "" || scope.ChannelAccountID == 0 {
+	if scope.GroupCode == "" || scope.ChannelAccountID == 0 {
 		return MessageHistoryQuery{}, errors.New("渠道账号或平台缺失")
 	}
 	if scope.IsGroup && scope.GroupID == "" {
@@ -130,7 +130,7 @@ func builderMessageQuery(input AgentContextBuilderInput) (MessageHistoryQuery, e
 		conversationID = ""
 	}
 	return MessageHistoryQuery{
-		TenantID: scope.TenantID, Platform: scope.Platform, AccountIDs: accountIDs,
+		TenantID: scope.TenantID, GroupCode: scope.GroupCode, AccountIDs: accountIDs,
 		IsGroup: scope.IsGroup, ConversationID: conversationID,
 		GroupID: scope.GroupID, StablePeerID: scope.StablePeerID, Limit: limit,
 	}, nil

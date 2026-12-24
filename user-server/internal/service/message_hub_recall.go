@@ -141,7 +141,7 @@ func (s *MessageHubService) Recall(ctx context.Context, id uint) (*RecallResult,
 		return nil, err
 	}
 
-	res := &RecallResult{MessageID: row.ID, Channel: row.Platform}
+	res := &RecallResult{MessageID: row.ID, Channel: row.GroupCode}
 	if row.Direction != "outbound" {
 		return res, ErrMessageHubRecallInbound
 	}
@@ -188,7 +188,7 @@ func (s *MessageHubService) Recall(ctx context.Context, id uint) (*RecallResult,
 		cursor := strconv.FormatUint(uint64(row.ID), 10)
 		if accountID > 0 {
 			tombstone := model.MessageTombstone{
-				TenantID: row.TenantID, Platform: row.Platform, ChannelAccountID: uint(accountID),
+				TenantID: row.TenantID, GroupCode: row.GroupCode, ChannelAccountID: uint(accountID),
 				ConversationID: row.ConversationID, MessageID: cursor,
 				TombstoneType: model.MessageTombstoneRecalled, EffectiveAt: now, SourceCursor: cursor,
 			}

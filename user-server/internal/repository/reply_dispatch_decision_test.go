@@ -19,7 +19,7 @@ func TestReplyDispatch_OnlyCustomerServiceIndividualReceiptsCount(t *testing.T) 
 		if i == 17 {
 			kind = "batch_ack"
 		}
-		row := model.MessageHub{TenantID: 7519, Platform: "synthetic", AccountID: "12", MsgID: fmt.Sprint(i), Direction: "outbound", Status: "delivered", IsAIReply: true, Extra: model.JSONMap{"delivery_kind": kind}, SentAt: time.Now()}
+		row := model.MessageHub{TenantID: 7519, GroupCode: "synthetic", AccountID: "12", MsgID: fmt.Sprint(i), Direction: "outbound", Status: "delivered", IsAIReply: true, Extra: model.JSONMap{"delivery_kind": kind}, SentAt: time.Now()}
 		if err := database.WithContext(ctx).Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -33,7 +33,7 @@ func TestReplyDispatch_OnlyCustomerServiceIndividualReceiptsCount(t *testing.T) 
 func TestReplyDispatch_UnboundLegacyReplyCannotOccupyFirstPage(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{}, &model.Channel{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{})
 	ctx := tenant.OnlyTenant(context.Background(), 7519)
-	policy := model.AgentQualityPolicy{TenantID: 7519, Platform: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
+	policy := model.AgentQualityPolicy{TenantID: 7519, GroupCode: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -56,16 +56,16 @@ func TestReplyDispatch_UnboundLegacyReplyCannotOccupyFirstPage(t *testing.T) {
 func TestReplyDispatch_EnforcedPolicyRechecksGroupGrantAndAllowsDirectReply(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{}, &model.Channel{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{})
 	ctx := tenant.OnlyTenant(context.Background(), 7519)
-	policy := model.AgentQualityPolicy{TenantID: 7519, Platform: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
+	policy := model.AgentQualityPolicy{TenantID: 7519, GroupCode: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
 		t.Fatal(err)
 	}
-	activeGrant := model.ReplyGroupGrant{TenantID: 7519, AccountID: 1, Platform: "synthetic", GroupID: "authorized-group", AgentID: 8, Version: 5, Topics: model.JSONStrings{"deploy"}, HelpExpressions: model.JSONStrings{"how"}, Exclusions: model.JSONStrings{}}
+	activeGrant := model.ReplyGroupGrant{TenantID: 7519, AccountID: 1, GroupCode: "synthetic", GroupID: "authorized-group", AgentID: 8, Version: 5, Topics: model.JSONStrings{"deploy"}, HelpExpressions: model.JSONStrings{"how"}, Exclusions: model.JSONStrings{}}
 	if err := database.WithContext(ctx).Create(&activeGrant).Error; err != nil {
 		t.Fatal(err)
 	}
 	revokedAt := time.Now().UTC()
-	revokedGrant := model.ReplyGroupGrant{TenantID: 7519, AccountID: 1, Platform: "synthetic", GroupID: "revoked-group", AgentID: 8, Version: 5, Topics: model.JSONStrings{"deploy"}, HelpExpressions: model.JSONStrings{"how"}, Exclusions: model.JSONStrings{}, RevokedAt: &revokedAt}
+	revokedGrant := model.ReplyGroupGrant{TenantID: 7519, AccountID: 1, GroupCode: "synthetic", GroupID: "revoked-group", AgentID: 8, Version: 5, Topics: model.JSONStrings{"deploy"}, HelpExpressions: model.JSONStrings{"how"}, Exclusions: model.JSONStrings{}, RevokedAt: &revokedAt}
 	if err := database.WithContext(ctx).Create(&revokedGrant).Error; err != nil {
 		t.Fatal(err)
 	}

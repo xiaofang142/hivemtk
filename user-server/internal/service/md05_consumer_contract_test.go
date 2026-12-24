@@ -61,7 +61,7 @@ func md05DriveIngressAndAI(t *testing.T, ws *WebhookService, evt, conv, cust, co
 		&ParsedPayload{EventID: evt, Sender: cust, Content: content},
 		c01InboundHub(evt, conv, cust, c01AccountA1, content),
 		&IncomingContext{
-			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+			GroupCode: string(c01Channel), AccountID: c01AccountA1,
 			SenderID: cust, Content: content, MessageID: evt,
 		}, boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false))
 }
@@ -115,7 +115,7 @@ func TestMD05_ConsumerContract_LowConfidence_TransferKeepsIntentSemantics(t *tes
 	md05DriveIngressAndAI(t, ws, evt, "md05-conv-lowconf", "md05-cust-lowconf", c01Question, ctx)
 
 	var sess model.CustomerSession
-	if err := database.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&sess).Error; err != nil {
+	if err := database.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("会话未落库: %v", err)
 	}
 	if sess.HandlerType != model.HandlerTypeHuman {
@@ -199,7 +199,7 @@ func TestMD05_ConsumerContract_EngineFault_L3NoIntentLeak(t *testing.T) {
 		t.Errorf("L3 转人工轮不是模型空输出降级轮，不得带 degraded: %v", row.Extra["degraded"])
 	}
 	var sess model.CustomerSession
-	if err := database.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&sess).Error; err != nil {
+	if err := database.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("会话未落库: %v", err)
 	}
 	if sess.HandlerType != model.HandlerTypeHuman || sess.Status != model.SessionStatusWaiting {
@@ -256,7 +256,7 @@ func TestMD05_ConsumerContract_HumanHeld_AIDoesNotSteal(t *testing.T) {
 
 	// 入站建会话后，把会话置为人工持有（离线坐席已回复）。
 	var sess model.CustomerSession
-	if err := database.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&sess).Error; err != nil {
+	if err := database.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("会话未落库: %v", err)
 	}
 	if err := database.Model(&model.CustomerSession{}).Where("id = ?", sess.ID).Updates(map[string]any{
@@ -280,7 +280,7 @@ func TestMD05_ConsumerContract_HumanHeld_AIDoesNotSteal(t *testing.T) {
 		t.Errorf("人工持有轮不得新增出站行（AI 抢答），前=%d 后=%d", outBefore, len(out))
 	}
 	var held model.CustomerSession
-	if err := database.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&held).Error; err != nil {
+	if err := database.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&held).Error; err != nil {
 		t.Fatalf("会话读取失败: %v", err)
 	}
 	if held.HandlerType != model.HandlerTypeHuman {
@@ -317,7 +317,7 @@ func TestMD05_ConsumerContract_CtxCancelled_NoWrites(t *testing.T) {
 		&ParsedPayload{EventID: evt, Sender: cust, Content: c01Question},
 		c01InboundHub(evt, conv, cust, c01AccountA1, c01Question),
 		&IncomingContext{
-			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+			GroupCode: string(c01Channel), AccountID: c01AccountA1,
 			SenderID: cust, Content: c01Question, MessageID: evt,
 		}, replyAgent)
 
@@ -329,7 +329,7 @@ func TestMD05_ConsumerContract_CtxCancelled_NoWrites(t *testing.T) {
 		t.Errorf("ctx 取消轮检索应 0 次，实际 %d", rag.calls)
 	}
 	var sess model.CustomerSession
-	if err := database.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&sess).Error; err == nil {
+	if err := database.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&sess).Error; err == nil {
 		if sess.HandlerType == model.HandlerTypeAI {
 			t.Error("ctx 取消轮不得把会话升级成 AI 处理态")
 		}
@@ -347,7 +347,7 @@ func TestMD05_ConsumerContract_LowConfidenceAndNoKnowledge(t *testing.T) {
 	md05DriveIngressAndAI(t, ws, evt, "md05-conv-combo", "md05-cust-combo", c01Question, ctx)
 
 	var sess model.CustomerSession
-	if err := database.Where("platform = ? AND account_id = ?", c01Channel, c01AccountA1).First(&sess).Error; err != nil {
+	if err := database.Where("group_code = ? AND account_id = ?", normalizeServiceGroupCode(c01Channel), c01AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("会话未落库: %v", err)
 	}
 	if sess.HandlerType != model.HandlerTypeHuman {

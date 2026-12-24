@@ -23,7 +23,7 @@ func TestInboxIngress_SelfEcho_RecentOutboundByContent_Blocked(t *testing.T) {
 	outContent := "可以的！😊 关于代码二次开发,给您简单说明：\n\n- **开源协议**：HiveMTK 采用 **GNU AGPL-3.0**\n- **仓库地址**：Gitee 主仓库"
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:outbound-test-1",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -39,7 +39,7 @@ func TestInboxIngress_SelfEcho_RecentOutboundByContent_Blocked(t *testing.T) {
 
 	loopContent := strings.ReplaceAll(outContent, "\n", " ")
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		SenderName:     "小红薯69C69EDE",
 		SenderType:     "customer",
@@ -76,7 +76,7 @@ func TestInboxIngress_RealCustomer_NotBlockedByContentEcho(t *testing.T) {
 	)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:ob-A",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -90,7 +90,7 @@ func TestInboxIngress_RealCustomer_NotBlockedByContentEcho(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       "customer-physical-id",
 		SenderName:     "真实客户",
 		SenderType:     "customer",
@@ -123,7 +123,7 @@ func TestInboxIngress_DifferentAccount_NotBlockedByContentEcho(t *testing.T) {
 	)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:ob-A",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      accountA,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -137,7 +137,7 @@ func TestInboxIngress_DifferentAccount_NotBlockedByContentEcho(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		SenderName:     "客户X",
 		SenderType:     "customer",
@@ -171,7 +171,7 @@ func TestInboxIngress_DifferentConversation_NotBlockedByContentEcho(t *testing.T
 	)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:ob-templ",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -185,7 +185,7 @@ func TestInboxIngress_DifferentConversation_NotBlockedByContentEcho(t *testing.T
 	}
 
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       convNew,
 		SenderName:     "新客户Y",
 		SenderType:     "customer",
@@ -217,7 +217,7 @@ func TestInboxIngress_OldOutbound_NotBlockedByContentEcho(t *testing.T) {
 	)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:ob-old",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -231,7 +231,7 @@ func TestInboxIngress_OldOutbound_NotBlockedByContentEcho(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		SenderName:     "客户Z",
 		SenderType:     "customer",
@@ -263,7 +263,7 @@ func TestInboxIngress_HandleIngress_SelfEcho_NotQueuedForAI(t *testing.T) {
 	outContent := "AI 回复:欢迎咨询 HiveMTK"
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:ob-e2e",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -278,7 +278,7 @@ func TestInboxIngress_HandleIngress_SelfEcho_NotQueuedForAI(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		SenderName:     "客户E2E",
 		SenderType:     "customer",
@@ -327,7 +327,7 @@ func TestInboxIngress_EchoBubbleConcatenation_Blocked(t *testing.T) {
 	for i, c := range []string{outA, outB} {
 		if err := db.Create(&model.MessageHub{
 			MsgID:          "mh:ob-bubble-" + string(rune('0'+i)),
-			Platform:       platform,
+			GroupCode:      platform,
 			AccountID:      account,
 			Direction:      "outbound",
 			Status:         "delivered",
@@ -343,7 +343,7 @@ func TestInboxIngress_EchoBubbleConcatenation_Blocked(t *testing.T) {
 
 	echoContent := outA + "，" + outB
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		SenderName:     "抖音客户",
 		SenderType:     "customer",
@@ -378,7 +378,7 @@ func TestInboxIngress_CustomerQuotePlusQuestion_NotBlocked(t *testing.T) {
 	outContent := "全包的话大概每平一千二到一千五，具体要量房之后才能给您出准确报价单"
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:ob-quote-1",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -393,7 +393,7 @@ func TestInboxIngress_CustomerQuotePlusQuestion_NotBlocked(t *testing.T) {
 
 	customerMsg := outContent + " 那半包呢？能便宜多少？"
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		SenderName:     "抖音客户",
 		SenderType:     "customer",

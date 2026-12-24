@@ -241,7 +241,7 @@ func (r *PushMessageRequest) UnmarshalJSON(data []byte) error {
 
 // PushMessageRequest 推送消息到中台
 type PushMessageRequest struct {
-	Platform       string         `json:"platform"`
+	GroupCode      string         `json:"group_code"`
 	AccountID      string         `json:"account_id"`
 	MsgID          string         `json:"msg_id"`
 	Direction      string         `json:"direction"`
@@ -341,8 +341,8 @@ func (s *MessageHubService) Normalize(ctx context.Context, req *PushMessageReque
 	if false {
 		return nil, ErrMessageHubEmptyMerchant
 	}
-	if !messageHubPlatforms[req.Platform] {
-		return nil, fmt.Errorf("%w: %s", ErrMessageHubInvalidPlatform, req.Platform)
+	if !messageHubPlatforms[req.GroupCode] {
+		return nil, fmt.Errorf("%w: %s", ErrMessageHubInvalidPlatform, req.GroupCode)
 	}
 	if req.AccountID == "" {
 		return nil, ErrMessageHubInvalidAccount
@@ -381,7 +381,7 @@ func (s *MessageHubService) Normalize(ctx context.Context, req *PushMessageReque
 	msg := &model.MessageHub{
 
 		MsgID:          req.MsgID,
-		Platform:       req.Platform,
+		GroupCode:      req.GroupCode,
 		AccountID:      req.AccountID,
 		Direction:      req.Direction,
 		MsgType:        req.MsgType,
@@ -440,7 +440,7 @@ func (s *MessageHubService) Push(ctx context.Context, req *PushMessageRequest) (
 	if err != nil {
 		return nil, err
 	}
-	exist, _, err := s.CheckIdempotent(ctx, msg.Platform, msg.AccountID, msg.MsgID)
+	exist, _, err := s.CheckIdempotent(ctx, msg.GroupCode, msg.AccountID, msg.MsgID)
 	if err != nil {
 		return nil, err
 	}
@@ -503,7 +503,7 @@ func (s *MessageHubService) PushBatch(ctx context.Context, reqs []PushMessageReq
 
 // ListQuery 列表查询条件
 type ListQuery struct {
-	Platform       string
+	GroupCode      string
 	AccountID      string
 	ConversationID string
 	SenderID       string
@@ -525,7 +525,7 @@ func (s *MessageHubService) List(ctx context.Context, q ListQuery) ([]*model.Mes
 		return nil, 0, nil
 	}
 	return s.repo.ListByHubQuery(ctx, repository.HubListQuery{
-		Platform:       q.Platform,
+		GroupCode:      q.GroupCode,
 		AccountID:      q.AccountID,
 		ConversationID: q.ConversationID,
 		SenderID:       q.SenderID,
@@ -612,7 +612,7 @@ func (s *MessageHubService) partitionKey(ctx context.Context, platform, accountI
 }
 
 func (s *MessageHubService) enqueue(ctx context.Context, msg *model.MessageHub) error {
-	key := s.partitionKey(ctx, msg.Platform, msg.AccountID)
+	key := s.partitionKey(ctx, msg.GroupCode, msg.AccountID)
 	s.mu.Lock()
 	stream, ok := s.streams[key]
 	if !ok {
@@ -768,7 +768,7 @@ func GenerateMsgID(platform, accountID string) string {
 
 // 标准化不同渠道的原始消息到 PushMessageRequest
 type RawChannelMessage struct {
-	Platform       string         `json:"platform"`
+	GroupCode      string         `json:"group_code"`
 	AccountID      string         `json:"account_id"`
 	MsgID          string         `json:"msg_id"`
 	From           string         `json:"from"`
@@ -792,7 +792,7 @@ func (s *MessageHubService) ConvertFromChannel(ctx context.Context, raw *RawChan
 	}
 	return &PushMessageRequest{
 
-		Platform:       raw.Platform,
+		GroupCode:      raw.GroupCode,
 		AccountID:      raw.AccountID,
 		MsgID:          raw.MsgID,
 		Direction:      "inbound",

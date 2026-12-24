@@ -70,7 +70,7 @@ func TestFindActiveSession_EleventhSessionHit(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		session := &model.CustomerSession{
 			SessionID: fmt.Sprintf("sess_t3_resolved_%02d", i),
-			Platform:  model.PlatformWebEmbed,
+			GroupCode: model.PlatformWebEmbed,
 			UserID:    userID,
 			Status:    model.SessionStatusResolved,
 			CreatedAt: base.Add(time.Duration(i) * time.Minute),
@@ -81,7 +81,7 @@ func TestFindActiveSession_EleventhSessionHit(t *testing.T) {
 	}
 	active := &model.CustomerSession{
 		SessionID:   "sess_t3_active_11",
-		Platform:    model.PlatformWebEmbed,
+		GroupCode:   model.PlatformWebEmbed,
 		UserID:      userID,
 		Status:      model.SessionStatusHumanHandling,
 		CreatedAt:   base.Add(11 * time.Minute),
@@ -112,7 +112,7 @@ func TestFindActiveSession_ByChatID(t *testing.T) {
 	ctx := context.Background()
 	session := &model.CustomerSession{
 		SessionID: "sess_t3_chatid",
-		Platform:  model.PlatformWebEmbed,
+		GroupCode: model.PlatformWebEmbed,
 		UserID:    "u-t3-chatid",
 		Status:    model.SessionStatusAIHandling,
 	}

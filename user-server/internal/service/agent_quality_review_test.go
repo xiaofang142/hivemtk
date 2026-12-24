@@ -19,7 +19,7 @@ func TestAgentQualityReviewServiceListsFailureAndSampleRecords(t *testing.T) {
 		&model.AgentQualityReview{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisScope{},
 	).WithContext(ctx)
 	now := time.Unix(1700605000, 0).UTC()
-	scope := model.LeadAnalysisScope{ScopeID: "scope-91", TenantID: 7, CanonicalAccountID: 91, Platform: "qq", Module: "lead", ConversationID: "g-91"}
+	scope := model.LeadAnalysisScope{ScopeID: "scope-91", TenantID: 7, CanonicalAccountID: 91, GroupCode: "qq", Module: "lead", ConversationID: "g-91"}
 	if err := db.Create(&scope).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestAgentQualityReviewServiceListsFailureAndSampleRecords(t *testing.T) {
 	sample := model.AgentQualitySample{
 		TenantID: 7, WindowKey: "2026-W51", WindowStart: now.Add(-7 * 24 * time.Hour), WindowEnd: now,
 		Module: model.AgentQualityModuleLead, Layer: "lead_hit", ObjectType: "judgement", ObjectID: "judgement-sample",
-		AccountID: 91, Platform: "qq", Scene: "demand", PolicyVersion: 3,
+		AccountID: 91, GroupCode: "qq", Scene: "demand", PolicyVersion: 3,
 		PopulationMode: model.AgentQualityPopulationImmutable, PopulationSize: 1, SampleSize: 1,
 		InclusionProbability: 1, Seed: "seed", SampleKey: "sample-key", Selected: true, Purpose: "weekly",
 		AuditAt: now, SampledAt: now, Version: 1,

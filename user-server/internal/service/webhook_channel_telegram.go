@@ -168,7 +168,7 @@ func (s *WebhookService) dispatchTelegram(ctx context.Context, accountID string,
 			}
 			eventContent := fmt.Sprintf("[入群事件] 用户 %s (@%s) 加入群组 %s", newMember.FirstName, newMember.Username, groupLabel)
 			hub := &model.MessageHub{
-				Platform:       "telegram",
+				GroupCode:      "telegram",
 				AccountID:      accountID,
 				MsgID:          fmt.Sprintf("tg_join_%d_%d", chatID, newMember.ID),
 				Direction:      "inbound",
@@ -215,7 +215,7 @@ func (s *WebhookService) dispatchTelegram(ctx context.Context, accountID string,
 		}
 		eventContent := fmt.Sprintf("[退群事件] 用户 %s (@%s) 离开群组", left.FirstName, left.Username)
 		hub := &model.MessageHub{
-			Platform:       "telegram",
+			GroupCode:      "telegram",
 			AccountID:      accountID,
 			MsgID:          fmt.Sprintf("tg_left_%d_%d", chatID, left.ID),
 			Direction:      "inbound",
@@ -329,7 +329,7 @@ func (s *WebhookService) dispatchTelegram(ctx context.Context, accountID string,
 		hubMsgID = fmt.Sprintf("tg_%s_%d", accountID, picked.msgID)
 	}
 	hub := &model.MessageHub{
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		AccountID:      accountID,
 		MsgID:          hubMsgID,
 		Direction:      "inbound",
@@ -630,7 +630,7 @@ func (s *WebhookService) triggerTelegramJoinSales(ctx context.Context, accountID
 		CustomerID:  senderID,
 		OneID:       "telegram:" + senderID,
 		UserMessage: triggerMsg,
-		Platform:    "telegram",
+		GroupCode:   "telegram",
 		Config:      DefaultSalesEngineConfig(),
 	}
 
@@ -718,7 +718,7 @@ func (s *WebhookService) recordTelegramMemberEvent(ctx context.Context, accountI
 	event := &model.MessageEvent{
 		EventID:        hub.MsgID,
 		EventType:      eventType,
-		Channel:        model.ChannelTelegram,
+		GroupCode:      model.ChannelTelegram,
 		SenderID:       hub.SenderID,
 		SenderName:     senderName,
 		ConversationID: hub.ConversationID,

@@ -24,8 +24,8 @@ func (f *fakeAfterSaleRepoForRequester) ListByCustomer(context.Context, string) 
 
 func s074AfterSaleRows() []model.AfterSale {
 	return []model.AfterSale{
-		{ID: 1, Platform: "douyin", OrderID: "A1", CustomerPhone: "138-0013-8000", CustomerName: "Alice"},
-		{ID: 2, Platform: "douyin", OrderID: "B1", CustomerPhone: "13900139000", CustomerName: "Bob"},
+		{ID: 1, GroupCode: "douyin", OrderID: "A1", CustomerPhone: "138-0013-8000", CustomerName: "Alice"},
+		{ID: 2, GroupCode: "douyin", OrderID: "B1", CustomerPhone: "13900139000", CustomerName: "Bob"},
 	}
 }
 

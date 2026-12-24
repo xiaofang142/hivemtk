@@ -178,24 +178,24 @@ func (o *SmartCSOrchestrator) SetBadCaseMarker(mark func(ctx context.Context, in
 	o.badCaseMark = mark
 }
 
-func (o *SmartCSOrchestrator) ensureCustomerForSession(ctx context.Context, platform model.Platform, senderID, userName string) {
+func (o *SmartCSOrchestrator) ensureCustomerForSession(ctx context.Context, groupCode, senderID, userName string) {
 	if o.identitySvc == nil || senderID == "" {
 		return
 	}
 	var identifiers identity.Identifiers
-	switch platform {
-	case model.PlatformWeChat:
+	switch strings.ToLower(strings.TrimSpace(groupCode)) {
+	case "wechat", "weixin", "wechat_official":
 		identifiers.WechatOpenID = senderID
-	case model.PlatformDouyin:
+	case "douyin":
 		identifiers.DouyinOpenID = senderID
-	case model.PlatformXiaohongshu:
+	case "xiaohongshu", "xhs":
 		identifiers.XiaohongshuID = senderID
 	}
 	if !HasAnyIdentifier(identifiers) {
 		return
 	}
 	if _, err := o.identitySvc.IdentifyOrCreate(ctx, identifiers); err != nil {
-		logger.Ctx(ctx).Warn().Err(err).Str("platform", string(platform)).
+		logger.Ctx(ctx).Warn().Err(err).Str("group_code", groupCode).
 			Str("sender", senderID).Msg("[Orchestrator] IdentifyOrCreate best-effort 失败，不阻断 session")
 	}
 }
@@ -203,17 +203,18 @@ func (o *SmartCSOrchestrator) ensureCustomerForSession(ctx context.Context, plat
 func (o *SmartCSOrchestrator) Mode(ctx context.Context) string { return string(model.AgentModePassive) }
 
 type IncomingContext struct {
-	Platform   model.Platform
-	AccountID  string
-	SenderID   string
-	SenderName string
-	Content    string
-	MessageID  string
-	MediaURL   string
-	OneID      string
-	IsGroup    bool
-	GroupID    string
-	GroupName  string
+	GroupCode     string
+	SourceChannel string
+	AccountID     string
+	SenderID      string
+	SenderName    string
+	Content       string
+	MessageID     string
+	MediaURL      string
+	OneID         string
+	IsGroup       bool
+	GroupID       string
+	GroupName     string
 
 	ConversationID  string
 	BusSessionID    string
@@ -243,7 +244,7 @@ func salesRequestFromIncomingContext(sessionID, customerID string, in *IncomingC
 		CustomerID:      customerID,
 		OneID:           in.OneID,
 		UserMessage:     in.Content,
-		Platform:        string(in.Platform),
+		GroupCode:       string(in.GroupCode),
 		ConversationID:  in.ConversationID,
 		MessageID:       in.MessageID,
 		SenderID:        in.SenderID,
@@ -356,12 +357,23 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 	if strings.TrimSpace(in.Content) == "" {
 		return nil, errors.New("content is empty")
 	}
+	sourceChannel := strings.ToLower(strings.TrimSpace(in.SourceChannel))
+	if sourceChannel == "" {
+		sourceChannel = strings.ToLower(strings.TrimSpace(in.GroupCode))
+	}
+	normalizedGroup := normalizeServiceGroupCode(in.GroupCode)
+	if normalizedGroup != in.GroupCode || sourceChannel != in.SourceChannel {
+		copied := *in
+		copied.GroupCode = normalizedGroup
+		copied.SourceChannel = sourceChannel
+		in = &copied
+	}
 
 	ctx = logger.WithModule(ctx, "orchestrator")
 	start := time.Now()
 	result := &HandleResult{HandlerType: model.HandlerTypeAI}
 	logger.Ctx(ctx).Info().
-		Str("platform", string(in.Platform)).
+		Str("platform", string(in.GroupCode)).
 		Str("account_id", in.AccountID).
 		Str("sender_id", in.SenderID).
 		Str("message_id", in.MessageID).
@@ -396,7 +408,7 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		in.ContextView = view
 	}
 
-	o.ensureCustomerForSession(ctx, in.Platform, in.SenderID, in.SenderName)
+	o.ensureCustomerForSession(ctx, sourceChannel, in.SenderID, in.SenderName)
 
 	if err := o.saveInboundMessage(ctx, session, in); err != nil {
 		return nil, fmt.Errorf("save inbound message failed: %w", err)
@@ -829,6 +841,10 @@ func (o *SmartCSOrchestrator) lookupFAQAnswerCacheAtThreshold(ctx context.Contex
 }
 
 func (o *SmartCSOrchestrator) findOrCreateSession(ctx context.Context, in *IncomingContext) (*model.CustomerSession, error) {
+	sourceCode := strings.ToLower(strings.TrimSpace(in.SourceChannel))
+	if sourceCode == "" {
+		sourceCode = in.GroupCode
+	}
 	if in.IsGroup {
 		groupKey := in.GroupID
 		if groupKey == "" {
@@ -837,14 +853,14 @@ func (o *SmartCSOrchestrator) findOrCreateSession(ctx context.Context, in *Incom
 		derivedOneID := "group:" + groupKey
 		now := time.Now()
 		dncBlocked := o.checkDNCBlocked(ctx, derivedOneID)
-		stableSessionID := fmt.Sprintf("sess_%s_%s_%s", string(in.Platform), in.AccountID, derivedOneID)
-		if id, err := o.sessionRepo.UpsertByOneID(ctx, string(in.Platform), in.AccountID, derivedOneID, derivedOneID, in.GroupName, in.Content, &now, dncBlocked); err != nil {
+		stableSessionID := fmt.Sprintf("sess_%s_%s_%s", sourceCode, in.AccountID, derivedOneID)
+		if id, err := o.sessionRepo.UpsertByOneID(ctx, sourceCode, in.AccountID, derivedOneID, derivedOneID, in.GroupName, in.Content, &now, dncBlocked); err != nil {
 			staleID := fmt.Sprintf("sess_%d_%s", time.Now().UnixNano(), safeMessageID(in.MessageID))
 			logger.Ctx(ctx).Warn().Err(err).Str("stable_id", stableSessionID).Str("stale_id", staleID).
 				Msg("[Orchestrator] 群聊 UpsertByOneID 失败，降级用 stale session_id")
 			session := &model.CustomerSession{
 				SessionID:     staleID,
-				Platform:      in.Platform,
+				GroupCode:     in.GroupCode,
 				AccountID:     in.AccountID,
 				UserID:        derivedOneID,
 				OneID:         derivedOneID,
@@ -867,7 +883,7 @@ func (o *SmartCSOrchestrator) findOrCreateSession(ctx context.Context, in *Incom
 		staleID := fmt.Sprintf("sess_%d_%s", time.Now().UnixNano(), safeMessageID(in.MessageID))
 		session := &model.CustomerSession{
 			SessionID:     staleID,
-			Platform:      in.Platform,
+			GroupCode:     in.GroupCode,
 			AccountID:     in.AccountID,
 			UserID:        derivedOneID,
 			OneID:         derivedOneID,
@@ -886,15 +902,15 @@ func (o *SmartCSOrchestrator) findOrCreateSession(ctx context.Context, in *Incom
 		return session, nil
 	}
 
-	if in.Platform == model.ChannelWeCom {
+	if in.GroupCode == model.ChannelWeCom {
 		if in.AccountID == "" || !validWeComMember(in.SenderID) {
 			return nil, ErrWeComConfiguration
 		}
-		id, err := o.sessionRepo.UpsertByOneID(ctx, string(in.Platform), in.AccountID, in.SenderID, in.SenderID, in.SenderName, in.Content, nil, o.checkDNCBlocked(ctx, in.SenderID))
+		id, err := o.sessionRepo.UpsertByOneID(ctx, sourceCode, in.AccountID, in.SenderID, in.SenderID, in.SenderName, in.Content, nil, o.checkDNCBlocked(ctx, in.SenderID))
 		if err != nil {
 			return nil, err
 		}
-		return o.sessionRepo.GetBySessionIDPlatformAccountUser(ctx, id, in.Platform, in.AccountID, in.SenderID)
+		return o.sessionRepo.GetBySessionIDPlatformAccountUser(ctx, id, sourceCode, in.AccountID, in.SenderID)
 	}
 	if in.SessionID != "" {
 		if existing, err := o.sessionRepo.GetByIDString(ctx, in.SessionID); err == nil && existing != nil {
@@ -914,17 +930,17 @@ func (o *SmartCSOrchestrator) findOrCreateSession(ctx context.Context, in *Incom
 
 	derivedOneID := in.OneID
 	if derivedOneID == "" {
-		derivedOneID = fmt.Sprintf("%s:%s", in.Platform, in.SenderID)
+		derivedOneID = fmt.Sprintf("%s:%s", sourceCode, in.SenderID)
 	}
 	dncBlocked := o.checkDNCBlocked(ctx, derivedOneID)
 	now := time.Now()
-	stableSessionID := fmt.Sprintf("sess_%s_%s_%s", string(in.Platform), in.AccountID, derivedOneID)
-	if id, err := o.sessionRepo.UpsertByOneID(ctx, string(in.Platform), in.AccountID, derivedOneID, in.SenderID, in.SenderName, in.Content, &now, dncBlocked); err != nil {
+	stableSessionID := fmt.Sprintf("sess_%s_%s_%s", sourceCode, in.AccountID, derivedOneID)
+	if id, err := o.sessionRepo.UpsertByOneID(ctx, sourceCode, in.AccountID, derivedOneID, in.SenderID, in.SenderName, in.Content, &now, dncBlocked); err != nil {
 		staleID := fmt.Sprintf("sess_%d_%s", time.Now().UnixNano(), safeMessageID(in.MessageID))
 		logger.Ctx(ctx).Warn().Err(err).Str("stable_id", stableSessionID).Str("stale_id", staleID).Msg("[Orchestrator] UpsertByOneID 失败，降级用 stale session_id")
 		session := &model.CustomerSession{
 			SessionID:     staleID,
-			Platform:      in.Platform,
+			GroupCode:     in.GroupCode,
 			AccountID:     in.AccountID,
 			UserID:        in.SenderID,
 			OneID:         derivedOneID,
@@ -947,7 +963,7 @@ func (o *SmartCSOrchestrator) findOrCreateSession(ctx context.Context, in *Incom
 	staleID := fmt.Sprintf("sess_%d_%s", time.Now().UnixNano(), safeMessageID(in.MessageID))
 	session := &model.CustomerSession{
 		SessionID:     staleID,
-		Platform:      in.Platform,
+		GroupCode:     in.GroupCode,
 		AccountID:     in.AccountID,
 		UserID:        in.SenderID,
 		OneID:         derivedOneID,

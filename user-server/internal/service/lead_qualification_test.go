@@ -20,7 +20,7 @@ func qualificationFixture(t *testing.T, extra ...any) (*Service, *cycleCaptureJu
 	svc.clueRepo = repository.NewClueRepositoryWithDB(database)
 	svc.notifier = &cycleDurableNotifier{repo: repository.NewLeadNotifyRepository(database)}
 	cutoverAt := time.Now().Add(-time.Hour)
-	require.NoError(t, database.WithContext(ctx).Create(&model.AgentQualityPolicy{TenantID: 7, AccountID: 91, AgentID: 9, Platform: "qq", Module: "lead", IsCurrent: true, Version: 1, Mode: "enforce", MinScore: 50, ValiditySeconds: 86400, CutoverAt: &cutoverAt, MaxHubID: 0}).Error)
+	require.NoError(t, database.WithContext(ctx).Create(&model.AgentQualityPolicy{TenantID: 7, AccountID: 91, AgentID: 9, GroupCode: "qq", Module: "lead", IsCurrent: true, Version: 1, Mode: "enforce", MinScore: 50, ValiditySeconds: 86400, CutoverAt: &cutoverAt, MaxHubID: 0}).Error)
 	return svc, judge, database, ctx
 }
 
@@ -88,10 +88,10 @@ func TestLeadAnalysisProcess_FixtureClearsQualityDependencies(t *testing.T) {
 	_, _, database, ctx := qualificationFixture(t)
 	cutoverAt := time.Now().Add(-time.Hour)
 	for _, row := range []any{
-		&model.AgentQualityReceipt{TenantID: 7, HubID: 1, Module: "lead", AccountID: 91, Platform: "qq", AgentID: 9, PolicyVersion: 1, Mode: "enforce", ReceivedAt: cutoverAt},
+		&model.AgentQualityReceipt{TenantID: 7, HubID: 1, Module: "lead", AccountID: 91, GroupCode: "qq", AgentID: 9, PolicyVersion: 1, Mode: "enforce", ReceivedAt: cutoverAt},
 		&model.AgentSchedulerSlot{Module: "lead", ResourceScope: "lead", SlotNo: 1, LeaseToken: "previous-fixture", LeaseUntil: time.Now().Add(time.Hour)},
 		&model.LeadDemandEvidence{TenantID: 7, DemandID: "previous-fixture", HubID: 1, SenderID: "member-1", EvidenceAt: cutoverAt, ExpiresAt: time.Now().Add(time.Hour)},
-		&model.LeadNoticeEvent{TenantID: 7, EventID: "previous-fixture", DemandID: "previous-fixture", EventType: model.LeadNoticeEventFirstQualified, Channel: model.LeadNotifyChannelInApp},
+		&model.LeadNoticeEvent{TenantID: 7, EventID: "previous-fixture", DemandID: "previous-fixture", EventType: model.LeadNoticeEventFirstQualified, GroupCode: model.LeadNotifyChannelInApp},
 	} {
 		require.NoError(t, database.WithContext(ctx).Create(row).Error)
 	}

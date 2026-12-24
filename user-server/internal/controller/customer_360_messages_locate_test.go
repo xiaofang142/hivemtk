@@ -98,7 +98,7 @@ func TestCustomer360ControllerLocatesMessageByAliasParams(t *testing.T) {
 	}
 	base := time.Now().Add(-time.Hour).Truncate(time.Second)
 	origin := model.MessageHub{
-		TenantID: 1, Platform: "qq", AccountID: "62001", ConversationID: "thread", MsgID: "origin",
+		TenantID: 1, GroupCode: "qq", AccountID: "62001", ConversationID: "thread", MsgID: "origin",
 		Direction: "inbound", MsgType: "text", SenderID: "member-a", SenderName: "成员甲",
 		Content: "原始消息", SentAt: base,
 	}

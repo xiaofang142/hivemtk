@@ -198,7 +198,7 @@ type SupplyChainContextMessage struct {
 	ID             uint64    `json:"id"`
 	Ref            string    `json:"ref"`
 	ContentHash    string    `json:"content_hash"`
-	Platform       string    `json:"platform"`
+	GroupCode      string    `json:"group_code"`
 	AccountID      string    `json:"account_id"`
 	ConversationID string    `json:"conversation_id"`
 	SenderID       string    `json:"sender_id"`
@@ -264,8 +264,7 @@ type SupplyChainNotificationEvent struct {
 	TenantID         uint      `gorm:"not null;uniqueIndex:uq_supply_chain_notification_event,priority:1" json:"tenant_id"`
 	PairID           string    `gorm:"type:varchar(64);not null;uniqueIndex:uq_supply_chain_notification_event,priority:2" json:"pair_id"`
 	ChannelAccountID string    `gorm:"type:varchar(128);not null;uniqueIndex:uq_supply_chain_notification_event,priority:3" json:"channel_account_id"`
-	Channel          string    `gorm:"type:varchar(16);not null;default:'';uniqueIndex:uq_supply_chain_notification_event,priority:4" json:"channel"`
-	GroupCode        string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
+	GroupCode        string    `gorm:"type:varchar(64);not null;default:'';index;uniqueIndex:uq_supply_chain_notification_event,priority:4" json:"group_code"`
 	GroupVersion     uint      `gorm:"not null;default:0" json:"group_version"`
 	ViewLevel        string    `gorm:"type:varchar(16);not null;default:'safe_task'" json:"view_level"`
 	TemplateVersion  uint      `gorm:"not null;default:0" json:"template_version"`

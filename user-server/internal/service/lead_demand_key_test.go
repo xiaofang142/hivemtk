@@ -7,7 +7,7 @@ import (
 )
 
 func TestLeadDemandKey_MultiSubjectAndDirection(t *testing.T) {
-	base := model.MessageHub{Platform: "personal_wx", AccountID: "acc", ConversationID: "conv", IsGroup: true, GroupID: "g1"}
+	base := model.MessageHub{GroupCode: "personal_wx", AccountID: "acc", ConversationID: "conv", IsGroup: true, GroupID: "g1"}
 	a := leadDemandKeyFor(base, "甲", "原料A", "demand")
 	b := leadDemandKeyFor(base, "乙", "原料A", "demand")
 	c := leadDemandKeyFor(base, "乙", "原料A", "supply")
@@ -20,7 +20,7 @@ func TestLeadDemandKey_MultiSubjectAndDirection(t *testing.T) {
 }
 
 func TestLeadDemandKey_UnknownSubjectAndEvidenceVersion(t *testing.T) {
-	base := model.MessageHub{Platform: "telegram", AccountID: "acc", IsGroup: true, GroupID: "g"}
+	base := model.MessageHub{GroupCode: "telegram", AccountID: "acc", IsGroup: true, GroupID: "g"}
 	u1 := leadDemandKeyFor(base, "", "货", "demand")
 	u2 := leadDemandKeyFor(base, "昵称甲", "货", "demand")
 	if u1 == u2 {

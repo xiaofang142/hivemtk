@@ -67,7 +67,7 @@ func TestInboxIngress_ReplyClaimFailureSchedulesRecoveryWithoutGeneration(t *tes
 				t.Fatalf("认领失败应登记一次补偿，实际 %d 次", len(tasks))
 			}
 			task := tasks[0]
-			if task.Platform != event.Channel || task.AccountID != "41" || task.ConversationID != event.ConversationID ||
+			if task.GroupCode != event.GroupCode || task.AccountID != "41" || task.ConversationID != event.ConversationID ||
 				task.OriginKey != event.EventID || task.Reason != "reply_message_batch_claim_failed" {
 				t.Fatalf("补偿应保留原渠道、账号、会话、事件及认领失败原因，实际 %+v", task)
 			}
@@ -181,7 +181,7 @@ func TestInboxIngress_RecheckPreservesReplyBatchNamespace(t *testing.T) {
 				autoReplySvc: &AutoReplyService{gate: gate}, aiTrigger: trigger,
 			}
 			event := c01DouyinSampleEvent("recheck-"+namespace, "conversation-"+namespace, "sender-"+namespace, "41", "能否提供电子发票？")
-			event.Channel = "qq"
+			event.GroupCode = "qq"
 			event.Extra["account_namespace"] = namespace
 			if err := ingress.NormalizeEvent(ctx, event); err != nil {
 				t.Fatal(err)

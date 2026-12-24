@@ -39,7 +39,7 @@ func asSeed(t *testing.T, db *gorm.DB, tenantID uint, orderID string) *model.Aft
 	t.Helper()
 	row := &model.AfterSale{
 		TenantID:      tenantID,
-		Platform:      "taobao",
+		GroupCode:     "taobao",
 		OrderID:       orderID,
 		CustomerPhone: "13800000000",
 		Type:          "refund",
@@ -56,7 +56,7 @@ func TestAfterSaleRepository_CreateFillsTenant(t *testing.T) {
 	repo := NewAfterSaleRepositoryWithDB(db)
 
 	ctxA := tenant.WithTenantID(context.Background(), asTenantA)
-	row := &model.AfterSale{Platform: "jd", OrderID: "JD-CREATE-A", Type: "refund", Status: "pending"}
+	row := &model.AfterSale{GroupCode: "jd", OrderID: "JD-CREATE-A", Type: "refund", Status: "pending"}
 	if err := repo.Create(ctxA, row); err != nil {
 		t.Fatalf("Create 失败: %v", err)
 	}

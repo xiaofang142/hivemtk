@@ -15,7 +15,6 @@ type ReachDeferredOutbound struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID          uint   `gorm:"primaryKey;autoIncrement" json:"id"`
-	Channel     string `gorm:"type:varchar(30);index" json:"channel"`
 	GroupCode   string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID   string `gorm:"type:varchar(64)" json:"account_id"`
 	RecipientID string `gorm:"type:varchar(128);index" json:"recipient_id"`

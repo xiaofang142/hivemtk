@@ -19,7 +19,7 @@ func TestNewWebhookService_ExpiresStaleDelayedOnBoot(t *testing.T) {
 	installDelayedBridgeAuthorization(t, fresh)
 	stale := &DelayedOutboundReply{
 		TenantID:       fresh.TenantID,
-		Platform:       string(ChannelDouyin),
+		GroupCode:      string(ChannelDouyin),
 		AccountID:      fresh.AccountID,
 		ConversationID: "conv-ttl-stale-" + suffix,
 		SenderID:       "sender-ttl-" + suffix,

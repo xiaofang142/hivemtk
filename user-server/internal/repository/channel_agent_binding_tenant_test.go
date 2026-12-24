@@ -41,7 +41,7 @@ const (
 	cabTenantA = uint(45)
 	cabTenantB = uint(46)
 	// 两租户共用同一个渠道账号号。
-	cabChannelType = "xiaohongshu"
+	cabChannelType = "sagex"
 	cabAccountID   = "acc-shared"
 )
 
@@ -60,7 +60,7 @@ func cabDB(t *testing.T) *gorm.DB {
 func cabSeed(t *testing.T, db *gorm.DB, ctx context.Context, agentID uint, isPrimary bool) *model.ChannelAgentBinding {
 	t.Helper()
 	row := &model.ChannelAgentBinding{
-		ChannelType: cabChannelType, AccountID: cabAccountID,
+		GroupCode: cabChannelType, AccountID: cabAccountID,
 		AgentID: agentID, IsPrimary: boolPtr(isPrimary), Enabled: boolPtr(true),
 	}
 	repo := NewChannelAgentBindingRepositoryWithDB(db)
@@ -178,7 +178,7 @@ func TestChannelAgentBindingExplicitFalsePersists(t *testing.T) {
 	repo := NewChannelAgentBindingRepositoryWithDB(db)
 
 	row := &model.ChannelAgentBinding{
-		ChannelType: cabChannelType, AccountID: "acc-aux",
+		GroupCode: cabChannelType, AccountID: "acc-aux",
 		AgentID: 9101, IsPrimary: boolPtr(false), Enabled: boolPtr(false),
 	}
 	if err := repo.Create(ctxA, row); err != nil {
@@ -198,7 +198,7 @@ func TestChannelAgentBindingExplicitFalsePersists(t *testing.T) {
 
 	// nil = 未传，仍走默认 true（与显式 false 互不干扰）。
 	implicit := &model.ChannelAgentBinding{
-		ChannelType: cabChannelType, AccountID: "acc-default",
+		GroupCode: cabChannelType, AccountID: "acc-default",
 		AgentID: 9102,
 	}
 	if err := repo.Create(ctxA, implicit); err != nil {

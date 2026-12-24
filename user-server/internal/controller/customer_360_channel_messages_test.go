@@ -24,7 +24,7 @@ func TestCustomer360Controller_GroupMessagesWithoutSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin := model.MessageHub{
-		TenantID: 1, Platform: "qq", AccountID: "62001", ConversationID: "thread", IsGroup: true, GroupID: "group",
+		TenantID: 1, GroupCode: "qq", AccountID: "62001", ConversationID: "thread", IsGroup: true, GroupID: "group",
 		SenderID: "member-a", SenderName: "同名成员", Direction: "inbound", MsgID: "origin", MsgType: "text",
 		Content: "客户在群里的提问", SentAt: time.Now().Truncate(time.Second),
 	}
@@ -36,7 +36,7 @@ func TestCustomer360Controller_GroupMessagesWithoutSessions(t *testing.T) {
 	}
 	customer := model.Customer{
 		TenantID: 1, ID: "qq-customer", QQOpenID: origin.SenderID, Name: origin.SenderName,
-		SourceChannel: origin.Platform, SourceAccountID: origin.AccountID,
+		SourceChannel: origin.GroupCode, SourceAccountID: origin.AccountID,
 		SourceConversationID: origin.ConversationID, SourceMessageID: origin.MsgID,
 	}
 	if err := database.Create(&customer).Error; err != nil {
@@ -52,7 +52,7 @@ func TestCustomer360Controller_GroupMessagesWithoutSessions(t *testing.T) {
 			Total   int `json:"total"`
 			History []struct {
 				Content    string `json:"content"`
-				Platform   string `json:"platform"`
+				Platform   string `json:"group_code"`
 				SenderType string `json:"sender_type"`
 			} `json:"message_history"`
 		} `json:"data"`
@@ -64,7 +64,7 @@ func TestCustomer360Controller_GroupMessagesWithoutSessions(t *testing.T) {
 		t.Fatalf("无客服会话时应只返回本客户的发言，HTTP %d，响应 %s", recorder.Code, recorder.Body.String())
 	}
 	message := response.Data.History[0]
-	if message.Content != origin.Content || message.Platform != "qq" || message.SenderType != "customer" {
+	if message.Content != origin.Content || message.Platform != "sagex" || message.SenderType != "customer" {
 		t.Fatalf("QQ 客户原始发言的内容、渠道或角色不符，实际 %+v", message)
 	}
 }

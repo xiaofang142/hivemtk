@@ -12,7 +12,7 @@ func defaultAgentQualityPolicy(account *model.ChannelAccount, platform, module s
 	if err != nil {
 		return model.AgentQualityPolicy{}, ErrAgentQualityInvalid
 	}
-	policy := model.AgentQualityPolicy{TenantID: account.TenantID, Platform: platform, AccountID: account.ID, Module: module, AgentID: decision.AgentID, Mode: "observe", MinScore: 50, ValiditySeconds: 86400}
+	policy := model.AgentQualityPolicy{TenantID: account.TenantID, GroupCode: platform, AccountID: account.ID, Module: module, AgentID: decision.AgentID, Mode: "observe", MinScore: 50, ValiditySeconds: 86400}
 	switch AccountMessageModule(module) {
 	case AccountMessageLead:
 		policy.BatchWindowSeconds = 180
@@ -25,9 +25,9 @@ func defaultAgentQualityPolicy(account *model.ChannelAccount, platform, module s
 func buildAgentQualityReceipts(hub *model.MessageHub, account *model.ChannelAccount, policies []model.AgentQualityPolicy, history bool) []model.AgentQualityReceipt {
 	receipts := make([]model.AgentQualityReceipt, 0, 3)
 	for _, module := range []string{"reply", "lead", "profile"} {
-		policy := model.AgentQualityPolicy{TenantID: hub.TenantID, Platform: hub.Platform, Module: module, Mode: "observe"}
+		policy := model.AgentQualityPolicy{TenantID: hub.TenantID, GroupCode: hub.GroupCode, Module: module, Mode: "observe"}
 		if account != nil {
-			if defaults, err := defaultAgentQualityPolicy(account, hub.Platform, module); err == nil {
+			if defaults, err := defaultAgentQualityPolicy(account, hub.GroupCode, module); err == nil {
 				policy = defaults
 			}
 			for _, current := range policies {
@@ -48,13 +48,13 @@ func agentQualityReceipt(hub *model.MessageHub, account *model.ChannelAccount, p
 	if hub == nil {
 		return receipt
 	}
-	receipt.HubID, receipt.Platform, receipt.IsGroup, receipt.ReceivedAt = hub.ID, hub.Platform, hub.IsGroup, hub.CreatedAt
+	receipt.HubID, receipt.GroupCode, receipt.IsGroup, receipt.ReceivedAt = hub.ID, hub.GroupCode, hub.IsGroup, hub.CreatedAt
 	receipt.AccountID, receipt.AgentID = policy.AccountID, policy.AgentID
 	if history {
 		receipt.Reason, receipt.Partition, receipt.InitialPartition = "backfill", "history", "history"
 		return receipt
 	}
-	if hub.CreatedAt.IsZero() || hub.ID == 0 || hub.TenantID != policy.TenantID || hub.Platform != policy.Platform || account == nil || account.ID == 0 || account.ID != policy.AccountID || account.TenantID != policy.TenantID {
+	if hub.CreatedAt.IsZero() || hub.ID == 0 || hub.TenantID != policy.TenantID || hub.GroupCode != policy.GroupCode || account == nil || account.ID == 0 || account.ID != policy.AccountID || account.TenantID != policy.TenantID {
 		receipt.Eligibility, receipt.Reason = "unknown", "identity_or_policy_unverified"
 		receipt.Partition, receipt.InitialPartition = "review", "review"
 		return receipt

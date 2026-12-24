@@ -881,7 +881,7 @@ func (worker *SupplyChainMatchWorker) buildNotifications(
 				NotificationID:   supplyChainMatchWorkerNotificationID(tenantID, buyerStored.Item.ID, buyerStored.Revision.Revision, sellerStored.Item.ID, sellerStored.Revision.Revision, side.accountID, accountContext.Group.GroupID, accountContext.Group.Version, channel),
 				ChannelAccountID: side.accountID, GroupID: accountContext.Group.GroupID,
 				GroupVersion: accountContext.Group.Version, TemplateVersion: template.Version,
-				Channel: channel, Recipients: recipients,
+				GroupCode: channel, Recipients: recipients,
 			})
 		}
 		if configuredChannels == 0 {

@@ -117,7 +117,7 @@ func (r *ContactConsentRepository) LatestEvent(ctx context.Context, oneID, purpo
 	q := database.Where("one_id = ? AND purpose = ?", oneID, purpose)
 	if channel == "" {
 		// 查询本身就是全渠道维度：只看全渠道行
-		q = q.Where("channel_scope = ?", "")
+		q = q.Where("group_code = ?", "")
 	} else {
 		q = q.Scopes(groupCodeScopeWithEmpty(channel))
 	}
@@ -167,7 +167,7 @@ func (r *ContactConsentRepository) UpsertPreference(ctx context.Context, pref *m
 	}
 	pref.TenantID = tenantID
 	return database.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "one_id"}, {Name: "purpose"}, {Name: "channel"}},
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "one_id"}, {Name: "purpose"}, {Name: "group_code"}},
 		DoUpdates: clause.AssignmentColumns([]string{"paused", "paused_until", "timezone", "updated_at"}),
 	}).Create(pref).Error
 }
@@ -181,7 +181,7 @@ func (r *ContactConsentRepository) GetPreference(ctx context.Context, oneID, pur
 	var exact model.ContactPreference
 	exactQuery := database.Where("one_id = ? AND purpose = ?", oneID, purpose)
 	if channel == "" {
-		exactQuery = exactQuery.Where("channel = ?", "")
+		exactQuery = exactQuery.Where("group_code = ?", "")
 	} else {
 		exactQuery = exactQuery.Scopes(groupCodeScope(channel))
 	}
@@ -197,7 +197,7 @@ func (r *ContactConsentRepository) GetPreference(ctx context.Context, oneID, pur
 	}
 	var general model.ContactPreference
 	err = database.
-		Where("one_id = ? AND purpose = ? AND channel = ?", oneID, purpose, "").
+		Where("one_id = ? AND purpose = ? AND group_code = ?", oneID, purpose, "").
 		First(&general).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -221,7 +221,7 @@ func (r *ContactConsentRepository) ListPreferencesByOneID(ctx context.Context, o
 	var rows []model.ContactPreference
 	err = database.
 		Where("one_id IN ?", ids).
-		Order("purpose ASC, channel ASC, one_id ASC").
+		Order("purpose ASC, group_code ASC, one_id ASC").
 		Find(&rows).Error
 	return rows, err
 }
@@ -235,7 +235,7 @@ func (r *ContactConsentRepository) LatestScopedEvent(ctx context.Context, oneID,
 	var event model.ContactConsentEvent
 	q := database.Where("one_id = ? AND purpose = ? AND (brand = ? OR (brand = '' AND decision = ?))", oneID, purpose, brand, model.ConsentDecisionRevoke)
 	if channel == "" {
-		q = q.Where("channel_scope = ''")
+		q = q.Where("group_code = ''")
 	} else {
 		q = q.Scopes(groupCodeScopeWithEmpty(channel))
 	}

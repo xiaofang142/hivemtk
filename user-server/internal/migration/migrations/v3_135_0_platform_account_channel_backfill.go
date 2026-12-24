@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/migration"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -97,7 +98,7 @@ func backfillOnePlatform(db *gorm.DB, source backfillSource) error {
 		Where("tenant_id > 0").
 		Where("id NOT IN (?)",
 			db.Table("platform_channel_accounts").Select("platform_account_id").
-				Where("platform = ?", platform)).
+				Where("group_code = ?", channelgroup.LegacyChannelGroupCode(platform))).
 		Order("tenant_id ASC, id ASC")
 	if source.enabledColumn != "" {
 		query = query.Where(source.enabledColumn+" = ?", true)
@@ -117,18 +118,13 @@ func backfillOnePlatform(db *gorm.DB, source backfillSource) error {
 // backfillOneAccount 补一行渠道账号 + 映射。识别码由 SQL 直接生成，
 // 与 service 的 generateIdentifyCode 同一形状（cid_ + 随机段），迁移层不引 service。
 func backfillOneAccount(db *gorm.DB, source backfillSource, platform string, platformAccountID, tenantID uint, rawName string) error {
-	channel, err := ensureBackfillChannel(db, platform, source.channelType)
-	if err != nil {
-		return err
-	}
-
 	name := strings.TrimSpace(rawName)
 	if name == "" {
 		name = fmt.Sprintf("%s %d", platform, platformAccountID)
 	}
 	account := model.ChannelAccount{
 		TenantID:  tenantID,
-		ChannelID: channel,
+		GroupCode: channelgroup.LegacyChannelGroupCode(platform),
 		Name:      name,
 		Type:      source.channelType,
 		DataScope: "{}",
@@ -152,41 +148,10 @@ func backfillOneAccount(db *gorm.DB, source backfillSource, platform string, pla
 
 	return db.Create(&model.PlatformChannelAccount{
 		TenantID:          tenantID,
-		Platform:          platform,
+		GroupCode:         channelgroup.LegacyChannelGroupCode(platform),
 		PlatformAccountID: platformAccountID,
 		ChannelAccountID:  account.ID,
 	}).Error
-}
-
-// ensureBackfillChannel 取（必要时建）该平台对应的渠道行，返回其主键。
-//
-// channels.code 是**全局唯一**（global_uniq_channel_code），所以查找不能带
-// tenant_id 条件：预设模板行是 tenant_id=0，按租户查不到就会误判「不存在」再 INSERT，
-// 直接撞唯一键。这里只按 code 找，找到谁用谁。
-//
-// 不用 ChannelService.EnsurePresets：那会按版本类型过滤国内渠道并写租户 KV，
-// 迁移只需要「渠道行存在」。
-func ensureBackfillChannel(db *gorm.DB, platform, channelType string) (uint, error) {
-	var existing []model.Channel
-	// Find + Limit 而非 Take：未命中不触发 record-not-found 日志（本函数在迁移里高频调用）。
-	if err := db.Model(&model.Channel{}).Where("code = ?", platform).
-		Limit(1).Find(&existing).Error; err != nil {
-		return 0, err
-	}
-	if len(existing) > 0 && existing[0].ID != 0 {
-		return existing[0].ID, nil
-	}
-	created := model.Channel{
-		TenantID: 0,
-		Code:     platform,
-		Name:     platform,
-		Type:     channelType,
-		Enabled:  true,
-	}
-	if err := db.Create(&created).Error; err != nil {
-		return 0, err
-	}
-	return created.ID, nil
 }
 
 func (*PlatformAccountChannelBackfillMigration) Down(context.Context) error { return nil }

@@ -27,7 +27,7 @@ func TestSendOutbound_CardlessPayloadPreservesCardFacts(t *testing.T) {
 			hub := bridgeInboundHub(string(tc.channel), accountID, "card-fallback-conversation", "card-fallback-customer")
 			hub.TenantID = c01TenantA
 			useLegacyBridgeFixture(t)
-			ctx = localBridgeSubmitContext(t, ctx, hub.Platform, hub.AccountID, "text")
+			ctx = localBridgeSubmitContext(t, ctx, hub.GroupCode, hub.AccountID, "text")
 			eventID := fmt.Sprintf("card-fallback-%d", index)
 			releaseReplyClaimForTest(t, eventID)
 			cards := []model.RichCard{{

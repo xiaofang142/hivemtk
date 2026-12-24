@@ -63,7 +63,7 @@ func TestPipeline_ConsentQueryFailureAndRecovery(t *testing.T) {
 					cfg.FallbackAdapters["backup"] = backup
 					pipeline := NewSendPipeline(cfg)
 					req := &ReachSendRequest{
-						Channel: channel, CustomerID: "consent-fault-grant", RecipientID: "simulated-recipient", Content: "模拟触达",
+						GroupCode: channel, CustomerID: "consent-fault-grant", RecipientID: "simulated-recipient", Content: "模拟触达",
 						Metadata: map[string]string{"consent": "true", "opt_in": "true"},
 						Fallback: &FallbackConfig{Enabled: true, BackupChannel: "backup", MaxAttempts: 1},
 					}
@@ -106,7 +106,7 @@ func TestPipeline_ConsentQueryFailureAndRecovery(t *testing.T) {
 			adapter := newSuccessAdapter("recovered")
 			cfg := DefaultSendPipelineConfig(adapter)
 			cfg.ConsentChecker, cfg.ConsentMode = svc, mode
-			resp := NewSendPipeline(cfg).Send(ctx, &ReachSendRequest{Channel: "wecom", CustomerID: tc.oneID})
+			resp := NewSendPipeline(cfg).Send(ctx, &ReachSendRequest{GroupCode: "wecom", CustomerID: tc.oneID})
 			wantSend := tc.status == ConsentStatusMissing && mode == ConsentModeRevocationOnly
 			if resp.Success != wantSend || (adapter.Count(ctx) > 0) != wantSend {
 				t.Fatalf("恢复后 %s/%s 应发送=%v，实际 %+v", tc.oneID, mode, wantSend, resp)
@@ -142,7 +142,7 @@ func TestPipeline_ConsentUnknownDecisionFailsClosed(t *testing.T) {
 			if noPermissionChecker {
 				cfg.PermissionChecker = nil
 			}
-			resp := NewSendPipeline(cfg).Send(context.Background(), &ReachSendRequest{Channel: "web", CustomerID: "one-fault"})
+			resp := NewSendPipeline(cfg).Send(context.Background(), &ReachSendRequest{GroupCode: "web", CustomerID: "one-fault"})
 			if resp.Success || adapter.Count(context.Background()) != 0 {
 				t.Errorf("状态 %q / 空权限检查器=%v 必须拒发，实际 %+v", status, noPermissionChecker, resp)
 			}

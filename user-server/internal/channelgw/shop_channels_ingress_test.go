@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/service"
 )
@@ -83,18 +84,19 @@ func TestShopChannels_FiveChannelIngressFullChain(t *testing.T) {
 			if !res.PerEvent[0].QueuedForAI {
 				t.Errorf("%s queued_for_ai = false，reason=%q", ch, res.PerEvent[0].Reason)
 			}
+			canonicalGroup := channelgroup.LegacyChannelGroupCode(ch)
 			if snap := tr.snapshot(); snap["channel"] != ch {
 				t.Errorf("%s AI 触发身份元组 channel=%q，期望 canonical %q（别名归一后）", ch, snap["channel"], ch)
 			}
 
 			// message_hub 落行：direction=inbound、platform=canonical。
 			var hub model.MessageHub
-			if err := db.GetDB().WithContext(ctx).Where("direction = ? AND platform = ?", "inbound", ch).
+			if err := db.GetDB().WithContext(ctx).Where("direction = ? AND group_code = ?", "inbound", canonicalGroup).
 				Order("id desc").First(&hub).Error; err != nil {
 				t.Fatalf("%s message_hub 入站行缺失（入站能进但轨迹落不了库）: %v", ch, err)
 			}
-			if hub.ConversationID != "shop-conv-"+ch+"-001" {
-				t.Errorf("%s 落行会话不符: %q", ch, hub.ConversationID)
+			if hub.ConversationID != "shop-conv-"+ch+"-001" || hub.Extra["source_channel"] != ch {
+				t.Errorf("%s 落行会话/来源不符: %+v", ch, hub)
 			}
 		})
 	}

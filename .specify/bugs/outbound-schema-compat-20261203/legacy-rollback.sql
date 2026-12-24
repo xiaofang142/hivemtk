@@ -28,25 +28,25 @@ BEGIN
       AND index.indexrelid = to_regclass('public.uni_message_hub_platform_msg_conv');
 
     IF index_usable IS DISTINCT FROM true OR
-       (current_columns IS DISTINCT FROM ARRAY['tenant_id','platform','account_id','msg_id','conversation_id','direction']::text[] AND
-        current_columns IS DISTINCT FROM ARRAY['tenant_id','platform','msg_id','conversation_id','direction']::text[]) THEN
+       (current_columns IS DISTINCT FROM ARRAY['tenant_id','group_code','account_id','msg_id','conversation_id','direction']::text[] AND
+        current_columns IS DISTINCT FROM ARRAY['tenant_id','group_code','msg_id','conversation_id','direction']::text[]) THEN
         RAISE EXCEPTION 'legacy rollback blocked: unexpected message identity index';
     END IF;
 
     IF EXISTS (
         SELECT 1
         FROM public.message_hub
-        WHERE tenant_id IS NOT NULL AND platform IS NOT NULL AND msg_id IS NOT NULL
+        WHERE tenant_id IS NOT NULL AND group_code IS NOT NULL AND msg_id IS NOT NULL
           AND conversation_id IS NOT NULL AND direction IS NOT NULL
-        GROUP BY tenant_id, platform, msg_id, conversation_id, direction
+        GROUP BY tenant_id, group_code, msg_id, conversation_id, direction
         HAVING count(*) > 1
     ) THEN
         RAISE EXCEPTION 'legacy rollback blocked: duplicate legacy message identities exist';
     END IF;
 
-    IF current_columns = ARRAY['tenant_id','platform','account_id','msg_id','conversation_id','direction']::text[] THEN
+    IF current_columns = ARRAY['tenant_id','group_code','account_id','msg_id','conversation_id','direction']::text[] THEN
         CREATE UNIQUE INDEX uni_message_hub_legacy_rollback
-            ON public.message_hub (tenant_id, platform, msg_id, conversation_id, direction);
+            ON public.message_hub (tenant_id, group_code, msg_id, conversation_id, direction);
         DROP INDEX public.uni_message_hub_platform_msg_conv;
         ALTER INDEX public.uni_message_hub_legacy_rollback RENAME TO uni_message_hub_platform_msg_conv;
     END IF;

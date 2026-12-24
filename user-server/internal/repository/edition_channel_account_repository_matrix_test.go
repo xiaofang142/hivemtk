@@ -24,12 +24,12 @@ func TestEditionChannelAccountRepositoryMatrix(t *testing.T) {
 		}
 	}
 	accounts := []model.ChannelAccount{
-		{TenantID: 1, ChannelID: domestic.ID, Name: "domestic", IdentifyCode: "edition-domestic-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: foreign.ID, Name: "foreign", IdentifyCode: "edition-foreign-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: authorityDomestic.ID, Name: "domestic-authority", IdentifyCode: "edition-domestic-authority-account", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 2, ChannelID: foreign.ID, Name: "other-tenant", IdentifyCode: "edition-other-tenant-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "sagex", Name: "domestic", IdentifyCode: "edition-domestic-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "telegram", Name: "foreign", IdentifyCode: "edition-foreign-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "sagex", Name: "domestic-authority", IdentifyCode: "edition-domestic-authority-account", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 2, GroupCode: "telegram", Name: "other-tenant", IdentifyCode: "edition-other-tenant-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	}
-	orphan := model.ChannelAccount{TenantID: 1, ChannelID: 999999, Name: "legacy-orphan", IdentifyCode: "edition-orphan-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	orphan := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "legacy-orphan", IdentifyCode: "edition-orphan-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&orphan).Error; err != nil {
 		t.Fatalf("seed legacy orphan: %v", err)
 	}
@@ -131,7 +131,6 @@ func TestEditionChannelAccountGateDoesNotInheritAccountPredicates(t *testing.T) 
 	account := model.ChannelAccount{
 		TenantID:     6201,
 		ID:           620101,
-		ChannelID:    channel.ID,
 		Name:         "distinct-id-account",
 		IdentifyCode: "distinct-id-account-code",
 		Status:       1,

@@ -25,7 +25,7 @@ func TestMessageHubRepository_ListByHubQuery_IsolatesTenant(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		if err := db.WithContext(ctxA).Create(&model.MessageHub{
-			Platform: "wecom", AccountID: "own-acc", MsgID: "own-msg-" + strconv.Itoa(i),
+			GroupCode: "wecom", AccountID: "own-acc", MsgID: "own-msg-" + strconv.Itoa(i),
 			Direction: "inbound", MsgType: "text", Content: "本租户消息",
 		}).Error; err != nil {
 			t.Fatalf("create A %d: %v", i, err)
@@ -33,7 +33,7 @@ func TestMessageHubRepository_ListByHubQuery_IsolatesTenant(t *testing.T) {
 	}
 	for i := 0; i < 8; i++ {
 		if err := db.WithContext(ctxB).Create(&model.MessageHub{
-			Platform: "wecom", AccountID: "oth-acc", MsgID: "oth-msg-" + strconv.Itoa(i),
+			GroupCode: "wecom", AccountID: "oth-acc", MsgID: "oth-msg-" + strconv.Itoa(i),
 			Direction: "inbound", MsgType: "text", Content: "他租户消息",
 		}).Error; err != nil {
 			t.Fatalf("create B %d: %v", i, err)

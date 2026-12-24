@@ -29,9 +29,9 @@ func TestLeadMiningClueStatusTransition(t *testing.T) {
 
 func TestSelectLeadMiningNotifyRoutesPriority(t *testing.T) {
 	routes := []model.LeadMiningNotifyRoute{
-		{RouteID: "r1", Channel: "wechat", AccountID: "", NotifyChannel: "telegram", Target: "1:2", Enabled: true},
-		{RouteID: "r2", Channel: "wechat", AccountID: "acc1", NotifyChannel: "telegram", Target: "1:3", Enabled: true},
-		{RouteID: "r3", Channel: "", AccountID: "", NotifyChannel: "feishu", Target: "1:ou_x", Enabled: true},
+		{RouteID: "r1", GroupCode: "wechat", AccountID: "", NotifyChannel: "telegram", Target: "1:2", Enabled: true},
+		{RouteID: "r2", GroupCode: "wechat", AccountID: "acc1", NotifyChannel: "telegram", Target: "1:3", Enabled: true},
+		{RouteID: "r3", GroupCode: "", AccountID: "", NotifyChannel: "feishu", Target: "1:ou_x", Enabled: true},
 	}
 	got := selectLeadMiningNotifyRoutes(routes, "wechat", "acc1")
 	if len(got) != 1 || got[0].RouteID != "r2" {

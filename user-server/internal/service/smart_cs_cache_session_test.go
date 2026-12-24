@@ -48,7 +48,7 @@ func TestCacheSession_AutomaticHitRequiresAtomicAccounting(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.sessionTenant != 0 {
-				session := &model.CustomerSession{TenantID: tc.sessionTenant, SessionID: "cache-session-proof", Platform: model.PlatformDouyin, AccountID: "cache-account", UserID: "cache-customer", HandlerType: model.HandlerTypeAI}
+				session := &model.CustomerSession{TenantID: tc.sessionTenant, SessionID: "cache-session-proof", GroupCode: model.PlatformDouyin, AccountID: "cache-account", UserID: "cache-customer", HandlerType: model.HandlerTypeAI}
 				if tc.human {
 					session.HandlerType = model.HandlerTypeHuman
 				}

@@ -59,8 +59,8 @@ func TestPlatformAccountLinkerSurvivesEditionGate(t *testing.T) {
 	if err := system.Where("id = ?", result.ChannelAccountID).Take(&account).Error; err != nil {
 		t.Fatal(err)
 	}
-	if account.ChannelID != preset.ID {
-		t.Fatalf("渠道账号必须挂在预设行 %d 上，实际 %d", preset.ID, account.ChannelID)
+	if account.GroupCode != "wecom" {
+		t.Fatalf("渠道账号分组应为 wecom，实际 %s", account.GroupCode)
 	}
 }
 
@@ -93,7 +93,7 @@ func TestPlatformAccountLinkerHealsDanglingMapping(t *testing.T) {
 		t.Fatalf("自愈结果异常: %+v", result)
 	}
 	var mapping model.PlatformChannelAccount
-	if err := system.Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", 3, "feishu", 88).Take(&mapping).Error; err != nil {
+	if err := system.Where("tenant_id = ? AND group_code = ? AND platform_account_id = ?", 3, "feishu", 88).Take(&mapping).Error; err != nil {
 		t.Fatal(err)
 	}
 	if mapping.ChannelAccountID != result.ChannelAccountID {

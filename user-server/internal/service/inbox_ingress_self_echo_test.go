@@ -24,7 +24,7 @@ func TestHandleIngress_SelfEcho_BridgeRelay_Blocked(t *testing.T) {
 
 	if err := db.Create(&model.MessageHub{
 		MsgID:          ContentHashMsgID(platform, conv, outboundContent),
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -38,7 +38,7 @@ func TestHandleIngress_SelfEcho_BridgeRelay_Blocked(t *testing.T) {
 
 	relayedContent := "您好！　😊 我是 HiveMTK 销售助手，专注为您提供一站式私域方案。\u200b"
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       conv,
 		SenderName:     "雪大王",
 		SenderType:     "customer",
@@ -60,7 +60,7 @@ func TestHandleIngress_SelfEcho_BridgeRelay_Blocked(t *testing.T) {
 
 	var inboundCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND conversation_id=? AND direction='inbound'", platform, conv).
+		Where("group_code=? AND conversation_id=? AND direction='inbound'", normalizeServiceGroupCode(platform), conv).
 		Count(&inboundCount)
 	if inboundCount != 0 {
 		t.Fatalf("自回显话术不应以 inbound 入库，实际 inbound 数=%d", inboundCount)
@@ -80,7 +80,7 @@ func TestHandleIngress_SelfEcho_RealCustomer_NotBlocked(t *testing.T) {
 	)
 
 	evt := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		SenderID:       conv,
 		SenderName:     "小红薯ABC",
 		SenderType:     "customer",
@@ -99,7 +99,7 @@ func TestHandleIngress_SelfEcho_RealCustomer_NotBlocked(t *testing.T) {
 
 	var inboundCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform=? AND conversation_id=? AND direction='inbound' AND md5(content)=md5(?)", platform, conv, customerQ).
+		Where("group_code=? AND conversation_id=? AND direction='inbound' AND md5(content)=md5(?)", normalizeServiceGroupCode(platform), conv, customerQ).
 		Count(&inboundCount)
 	if inboundCount != 1 {
 		t.Fatalf("真实客户消息应入库 1 条 inbound，实际=%d", inboundCount)

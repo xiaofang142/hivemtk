@@ -18,7 +18,7 @@ func TestDropBridgeTokenUsesAccountRotationAuthority(t *testing.T) {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(time.Minute).Truncate(time.Microsecond)
-			account := model.ChannelAccount{TenantID: 1, ChannelID: 51, Name: "迁移账号", DataScope: "{}", IdentifyCode: "cid_migration_current", PrevCode: "cid_migration_previous", PrevValidUntil: &deadline, Status: 1}
+			account := model.ChannelAccount{TenantID: 1, Name: "迁移账号", DataScope: "{}", IdentifyCode: "cid_migration_current", PrevCode: "cid_migration_previous", PrevValidUntil: &deadline, Status: 1}
 			if err := database.Create(&account).Error; err != nil {
 				t.Fatal(err)
 			}

@@ -106,9 +106,9 @@ func TestReplyAgentBinding_ResolveReflectsRealModelAndPrompt(t *testing.T) {
 
 func TestLegacyReplyBinding_PreviewMapsAccountBindingAndConflicts(t *testing.T) {
 	legacy := []model.ChannelAgentBinding{
-		{ID: 10, ChannelType: "telegram", AccountID: "11", AgentID: 2, IsPrimary: replyBoolPtr(true), Enabled: replyBoolPtr(true)},
-		{ID: 11, ChannelType: "telegram", AccountID: "11", ChatID: "chat-1", AgentID: 3, IsPrimary: replyBoolPtr(false), Enabled: replyBoolPtr(true)},
-		{ID: 12, ChannelType: "telegram", AccountID: "11", ChatID: "chat-2", AgentID: 4, IsPrimary: replyBoolPtr(false), Enabled: replyBoolPtr(false)},
+		{ID: 10, GroupCode: "telegram", AccountID: "11", AgentID: 2, IsPrimary: replyBoolPtr(true), Enabled: replyBoolPtr(true)},
+		{ID: 11, GroupCode: "telegram", AccountID: "11", ChatID: "chat-1", AgentID: 3, IsPrimary: replyBoolPtr(false), Enabled: replyBoolPtr(true)},
+		{ID: 12, GroupCode: "telegram", AccountID: "11", ChatID: "chat-2", AgentID: 4, IsPrimary: replyBoolPtr(false), Enabled: replyBoolPtr(false)},
 	}
 	preview := PreviewLegacyReplyBindings(legacy, ptrUint(99))
 	if len(preview) != 1 {
@@ -125,7 +125,7 @@ func TestLegacyReplyBinding_PreviewMapsAccountBindingAndConflicts(t *testing.T) 
 		t.Fatalf("账号侧绑定同 Agent 应转为转向而非冲突: %+v", redirect)
 	}
 	none := PreviewLegacyReplyBindings([]model.ChannelAgentBinding{
-		{ID: 12, ChannelType: "telegram", AccountID: "11", AgentID: 4, IsPrimary: replyBoolPtr(true), Enabled: replyBoolPtr(false)},
+		{ID: 12, GroupCode: "telegram", AccountID: "11", AgentID: 4, IsPrimary: replyBoolPtr(true), Enabled: replyBoolPtr(false)},
 	}, nil)
 	if len(none) != 0 {
 		t.Fatalf("停用旧绑定不应进入迁移预览，实际 %+v", none)

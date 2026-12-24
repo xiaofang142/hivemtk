@@ -38,7 +38,7 @@ func (r *LeadMiningNotifyRouteRepository) List(ctx context.Context, channel, acc
 	}
 	q = q.Model(&model.LeadMiningNotifyRoute{}).Where("deleted_at IS NULL")
 	if channel != "" {
-		q = q.Where("LOWER(TRIM(channel)) IN ?", leadNotifyRouteChannelValues(channel))
+		q = q.Scopes(groupCodeScope(channel))
 	}
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
@@ -63,7 +63,7 @@ func (r *LeadMiningNotifyRouteRepository) ListEnabledByAccount(ctx context.Conte
 	}
 	q = q.Model(&model.LeadMiningNotifyRoute{}).Where("deleted_at IS NULL AND enabled = true")
 	if channel != "" {
-		q = q.Where("(LOWER(TRIM(channel)) IN ? OR TRIM(channel) = '')", leadNotifyRouteChannelValues(channel))
+		q = q.Where("(group_code = '' OR group_code = ?)", resolvedGroupCode(channel))
 	}
 	if accountID != "" {
 		q = q.Where("(account_id = ? OR account_id = '')", accountID)
@@ -81,7 +81,7 @@ func (r *LeadMiningNotifyRouteRepository) ListByChannelAccount(ctx context.Conte
 	q = q.Model(&model.LeadMiningNotifyRoute{}).Where("deleted_at IS NULL AND enabled = true")
 	q = q.Where("channel_account_id IN ?", []uint{channelAccountID, 0})
 	if channel != "" {
-		q = q.Where("(LOWER(TRIM(channel)) IN ? OR TRIM(channel) = '')", leadNotifyRouteChannelValues(channel))
+		q = q.Where("(group_code = '' OR group_code = ?)", resolvedGroupCode(channel))
 	}
 	var items []model.LeadMiningNotifyRoute
 	err = q.Order("priority ASC, id ASC").Find(&items).Error

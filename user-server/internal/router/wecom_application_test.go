@@ -35,8 +35,16 @@ func (exchange *weComTokenExchange) RoundTrip(request *http.Request) (*http.Resp
 func TestWeComApplicationManagement(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.WeComAccount{}, &model.WeComAccountHealth{}, &model.SystemConfigKV{},
-		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
+		&model.Channel{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 	)
+	for _, group := range []*model.ChannelGroup{
+		{Code: "wecom", Name: "企业微信", Enabled: true},
+		{Code: "wecomcs", Name: "微信客服", Enabled: true},
+	} {
+		if err := database.Create(group).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
 	engine := gin.New()
@@ -85,7 +93,7 @@ func TestWeComApplicationManagement(t *testing.T) {
 	}
 	applicationPath := fmt.Sprintf("%s/%d", applications, account.ID)
 	policyPath := fmt.Sprintf("/channel-accounts/%d", linked.ID)
-	rotatePath := fmt.Sprintf("/identify-codes/%d/rotate-for-account?account_id=%d", linked.ChannelID, linked.ID)
+	rotatePath := fmt.Sprintf("/identify-codes/%d/rotate-for-account?account_id=%d", 1, linked.ID)
 	for _, path := range []string{applications, applicationPath} {
 		if !strings.Contains(call(7, "GET", path, "", 200), linked.IdentifyCode) {
 			t.Fatalf("%s 未返回关联识别码", path)
@@ -110,7 +118,7 @@ func TestWeComApplicationManagement(t *testing.T) {
 	if exchange.requests != 1 || database.First(&saved, account.ID).Error != nil || saved.AccessToken != "sim-access-renewed" || !strings.Contains(refreshed, `"access_token":"****ewed"`) {
 		t.Fatal("管理员刷新应跳过有效缓存，持久化新令牌并返回掩码")
 	}
-	policy := fmt.Sprintf(`{"channel_id":%d,"name":"团队助手","private_reply_message_threshold":1}`, linked.ChannelID)
+	policy := fmt.Sprintf(`{"group_code":%q,"name":"团队助手","private_reply_message_threshold":1}`, linked.GroupCode)
 	call(7, "POST", "/channel-accounts", policy, 400)
 	call(7, "DELETE", policyPath, "", 400)
 	call(7, "PUT", policyPath+"/managed", `{"type":"group"}`, 400)

@@ -22,7 +22,7 @@ func companionPersistenceService(t *testing.T, path string) (*InboxIngressServic
 	t.Helper()
 	db := setupInboxTestDB(t)
 	if err := db.Exec(`CREATE UNIQUE INDEX uk_companion_ingress_seq_test ON message_hub
-		(tenant_id, platform, account_id, COALESCE(NULLIF(conversation_key, ''), conversation_id), client_seq)
+		(tenant_id, group_code, account_id, COALESCE(NULLIF(conversation_key, ''), conversation_id), client_seq)
 		WHERE client_seq IS NOT NULL AND deleted_at IS NULL`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func companionPersistenceService(t *testing.T, path string) (*InboxIngressServic
 
 func companionPersistenceEvent(id, account string, seq int64) *model.MessageEvent {
 	return &model.MessageEvent{
-		EventID: id, Channel: "personalwx", ConversationID: "identity-conv",
+		EventID: id, GroupCode: "custom", ConversationID: "identity-conv",
 		SenderID: "customer", SenderType: "customer", MsgType: "text",
 		Content: id, ClientSeq: seq, Timestamp: time.Now(),
 		Extra: map[string]any{"account_id": account},
@@ -81,8 +81,8 @@ func TestIngressPersistenceScopesEventIdentityByAccount(t *testing.T) {
 					t.Fatalf("same account replay failed: %v", err)
 				}
 				var scopedRows int64
-				if err := db.Model(&model.MessageHub{}).Where("platform = ? AND account_id = ? AND msg_id = ?",
-					"personalwx", scenario.account, scenario.id).Count(&scopedRows).Error; err != nil || scopedRows != 1 {
+				if err := db.Model(&model.MessageHub{}).Where("group_code = ? AND account_id = ? AND msg_id = ?",
+					"custom", scenario.account, scenario.id).Count(&scopedRows).Error; err != nil || scopedRows != 1 {
 					t.Fatalf("account-scoped event rows = %d, error = %v; want one", scopedRows, err)
 				}
 				var rows int64

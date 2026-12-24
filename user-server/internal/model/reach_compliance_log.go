@@ -10,7 +10,7 @@ type ReachComplianceLog struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID          uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	Channel     string    `gorm:"type:varchar(30);index" json:"channel"`
+	GroupCode   string    `gorm:"type:varchar(64);index" json:"group_code"`
 	RecipientID string    `gorm:"type:varchar(128)" json:"recipient_id"`
 	CreatedAt   time.Time `gorm:"autoCreateTime;index" json:"created_at"`
 

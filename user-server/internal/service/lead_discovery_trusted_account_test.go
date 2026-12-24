@@ -21,7 +21,7 @@ func TestLeadDiscovery_UsesVerifiedCanonicalAccountAndGroupContext(t *testing.T)
 	svc := &LeadDiscoveryService{mining: mining, gate: trustedAnalysisGate(true, &calls),
 		ctxSvc: NewConversationContextServiceWithRepo(repo)}
 	for index, sender := range []string{"member-A", "member-B"} {
-		hub := &model.MessageHub{ID: uint(index + 1), TenantID: 701, Platform: "qq", AccountID: "41",
+		hub := &model.MessageHub{ID: uint(index + 1), TenantID: 701, GroupCode: "qq", AccountID: "41",
 			ConversationID: sender + "-conversation", SenderID: sender, IsGroup: true, GroupID: "group-7",
 			Direction: "inbound", Content: "需要设备", MsgType: "text", MsgID: sender,
 			Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform, "analysis_eligible": true, "analysis_account_id": "91"}}
@@ -42,7 +42,7 @@ func TestLeadDiscovery_UsesVerifiedCanonicalAccountAndGroupContext(t *testing.T)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("规范账号91的群上下文应合并为一行，实际 %+v err=%v", rows, err)
 	}
-	if rows[0].ExternalConversationID != leadHistoryConversationID(&model.MessageHub{Platform: "qq", IsGroup: true, GroupID: "group-7"}) ||
+	if rows[0].ExternalConversationID != leadHistoryConversationID(&model.MessageHub{GroupCode: "qq", IsGroup: true, GroupID: "group-7"}) ||
 		rows[0].MemberRoles["member-A"] != "member" || rows[0].MemberRoles["member-B"] != "member" {
 		t.Fatalf("共享上下文应以群ID聚合成员，实际 %+v", rows[0])
 	}
@@ -61,7 +61,7 @@ func TestLeadDiscovery_NilMiningDoesNotResolveFallback(t *testing.T) {
 		return nil, ErrChannelIdentityUnresolved
 	}}}
 	svc.Process(tenant.OnlyTenant(context.Background(), 701), &model.MessageHub{
-		Platform: "qq", AccountID: "41", ConversationID: "peer-7",
+		GroupCode: "qq", AccountID: "41", ConversationID: "peer-7",
 		Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform},
 	})
 	if calls != 0 {

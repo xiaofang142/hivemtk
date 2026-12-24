@@ -26,7 +26,7 @@ func seedHubInboundMediaIn(t *testing.T, database *gorm.DB, platform, accountID,
 ) *model.MessageHub {
 	t.Helper()
 	hub := &model.MessageHub{
-		Platform: platform, AccountID: accountID, ConversationID: conversationID,
+		GroupCode: platform, AccountID: accountID, ConversationID: conversationID,
 		MsgID: msgID, MsgType: "text", Content: "占位", Direction: "inbound",
 		Status: "delivered", Extra: extra,
 	}
@@ -60,7 +60,7 @@ func TestSetInboundMediaURLsWritesFirstAndAll(t *testing.T) {
 	}
 
 	var row model.MessageHub
-	if err := database.Where("platform = ? AND account_id = ? AND msg_id = ?", platform, acc, msgID).
+	if err := database.Where("group_code = ? AND account_id = ? AND msg_id = ?", platform, acc, msgID).
 		First(&row).Error; err != nil {
 		t.Fatalf("读回失败: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestSetInboundMediaURLsReadFailureIsNotReportedAsNotFound(t *testing.T) {
 	}
 
 	var row model.MessageHub
-	if err := database.Where("platform = ? AND account_id = ? AND msg_id = ?", platform, acc, msgID).
+	if err := database.Where("group_code = ? AND account_id = ? AND msg_id = ?", platform, acc, msgID).
 		First(&row).Error; err != nil {
 		t.Fatalf("读回失败: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestSetInboundMediaURLsEmptyURLsWriteNothing(t *testing.T) {
 		t.Error("found=true，want false（一条链接都没有却说写了）")
 	}
 	var row model.MessageHub
-	if err := database.Where("platform = ? AND account_id = ? AND msg_id = ?", platform, acc, msgID).
+	if err := database.Where("group_code = ? AND account_id = ? AND msg_id = ?", platform, acc, msgID).
 		First(&row).Error; err != nil {
 		t.Fatalf("读回失败: %v", err)
 	}

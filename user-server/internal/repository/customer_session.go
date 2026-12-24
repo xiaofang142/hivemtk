@@ -125,7 +125,6 @@ func (r *CustomerSessionRepository) UpsertByOneID(ctx context.Context, platform,
 		}).
 		Create(map[string]any{
 			"session_id":        stableID,
-			"platform":          platform,
 			"group_code":        resolvedGroupCode(platform),
 			"account_id":        accountID,
 			"user_id":           userID,
@@ -370,12 +369,12 @@ func (r *CustomerSessionRepository) GetByUserID(ctx context.Context, userID stri
 
 // ListRecentForReAct 只返回 tenant + platform + account + user 锁定的会话摘要候选。
 // 调用方只能看到白名单业务字段，不能借此读取消息正文、订单或线索。
-func (r *CustomerSessionRepository) ListRecentForReAct(ctx context.Context, platform model.Platform, accountIDs []string, userID string, limit int) ([]*model.CustomerSession, int64, error) {
+func (r *CustomerSessionRepository) ListRecentForReAct(ctx context.Context, platform string, accountIDs []string, userID string, limit int) ([]*model.CustomerSession, int64, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
 		return nil, 0, ErrLeadTenantRequired
 	}
-	platform = model.Platform(strings.TrimSpace(string(platform)))
+	platform = strings.TrimSpace(platform)
 	userID = strings.TrimSpace(userID)
 	aliases := make([]string, 0, len(accountIDs))
 	for _, accountID := range accountIDs {
@@ -390,13 +389,13 @@ func (r *CustomerSessionRepository) ListRecentForReAct(ctx context.Context, plat
 		limit = 20
 	}
 	q := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Scopes(groupCodeScope(string(platform))).Where("tenant_id = ? AND account_id IN ? AND user_id = ?", tid, aliases, userID)
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id IN ? AND user_id = ?", tid, aliases, userID)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var sessions []*model.CustomerSession
-	if err := q.Select("session_id", "platform", "account_id", "user_id", "user_name", "status", "handler_type",
+	if err := q.Select("session_id", "group_code", "account_id", "user_id", "user_name", "status", "handler_type",
 		"last_message_at", "message_count", "ai_reply_count", "human_reply_count", "created_at").
 		Order("COALESCE(last_message_at, created_at) DESC, id DESC").Limit(limit).Find(&sessions).Error; err != nil {
 		return nil, 0, err
@@ -405,12 +404,12 @@ func (r *CustomerSessionRepository) ListRecentForReAct(ctx context.Context, plat
 }
 
 // CountByStatusForReAct 统计可信范围内的全部会话状态，不受最近列表 limit 影响。
-func (r *CustomerSessionRepository) CountByStatusForReAct(ctx context.Context, platform model.Platform, accountIDs []string, userID string) (map[model.SessionStatus]int64, error) {
+func (r *CustomerSessionRepository) CountByStatusForReAct(ctx context.Context, platform string, accountIDs []string, userID string) (map[model.SessionStatus]int64, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
 		return nil, ErrLeadTenantRequired
 	}
-	platform = model.Platform(strings.TrimSpace(string(platform)))
+	platform = strings.TrimSpace(platform)
 	userID = strings.TrimSpace(userID)
 	aliases := make([]string, 0, len(accountIDs))
 	for _, accountID := range accountIDs {
@@ -427,7 +426,7 @@ func (r *CustomerSessionRepository) CountByStatusForReAct(ctx context.Context, p
 	}
 	if err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
 		Select("status, COUNT(*) AS count").
-		Scopes(groupCodeScope(string(platform))).Where("tenant_id = ? AND account_id IN ? AND user_id = ?", tid, aliases, userID).
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id IN ? AND user_id = ?", tid, aliases, userID).
 		Group("status").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -901,12 +900,12 @@ func (r *CustomerSessionRepository) UpdateHandlerType(ctx context.Context, id ui
 // 仅当 4 元组完全匹配才返回，避免越权访问。
 // 未命中返回 (nil, gorm.ErrRecordNotFound)（与 service 层历史 errors.Is 检查兼容）。
 func (r *CustomerSessionRepository) GetBySessionIDPlatformAccountUser(
-	ctx context.Context, sessionID string, platform model.Platform,
+	ctx context.Context, sessionID string, platform string,
 	accountID, userID string,
 ) (*model.CustomerSession, error) {
 	var session model.CustomerSession
 	err := r.db.WithContext(ctx).
-		Scopes(groupCodeScope(string(platform))).Where("session_id = ? AND account_id = ? AND user_id = ?", sessionID, accountID, userID).
+		Scopes(groupCodeScope(platform)).Where("session_id = ? AND account_id = ? AND user_id = ?", sessionID, accountID, userID).
 		First(&session).Error
 	if err != nil {
 		return nil, err
@@ -923,12 +922,12 @@ func (r *CustomerSessionRepository) GetBySessionIDPlatformAccountUser(
 //
 // 未命中返回 (nil, gorm.ErrRecordNotFound)（与既有行为一致）。
 func (r *CustomerSessionRepository) GetLatestActiveByPlatformAccountUser(
-	ctx context.Context, platform model.Platform,
+	ctx context.Context, platform string,
 	accountID, userID string, excludeStatuses []model.SessionStatus,
 ) (*model.CustomerSession, error) {
 	var session model.CustomerSession
 	err := r.db.WithContext(ctx).
-		Scopes(groupCodeScope(string(platform))).Where("account_id = ? AND user_id = ?", accountID, userID).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND user_id = ?", accountID, userID).
 		Where("status NOT IN ?", excludeStatuses).
 		Order("last_message_at DESC NULLS LAST, created_at DESC").
 		First(&session).Error
@@ -946,13 +945,13 @@ func (r *CustomerSessionRepository) GetLatestActiveByPlatformAccountUser(
 //   - created_at > since
 //   - 按 created_at DESC 排序，limit 限制条数
 func (r *CustomerSessionRepository) ListRecentClosedByPlatformAccountUser(
-	ctx context.Context, platform model.Platform,
+	ctx context.Context, platform string,
 	accountID, userID string, includeStatuses []model.SessionStatus,
 	since time.Time, limit int,
 ) ([]*model.CustomerSession, error) {
 	var sessions []*model.CustomerSession
 	err := r.db.WithContext(ctx).
-		Scopes(groupCodeScope(string(platform))).Where("account_id = ? AND user_id = ?", accountID, userID).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND user_id = ?", accountID, userID).
 		Where("status IN ?", includeStatuses).
 		Where("created_at > ?", since).
 		Order("created_at DESC").

@@ -152,7 +152,7 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 	}
 
 	s.scheduleAIReplyRecovery(tenant.BackgroundWithTenant(ctx), &model.AIReplyRecovery{
-		Platform:       event.Channel,
+		GroupCode:      event.GroupCode,
 		AccountID:      resolveAccountID(event),
 		ConversationID: event.ConversationID,
 		OriginKey:      sessionID,
@@ -260,7 +260,7 @@ func (s *InboxIngressService) inboundCreationGap(ctx context.Context, event *mod
 	if err != nil || current == nil || current.Direction != "inbound" || current.CreatedAt.IsZero() {
 		return 0
 	}
-	previousAt, err := s.hubRepo.PrevInboundCreatedAt(ctx, current.Platform, current.AccountID, current.ConversationID, current.CreatedAt)
+	previousAt, err := s.hubRepo.PrevInboundCreatedAt(ctx, current.GroupCode, current.AccountID, current.ConversationID, current.CreatedAt)
 	if err != nil || previousAt.IsZero() {
 		return 0
 	}

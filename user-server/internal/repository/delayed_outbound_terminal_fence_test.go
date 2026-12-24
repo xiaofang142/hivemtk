@@ -35,7 +35,7 @@ func TestDelayedTerminalFence_RequiresCurrentExecution(t *testing.T) {
 				now := time.Now().Add(-time.Second)
 				until := now.Add(time.Minute)
 				rec := &model.DelayedOutboundReply{
-					TenantID: 18, Platform: "xiaohongshu", AccountID: "fence-account", ConversationID: "fence-conversation",
+					TenantID: 18, GroupCode: "xiaohongshu", AccountID: "fence-account", ConversationID: "fence-conversation",
 					SenderID: "fence-customer", Content: "合成待投答案", Status: model.DelayedStatusSending,
 					Kind: model.DelayedKindSendRetry, CreatedAt: now.Add(-time.Minute), SendAt: now.Add(-time.Second),
 					ClaimToken: "fence-token", ClaimedAt: &now, LeaseUntil: &until, Attempts: 2,

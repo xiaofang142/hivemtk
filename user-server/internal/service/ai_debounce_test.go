@@ -105,7 +105,7 @@ func debounceEvent(sessionID, content string, seconds int) *model.MessageEvent {
 	return &model.MessageEvent{
 		EventID:        sessionID + "-" + fmt.Sprint(time.Now().UnixNano()),
 		SessionID:      sessionID,
-		Channel:        "xiaohongshu",
+		GroupCode:      "xiaohongshu",
 		SenderID:       conv,
 		SenderType:     "customer",
 		MsgType:        "text",
@@ -215,7 +215,7 @@ func TestAIDebounce_OnlyEligibleTextCountsTowardReplyThreshold(t *testing.T) {
 	fixture := newAuthorizedReplyIngressFixture(t, model.ChannelTelegram, "41")
 	ctx, svc, trigger := fixture.ctx, fixture.svc, fixture.trigger
 	decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{
-		Namespace: AccountNamespacePlatform, Platform: model.ChannelTelegram, AccountID: "41",
+		Namespace: AccountNamespacePlatform, GroupCode: model.ChannelTelegram, AccountID: "41",
 	}, AccountMessageReply)
 	if err != nil || !decision.Enabled || decision.Account == nil {
 		t.Fatalf("媒体对照必须使用真实启用账号，实际 %+v，错误 %v", decision, err)
@@ -244,7 +244,7 @@ func TestAIDebounce_OnlyEligibleTextCountsTowardReplyThreshold(t *testing.T) {
 		if err != nil || result == nil || !result.Accepted || result.Duplicate {
 			t.Fatalf("非候选消息仍必须入箱，事件 %s，结果 %+v，错误 %v", event.EventID, result, err)
 		}
-		source, err := svc.hubRepo.GetByEventIDInScope(ctx, event.Channel, "41", conversation, event.EventID)
+		source, err := svc.hubRepo.GetByEventIDInScope(ctx, event.GroupCode, "41", conversation, event.EventID)
 		if err != nil || source == nil || source.TenantID != tenant.WriteTenantID(ctx) || source.Direction != "inbound" ||
 			source.Content != event.Content || source.MsgType != event.MsgType || source.MediaURL != event.MediaURL {
 			t.Fatalf("必须保留消息原文、类型与资源，事件 %s，实际 %+v，错误 %v", event.EventID, source, err)
@@ -280,7 +280,7 @@ func TestAIDebounce_OnlyEligibleTextCountsTowardReplyThreshold(t *testing.T) {
 	}
 	var messages, receipts, batches int64
 	if err := fixture.database.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND account_id = ? AND conversation_id = ?", model.ChannelTelegram, "41", conversation).Count(&messages).Error; err != nil || messages != 6 {
+		Where("group_code = ? AND account_id = ? AND conversation_id = ?", model.ChannelTelegram, "41", conversation).Count(&messages).Error; err != nil || messages != 6 {
 		t.Fatalf("重放后必须只有六条原始消息，实际 %d，错误 %v", messages, err)
 	}
 	if err := fixture.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).Count(&receipts).Error; err != nil || receipts != 2 {
@@ -362,7 +362,7 @@ func TestAIDebounce_AdaptiveSilentFirstMessageImmediate(t *testing.T) {
 	const conversation = "adaptive-silent"
 	previousAt := time.Now().Add(-2 * time.Minute)
 	previous := &model.MessageHub{
-		TenantID: tenant.DefaultTenantID, Platform: fixture.scope.Platform, AccountID: fixture.scope.AccountID, ConversationID: conversation,
+		TenantID: tenant.DefaultTenantID, GroupCode: fixture.scope.GroupCode, AccountID: fixture.scope.AccountID, ConversationID: conversation,
 		MsgID: "mh:adp-old", Direction: "inbound", MsgType: "text", Content: "更早的一条", SenderID: "cust1",
 		Status: "received", CreatedAt: previousAt, SentAt: previousAt,
 	}
@@ -405,7 +405,7 @@ func TestAIDebounce_StaleOccurredAtStillCoalesces(t *testing.T) {
 		t.Fatal("补报的旧消息不得绕过合并窗立即触发 AI")
 	case <-time.After(300 * time.Millisecond):
 	}
-	call := requireIngressIdentityCall(t, trigger, event.Channel, fixture.scope.AccountID)
+	call := requireIngressIdentityCall(t, trigger, event.GroupCode, fixture.scope.AccountID)
 	claim := replyMessageBatchClaimFromContext(call.ctx)
 	hub, err := fixture.svc.findIngressEvent(fixture.ctx, event, event.EventID)
 	if err != nil || hub == nil || call.conv != conversation || call.content != event.Content || claim == nil || claim.batch == nil ||

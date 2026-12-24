@@ -42,7 +42,7 @@ func faqQuestionCovered(question, standard string) bool {
 
 func (o *SmartCSOrchestrator) faqHasPriorAnswer(ctx context.Context, in *IncomingContext, session *model.CustomerSession) bool {
 	if o.messageRepo == nil || in == nil || session == nil || session.SessionID == "" ||
-		session.Platform != in.Platform || session.AccountID != in.AccountID {
+		normalizeServiceGroupCode(session.GroupCode) != normalizeServiceGroupCode(in.GroupCode) || session.AccountID != in.AccountID {
 		return true
 	}
 	tenantID, _ := tenant.FromContext(ctx)

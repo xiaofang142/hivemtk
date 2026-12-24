@@ -25,9 +25,10 @@ func legacyScopeID(t *testing.T, tenantID uint, platform string, accountID uint,
 func TestLeadSubjectStream_IdentityIsolationAndLegacyKeys(t *testing.T) {
 	ctx7 := tenant.WithTenantID(context.Background(), 7)
 	ctx8 := tenant.WithTenantID(context.Background(), 8)
-	base := LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: "platform", AccountID: "41",
+	base := LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: "platform", AccountID: "41",
 		IsGroup: true, ConversationID: "group", Module: "lead"}
-	legacy7 := legacyScopeID(t, 7, "qq", 91, true, "group", "lead")
+	canonicalGroup := resolvedGroupCode("qq")
+	legacy7 := legacyScopeID(t, 7, canonicalGroup, 91, true, "group", "lead")
 	scope, err := leadAnalysisScope(ctx7, base)
 	require.NoError(t, err)
 	require.Equal(t, legacy7, scope.ScopeID)
@@ -36,7 +37,7 @@ func TestLeadSubjectStream_IdentityIsolationAndLegacyKeys(t *testing.T) {
 	reply.Module = "reply"
 	replyScope, err := leadAnalysisScope(ctx7, reply)
 	require.NoError(t, err)
-	require.Equal(t, legacyScopeID(t, 7, "qq", 91, true, "group", "reply"), replyScope.ScopeID)
+	require.Equal(t, legacyScopeID(t, 7, canonicalGroup, 91, true, "group", "reply"), replyScope.ScopeID)
 
 	fresh := base
 	fresh.SubjectStream, fresh.SenderID, fresh.Partition, fresh.PolicyVersion = true, "甲", "fresh", 3
@@ -65,15 +66,15 @@ func TestLeadSubjectStream_IdentityIsolationAndLegacyKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, freshScope.ScopeID, tenant8Scope.ScopeID)
 
-	boundaryA := LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: 7, Platform: "qq", CanonicalAccountID: 91, Module: "lead",
+	boundaryA := LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: 7, GroupCode: canonicalGroup, CanonicalAccountID: 91, Module: "lead",
 		IsGroup: true, ConversationID: "group", SenderID: "ab", Partition: "fresh"})
-	boundaryB := LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: 7, Platform: "qq", CanonicalAccountID: 91, Module: "lead",
+	boundaryB := LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: 7, GroupCode: canonicalGroup, CanonicalAccountID: 91, Module: "lead",
 		IsGroup: true, ConversationID: "group", SenderID: "a", Partition: "bfresh"})
-	boundaryC := LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: 7, Platform: "qq", CanonicalAccountID: 91, Module: "lead",
+	boundaryC := LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: 7, GroupCode: canonicalGroup, CanonicalAccountID: 91, Module: "lead",
 		IsGroup: true, ConversationID: "group", SenderID: "abb", Partition: "resh"})
 	require.NotEqual(t, boundaryA, boundaryB)
 	require.NotEqual(t, boundaryA, boundaryC)
-	require.Equal(t, freshScope.ScopeID, LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: 7, Platform: "qq", CanonicalAccountID: 91,
+	require.Equal(t, freshScope.ScopeID, LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: 7, GroupCode: canonicalGroup, CanonicalAccountID: 91,
 		Module: "lead", IsGroup: true, ConversationID: "group", SenderID: "甲", Partition: "fresh"}))
 }
 

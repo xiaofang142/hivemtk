@@ -18,7 +18,7 @@ func TestRecoverStuckDelayedOutbound(t *testing.T) {
 		t.Helper()
 		claimedAt := now.Add(-2 * time.Minute)
 		task := &DelayedOutboundReply{
-			TenantID: tenant.DefaultTenantID, Platform: "telegram", AccountID: "lease-account",
+			TenantID: tenant.DefaultTenantID, GroupCode: "telegram", AccountID: "lease-account",
 			ConversationID: conversationID, CorrelationID: "reply-" + conversationID,
 			SenderID: "customer-" + conversationID, Content: "合成待核对回复",
 			CreatedAt: now.Add(-4 * time.Minute), SendAt: now.Add(-3 * time.Minute),
@@ -37,7 +37,7 @@ func TestRecoverStuckDelayedOutbound(t *testing.T) {
 	seedDeliveredReplayAnswer(t, db, ctx, expiredReplied, expiredReplied.SenderID, now.Add(-30*time.Second))
 
 	legacy := &DelayedOutboundReply{
-		TenantID: tenant.DefaultTenantID, Platform: "telegram", ConversationID: "conv-recover-legacy",
+		TenantID: tenant.DefaultTenantID, GroupCode: "telegram", ConversationID: "conv-recover-legacy",
 		SenderID: "cust-legacy", Content: "历史遗留",
 		SendAt: now.Add(-2 * time.Hour), Status: model.DelayedStatusSending,
 		Kind: model.DelayedKindQuietHours,

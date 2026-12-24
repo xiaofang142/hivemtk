@@ -27,11 +27,11 @@ func TestCRMAccountSourceReferences_CurrentInFlightAndExpired(t *testing.T) {
 	past, future := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
 	accounts := []model.ChannelAccount{
 		// A：当前码 + 未过期旧码 → 两个别名都可用
-		{ID: 63001, TenantID: 63, ChannelID: 631, IdentifyCode: "a-current", PrevCode: "a-old", PrevValidUntil: &future, DataScope: "{}"},
+		{ID: 63001, TenantID: 63, IdentifyCode: "a-current", PrevCode: "a-old", PrevValidUntil: &future, DataScope: "{}"},
 		// B：旧码已过期 → 只剩当前码
-		{ID: 63002, TenantID: 63, ChannelID: 632, IdentifyCode: "b-current", PrevCode: "b-expired", PrevValidUntil: &past, DataScope: "{}"},
+		{ID: 63002, TenantID: 63, IdentifyCode: "b-current", PrevCode: "b-expired", PrevValidUntil: &past, DataScope: "{}"},
 		// C：识别码是纯数字 → 与账号 ID 同形，必须拒绝
-		{ID: 63003, TenantID: 63, ChannelID: 633, IdentifyCode: "63003", DataScope: "{}"},
+		{ID: 63003, TenantID: 63, IdentifyCode: "63003", DataScope: "{}"},
 	}
 	for _, id := range []uint{631, 632, 633} {
 		if err := db.WithContext(ctx).Create(&model.Channel{
@@ -66,12 +66,12 @@ func TestCRMAccountSourceReferences_CrossTenantSameCodeRejected(t *testing.T) {
 
 	future := time.Now().Add(time.Hour)
 	rows := []model.ChannelAccount{
-		{ID: 63001, TenantID: 63, ChannelID: 631, IdentifyCode: "shared-code", DataScope: "{}"},
-		{ID: 64001, TenantID: 64, ChannelID: 641, IdentifyCode: "other-current-code", PrevCode: "shared-code", PrevValidUntil: &future, DataScope: "{}"},
+		{ID: 63001, TenantID: 63, GroupCode: "sagex", IdentifyCode: "shared-code", DataScope: "{}"},
+		{ID: 64001, TenantID: 64, GroupCode: "sagex", IdentifyCode: "other-current-code", PrevCode: "shared-code", PrevValidUntil: &future, DataScope: "{}"},
 	}
 	for _, account := range rows {
 		if err := db.WithContext(ctx).Create(&model.Channel{
-			ID: account.ChannelID, TenantID: account.TenantID, Code: "xt-" + strconv.FormatUint(uint64(account.ChannelID), 10), Name: "CRM", Type: "web",
+			ID: account.ID, TenantID: account.TenantID, Code: "xt-" + strconv.FormatUint(uint64(account.ID), 10), Name: "CRM", Type: "web",
 		}).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -104,8 +104,8 @@ func TestCRMAccountSourceReferences_SameChannelAccountsDoNotShare(t *testing.T) 
 	}
 	// 同渠道下两个账号
 	accounts := []model.ChannelAccount{
-		{ID: 63001, TenantID: 63, ChannelID: 631, IdentifyCode: "code-acc-1", DataScope: "{}"},
-		{ID: 63002, TenantID: 63, ChannelID: 631, IdentifyCode: "code-acc-2", DataScope: "{}"},
+		{ID: 63001, TenantID: 63, IdentifyCode: "code-acc-1", DataScope: "{}"},
+		{ID: 63002, TenantID: 63, IdentifyCode: "code-acc-2", DataScope: "{}"},
 	}
 	if err := db.WithContext(ctx).Create(&accounts).Error; err != nil {
 		t.Fatal(err)

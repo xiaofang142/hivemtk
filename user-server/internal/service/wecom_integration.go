@@ -78,7 +78,7 @@ func (s *WeComIntegrationService) IngestMessage(ctx context.Context, req *Ingest
 	accountID := fmt.Sprintf("%d", req.AccountID)
 	event := &model.MessageEvent{
 		EventID:        req.MsgID,
-		Channel:        model.ChannelWeCom,
+		GroupCode:      model.ChannelWeCom,
 		SenderID:       req.ExternalUserID,
 		SenderName:     req.Name,
 		SenderType:     "customer",
@@ -182,7 +182,7 @@ func (s *WeComIntegrationService) SendMessage(ctx context.Context, req *WeComSen
 	convID := fmt.Sprintf("wecom-%d-%s", req.AccountID, req.ExternalUserID)
 	correlationID := "wecom-out-" + uuid.NewString()
 	hubMsg, err := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       "wecom",
+		GroupCode:      "wecom",
 		AccountID:      fmt.Sprintf("%d", req.AccountID),
 		MsgID:          correlationID,
 		Extra:          model.JSONMap{"correlation_id": correlationID},

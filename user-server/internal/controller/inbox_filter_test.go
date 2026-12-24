@@ -24,7 +24,7 @@ func TestInboxAPI_FilterAwaitingFirstReply(t *testing.T) {
 	seed := func(customer string, waiting, firstReply, closedAt *time.Time, status string) {
 		t.Helper()
 		row := &model.InboxConversation{
-			TenantID: 1, Platform: "wechat", AccountID: "acc-api-filter", CustomerID: customer,
+			TenantID: 1, GroupCode: "wechat", AccountID: "acc-api-filter", CustomerID: customer,
 			Status: status, WaitingSince: waiting, FirstReplyAt: firstReply, ClosedAt: closedAt,
 		}
 		if err := db.Create(row).Error; err != nil {

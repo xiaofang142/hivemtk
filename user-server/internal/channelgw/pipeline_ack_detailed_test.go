@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -44,7 +45,7 @@ func seedClaimableHumanReply(
 		t.Fatal("人工回复夹具需要明确的普通租户上下文")
 	}
 	reply.TenantID = tenantID
-	reply.MsgID = service.ContentHashMsgID(reply.Platform, reply.ConversationID, reply.Content)
+	reply.MsgID = service.ContentHashMsgID(reply.GroupCode, reply.ConversationID, reply.Content)
 	reply.Direction = "outbound"
 	reply.Status = "pending"
 	reply.MsgType = "text"
@@ -81,7 +82,7 @@ func seedLegacyOutbound(t *testing.T, ingress *service.InboxIngressService, chan
 	t.Helper()
 	h := &model.MessageHub{
 		MsgID:          service.ContentHashMsgID(channel, conv, content),
-		Platform:       channel,
+		GroupCode:      channel,
 		AccountID:      accountID,
 		Direction:      "outbound",
 		Status:         "pending",
@@ -123,7 +124,7 @@ func mustClaimedAt(t *testing.T, h *model.MessageHub) time.Time {
 func deliveredOutboundClaim(t *testing.T, row *model.MessageHub) dto.BridgeOutboundAckItem {
 	t.Helper()
 	return dto.BridgeOutboundAckItem{BridgeOutboundClaim: dto.BridgeOutboundClaim{
-		TenantID: row.TenantID, Platform: row.Platform, AccountID: row.AccountID,
+		TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID,
 		MsgID: row.MsgID, ConversationID: row.ConversationID,
 		ClaimedAt: mustClaimedAt(t, row), PushAttempts: row.PushAttempts,
 	}, Status: model.BridgeAckStatusDelivered}
@@ -243,7 +244,7 @@ func TestPipeline_ClaimOutbound_ExposesClaimLeaseFields(t *testing.T) {
 	)
 	ctx := localBridgeSubmitContext(t, tenant.ContextWithDefault(context.Background()), channel, accountID)
 	msgID := seedClaimableHumanReply(t, ctx, ingress, model.MessageHub{
-		Platform: channel, AccountID: accountID, ConversationID: conv, Content: "lease row",
+		GroupCode: channel, AccountID: accountID, ConversationID: conv, Content: "lease row",
 	})
 
 	hubs, err := p.ClaimOutbound(ctx, channel, accountID, 10)
@@ -284,7 +285,7 @@ func ingressRawShiftClaimedAt(t *testing.T, ctx context.Context, channel, msgID 
 	}
 	stale := time.Now().Add(-2 * service.InboxOutboundClaimTimeout)
 	return database.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND msg_id = ?", channel, msgID).
+		Where("group_code = ? AND msg_id = ?", channelgroup.LegacyChannelGroupCode(channel), msgID).
 		Update("claimed_at", stale).Error
 }
 
@@ -486,7 +487,7 @@ func TestPipeline_LegacyAckRejectsProtocol4Claims(t *testing.T) {
 	const channel, accountID, conv = "douyin", "protocol4-account", "protocol4-conversation"
 	ctx := localBridgeSubmitContext(t, tenant.ContextWithDefault(context.Background()), channel, accountID)
 	msgID := seedClaimableHumanReply(t, ctx, ingress, model.MessageHub{
-		Platform: channel, AccountID: accountID, ConversationID: conv, Content: "protocol4-legacy-denied",
+		GroupCode: channel, AccountID: accountID, ConversationID: conv, Content: "protocol4-legacy-denied",
 	})
 	rows, err := p.ClaimOutbound(ctx, channel, accountID, 1)
 	if err != nil || len(rows) != 1 || rows[0].MsgID != msgID {

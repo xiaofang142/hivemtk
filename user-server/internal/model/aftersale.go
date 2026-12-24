@@ -24,7 +24,6 @@ type AfterSale struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	Platform      string    `gorm:"type:varchar(50);index" json:"platform"`
 	GroupCode     string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	OrderID       string    `gorm:"type:varchar(100);index" json:"order_id"`
 	CustomerPhone string    `gorm:"type:varchar(50);index" json:"customer_phone"`

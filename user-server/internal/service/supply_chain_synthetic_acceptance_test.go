@@ -1374,7 +1374,7 @@ func TestSCAcceptanceEmployeeActionsAndReadonlyTrace(t *testing.T) {
 	hub := fixture.hubs["buyerAd"]
 	fixture.create(fixture.ctx, &model.MessageTrace{
 		TenantID: fixture.tenantID, TraceID: hub.TraceID, ConversationID: hub.ConversationID,
-		AccountID: hub.AccountID, Channel: "wechat", Node: "supply_chain_extract", NodeOrder: 1,
+		AccountID: hub.AccountID, GroupCode: "wechat", Node: "supply_chain_extract", NodeOrder: 1,
 		Direction: "inbound", MsgID: hub.MsgID, Input: "SECRET_TRACE_INPUT_SCACCEPT",
 		Output: "SECRET_TRACE_OUTPUT_SCACCEPT", Expected: "SECRET_TRACE_EXPECTED_SCACCEPT",
 		Status: "ok", Abnormal: "SECRET_TRACE_ABNORMAL_SCACCEPT", Error: "SECRET_TRACE_ERROR_SCACCEPT",
@@ -1560,8 +1560,7 @@ func TestSCAcceptanceGroupAndScopeVersionChangesRequireExplicitRegrant(t *testin
 		t.Fatalf("initial matching setup failed: %+v", initialRun)
 	}
 	accountG := model.ChannelAccount{
-		TenantID: fixture.tenantID, ChannelID: fixture.channels["wecom"].ID,
-		Name: "合成渠道账号G", Type: "dm", Status: 1,
+		TenantID: fixture.tenantID, Name: "合成渠道账号G", Type: "dm", Status: 1,
 		IdentifyCode: "scaccept-identify-G", DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	fixture.create(fixture.ctx, &accountG)

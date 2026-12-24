@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 
@@ -20,7 +21,7 @@ func seedCanonicalBridgeOutboundAccount(t *testing.T, db *gorm.DB, tenantID uint
 		t.Fatalf("写入 canonical 渠道夹具失败 channel=%s: %v", channelCode, err)
 	}
 	account := &model.ChannelAccount{
-		TenantID: tenantID, ChannelID: channel.ID, Name: name,
+		TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channelCode), Name: name,
 		IdentifyCode: fmt.Sprintf("bridge-fixture-%s-%d-%s", channelCode, tenantID, name), Status: 1,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
@@ -55,14 +56,14 @@ func seedCanonicalPlatformReplyPolicy(t *testing.T, database *gorm.DB, tenantID 
 	}
 	ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenantID))
 	mapping := &model.PlatformChannelAccount{
-		TenantID: tenantID, Platform: platform, PlatformAccountID: uint(platformID), ChannelAccountID: uint(canonicalID),
+		TenantID: tenantID, GroupCode: platform, PlatformAccountID: uint(platformID), ChannelAccountID: uint(canonicalID),
 	}
 	if err := database.WithContext(ctx).Create(mapping).Error; err != nil {
 		t.Fatalf("seed explicit platform account mapping: %v", err)
 	}
 	for _, group := range []bool{false, true} {
 		decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{
-			Namespace: AccountNamespacePlatform, Platform: platform, AccountID: platformAccountID, IsGroup: group,
+			Namespace: AccountNamespacePlatform, GroupCode: platform, AccountID: platformAccountID, IsGroup: group,
 		}, AccountMessageReply)
 		if err != nil || !decision.Enabled || decision.AgentID != agentID || decision.Account == nil || decision.Account.ID != uint(canonicalID) {
 			t.Fatalf("platform reply policy preflight: platform=%s account=%s group=%v decision=%+v error=%v", platform, platformAccountID, group, decision, err)

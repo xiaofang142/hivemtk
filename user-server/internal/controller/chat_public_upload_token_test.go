@@ -63,7 +63,7 @@ func setupUploadTokenRouter(t *testing.T) (*gin.Engine, *service.VisitorChatServ
 	if err := database.Create(channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := &model.ChannelAccount{TenantID: 1, ChannelID: channel.ID, Name: "上传凭证测试账号", IdentifyCode: "cid_synthetic_upload_token", DataScope: "{}", Status: 1}
+	account := &model.ChannelAccount{TenantID: 1, Name: "上传凭证测试账号", IdentifyCode: "cid_synthetic_upload_token", DataScope: "{}", Status: 1}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -316,7 +316,7 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 		accountID := resolveAccountID(event)
 		excludeMsgIDs := []string{event.EventID}
 		excludeMsgIDs = append(excludeMsgIDs, event.BridgeHistoryPersistedIDs...)
-		prior, err := s.hubRepo.CountPriorInboundExcluding(ctx, event.Channel, accountID, event.ConversationID, excludeMsgIDs)
+		prior, err := s.hubRepo.CountPriorInboundExcluding(ctx, event.GroupCode, accountID, event.ConversationID, excludeMsgIDs)
 		if err == nil && prior == 0 {
 			marked, signal = true, model.FollowSignalNotMutual
 		}
@@ -327,7 +327,7 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 	if _, err := s.bridgeFollow.RegisterUnfollowedFirstTouch(ctx, event, signal); err != nil {
 		logger.Ctx(ctx).Warn().
 			Str("module", "bridge_follow").
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("conv_id", event.ConversationID).
 			Err(err).
 			Msg("[BridgeFollow] 首触事件登记失败（不影响消息链路）")
@@ -336,7 +336,7 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 		return
 	}
 	allowed := FollowUserChannels(ctx)
-	if !containsChannelName(allowed, event.Channel) {
+	if !containsChannelName(allowed, event.GroupCode) {
 		return
 	}
 	if !FollowSignalActionable(signal) {
@@ -344,7 +344,7 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 	}
 	accountID := resolveAccountID(event)
 	convID := event.ConversationID
-	channel := event.Channel
+	channel := event.GroupCode
 	senderName := event.SenderName
 	sourceEventID := event.EventID
 	utils.SafeGo(ctx, "bridge_follow.trigger", func(_ context.Context) {
@@ -535,12 +535,12 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 		event.Extra["event_id_untrusted"] = true
 		event.EventID = uuid.NewString()
 	}
-	if channelHasGroupCapability(event.Channel, groupCapabilityMemberSessionLock) && !event.IsGroup {
-		event.SessionID = inboxAISessionID(event.Channel, resolveAccountID(event), event.SenderID)
+	if channelHasGroupCapability(event.GroupCode, groupCapabilityMemberSessionLock) && !event.IsGroup {
+		event.SessionID = inboxAISessionID(event.GroupCode, resolveAccountID(event), event.SenderID)
 	} else if event.SessionID == "" {
-		event.SessionID = event.Channel + ":" + event.SenderID
+		event.SessionID = event.GroupCode + ":" + event.SenderID
 	}
-	if event.Channel == "" {
+	if event.GroupCode == "" {
 		return fmt.Errorf("invalid channel (empty)")
 	}
 	if event.SenderID == "" {
@@ -548,7 +548,7 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 		if event.SenderName != "" {
 			event.SenderID = event.SenderName
 		} else {
-			event.SenderID = event.Channel + ":unknown"
+			event.SenderID = event.GroupCode + ":unknown"
 		}
 	}
 
@@ -563,12 +563,12 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 				}
 			}
 			if accountID == "" {
-				accountID = event.Channel + ":unknown"
+				accountID = event.GroupCode + ":unknown"
 			}
-			event.ConversationID = event.Channel + ":" + accountID
+			event.ConversationID = event.GroupCode + ":" + accountID
 		}
 	}
-	if !channelHasGroupCapability(event.Channel, groupCapabilityMemberMsgTypeAuthoritative) && (event.MsgType == "" || event.MsgType == model.MsgTypeText) {
+	if !channelHasGroupCapability(event.GroupCode, groupCapabilityMemberMsgTypeAuthoritative) && (event.MsgType == "" || event.MsgType == model.MsgTypeText) {
 		if normalized := PlaceholderMsgType(event.Content); normalized != "" {
 			event.MsgType = normalized
 			if event.Extra == nil {
@@ -666,7 +666,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 				result.Reason = "msg_id already exists in DB; idempotent skip"
 			}
 			logger.Ctx(ctx).Info().
-				Str("channel", event.Channel).
+				Str("channel", event.GroupCode).
 				Str("conv_id", event.ConversationID).
 				Str("event_id", event.EventID).
 				Msg("[Inbox] 钩子2：msg_id 已存在，幂等跳过")
@@ -724,7 +724,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		}
 		return result, fmt.Errorf("持久化消息失败: %w", err)
 	}
-	if channelHasGroupCapability(event.Channel, groupCapabilityWeComApplicationEligible) && !weComApplicationReplyEligible(event) {
+	if channelHasGroupCapability(event.GroupCode, groupCapabilityWeComApplicationEligible) && !weComApplicationReplyEligible(event) {
 		result.Accepted = true
 		result.Reason = "wecom_member_text_required"
 		s.recordAITriggerDecision(ctx, event, "skipped", result.Reason)
@@ -740,7 +740,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		result.Reason = "sender_type=system; persisted only (系统消息不触发 AI)"
 		s.recordAITriggerDecision(ctx, event, "skipped", "system_message")
 		logger.Ctx(ctx).Info().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("conv_id", event.ConversationID).
 			Str("event_id", event.EventID).
 			Msg("[Inbox] 系统消息：仅落库不触发 AI")
@@ -753,7 +753,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		s.recordAITriggerDecision(ctx, event, "skipped", "channel_owned_trigger")
 		s.markAIProcessing(ctx, event.ConversationID, inboxScopeForEvent(event))
 		logger.Ctx(ctx).Info().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("conv_id", event.ConversationID).
 			Str("event_id", event.EventID).
 			Msg("[Inbox] 渠道自管 AI 触发：仅落库不重复触发")
@@ -771,7 +771,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		result.Reason = "sender direction unverified; persisted only (方向不可信不触发 AI)"
 		s.recordAITriggerDecision(ctx, event, "skipped", "direction_unverified")
 		logger.Ctx(ctx).Info().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("conv_id", event.ConversationID).
 			Str("event_id", event.EventID).
 			Msg("[Inbox] 方向不可信：仅落库不触发 AI")
@@ -790,7 +790,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 			result.Reason = "last message is outbound (平台自己发的); not triggering AI"
 			s.recordAITriggerDecision(ctx, event, "skipped", "last_message_outbound")
 			logger.Ctx(ctx).Info().
-				Str("channel", event.Channel).
+				Str("channel", event.GroupCode).
 				Str("conv_id", event.ConversationID).
 				Str("event_id", event.EventID).
 				Msg("[Inbox] 钩子3：最后一条是平台自己发的，不触发 AI")
@@ -800,7 +800,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 			result.Reason = "last inbound outside 5min window; not triggering AI (历史消息)"
 			s.recordAITriggerDecision(ctx, event, "skipped", "outside_reply_window")
 			logger.Ctx(ctx).Info().
-				Str("channel", event.Channel).
+				Str("channel", event.GroupCode).
 				Str("conv_id", event.ConversationID).
 				Str("event_id", event.EventID).
 				Msg("[Inbox] 钩子3：最后一条 inbound 超过 5 分钟，历史消息不触发 AI")
@@ -836,14 +836,14 @@ func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event
 		abnormal = reason
 	}
 	traceID := tracing.NodeTraceID(event.ConversationID, "")
-	turnID := tracing.BusinessTurnID(tenant.WriteTenantID(ctx), event.Channel, accountID, event.ConversationID, event.EventID)
+	turnID := tracing.BusinessTurnID(tenant.WriteTenantID(ctx), normalizeServiceGroupCode(event.GroupCode), accountID, event.ConversationID, event.EventID)
 	output := map[string]any{"outcome": outcome, "reason": reason}
 	if len(policySource) > 0 && policySource[0] != "" {
 		output["policy_source"] = policySource[0]
 	}
 	_ = tracing.RecordNodeContext(ctx, tracing.NodeSpan{
 		TraceID: traceID, TurnID: turnID, ConversationID: event.ConversationID,
-		AccountID: accountID, Channel: event.Channel,
+		AccountID: accountID, GroupCode: event.GroupCode,
 		Node: tracing.NodeAITriggerDecision, NodeOrder: tracing.NodeOrder(tracing.NodeAITriggerDecision),
 		Direction: "inbound", MsgID: event.EventID,
 		Input:  map[string]any{"event_id": event.EventID, "session_id": event.SessionID},
@@ -873,7 +873,7 @@ func (s *InboxIngressService) triggerAIWithAttempt(ctx context.Context, event *m
 		return outcome
 	}
 	s.scheduleAIReplyRecovery(tenant.BackgroundWithTenant(ctx), &model.AIReplyRecovery{
-		Platform:       event.Channel,
+		GroupCode:      event.GroupCode,
 		AccountID:      strings.TrimSpace(resolveAccountID(event)),
 		ConversationID: event.ConversationID,
 		OriginKey:      event.EventID,
@@ -883,17 +883,17 @@ func (s *InboxIngressService) triggerAIWithAttempt(ctx context.Context, event *m
 }
 
 func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model.MessageEvent, attemptID string) aiTriggerOutcome {
-	if channelHasGroupCapability(event.Channel, groupCapabilityWeComApplicationEligible) {
+	if channelHasGroupCapability(event.GroupCode, groupCapabilityWeComApplicationEligible) {
 		if !weComApplicationReplyEligible(event) {
 			return aiTriggerPolicyDenied
 		}
-		if locked, _ := s.IsSessionHumanLocked(ctx, inboxAISessionID(event.Channel, resolveAccountID(event), event.SenderID), event.Content); locked {
+		if locked, _ := s.IsSessionHumanLocked(ctx, inboxAISessionID(event.GroupCode, resolveAccountID(event), event.SenderID), event.Content); locked {
 			return aiTriggerNotStarted
 		}
 	}
 	if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 		logger.Ctx(ctx).Info().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("event_id", event.EventID).
 			Str("reason", decision.Reason).
 			Str("policy_source", decision.Source).
@@ -909,15 +909,15 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 	}
 	if accountID == "" {
 		logger.Ctx(ctx).Warn().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("conv_id", event.ConversationID).
 			Msg("[Inbox] 缺 account_id：跳过自动回复触发（禁止回落 default）")
 		s.recordAITriggerDecision(ctx, event, "skipped", "missing_account_id")
 		return aiTriggerNotStarted
 	}
-	if s.autoReplySvc != nil && !s.autoReplySvc.Enabled(ctx, event.Channel, accountID, messagePolicyScope(event.Channel, accountID, event.IsGroup, event.Extra)) {
+	if s.autoReplySvc != nil && !s.autoReplySvc.Enabled(ctx, event.GroupCode, accountID, messagePolicyScope(event.GroupCode, accountID, event.IsGroup, event.Extra)) {
 		logger.Ctx(ctx).Info().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("account_id", accountID).
 			Str("conv_id", event.ConversationID).
 			Msg("[Inbox] auto reply module disabled for channel account — skip AI trigger")
@@ -925,10 +925,10 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		return aiTriggerPolicyDenied
 	}
 	accountGroupOptIn := s.autoReplySvc != nil &&
-		s.autoReplySvc.Enabled(ctx, event.Channel, accountID, messagePolicyScope(event.Channel, accountID, true, event.Extra))
-	if !gatewayGroupAIAllowed(event.Channel, event.IsGroup, event.Extra, accountGroupOptIn) {
+		s.autoReplySvc.Enabled(ctx, event.GroupCode, accountID, messagePolicyScope(event.GroupCode, accountID, true, event.Extra))
+	if !gatewayGroupAIAllowed(event.GroupCode, event.IsGroup, event.Extra, accountGroupOptIn) {
 		logger.Ctx(ctx).Info().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("conv_id", event.ConversationID).
 			Str("group_id", event.GroupID).
 			Msg("[Inbox] gateway group message without mention/opt-in — skip AI trigger")
@@ -937,7 +937,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 	}
 	var replyDecision *ReplyAuthorizationDecision
 	if s.replyAuthorization != nil {
-		scope := messagePolicyScope(event.Channel, accountID, event.IsGroup, event.Extra)
+		scope := messagePolicyScope(event.GroupCode, accountID, event.IsGroup, event.Extra)
 		scope.ConversationID, scope.SenderID = event.ConversationID, event.SenderID
 		decision, authErr := s.replyAuthorization.AuthorizeGroupScope(
 			ctx,
@@ -951,7 +951,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 				reason = decision.Reason
 			}
 			logger.Ctx(ctx).Info().
-				Str("channel", event.Channel).
+				Str("channel", event.GroupCode).
 				Str("account_id", accountID).
 				Str("group_id", event.GroupID).
 				Str("reason", reason).
@@ -966,9 +966,9 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		writeReplyAuthorizationMetadata(event.Extra, decision)
 	}
 	if s.autoReplySvc != nil && (event.ConversationID != "" || (event.IsGroup && event.GroupID != "")) {
-		sharedHub := &model.MessageHub{Platform: event.Channel, AccountID: accountID, ConversationID: event.ConversationID, IsGroup: event.IsGroup, GroupID: event.GroupID, Extra: event.Extra}
+		sharedHub := &model.MessageHub{GroupCode: event.GroupCode, AccountID: accountID, ConversationID: event.ConversationID, IsGroup: event.IsGroup, GroupID: event.GroupID, Extra: event.Extra}
 		if account, err := (&Service{}).historyScope(ctx, sharedHub); err == nil && account.accountID > 0 {
-			scope := ConversationContextScope{Platform: event.Channel, IsGroup: event.IsGroup, GroupID: event.GroupID}
+			scope := ConversationContextScope{GroupCode: event.GroupCode, IsGroup: event.IsGroup, GroupID: event.GroupID}
 			if notes := s.autoReplySvc.ReferLeadNotes(ctx, account.accountID, event.ConversationID, scope); len(notes) > 0 {
 				logger.Infof("[auto-reply] 交叉引用线索发现备注 account=%d conv=%s notes=%v", account.accountID, event.ConversationID, redactSharedNotesForLog(notes))
 			}
@@ -981,7 +981,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 	}
 	if s.aiTrigger == nil {
 		logger.Ctx(ctx).Error().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("account_id", accountID).
 			Str("session_id", event.SessionID).
 			Msg("[Inbox] aiTrigger 未配置 — 桥接入站消息不会创建 customer_sessions / 不会生成 AI 回复。请检查 router.Setup() 中 bridgeIngressSvc.SetAITrigger(webhookSvc) 是否在 bridge WS 注册前调用。")
@@ -1028,7 +1028,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		WithNaturalOrder(event.ClientSeq, event.ConversationKey, event.ReplyToEventID, event.ReplyToSeq),
 	)
 	if event.Extra != nil {
-		if member, ok := event.Extra["wecom_member_id"].(string); ok && channelGroupCodeOf(event.Channel) == channelgroup.CodeWeCom {
+		if member, ok := event.Extra["wecom_member_id"].(string); ok && channelGroupCodeOf(event.GroupCode) == channelgroup.CodeWeCom {
 			opts = append(opts, WithWeComMemberID(member))
 		}
 		if v, ok := event.Extra["account_namespace"].(string); ok && v != "" {
@@ -1060,7 +1060,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 			if r := recover(); r != nil {
 				logger.Ctx(ctx).Error().
 					Interface("panic", r).
-					Str("channel", event.Channel).
+					Str("channel", event.GroupCode).
 					Str("account_id", accountID).
 					Str("conv_id", event.ConversationID).
 					Str("event_id", event.EventID).
@@ -1076,7 +1076,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 					noteCount++
 				}
 				logger.Ctx(ctx).Debug().
-					Str("channel", event.Channel).
+					Str("channel", event.GroupCode).
 					Str("conv_id", event.ConversationID).
 					Int("shared_business_count", noteCount).
 					Str("shared_business_digest", fmt.Sprintf("%x", sha256.Sum256([]byte(shared.PromptBlock())))[:12]).
@@ -1084,7 +1084,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 			}
 		}
 		logger.Ctx(ctx).Info().
-			Str("channel", event.Channel).
+			Str("channel", event.GroupCode).
 			Str("account_id", accountID).
 			Str("conv_id", event.ConversationID).
 			Str("event_id", event.EventID).
@@ -1105,7 +1105,11 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		if processingLockClaimed {
 			opts = append(opts, withProcessingLockClaimed())
 		}
-		s.aiTrigger.TriggerInboundAI(ctx, event.Channel, accountID, event.ConversationID, event.SenderID, aiContent, attemptID, opts...)
+		triggerChannel := event.GroupCode
+		if source, ok := event.Extra["source_channel"].(string); ok && strings.TrimSpace(source) != "" {
+			triggerChannel = strings.ToLower(strings.TrimSpace(source))
+		}
+		s.aiTrigger.TriggerInboundAI(ctx, triggerChannel, accountID, event.ConversationID, event.SenderID, aiContent, attemptID, opts...)
 		s.recordAITriggerDecision(ctx, event, "queued", "ok")
 		started = aiTriggerStarted
 	}()
@@ -1113,11 +1117,11 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 }
 
 func inboxScopeForEvent(event *model.MessageEvent) repository.MessageHubConversationScope {
-	return inboxScopeForChannelAccount(event.Channel, resolveAccountID(event))
+	return inboxScopeForChannelAccount(event.GroupCode, resolveAccountID(event))
 }
 
 func inboxScopeForChannelAccount(channel, accountID string) repository.MessageHubConversationScope {
-	return repository.MessageHubConversationScope{Platform: channel, AccountID: strings.TrimSpace(accountID)}
+	return repository.MessageHubConversationScope{GroupCode: normalizeServiceGroupCode(channel), AccountID: strings.TrimSpace(accountID)}
 }
 
 func inboxConversationKey(ctx context.Context, prefix, conversationID string, scopes ...repository.MessageHubConversationScope) string {
@@ -1125,7 +1129,8 @@ func inboxConversationKey(ctx context.Context, prefix, conversationID string, sc
 		return tenant.RedisKey(ctx, prefix+conversationID)
 	}
 	scope := scopes[0]
-	identity := fmt.Sprintf("%d:%d:%s%d:%s%s", tenant.WriteTenantID(ctx), len(scope.Platform), scope.Platform, len(scope.AccountID), scope.AccountID, conversationID)
+	scope.GroupCode = normalizeServiceGroupCode(scope.GroupCode)
+	identity := fmt.Sprintf("%d:%d:%s%d:%s%s", tenant.WriteTenantID(ctx), len(scope.GroupCode), scope.GroupCode, len(scope.AccountID), scope.AccountID, conversationID)
 	return tenant.RedisKey(ctx, fmt.Sprintf("%s%x", prefix, sha256.Sum256([]byte(identity))))
 }
 
@@ -1139,7 +1144,7 @@ func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversation
 }
 
 func (s *InboxIngressService) markAIProcessingWithOwnership(ctx context.Context, conversationID string, scopes ...repository.MessageHubConversationScope) (proceed, claimed bool) {
-	if len(scopes) > 0 && (scopes[0].Platform == "" || scopes[0].AccountID == "") {
+	if len(scopes) > 0 && (scopes[0].GroupCode == "" || scopes[0].AccountID == "") {
 		return false, false
 	}
 	if s.cache == nil || conversationID == "" {
@@ -1231,7 +1236,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	var last *model.MessageHub
 	var err error
 	if len(scopes) > 0 {
-		last, err = s.hubRepo.GetLastInboundInScope(ctx, scopes[0].Platform, scopes[0].AccountID, conversationID)
+		last, err = s.hubRepo.GetLastInboundInScope(ctx, scopes[0].GroupCode, scopes[0].AccountID, conversationID)
 	} else {
 		last, err = s.hubRepo.GetLastInboundByConversation(ctx, conversationID)
 	}
@@ -1254,7 +1259,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		var pending bool
 		var perr error
 		if len(scopes) > 0 {
-			pending, perr = s.pendingOutbound.HasPendingInConversation(ctx, scopes[0].Platform, scopes[0].AccountID, conversationID)
+			pending, perr = s.pendingOutbound.HasPendingInConversation(ctx, scopes[0].GroupCode, scopes[0].AccountID, conversationID)
 		} else {
 			pending, perr = s.pendingOutbound.HasPendingByConversation(ctx, conversationID)
 		}
@@ -1311,13 +1316,13 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		return
 	}
 
-	if channelHasGroupCapability(last.Platform, groupCapabilityMemberSessionLock) {
-		sessionID = inboxAISessionID(last.Platform, last.AccountID, last.SenderID)
+	if channelHasGroupCapability(last.GroupCode, groupCapabilityMemberSessionLock) {
+		sessionID = inboxAISessionID(last.GroupCode, last.AccountID, last.SenderID)
 		if locked, _ := s.IsSessionHumanLocked(ctx, sessionID, last.Content); locked {
 			return
 		}
 	}
-	if last.Platform == string(ChannelTelegram) && last.IsGroup &&
+	if last.GroupCode == string(ChannelTelegram) && last.IsGroup &&
 		!tgVerifiedSpeechWorthReply(last.MsgType, last.Content) {
 		logger.Ctx(ctx).Info().
 			Str("conv_id", conversationID).
@@ -1327,7 +1332,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	}
 
 	if s.cache != nil && last.ID != 0 {
-		budgetKey := inboxConversationKey(ctx, InboxRecheckBudgetKey, conversationID, repository.MessageHubConversationScope{Platform: last.Platform, AccountID: last.AccountID}) + ":" + strconv.FormatUint(uint64(last.ID), 10)
+		budgetKey := inboxConversationKey(ctx, InboxRecheckBudgetKey, conversationID, repository.MessageHubConversationScope{GroupCode: last.GroupCode, AccountID: last.AccountID}) + ":" + strconv.FormatUint(uint64(last.ID), 10)
 		n, berr := s.cache.Incr(ctx, budgetKey, InboxReplyWindow)
 		if berr != nil {
 			logger.Ctx(ctx).Warn().Err(berr).
@@ -1346,7 +1351,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	copyWeComApplicationIdentity(extra, last)
 	ev := &model.MessageEvent{
 		EventID:        last.MsgID,
-		Channel:        last.Platform,
+		GroupCode:      last.GroupCode,
 		ConversationID: conversationID,
 		SessionID:      sessionID,
 		SenderID:       last.SenderID,
@@ -1446,7 +1451,7 @@ func (s *InboxIngressService) HandleIngressBatch(ctx context.Context, events []*
 			mergedEvent.Content = strings.Join(newInboundContents, "\n")
 			attemptID = uuid.NewString()
 			logger.Ctx(ctx).Info().
-				Str("channel", mergedEvent.Channel).
+				Str("channel", mergedEvent.GroupCode).
 				Str("conv_id", convID).
 				Int("merged_count", len(newInboundContents)).
 				Int("merged_content_len", len(mergedEvent.Content)).
@@ -1552,7 +1557,7 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 
 	s.maybeRegisterNewUserUnfollowed(ctx, event)
 
-	if channelHasGroupCapability(event.Channel, groupCapabilityWeComApplicationEligible) && !weComApplicationReplyEligible(event) {
+	if channelHasGroupCapability(event.GroupCode, groupCapabilityWeComApplicationEligible) && !weComApplicationReplyEligible(event) {
 		result.QueuedForAI = false
 		result.Reason = "wecom_member_text_required"
 		s.recordAITriggerDecision(ctx, event, "skipped", result.Reason)

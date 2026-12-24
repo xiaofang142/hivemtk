@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 // 本文件兑现「双模式」里一直只有注释的那一半：Passive / Active 两个实现。
@@ -85,7 +86,7 @@ func (l *PassiveAgentLifecycle) Run(ctx context.Context, agentCtx *dto.AgentCont
 		CustomerID:  req.CustomerID,
 		OneID:       req.OneID,
 		UserMessage: req.Content,
-		Platform:    req.Channel,
+		GroupCode:   channelgroup.LegacyChannelGroupCode(req.Channel),
 	}
 	resp, err := l.runner.HandleWithAgent(ctx, salesReq, agentCtx)
 	if err != nil {

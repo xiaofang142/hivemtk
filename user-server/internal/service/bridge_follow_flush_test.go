@@ -19,16 +19,16 @@ func seedFollowFlushAIReply(t *testing.T, ctx context.Context, svc *InboxIngress
 		t.Fatalf("关注补发需要真实账号，实际 %q，错误 %v", accountID, err)
 	}
 	identity := repository.ReplyMessageBatchIdentity{
-		CanonicalAccountID: uint(canonicalAccountID), Platform: string(ChannelXiaohongshu), Namespace: AccountNamespaceChannel,
+		CanonicalAccountID: uint(canonicalAccountID), GroupCode: string(ChannelXiaohongshu), Namespace: AccountNamespaceChannel,
 		AccountID: accountID, ConversationID: conversation,
 	}
 	source := &model.MessageHub{
-		TenantID: tenant.WriteTenantID(ctx), Platform: identity.Platform, AccountID: identity.AccountID, ConversationID: conversation,
+		TenantID: tenant.WriteTenantID(ctx), GroupCode: normalizeServiceGroupCode(identity.GroupCode), AccountID: identity.AccountID, ConversationID: conversation,
 		MsgID: "in-" + correlationID, Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: "cust", SentAt: time.Now().Add(-time.Minute),
 		Extra: model.JSONMap{"account_namespace": identity.Namespace, "ingress_entry": "gateway"},
 	}
-	source.Extra["turn_id"] = tracing.BusinessTurnID(source.TenantID, source.Platform, source.AccountID, conversation, source.MsgID)
+	source.Extra["turn_id"] = tracing.BusinessTurnID(source.TenantID, source.GroupCode, source.AccountID, conversation, source.MsgID)
 	if err := svc.hubRepo.Create(ctx, source); err != nil {
 		t.Fatalf("写入积压回复来源失败: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
 	}
 
 	flushStarted := time.Now().Truncate(time.Microsecond)
-	svc.FlushConversationBacklog(ctx, failed.Platform, failed.AccountID, conv)
+	svc.FlushConversationBacklog(ctx, failed.GroupCode, failed.AccountID, conv)
 
 	revived, err := svc.hubRepo.GetByID(ctx, failed.ID)
 	if err != nil {
@@ -141,7 +141,7 @@ func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
 	}
 	deniedAccountID := seedCanonicalOutboundAccount(t, database, 18, string(ChannelXiaohongshu), "follow-flush-without-policy")
 	denied := seedFollowFlushAIReply(t, ctx, svc, deniedAccountID, conv, "flush-denied", "未授权不得补发", OutboundStatusSendFailed, false)
-	svc.FlushConversationBacklog(ctx, denied.Platform, denied.AccountID, denied.ConversationID)
+	svc.FlushConversationBacklog(ctx, denied.GroupCode, denied.AccountID, denied.ConversationID)
 	storedDenied, err := svc.hubRepo.GetByID(ctx, denied.ID)
 	if err != nil || storedDenied.Status != OutboundStatusSendFailed || storedDenied.PushAttempts != 9 || storedDenied.PushError != "platform_limit" {
 		t.Fatalf("来源完整但未授权的出站不得恢复或重置预算，实际 %+v，错误 %v", storedDenied, err)

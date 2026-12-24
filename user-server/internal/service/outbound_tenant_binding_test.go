@@ -30,7 +30,7 @@ func TestAuthorizeNewOutboundRow_PreservesExplicitTenantForCapabilityCheck(t *te
 	}}
 
 	ctx := tenant.WithTenantID(context.Background(), 42)
-	row := &model.MessageHub{TenantID: 42, Platform: "tiktok", AccountID: "1", MsgType: "text"}
+	row := &model.MessageHub{TenantID: 42, GroupCode: "tiktok", AccountID: "1", MsgType: "text"}
 	if err := svc.authorizeNewOutboundRow(ctx, row); err != nil {
 		t.Fatalf("tenant-bound ctx 应通过能力授权, err=%v", err)
 	}
@@ -109,7 +109,7 @@ func TestSendOutbound_BindsSourceTenantBeforeAccountAndCapabilityChecks(t *testi
 					}})
 					sender := &lifecycleSenderStub{}
 					service := &WebhookService{senders: map[WebhookChannel]channelSender{ChannelDouyin: sender}}
-					source := &model.MessageHub{TenantID: testCase.sourceTenant, Platform: "douyin", AccountID: accountID, MsgType: "text"}
+					source := &model.MessageHub{TenantID: testCase.sourceTenant, GroupCode: "douyin", AccountID: accountID, MsgType: "text"}
 					sent, err := service.sendOutbound(ctx, ChannelDouyin, accountID, &ParsedPayload{EventID: t.Name()}, "reply", source, nil)
 					if sent || err == nil {
 						t.Fatalf("必须在授权或租户边界拒绝，实际 sent=%v，错误 %v", sent, err)

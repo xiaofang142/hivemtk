@@ -128,93 +128,31 @@ func (r *ChannelResolver) resolveAccountChannel(ctx context.Context, acc *model.
 	if acc == nil || acc.ID == 0 || acc.TenantID == 0 {
 		return nil, nil, ErrChannelIdentityInvalid
 	}
-	if acc.ChannelID == 0 {
-		groupCode := strings.ToLower(strings.TrimSpace(acc.GroupCode))
-		if groupCode == "" {
-			return nil, nil, ErrChannelIdentityInvalid
-		}
-		ok, err := r.GroupEnabled(ctx, groupCode)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !ok {
-			return nil, nil, ErrChannelIdentityInvalid
-		}
-		return &ResolvedChannelAccount{
-			TenantID: acc.TenantID, AccountID: acc.ID, GroupCode: groupCode,
-			IdentifyCode: acc.IdentifyCode,
-		}, nil, nil
-	}
 	if tid, bound := tenant.FromContext(ctx); bound && tid != 0 && tid != acc.TenantID && !tenant.IsSystemScope(ctx) {
 		return nil, nil, ErrChannelIdentityAmbiguous
 	}
-	if r.channelRepo == nil || !r.channelRepo.Available() {
-		return nil, nil, repository.ErrChannelStoreUnavailable
+	groupCode := normalizeServiceGroupCode(acc.GroupCode)
+	if groupCode == "" {
+		return nil, nil, ErrChannelIdentityInvalid
 	}
-	// 识别码已证明账号归属；渠道查询使用该租户的受限上下文。
-	// OnlyTenant 会剥离所有 value，需显式保留版本覆盖，否则定制版的
-	// 国内渠道会在仓储 edition gate 中被误判为不存在。
-	channelCtx := tenant.OnlyTenant(ctx, acc.TenantID)
-	if version, ok := edition.FromContext(ctx); ok {
-		channelCtx = edition.WithContext(channelCtx, version)
-	}
-	ch, err := r.channelRepo.GetByID(channelCtx, acc.TenantID, acc.ChannelID)
+	ok, err := r.GroupEnabled(ctx, groupCode)
 	if err != nil {
 		return nil, nil, err
 	}
-	if ch == nil {
-		// 预设渠道是跨租户全局模板（channels.tenant_id=0，EnsurePresets 只建一行），
-		// 而渠道账号属于具体租户。只按 acc.TenantID 查会漏掉全局模板，
-		// 账号/识别码都配好却解析成"渠道身份主数据不一致"（2026-11-28 分支审计实测）。
-		globalCtx := tenant.WithSystemScope(channelCtx)
-		if version, ok := edition.FromContext(channelCtx); ok {
-			globalCtx = edition.WithContext(globalCtx, version)
-		}
-		ch, err = r.channelRepo.GetByID(globalCtx, repository.ChannelGlobalTenantID, acc.ChannelID)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-	if ch == nil || ch.ID != acc.ChannelID ||
-		(ch.TenantID != acc.TenantID && ch.TenantID != repository.ChannelGlobalTenantID) ||
-		strings.TrimSpace(ch.Code) == "" {
+	if !ok {
 		return nil, nil, ErrChannelIdentityInvalid
 	}
-	groupCode := strings.ToLower(strings.TrimSpace(acc.GroupCode))
-	if groupCode == "" {
-		groupCode = channelgroup.LegacyChannelGroupCode(ch.Code)
-	}
-	out := &ResolvedChannelAccount{
-		TenantID:     acc.TenantID,
-		AccountID:    acc.ID,
-		ChannelID:    acc.ChannelID,
-		GroupCode:    groupCode,
-		ChannelCode:  ch.Code,
+	return &ResolvedChannelAccount{
+		TenantID: acc.TenantID, AccountID: acc.ID, GroupCode: groupCode,
 		IdentifyCode: acc.IdentifyCode,
-	}
-	return out, ch, nil
+	}, nil, nil
 }
 
 func (r *ChannelResolver) AccountPlatformMatches(ctx context.Context, tenantID uint, account *model.ChannelAccount, platform string) (bool, error) {
 	if account == nil || account.TenantID != tenantID {
 		return false, ErrChannelIdentityInvalid
 	}
-	platform = strings.ToLower(strings.TrimSpace(platform))
-	if account.ChannelID != 0 {
-		ch, err := r.ChannelForAccount(ctx, tenantID, account.ChannelID)
-		if err != nil {
-			return false, err
-		}
-		if ch == nil {
-			return false, nil
-		}
-		if platform == "" {
-			return true, nil
-		}
-		return strings.EqualFold(strings.TrimSpace(ch.Code), platform) ||
-			strings.EqualFold(strings.TrimSpace(ch.Type), platform), nil
-	}
-	groupCode := strings.ToLower(strings.TrimSpace(account.GroupCode))
+	groupCode := normalizeServiceGroupCode(account.GroupCode)
 	if groupCode == "" {
 		return false, nil
 	}
@@ -225,13 +163,14 @@ func (r *ChannelResolver) AccountPlatformMatches(ctx context.Context, tenantID u
 	if !enabled {
 		return false, nil
 	}
-	if platform == "" {
+	requested := strings.ToLower(strings.TrimSpace(platform))
+	if requested == "" {
 		return true, nil
 	}
-	if groupCode == platform {
+	if normalizeServiceGroupCode(requested) == groupCode || requested == groupCode {
 		return true, nil
 	}
-	mapped, matched := channelgroup.ResolveLegacyChannelGroupCode(platform)
+	mapped, matched := channelgroup.ResolveLegacyChannelGroupCode(requested)
 	return matched && mapped == groupCode, nil
 }
 
@@ -289,10 +228,6 @@ func (r *ChannelResolver) ResolveByAccountRef(ctx context.Context, platform, ref
 	platform = strings.ToLower(strings.TrimSpace(platform))
 	channelMatches := func(resolved *ResolvedChannelAccount, ch *model.Channel) bool {
 		if platform == "" {
-			return true
-		}
-		if ch != nil && (strings.EqualFold(strings.TrimSpace(ch.Code), platform) ||
-			strings.EqualFold(strings.TrimSpace(ch.Type), platform)) {
 			return true
 		}
 		if resolved == nil {
@@ -390,10 +325,7 @@ func (r *ChannelResolver) ResolveTenant(ctx context.Context, channel WebhookChan
 			if ctxTid, bound := tenant.FromContext(ctx); bound && ctxTid != 0 && ctxTid != resolved.TenantID {
 				return 0, ErrChannelIdentityAmbiguous // 可信 ctx 与识别码冲突，拒绝
 			}
-			if resolved.ChannelCode != "" && !channelMatchesWebhookCode(channel, resolved.ChannelCode) {
-				return 0, ErrChannelIdentityAmbiguous
-			}
-			if resolved.ChannelCode == "" && !channelGroupMatchesWebhookCode(channel, resolved.GroupCode) {
+			if !channelGroupMatchesWebhookCode(channel, resolved.GroupCode) {
 				return 0, ErrChannelIdentityAmbiguous
 			}
 			return resolved.TenantID, nil
@@ -464,13 +396,8 @@ func (r *ChannelResolver) ResolveTrusted(ctx context.Context, identifyCode, plat
 	if ctxTid, bound := tenant.FromContext(ctx); bound && ctxTid != 0 && ctxTid != resolved.TenantID {
 		return nil, ErrChannelIdentityAmbiguous
 	}
-	if strings.TrimSpace(platform) != "" {
-		if resolved.ChannelCode != "" && !channelMatchesWebhookCode(WebhookChannel(platform), resolved.ChannelCode) {
-			return nil, ErrChannelIdentityAmbiguous
-		}
-		if resolved.ChannelCode == "" && !channelGroupMatchesWebhookCode(WebhookChannel(platform), resolved.GroupCode) {
-			return nil, ErrChannelIdentityAmbiguous
-		}
+	if strings.TrimSpace(platform) != "" && !channelGroupMatchesWebhookCode(WebhookChannel(platform), resolved.GroupCode) {
+		return nil, ErrChannelIdentityAmbiguous
 	}
 	// 显式账号引用必须指向同一规范账号（数值 ID 或外部别名解析后复核）。
 	if ref := strings.TrimSpace(accountRef); ref != "" {
@@ -485,18 +412,13 @@ func (r *ChannelResolver) ResolveTrusted(ctx context.Context, identifyCode, plat
 			}
 		}
 	}
-	if ch != nil {
-		if !ch.Enabled {
-			return nil, ErrChannelDisabled
-		}
-	} else {
-		enabled, err := r.GroupEnabled(ctx, resolved.GroupCode)
-		if err != nil {
-			return nil, err
-		}
-		if !enabled {
-			return nil, ErrChannelDisabled
-		}
+	_ = ch
+	enabled, err := r.GroupEnabled(ctx, resolved.GroupCode)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return nil, ErrChannelDisabled
 	}
 	acc, accErr := r.accountRepo.GetByID(ctx, resolved.TenantID, resolved.AccountID)
 	if accErr != nil {
@@ -505,7 +427,7 @@ func (r *ChannelResolver) ResolveTrusted(ctx context.Context, identifyCode, plat
 	if acc == nil || acc.Status != 1 {
 		return nil, ErrChannelAccountDisabled
 	}
-	if acc.ID != resolved.AccountID || acc.TenantID != resolved.TenantID || acc.ChannelID != resolved.ChannelID {
+	if acc.ID != resolved.AccountID || acc.TenantID != resolved.TenantID || normalizeServiceGroupCode(acc.GroupCode) != resolved.GroupCode {
 		return nil, ErrChannelIdentityInvalid
 	}
 	return resolved, nil
@@ -530,7 +452,7 @@ func (r *ChannelResolver) resolveTenantLegacy(ctx context.Context, channel Webho
 			}
 		}
 	}
-	tid, err := tenant.SingleTenantByKey(ctx, gdb, "integration_accounts", "platform = ?", string(channel))
+	tid, err := tenant.SingleTenantByKey(ctx, gdb, "integration_accounts", "group_code = ?", strings.ToLower(strings.TrimSpace(string(channel))))
 	if err != nil {
 		return 0, err
 	}
@@ -635,15 +557,8 @@ func (r *ChannelResolver) GroupCodeByAccountID(ctx context.Context, accountID ui
 	if acc == nil || acc.TenantID != tid {
 		return "", ErrChannelIdentityUnresolved
 	}
-	if code := strings.ToLower(strings.TrimSpace(acc.GroupCode)); code != "" {
+	if code := normalizeServiceGroupCode(acc.GroupCode); code != "" {
 		return code, nil
-	}
-	if acc.ChannelID != 0 {
-		ch, err := r.ChannelForAccount(ctx, tid, acc.ChannelID)
-		if err != nil {
-			return "", err
-		}
-		return channelgroup.LegacyChannelGroupCode(ch.Code), nil
 	}
 	return "", ErrChannelIdentityInvalid
 }
@@ -653,10 +568,7 @@ func ResolvedAccountMatchesWebhookChannel(resolved *ResolvedChannelAccount, chan
 		return false
 	}
 	target := strings.TrimSpace(string(channel))
-	if code := strings.TrimSpace(resolved.ChannelCode); code != "" {
-		return strings.EqualFold(code, target)
-	}
-	groupCode := strings.ToLower(strings.TrimSpace(resolved.GroupCode))
+	groupCode := normalizeServiceGroupCode(resolved.GroupCode)
 	if groupCode == "" {
 		return false
 	}

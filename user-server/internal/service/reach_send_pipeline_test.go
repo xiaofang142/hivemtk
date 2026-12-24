@@ -51,7 +51,7 @@ func TestSendPipeline_HappyPath_All9StepsExecuted(t *testing.T) {
 	pipeline := newTestPipeline(adapter)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		AccountID:   "acc-1",
 		RecipientID: "13800138000",
 		CustomerID:  "cust-1",
@@ -67,8 +67,8 @@ func TestSendPipeline_HappyPath_All9StepsExecuted(t *testing.T) {
 	if resp.MessageID == "" {
 		t.Fatal("期望返回 message_id，实际为空")
 	}
-	if resp.Channel != "sms" {
-		t.Errorf("期望 channel=sms，实际 %s", resp.Channel)
+	if resp.GroupCode != "sms" {
+		t.Errorf("期望 channel=sms，实际 %s", resp.GroupCode)
 	}
 	if resp.PrimaryChannel != "sms" {
 		t.Errorf("期望 primary_channel=sms，实际 %s", resp.PrimaryChannel)
@@ -101,7 +101,7 @@ func TestSendPipeline_PermissionDenied(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     "Hello",
 	}
@@ -136,7 +136,7 @@ func TestSendPipeline_RateLimited(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		AccountID:   "acc-1",
 		RecipientID: "13800138000",
 		CustomerID:  "cust-1",
@@ -185,7 +185,7 @@ func TestSendPipeline_RetryWithFlakyAdapter(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     "Hello",
 	}
@@ -219,7 +219,7 @@ func TestSendPipeline_RetryExhaustedAllFail(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     "Hello",
 	}
@@ -246,7 +246,7 @@ func TestSendPipeline_FallbackToBackupChannel(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     "Hello",
 		Fallback: &FallbackConfig{
@@ -283,7 +283,7 @@ func TestSendPipeline_FallbackDisabled(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     "Hello",
 		Fallback: &FallbackConfig{
@@ -308,7 +308,7 @@ func TestSendPipeline_AuditLogRecorded(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		AccountID:   "acc-1",
 		RecipientID: "13800138000",
 		CustomerID:  "cust-1",
@@ -325,8 +325,8 @@ func TestSendPipeline_AuditLogRecorded(t *testing.T) {
 		t.Fatal("期望至少 1 条审计日志，实际 0 条")
 	}
 	last := entries[len(entries)-1]
-	if last.Channel != "sms" {
-		t.Errorf("期望 channel=sms，实际 %s", last.Channel)
+	if last.GroupCode != "sms" {
+		t.Errorf("期望 channel=sms，实际 %s", last.GroupCode)
 	}
 	if last.Recipient != "13800138000" {
 		t.Errorf("期望 recipient=13800138000，实际 %s", last.Recipient)
@@ -348,7 +348,7 @@ func TestSendPipeline_AuditLogRecordsContent(t *testing.T) {
 
 	content := "Hello test message"
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     content,
 	}
@@ -383,7 +383,7 @@ func TestSendPipeline_AuditLogOnFailure(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		AccountID:   "acc-audit",
 		RecipientID: "13800138000",
 		CustomerID:  "cust-1",
@@ -405,8 +405,8 @@ func TestSendPipeline_AuditLogOnFailure(t *testing.T) {
 	if !strings.Contains(last.Error, ErrSendRateLimited.Error()) {
 		t.Errorf("期望审计日志 error 包含 %q，实际 %q", ErrSendRateLimited.Error(), last.Error)
 	}
-	if last.Channel != "sms" {
-		t.Errorf("期望 channel=sms，实际 %s", last.Channel)
+	if last.GroupCode != "sms" {
+		t.Errorf("期望 channel=sms，实际 %s", last.GroupCode)
 	}
 	if last.Recipient != "13800138000" {
 		t.Errorf("期望 recipient=13800138000，实际 %s", last.Recipient)
@@ -421,7 +421,7 @@ func TestSendPipeline_CostTrackerCharged(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     "Hello",
 	}
@@ -454,7 +454,7 @@ func TestSendPipeline_CostTrackerInsufficientBalance(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     "Hello",
 	}
@@ -512,7 +512,7 @@ func TestSendPipeline_JourneyTrackerRecorded(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	req := &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		CustomerID:  "cust-123",
 		Content:     "Hello",
@@ -555,7 +555,7 @@ func TestCountedSendPipeline_Stats(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		req := &ReachSendRequest{
-			Channel:     "sms",
+			GroupCode:   "sms",
 			RecipientID: fmt.Sprintf("1380013800%d", i),
 			Content:     "Hello",
 		}
@@ -587,7 +587,7 @@ func TestCountedSendPipeline_StatsWithFailures(t *testing.T) {
 
 	req := func() *ReachSendRequest {
 		return &ReachSendRequest{
-			Channel:     "sms",
+			GroupCode:   "sms",
 			AccountID:   "acc-stats",
 			RecipientID: "13800138000",
 			CustomerID:  "cust-stats",
@@ -674,7 +674,7 @@ func TestMemorySendAuditLogger_MaxSize(t *testing.T) {
 	logger := NewMemorySendAuditLogger(3)
 	for i := 0; i < 5; i++ {
 		logger.LogSend(context.Background(), &ReachSendRequest{
-			Channel:     "sms",
+			GroupCode:   "sms",
 			RecipientID: fmt.Sprintf("r%d", i),
 			Content:     "x",
 		}, &SendResponse{Success: true, MessageID: fmt.Sprintf("m%d", i)})
@@ -826,7 +826,7 @@ func TestSendPipeline_NoAdapter_ReturnsError(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	resp := pipeline.Send(context.Background(), &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     "Hello",
 	})
@@ -845,7 +845,7 @@ func TestSendPipeline_CustomStepsOrder(t *testing.T) {
 	pipeline := NewSendPipeline(cfg)
 
 	resp := pipeline.Send(context.Background(), &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		RecipientID: "13800138000",
 		Content:     "Hello",
 	})
@@ -878,7 +878,7 @@ func TestSendPipeline_ConcurrentSends(t *testing.T) {
 			defer wg.Done()
 			<-start
 			req := &ReachSendRequest{
-				Channel:     "sms",
+				GroupCode:   "sms",
 				RecipientID: fmt.Sprintf("r%d", idx),
 				Content:     "Hello",
 			}
@@ -992,7 +992,7 @@ func TestSendPipeline_RetryStopsOnContextCancel(t *testing.T) {
 	cancel()
 
 	resp := pipeline.Send(ctx, &ReachSendRequest{
-		Channel:     "sms",
+		GroupCode:   "sms",
 		AccountID:   "acc-cancel",
 		CustomerID:  "c1",
 		RecipientID: "r1",
@@ -1112,7 +1112,7 @@ func newQuietHoursPipeline(t *testing.T, now time.Time) (SendPipeline, *FuncChan
 // TestQuietHours_Boundary_2159_Passes 窗口前一刻（21:59 CST）正常发送不延迟
 func TestQuietHours_Boundary_2159_Passes(t *testing.T) {
 	pipeline, adapter, q := newQuietHoursPipeline(t, cstTime(21, 59))
-	resp := pipeline.Send(context.Background(), &ReachSendRequest{Channel: "wecom", CustomerID: "c1", RecipientID: "r1", Content: "hi"})
+	resp := pipeline.Send(context.Background(), &ReachSendRequest{GroupCode: "wecom", CustomerID: "c1", RecipientID: "r1", Content: "hi"})
 	if !resp.Success || resp.Deferred {
 		t.Fatalf("21:59 应直接发送，got success=%v deferred=%v err=%q", resp.Success, resp.Deferred, resp.Error)
 	}
@@ -1127,7 +1127,7 @@ func TestQuietHours_Boundary_2159_Passes(t *testing.T) {
 // TestQuietHours_Boundary_2201_Deferred 窗口开始后（22:01 CST）入延迟队列且不实际发送
 func TestQuietHours_Boundary_2201_Deferred(t *testing.T) {
 	pipeline, adapter, q := newQuietHoursPipeline(t, cstTime(22, 1))
-	resp := pipeline.Send(context.Background(), &ReachSendRequest{Channel: "wecom", CustomerID: "c1", RecipientID: "r1", Content: "hi"})
+	resp := pipeline.Send(context.Background(), &ReachSendRequest{GroupCode: "wecom", CustomerID: "c1", RecipientID: "r1", Content: "hi"})
 	if resp.Error == ErrSendQuietHoursDeferred.Error() && !resp.Deferred {
 		t.Fatalf("22:01 应命中 quiet hours 延迟，got deferred=%v", resp.Deferred)
 	}
@@ -1155,7 +1155,7 @@ func TestQuietHours_Boundary_2201_Deferred(t *testing.T) {
 // TestQuietHours_Boundary_0759_Deferred 窗口内末刻（07:59 CST）仍延迟
 func TestQuietHours_Boundary_0759_Deferred(t *testing.T) {
 	pipeline, adapter, _ := newQuietHoursPipeline(t, cstTime(7, 59))
-	resp := pipeline.Send(context.Background(), &ReachSendRequest{Channel: "email", CustomerID: "c1", RecipientID: "a@b.c", Content: "hi"})
+	resp := pipeline.Send(context.Background(), &ReachSendRequest{GroupCode: "email", CustomerID: "c1", RecipientID: "a@b.c", Content: "hi"})
 	if !resp.Deferred {
 		t.Fatal("07:59 应命中 quiet hours 延迟")
 	}
@@ -1171,7 +1171,7 @@ func TestQuietHours_Boundary_0759_Deferred(t *testing.T) {
 // TestQuietHours_Boundary_0800_Passes 窗口结束（08:00 CST）恢复直发
 func TestQuietHours_Boundary_0800_Passes(t *testing.T) {
 	pipeline, adapter, _ := newQuietHoursPipeline(t, cstTime(8, 0))
-	resp := pipeline.Send(context.Background(), &ReachSendRequest{Channel: "wecom", CustomerID: "c1", RecipientID: "r1", Content: "hi"})
+	resp := pipeline.Send(context.Background(), &ReachSendRequest{GroupCode: "wecom", CustomerID: "c1", RecipientID: "r1", Content: "hi"})
 	if !resp.Success || resp.Deferred {
 		t.Fatalf("08:00 应直接发送，got success=%v deferred=%v", resp.Success, resp.Deferred)
 	}
@@ -1183,7 +1183,7 @@ func TestQuietHours_Boundary_0800_Passes(t *testing.T) {
 // TestQuietHours_SMSExempt 短信渠道不受 pipeline quiet hours 影响（既有铁律保持：sms.go 拒绝式拦截）
 func TestQuietHours_SMSExempt(t *testing.T) {
 	pipeline, adapter, q := newQuietHoursPipeline(t, cstTime(23, 30))
-	resp := pipeline.Send(context.Background(), &ReachSendRequest{Channel: "sms", CustomerID: "c1", RecipientID: "13800138000", Content: "hi"})
+	resp := pipeline.Send(context.Background(), &ReachSendRequest{GroupCode: "sms", CustomerID: "c1", RecipientID: "13800138000", Content: "hi"})
 	if resp.Deferred {
 		t.Fatal("短信不应进入 pipeline quiet hours 延迟队列（铁律保持）")
 	}
@@ -1210,7 +1210,7 @@ func TestCountedPipeline_QuietHoursDeferred(t *testing.T) {
 		QuietHoursClock:    func() time.Time { return cstTime(23, 0) },
 	})
 	counted := NewCountedSendPipeline(inner)
-	counted.Send(context.Background(), &ReachSendRequest{Channel: "wecom", CustomerID: "c1", RecipientID: "r1"})
+	counted.Send(context.Background(), &ReachSendRequest{GroupCode: "wecom", CustomerID: "c1", RecipientID: "r1"})
 	cp := counted.(interface {
 		Stats(ctx context.Context) SendPipelineStats
 	})
@@ -1372,7 +1372,7 @@ func TestComplianceAuditLogger_FlushWritesDB(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("应落库 2 条，got %d", len(rows))
 	}
-	if rows[0].Channel != "sms" || rows[0].RecipientID != "13800000001" {
+	if rows[0].GroupCode != "sms" || rows[0].RecipientID != "13800000001" {
 		t.Errorf("首条内容不符: %+v", rows[0])
 	}
 	if l.BufferedCount() != 0 {

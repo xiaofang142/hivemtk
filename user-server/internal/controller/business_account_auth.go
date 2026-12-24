@@ -38,7 +38,8 @@ func (ctrl *BusinessAccountAuthController) Upsert(c *gin.Context) {
 	var req struct {
 		ID        int64  `json:"id"`
 		UserID    uint   `json:"user_id" binding:"required"`
-		Channel   string `json:"channel" binding:"required"`
+		GroupCode string `json:"group_code"`
+		Channel   string `json:"channel"`
 		AccountID string `json:"account_id" binding:"required"`
 		Scope     string `json:"scope" binding:"required"`
 	}
@@ -46,7 +47,11 @@ func (ctrl *BusinessAccountAuthController) Upsert(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	grant := model.BusinessAccountAuthorization{ID: req.ID, UserID: req.UserID, Channel: req.Channel, AccountID: req.AccountID, Scope: req.Scope}
+	grantGroup := req.GroupCode
+	if grantGroup == "" {
+		grantGroup = req.Channel
+	}
+	grant := model.BusinessAccountAuthorization{ID: req.ID, UserID: req.UserID, GroupCode: grantGroup, AccountID: req.AccountID, Scope: req.Scope}
 	ctx := service.WithOperator(c.Request.Context(), service.Operator{UserID: getUserIDFromContext(c), Username: c.GetString("username")})
 	err := ctrl.svc.Upsert(ctx, &grant)
 	recordGrantAction(c, "upsert", "business_account_authorization", strconv.FormatInt(grant.ID, 10), err == nil, fmt.Sprintf("employee=%d", req.UserID))

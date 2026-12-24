@@ -52,13 +52,13 @@ func TestChannelInbound_ConversationTypeComesFromMessage(t *testing.T) {
 	if err := channels.Create(ctx, channel); err != nil {
 		t.Fatal(err)
 	}
-	accounts := &memAccountRepo{rows: []model.ChannelAccount{{ID: 1, TenantID: 18, ChannelID: channel.ID, IdentifyCode: "account-ref", Type: "dm", Status: 1}}}
+	accounts := &memAccountRepo{rows: []model.ChannelAccount{{ID: 1, TenantID: 18, GroupCode: "sagex", IdentifyCode: "account-ref", Type: "dm", Status: 1}}}
 	resolver := NewChannelIdentityResolver(NewChannelResolverWithRepos(accounts, channels))
 	archive := &memInboundArchive{seen: map[string]bool{}}
 	orchestrator := NewChannelInboundOrchestrator(archive, resolver, nil)
 	for _, message := range []model.InboundMessage{
-		{EventID: "direct", Source: "bridge_http", Channel: "qq", AccountRef: "account-ref", TenantID: 18, SenderID: "member-1"},
-		{EventID: "group", Source: "bridge_http", Channel: "qq", AccountRef: "account-ref", TenantID: 18, SenderID: "member-1", IsGroup: true, GroupID: "group-1"},
+		{EventID: "direct", Source: "bridge_http", GroupCode: "qq", AccountRef: "account-ref", TenantID: 18, SenderID: "member-1"},
+		{EventID: "group", Source: "bridge_http", GroupCode: "qq", AccountRef: "account-ref", TenantID: 18, SenderID: "member-1", IsGroup: true, GroupID: "group-1"},
 	} {
 		out, err := orchestrator.DeliverAndArchive(ctx, &message)
 		if err != nil || out.Status != "archived" || out.Automation != "skipped_unknown" {

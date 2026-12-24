@@ -32,10 +32,14 @@ func TestShopChannelTypeEnumMigration(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = database.Exec(`DELETE FROM channel_agent_bindings WHERE account_id LIKE 'acc-enum98-%'`).Error
+		_ = database.Exec(`ALTER TABLE channel_agent_bindings DROP COLUMN IF EXISTS channel_type`).Error
 	})
 
 	if err := database.AutoMigrate(&model.ChannelAgentBinding{}); err != nil {
 		t.Fatalf("重建 channel_agent_bindings 失败: %v", err)
+	}
+	if err := database.Exec(`ALTER TABLE channel_agent_bindings ADD COLUMN IF NOT EXISTS channel_type varchar(32)`).Error; err != nil {
+		t.Fatalf("add legacy channel_type column: %v", err)
 	}
 	// 重建 v3.22.2（18 值 ENUM）+ v3.92.0（桥接五值）形态，再钉本轮漂移现场。
 	if err := NewEnumOptimizeMigration(database).Up(ctx); err != nil {
@@ -83,11 +87,11 @@ func TestShopChannelTypeEnumMigration(t *testing.T) {
 	isPrimary := true
 	for i, ch := range []string{"taobao", "douyin_shop", "kuaishou_shop", "shopee", "walmart_us"} {
 		row := &model.ChannelAgentBinding{
-			TenantID:    1,
-			ChannelType: ch,
-			AccountID:   "acc-enum98-" + ch,
-			AgentID:     uint(i + 1), //nolint:gosec // 测试序号无溢出面
-			IsPrimary:   &isPrimary,
+			TenantID:  1,
+			GroupCode: ch,
+			AccountID: "acc-enum98-" + ch,
+			AgentID:   uint(i + 1), //nolint:gosec // 测试序号无溢出面
+			IsPrimary: &isPrimary,
 		}
 		if err := database.Create(row).Error; err != nil {
 			t.Fatalf("④ 绑定行落库 ChannelType=%s 被 ENUM 拒写: %v", ch, err)

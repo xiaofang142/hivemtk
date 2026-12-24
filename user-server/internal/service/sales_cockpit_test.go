@@ -104,7 +104,7 @@ func TestSalesCockpit_SuccessPreservesTenantAndSOPFilters(t *testing.T) {
 			&model.SOPExecution{SOPID: 1, CustomerID: "test", Status: "running", CreatedAt: now},
 			&model.RagQueryLog{Query: "test", CreatedAt: now},
 			&model.ReachJob{PipelineID: 1, Payload: model.JSONMap{}, State: "pending", CreatedAt: now},
-			&model.PlatformAccount{Platform: "test", Status: 1},
+			&model.PlatformAccount{GroupCode: "test", Status: 1},
 			&model.IntentRecord{SessionID: "test", RawText: "test", IntentType: "buy", Source: "fine_grained", CreatedAt: now},
 			&model.MessageTrace{Node: "test_tool", CreatedAt: now},
 		} {

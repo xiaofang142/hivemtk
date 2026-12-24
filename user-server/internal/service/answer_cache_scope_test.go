@@ -97,7 +97,7 @@ func TestAnswerCacheScope_ConfigurationAndExecutionProof(t *testing.T) {
 		}},
 		{name: "模型变化", mutate: func(_ *SmartCSOrchestrator, _ *IncomingContext, a *AgentContext) { a.LLMModel = "model-b" }},
 		{name: "渠道变化", mutate: func(_ *SmartCSOrchestrator, i *IncomingContext, _ *AgentContext) {
-			i.Platform = model.PlatformXiaohongshu
+			i.GroupCode = model.PlatformXiaohongshu
 		}},
 		{name: "账号变化", mutate: func(_ *SmartCSOrchestrator, i *IncomingContext, _ *AgentContext) { i.AccountID = "another-account" }},
 		{name: "运行时工具", blocked: true, mutate: func(o *SmartCSOrchestrator, _ *IncomingContext, _ *AgentContext) {
@@ -116,8 +116,8 @@ func TestAnswerCacheScope_ConfigurationAndExecutionProof(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := cs03NewCacheFixture(t, cs03DetEmbedder{}, 0.9)
 			ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-			in := &IncomingContext{Platform: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA, Content: cs03Question}
-			session := &model.CustomerSession{TenantID: tenant.DefaultTenantID, Platform: in.Platform, AccountID: in.AccountID,
+			in := &IncomingContext{GroupCode: model.PlatformDouyin, AccountID: cs03AccA, SenderID: cs03CustA, Content: cs03Question}
+			session := &model.CustomerSession{TenantID: tenant.DefaultTenantID, GroupCode: in.GroupCode, AccountID: in.AccountID,
 				SessionID: "scope-session", UserID: cs03CustA}
 			agent := &AgentContext{AgentID: fixture.agentID, EnableRAG: true,
 				LLMProviderConfig: dto.LLMProviderConfig{APIKey: "sco" + "pe-" + "secret", Model: "model-a"}}
@@ -126,8 +126,8 @@ func TestAnswerCacheScope_ConfigurationAndExecutionProof(t *testing.T) {
 				t.Fatal("稳定纯知识配置必须有可重复的正常快路，不可通过全部拒绝伪造隔离")
 			}
 			tc.mutate(fixture.orch, in, agent)
-			if in.Platform != session.Platform || in.AccountID != session.AccountID {
-				session.Platform, session.AccountID = in.Platform, in.AccountID
+			if in.GroupCode != session.GroupCode || in.AccountID != session.AccountID {
+				session.GroupCode, session.AccountID = in.GroupCode, in.AccountID
 			}
 			after := fixture.orch.answerCacheNamespace(ctx, in, session, agent, "v1")
 			if tc.blocked {

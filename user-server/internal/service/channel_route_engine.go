@@ -57,7 +57,7 @@ func (e *ChannelRouteEngine) Resolve(ctx context.Context, event *model.MessageEv
 		return nil, nil
 	}
 	accountID := extraString(event, "account_id")
-	rules, err := e.source.ListEnabled(ctx, tenantID, event.Channel, accountID)
+	rules, err := e.source.ListEnabled(ctx, tenantID, event.GroupCode, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func routeLookup(event *model.MessageEvent, path string) (any, bool) {
 		}
 		cur = map[string]any(event.Extra)
 	case "channel":
-		return event.Channel, event.Channel != ""
+		return event.GroupCode, event.GroupCode != ""
 	case "account_id":
 		v, ok := event.Extra["account_id"]
 		return v, ok

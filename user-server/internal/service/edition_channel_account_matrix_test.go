@@ -20,7 +20,7 @@ func TestEditionChannelAccountAndDispatchMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	account := model.ChannelAccount{
-		TenantID: 1, ChannelID: domestic.ID, Name: "domestic-account", IdentifyCode: "edition-account-code",
+		TenantID: 1, GroupCode: normalizeServiceGroupCode(domestic.Code), Name: "domestic-account", IdentifyCode: "edition-account-code",
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := accountRepo.Create(edition.WithContext(context.Background(), edition.TypeCustom), &account); err != nil {

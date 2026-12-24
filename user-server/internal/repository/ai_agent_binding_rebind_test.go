@@ -25,7 +25,7 @@ func cabEnsureUniqueBindingIndex(t *testing.T, db *gorm.DB) {
 	sys := tenant.WithSystemScope(context.Background())
 	err := db.WithContext(sys).Exec(
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_channel_binding_unique ` +
-			`ON channel_agent_bindings (tenant_id, channel_type, account_id, COALESCE(chat_id, ''))`).Error
+			`ON channel_agent_bindings (tenant_id, group_code, account_id, COALESCE(chat_id, ''))`).Error
 	if err != nil {
 		t.Fatalf("创建绑定唯一索引失败: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestChannelAgentBindingDeleteThenRebindRestoresRow(t *testing.T) {
 	}
 
 	second := &model.ChannelAgentBinding{
-		ChannelType: cabChannelType, AccountID: cabAccountID,
+		GroupCode: cabChannelType, AccountID: cabAccountID,
 		AgentID: 9302, IsPrimary: boolPtr(true), Enabled: boolPtr(true),
 	}
 	if err := repo.Create(ctxA, second); err != nil {
@@ -57,7 +57,7 @@ func TestChannelAgentBindingDeleteThenRebindRestoresRow(t *testing.T) {
 
 	var live []model.ChannelAgentBinding
 	if err := db.WithContext(ctxA).
-		Where("channel_type = ? AND account_id = ?", cabChannelType, cabAccountID).
+		Where("group_code = ? AND account_id = ?", cabChannelType, cabAccountID).
 		Find(&live).Error; err != nil {
 		t.Fatalf("回读绑定失败: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestChannelAgentBindingDeleteThenRebindRestoresRow(t *testing.T) {
 
 	var total int64
 	if err := db.WithContext(ctxA).Unscoped().Model(&model.ChannelAgentBinding{}).
-		Where("channel_type = ? AND account_id = ?", cabChannelType, cabAccountID).
+		Where("group_code = ? AND account_id = ?", cabChannelType, cabAccountID).
 		Count(&total).Error; err != nil {
 		t.Fatalf("统计（含软删）失败: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestChannelAgentBindingReplacePrimarySwitchesAgent(t *testing.T) {
 
 	var list []model.ChannelAgentBinding
 	if err := db.WithContext(ctxA).
-		Where("channel_type = ? AND account_id = ?", cabChannelType, cabAccountID).
+		Where("group_code = ? AND account_id = ?", cabChannelType, cabAccountID).
 		Find(&list).Error; err != nil {
 		t.Fatalf("回读绑定失败: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestChannelAgentBindingCreatePrimaryDuplicateKeepsOldPrimary(t *testing.T) 
 	cabSeed(t, db, ctxA, 9501, true)
 
 	err := repo.CreatePrimaryBinding(ctxA, &model.ChannelAgentBinding{
-		ChannelType: cabChannelType, AccountID: cabAccountID,
+		GroupCode: cabChannelType, AccountID: cabAccountID,
 		AgentID: 9502, IsPrimary: boolPtr(true), Enabled: boolPtr(true),
 	})
 	if err == nil {
@@ -161,7 +161,7 @@ func TestChannelAgentBindingCreatePrimaryDuplicateKeepsOldPrimary(t *testing.T) 
 
 	var live []model.ChannelAgentBinding
 	if err := db.WithContext(ctxA).
-		Where("channel_type = ? AND account_id = ?", cabChannelType, cabAccountID).
+		Where("group_code = ? AND account_id = ?", cabChannelType, cabAccountID).
 		Find(&live).Error; err != nil {
 		t.Fatalf("回读绑定失败: %v", err)
 	}

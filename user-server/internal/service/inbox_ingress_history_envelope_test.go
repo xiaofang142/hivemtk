@@ -14,7 +14,7 @@ func TestPersistBridgeHistory_PreservesNaturalOrderEnvelope(t *testing.T) {
 	svc := NewInboxIngressService()
 	occurredAt := time.Now().Add(-2 * time.Hour).Truncate(time.Millisecond)
 	ev := &model.MessageEvent{
-		Channel: model.ChannelXHS, SenderID: "history-envelope-peer", SenderType: "customer",
+		GroupCode: model.ChannelXHS, SenderID: "history-envelope-peer", SenderType: "customer",
 		Content: "历史消息应保留原始排序和回复关联", EventID: "hist-envelope-explicit",
 		ConversationID: "conv-hist-envelope", ConversationKey: "stable-hist-envelope",
 		MsgType: "text", Timestamp: occurredAt.Add(time.Hour), OccurredAt: occurredAt,
@@ -50,7 +50,7 @@ func TestPersistBridgeHistory_PreservesNormalizedOccurrenceTime(t *testing.T) {
 	svc := NewInboxIngressService()
 	timestamp := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
 	ev := &model.MessageEvent{
-		Channel: model.ChannelXHS, SenderID: "history-time-peer", SenderType: "customer",
+		GroupCode: model.ChannelXHS, SenderID: "history-time-peer", SenderType: "customer",
 		Content: "仅提供时间戳的历史消息", EventID: "hist-envelope-timestamp",
 		ConversationID: "conv-hist-envelope-timestamp", MsgType: "text", Timestamp: timestamp,
 		Extra: map[string]any{"account_id": "13", "bridge": true},
@@ -74,7 +74,7 @@ func TestPersistBridgeHistory_DoesNotInventOccurrenceTime(t *testing.T) {
 	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ev := &model.MessageEvent{
-		Channel: model.ChannelXHS, SenderID: "history-no-time-peer", SenderType: "customer",
+		GroupCode: model.ChannelXHS, SenderID: "history-no-time-peer", SenderType: "customer",
 		Content: "未提供发生时间的历史消息", EventID: "hist-envelope-no-time",
 		ConversationID: "conv-hist-envelope-no-time", MsgType: "text",
 		Extra: map[string]any{"account_id": "13", "bridge": true},

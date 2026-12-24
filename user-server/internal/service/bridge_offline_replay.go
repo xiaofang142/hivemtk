@@ -417,9 +417,18 @@ func bridgeOrphanSettlementDryRun(ctx context.Context) bool {
 
 // bridgeChannelNames 已注册的桥接渠道名（排序只为让日志与用例断言稳定）。
 func bridgeChannelNames() []string {
+	seen := make(map[string]struct{}, len(bridgeChannels))
 	names := make([]string, 0, len(bridgeChannels))
 	for n := range bridgeChannels {
-		names = append(names, n)
+		normalized := normalizeServiceGroupCode(n)
+		if normalized == "" {
+			continue
+		}
+		if _, exists := seen[normalized]; exists {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		names = append(names, normalized)
 	}
 	sort.Strings(names)
 	return names

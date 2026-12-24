@@ -66,8 +66,8 @@ func TestDispatchTelegram_JoinEvent_NewChatMembers(t *testing.T) {
 	if hub == nil {
 		t.Fatal("expected MessageHub entry for join event, got nil")
 	}
-	if hub.Platform != "telegram" {
-		t.Errorf("expected platform=telegram, got %s", hub.Platform)
+	if hub.GroupCode != "telegram" {
+		t.Errorf("expected platform=telegram, got %s", hub.GroupCode)
 	}
 	if hub.MsgType != "event" {
 		t.Errorf("expected msg_type=event, got %s", hub.MsgType)
@@ -93,7 +93,7 @@ func TestDispatchTelegram_JoinEvent_NewChatMembers(t *testing.T) {
 	}
 
 	var count int64
-	db.Model(&model.MessageHub{}).Where("platform = ? AND msg_type = ?", "telegram", "event").Count(&count)
+	db.Model(&model.MessageHub{}).Where("group_code = ? AND msg_type = ?", "telegram", "event").Count(&count)
 	if count != 1 {
 		t.Errorf("expected 1 event row in DB, got %d", count)
 	}

@@ -234,7 +234,7 @@ func (c *IntegrationController) TestIntegration(ctx *gin.Context) {
 
 	response.Success(ctx, gin.H{
 		"account_id": account.ID,
-		"platform":   account.Platform,
+		"platform":   account.GroupCode,
 		"status":     "ok",
 	}, "连接测试成功")
 }
@@ -483,13 +483,13 @@ func (c *IntegrationController) GetCategories(ctx *gin.Context) {
 		cat.Count++
 		found := false
 		for _, p := range cat.Platforms {
-			if p == t.Platform {
+			if p == t.GroupCode {
 				found = true
 				break
 			}
 		}
 		if !found {
-			cat.Platforms = append(cat.Platforms, t.Platform)
+			cat.Platforms = append(cat.Platforms, t.GroupCode)
 		}
 	}
 	result := make([]catItem, 0, len(catMap))

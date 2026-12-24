@@ -12,7 +12,7 @@ func TestTakeoverByAgent_Success(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_1",
 		UserID:    "u_1",
 		UserName:  "访客A",
@@ -56,7 +56,7 @@ func TestTakeoverByAgent_OfflineAgent(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_1",
 		UserID:    "u_1",
 	})
@@ -74,7 +74,7 @@ func TestTakeoverByAgent_AgentFull(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
+		GroupCode: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
 	})
 	agent := &model.AgentStatus{AgentID: 300, AgentName: "客服丙", Status: "online", MaxSessions: 1, ActiveSessions: 1}
 	_ = svc.agentRepo.Create(context.Background(), agent)
@@ -90,7 +90,7 @@ func TestTakeoverByAgent_Idempotent(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
+		GroupCode: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
 	})
 	agent := &model.AgentStatus{AgentID: 400, AgentName: "客服丁", Status: "online", MaxSessions: 5, ActiveSessions: 0}
 	_ = svc.agentRepo.Create(context.Background(), agent)
@@ -113,7 +113,7 @@ func TestTakeoverByAgent_TakeoverFromAnother(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
+		GroupCode: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
 	})
 	a1 := &model.AgentStatus{AgentID: 500, AgentName: "甲", Status: "online", MaxSessions: 5, ActiveSessions: 1}
 	a2 := &model.AgentStatus{AgentID: 501, AgentName: "乙", Status: "online", MaxSessions: 5, ActiveSessions: 0}
@@ -139,7 +139,7 @@ func TestReleaseToAI(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
+		GroupCode: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
 	})
 	agent := &model.AgentStatus{AgentID: 600, AgentName: "客服", Status: "online", MaxSessions: 5, ActiveSessions: 0}
 	_ = svc.agentRepo.Create(context.Background(), agent)
@@ -169,7 +169,7 @@ func TestReleaseToAI_NotOwner(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
+		GroupCode: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
 	})
 	a1 := &model.AgentStatus{AgentID: 700, AgentName: "甲", Status: "online", MaxSessions: 5, ActiveSessions: 0}
 	a2 := &model.AgentStatus{AgentID: 701, AgentName: "乙", Status: "online", MaxSessions: 5, ActiveSessions: 0}
@@ -188,7 +188,7 @@ func TestSwitchHandler_Human(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
+		GroupCode: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
 	})
 	agent := &model.AgentStatus{AgentID: 800, AgentName: "客服", Status: "online", MaxSessions: 5, ActiveSessions: 0}
 	_ = svc.agentRepo.Create(context.Background(), agent)
@@ -213,7 +213,7 @@ func TestSwitchHandler_AI(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
+		GroupCode: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
 	})
 	agent := &model.AgentStatus{AgentID: 900, AgentName: "客服", Status: "online", MaxSessions: 5, ActiveSessions: 0}
 	_ = svc.agentRepo.Create(context.Background(), agent)
@@ -238,7 +238,7 @@ func TestSwitchHandler_AI_NoAgent(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
+		GroupCode: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
 	})
 	err := svc.SwitchHandler(context.Background(), &SwitchHandlerRequest{
 		SessionID:   sess.ID,
@@ -254,7 +254,7 @@ func TestSwitchHandler_InvalidType(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, _ := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
+		GroupCode: model.PlatformWeb, AccountID: "acc_1", UserID: "u_1",
 	})
 	err := svc.SwitchHandler(context.Background(), &SwitchHandlerRequest{
 		SessionID:   sess.ID,
@@ -277,7 +277,7 @@ func TestTakeoverByAgent_SelfServiceMarkAutoOnline(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
 	sess, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		AccountID: "acc_1",
 		UserID:    "u_self",
 		UserName:  "访客B",

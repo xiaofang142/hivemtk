@@ -23,6 +23,10 @@ func (s *dispatchChannelRepoStub) GetByTenantAndCode(context.Context, uint, stri
 	return s.channel, s.err
 }
 
+func (s *dispatchChannelRepoStub) GetByID(context.Context, uint, uint) (*model.Channel, error) {
+	return s.channel, s.err
+}
+
 type dispatchAccountRepoStub struct {
 	repository.ChannelAccountRepository
 	account *model.ChannelAccount
@@ -54,7 +58,7 @@ func TestChannelDispatchService_ChannelQueryErrorIsNotSwallowed(t *testing.T) {
 		accRepo:     &dispatchAccountRepoStub{},
 	}
 
-	got, err := svc.PickAccount(context.Background(), DispatchPickInput{TenantID: 1, Channel: "wx"})
+	got, err := svc.PickAccount(context.Background(), DispatchPickInput{TenantID: 1, ChannelID: 1})
 	if got != nil || !errors.Is(err, queryErr) {
 		t.Fatalf("渠道查询运行错误必须上抛且不得返回账号: got=%+v err=%v", got, err)
 	}
@@ -62,7 +66,7 @@ func TestChannelDispatchService_ChannelQueryErrorIsNotSwallowed(t *testing.T) {
 
 func TestChannelDispatchService_ConversationQueryErrorIsNotSwallowed(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelAccount{}, &model.InboxConversation{})
-	account := model.ChannelAccount{TenantID: 1, ChannelID: 1, Name: "active", IdentifyCode: "code-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	account := model.ChannelAccount{TenantID: 1, GroupCode: "wecom", Name: "active", IdentifyCode: "code-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatalf("seed account: %v", err)
 	}
@@ -79,7 +83,7 @@ func TestChannelDispatchService_ConversationQueryErrorIsNotSwallowed(t *testing.
 	t.Cleanup(func() { _ = database.Callback().Query().Remove(callback) })
 
 	got, err := svc.PickAccount(context.Background(), DispatchPickInput{
-		TenantID: 1, ChannelID: 1, Channel: "wx", ConversationID: "conv-1",
+		TenantID: 1, ChannelID: 1, Channel: "wecom", ConversationID: "conv-1",
 	})
 	if got != nil || !errors.Is(err, queryErr) {
 		t.Fatalf("会话查询运行错误必须上抛且不得降级选号: got=%+v err=%v", got, err)
@@ -88,11 +92,11 @@ func TestChannelDispatchService_ConversationQueryErrorIsNotSwallowed(t *testing.
 
 func TestChannelDispatchService_StickyAccountQueryErrorIsNotSwallowed(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelAccount{}, &model.InboxConversation{})
-	account := model.ChannelAccount{TenantID: 1, ChannelID: 1, Name: "active", IdentifyCode: "code-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	account := model.ChannelAccount{TenantID: 1, GroupCode: "wecom", Name: "active", IdentifyCode: "code-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatalf("seed account: %v", err)
 	}
-	conv := model.InboxConversation{TenantID: 1, Platform: "wx", AccountID: strconv.FormatUint(uint64(account.ID), 10), CustomerID: "c1", ConversationID: "conv-1"}
+	conv := model.InboxConversation{TenantID: 1, GroupCode: "wecom", AccountID: strconv.FormatUint(uint64(account.ID), 10), CustomerID: "c1", ConversationID: "conv-1"}
 	if err := database.Create(&conv).Error; err != nil {
 		t.Fatalf("seed conversation: %v", err)
 	}
@@ -105,7 +109,7 @@ func TestChannelDispatchService_StickyAccountQueryErrorIsNotSwallowed(t *testing
 	}
 
 	got, err := svc.PickAccount(context.Background(), DispatchPickInput{
-		TenantID: 1, ChannelID: 1, Channel: "wx", ConversationID: "conv-1",
+		TenantID: 1, ChannelID: 1, Channel: "wecom", ConversationID: "conv-1",
 	})
 	if got != nil || !errors.Is(err, queryErr) {
 		t.Fatalf("粘性账号查询运行错误必须上抛且不得 round-robin: got=%+v err=%v", got, err)
@@ -114,7 +118,7 @@ func TestChannelDispatchService_StickyAccountQueryErrorIsNotSwallowed(t *testing
 
 func TestChannelDispatchService_PreferredAccountQueryErrorIsNotSwallowed(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelAccount{})
-	account := model.ChannelAccount{TenantID: 1, ChannelID: 1, Name: "active", IdentifyCode: "code-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	account := model.ChannelAccount{TenantID: 1, GroupCode: "wecom", Name: "active", IdentifyCode: "code-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatalf("seed account: %v", err)
 	}
@@ -127,7 +131,7 @@ func TestChannelDispatchService_PreferredAccountQueryErrorIsNotSwallowed(t *test
 	}
 
 	got, err := svc.PickAccount(context.Background(), DispatchPickInput{
-		TenantID: 1, ChannelID: 1, Channel: "wx", PreferredAccountID: account.ID,
+		TenantID: 1, ChannelID: 1, Channel: "wecom", PreferredAccountID: account.ID,
 	})
 	if got != nil || !errors.Is(err, queryErr) {
 		t.Fatalf("首选账号查询运行错误必须上抛且不得 round-robin: got=%+v err=%v", got, err)
@@ -141,7 +145,7 @@ func TestChannelDispatchService_RoundRobinListErrorIsNotSwallowed(t *testing.T) 
 		accRepo:     &dispatchAccountRepoStub{listErr: queryErr},
 	}
 
-	got, err := svc.PickAccount(context.Background(), DispatchPickInput{TenantID: 1, ChannelID: 1, Channel: "wx"})
+	got, err := svc.PickAccount(context.Background(), DispatchPickInput{TenantID: 1, ChannelID: 1, Channel: "wecom"})
 	if got != nil || !errors.Is(err, queryErr) {
 		t.Fatalf("账号列表运行错误必须上抛且不得返回账号: got=%+v err=%v", got, err)
 	}
@@ -160,11 +164,11 @@ func TestChannelDispatchService_SelectionMatrix(t *testing.T) {
 		}
 	}
 	accounts := []model.ChannelAccount{
-		{TenantID: 1, ChannelID: channels[0].ID, Name: "active-1", IdentifyCode: "matrix-code-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: channels[0].ID, Name: "active-2", IdentifyCode: "matrix-code-2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: channels[0].ID, Name: "disabled", IdentifyCode: "matrix-code-disabled", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: channels[1].ID, Name: "other-channel", IdentifyCode: "matrix-code-tg", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 2, ChannelID: channels[0].ID, Name: "other-tenant", IdentifyCode: "matrix-code-tenant2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "wecom", Name: "active-1", IdentifyCode: "matrix-code-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "wecom", Name: "active-2", IdentifyCode: "matrix-code-2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "wecom", Name: "disabled", IdentifyCode: "matrix-code-disabled", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, GroupCode: "telegram", Name: "other-channel", IdentifyCode: "matrix-code-tg", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 2, GroupCode: "wecom", Name: "other-tenant", IdentifyCode: "matrix-code-tenant2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	}
 	for i := range accounts {
 		if err := database.Create(&accounts[i]).Error; err != nil {
@@ -179,18 +183,18 @@ func TestChannelDispatchService_SelectionMatrix(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("sticky", func(t *testing.T) {
-		conv := model.InboxConversation{TenantID: 1, Platform: "wx", AccountID: strconv.FormatUint(uint64(accounts[0].ID), 10), CustomerID: "sticky-c", ConversationID: "sticky-conv"}
+		conv := model.InboxConversation{TenantID: 1, GroupCode: "wecom", AccountID: strconv.FormatUint(uint64(accounts[0].ID), 10), CustomerID: "sticky-c", ConversationID: "sticky-conv"}
 		if err := database.Create(&conv).Error; err != nil {
 			t.Fatalf("seed sticky conversation: %v", err)
 		}
-		got, err := svc.PickAccount(ctx, DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wx", ConversationID: conv.ConversationID})
+		got, err := svc.PickAccount(ctx, DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wecom", ConversationID: conv.ConversationID})
 		if err != nil || got == nil || got.AccountID != accounts[0].ID || got.Reason != "sticky" {
 			t.Fatalf("sticky 选择错误: got=%+v err=%v", got, err)
 		}
 	})
 
 	t.Run("preferred", func(t *testing.T) {
-		got, err := svc.PickAccount(ctx, DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wx", PreferredAccountID: accounts[1].ID})
+		got, err := svc.PickAccount(ctx, DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wecom", PreferredAccountID: accounts[1].ID})
 		if err != nil || got == nil || got.AccountID != accounts[1].ID || got.Reason != "preferred" {
 			t.Fatalf("preferred 选择错误: got=%+v err=%v", got, err)
 		}
@@ -200,11 +204,11 @@ func TestChannelDispatchService_SelectionMatrix(t *testing.T) {
 		name string
 		in   DispatchPickInput
 	}{
-		{name: "round-robin", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wx"}},
-		{name: "record-not-found-falls-through", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wx", ConversationID: "missing-conv"}},
-		{name: "disabled-preferred-falls-through", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wx", PreferredAccountID: accounts[2].ID}},
-		{name: "cross-channel-preferred-falls-through", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wx", PreferredAccountID: accounts[3].ID}},
-		{name: "cross-tenant-preferred-falls-through", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wx", PreferredAccountID: accounts[4].ID}},
+		{name: "round-robin", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wecom"}},
+		{name: "record-not-found-falls-through", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wecom", ConversationID: "missing-conv"}},
+		{name: "disabled-preferred-falls-through", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wecom", PreferredAccountID: accounts[2].ID}},
+		{name: "cross-channel-preferred-falls-through", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wecom", PreferredAccountID: accounts[3].ID}},
+		{name: "cross-tenant-preferred-falls-through", in: DispatchPickInput{TenantID: 1, ChannelID: channels[0].ID, Channel: "wecom", PreferredAccountID: accounts[4].ID}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := svc.PickAccount(ctx, tc.in)
@@ -218,7 +222,7 @@ func TestChannelDispatchService_SelectionMatrix(t *testing.T) {
 	}
 
 	t.Run("no-active-account", func(t *testing.T) {
-		got, err := svc.PickAccount(ctx, DispatchPickInput{TenantID: 1, ChannelID: channels[2].ID, Channel: "empty"})
+		got, err := svc.PickAccount(ctx, DispatchPickInput{TenantID: 1, ChannelID: channels[2].ID, Channel: "feishu"})
 		if got != nil || err == nil {
 			t.Fatalf("无启用账号必须拒绝: got=%+v err=%v", got, err)
 		}

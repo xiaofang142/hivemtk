@@ -158,7 +158,7 @@ func (e *Event) ToInbound(accountID string) *core.InboundMessage {
 		switch e.NoticeType {
 		case "group_recall":
 			return &core.InboundMessage{
-				Platform:       model.ChannelOneBot,
+				GroupCode:      model.ChannelOneBot,
 				AccountID:      accountID,
 				MessageID:      "onebot_recall_" + strconv.FormatInt(e.MessageID, 10),
 				ConversationID: strconv.FormatInt(e.GroupID, 10),
@@ -177,7 +177,7 @@ func (e *Event) ToInbound(accountID string) *core.InboundMessage {
 				et = model.EventTypeGroupMemberLeft
 			}
 			return &core.InboundMessage{
-				Platform:       model.ChannelOneBot,
+				GroupCode:      model.ChannelOneBot,
 				AccountID:      accountID,
 				MessageID:      "onebot_" + e.NoticeType + "_" + strconv.FormatInt(e.Time, 10) + "_" + strconv.FormatInt(e.UserID, 10),
 				ConversationID: strconv.FormatInt(e.GroupID, 10),
@@ -208,7 +208,7 @@ func (e *Event) messageInbound(accountID string) *core.InboundMessage {
 	}
 	msgID := strconv.FormatInt(e.MessageID, 10)
 	return &core.InboundMessage{
-		Platform:       model.ChannelOneBot,
+		GroupCode:      model.ChannelOneBot,
 		AccountID:      accountID,
 		MessageID:      "onebot_" + msgID,
 		ConversationID: conv,

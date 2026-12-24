@@ -7,7 +7,7 @@ type LeadDemandEvidence struct {
 	DemandID       string    `gorm:"primaryKey;type:varchar(96)" json:"demand_id"`
 	HubID          uint      `gorm:"primaryKey;autoIncrement:false" json:"hub_id"`
 	JudgementID    string    `gorm:"type:varchar(32);not null;index" json:"judgement_id"`
-	Platform       string    `gorm:"type:varchar(32);not null" json:"platform"`
+	GroupCode      string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID      string    `gorm:"type:varchar(128);not null" json:"account_id"`
 	ConversationID string    `gorm:"type:varchar(128);not null" json:"conversation_id"`
 	SenderID       string    `gorm:"type:varchar(128);not null" json:"sender_id"`

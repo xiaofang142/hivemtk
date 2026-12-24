@@ -217,7 +217,7 @@ func TestFeishuDispatch_OfficialMessageIDDedupsAtHubLayer(t *testing.T) {
 	}
 	var rows []string
 	if err := db.Model(&model.MessageHub{}).
-		Where("platform = ? AND conversation_id = ?", "feishu", "oc_1").
+		Where("group_code = ? AND conversation_id = ?", "feishu", "oc_1").
 		Pluck("msg_id", &rows).Error; err != nil {
 		t.Fatalf("查询 hub 失败: %v", err)
 	}

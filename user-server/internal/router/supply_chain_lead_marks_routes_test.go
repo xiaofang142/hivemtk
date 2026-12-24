@@ -71,9 +71,9 @@ func newSupplyChainLeadMarkRoutesFixture(t *testing.T) *supplyChainLeadMarkRoute
 		Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Enabled: true, Status: 1,
 	})
 	mustCreate(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
-	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 101, ChannelID: 1, Name: "账号甲", IdentifyCode: "lead-routes-code-a", DataScope: "{}", Status: 1})
-	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 102, ChannelID: 1, Name: "账号乙", IdentifyCode: "lead-routes-code-b", DataScope: "{}", Status: 1})
-	mustCreate(&model.BusinessAccountAuthorization{TenantID: tid, UserID: viewerID, Channel: "wecom", AccountID: "101", Scope: "read"})
+	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 101, Name: "账号甲", IdentifyCode: "lead-routes-code-a", DataScope: "{}", Status: 1})
+	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 102, Name: "账号乙", IdentifyCode: "lead-routes-code-b", DataScope: "{}", Status: 1})
+	mustCreate(&model.BusinessAccountAuthorization{TenantID: tid, UserID: viewerID, GroupCode: "wecom", AccountID: "101", Scope: "read"})
 	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	customerA := model.Customer{
 		TenantID: tid, ID: "lead-routes-customer-a", UnifiedID: "qq:routes-member-a", Name: "客户甲",
@@ -93,17 +93,17 @@ func newSupplyChainLeadMarkRoutesFixture(t *testing.T) *supplyChainLeadMarkRoute
 	mustCreate(&customerSeller)
 	mustCreate(&customerB)
 	hubA := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "101", ConversationID: "conv-a",
+		TenantID: tid, GroupCode: "qq", AccountID: "101", ConversationID: "conv-a",
 		MsgID: "msg-a", Direction: "inbound", MsgType: "text", SenderID: "routes-member-a",
 		Content: "需要上海投流", SentAt: occurred,
 	}
 	hubB := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "102", ConversationID: "conv-b",
+		TenantID: tid, GroupCode: "qq", AccountID: "102", ConversationID: "conv-b",
 		MsgID: "msg-b", Direction: "inbound", MsgType: "text", SenderID: "routes-member-b",
 		Content: "需要剪辑", SentAt: occurred,
 	}
 	hubOther := model.MessageHub{
-		TenantID: other, Platform: "qq", AccountID: "101", ConversationID: "conv-other",
+		TenantID: other, GroupCode: "qq", AccountID: "101", ConversationID: "conv-other",
 		MsgID: "msg-other", Direction: "inbound", MsgType: "text", SenderID: "routes-member-other",
 		Content: "跨租户原话", SentAt: occurred,
 	}

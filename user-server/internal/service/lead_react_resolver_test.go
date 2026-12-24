@@ -21,15 +21,15 @@ func TestLeadReactProductionResolvers_ScopedMinimalSummaries(t *testing.T) {
 		t.Fatal("真实 PostgreSQL 测试库不可达")
 	}
 	judgements := []*model.LeadMiningJudgement{
-		{TenantID: 7201, JudgementID: "a-lead", Platform: "telegram", AccountID: "acct-a", ConversationID: "conv-a", SenderID: "u-a", Summary: "A采购意向", IntentScore: 80, LeadRole: "demand"},
-		{TenantID: 7201, JudgementID: "b-lead", Platform: "telegram", AccountID: "acct-b", ConversationID: "conv-a", SenderID: "u-a", Summary: "B供货意向", IntentScore: 70, LeadRole: "supply"},
+		{TenantID: 7201, JudgementID: "a-lead", GroupCode: "telegram", AccountID: "acct-a", ConversationID: "conv-a", SenderID: "u-a", Summary: "A采购意向", IntentScore: 80, LeadRole: "demand"},
+		{TenantID: 7201, JudgementID: "b-lead", GroupCode: "telegram", AccountID: "acct-b", ConversationID: "conv-a", SenderID: "u-a", Summary: "B供货意向", IntentScore: 70, LeadRole: "supply"},
 	}
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&judgements).Error; err != nil {
 		t.Fatalf("准备判定夹具失败: %v", err)
 	}
 	sessions := []*model.CustomerSession{
-		{TenantID: 7201, SessionID: "a-session", Platform: model.ChannelTelegram, AccountID: "acct-a", UserID: "u-a", UserName: "Alice", Status: model.SessionStatusResolved, LastMessage: "A私密消息", MessageCount: 3},
-		{TenantID: 7201, SessionID: "b-session", Platform: model.ChannelTelegram, AccountID: "acct-b", UserID: "u-a", UserName: "Bob", Status: model.SessionStatusClosed, LastMessage: "B私密消息", MessageCount: 9},
+		{TenantID: 7201, SessionID: "a-session", GroupCode: model.ChannelTelegram, AccountID: "acct-a", UserID: "u-a", UserName: "Alice", Status: model.SessionStatusResolved, LastMessage: "A私密消息", MessageCount: 3},
+		{TenantID: 7201, SessionID: "b-session", GroupCode: model.ChannelTelegram, AccountID: "acct-b", UserID: "u-a", UserName: "Bob", Status: model.SessionStatusClosed, LastMessage: "B私密消息", MessageCount: 9},
 	}
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&sessions).Error; err != nil {
 		t.Fatalf("准备会话夹具失败: %v", err)
@@ -41,7 +41,7 @@ func TestLeadReactProductionResolvers_ScopedMinimalSummaries(t *testing.T) {
 	}
 	ctx := tenant.WithTenantID(context.Background(), 7201)
 	task := LeadReactTask{
-		Platform: "telegram", CanonicalAccountID: 11, ChannelID: 3,
+		GroupCode: "telegram", CanonicalAccountID: 11, ChannelID: 3,
 		AccountIDs: []string{"11", "acct-a"}, SourceRef: "acct-a", ScopeValid: true,
 		ConversationID: "conv-a", SenderID: "u-a", CurrentMessage: "这个能买吗",
 	}
@@ -99,7 +99,7 @@ func TestLeadReactProductionResolver_StatusCountsCoverAllSessions(t *testing.T) 
 		}
 		rows = append(rows, &model.CustomerSession{
 			TenantID: 7251, SessionID: "status-" + string(rune('a'+i)),
-			Platform: model.ChannelTelegram, AccountID: "acct-a", UserID: "u-a", Status: status,
+			GroupCode: model.ChannelTelegram, AccountID: "acct-a", UserID: "u-a", Status: status,
 		})
 	}
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&rows).Error; err != nil {
@@ -113,7 +113,7 @@ func TestLeadReactProductionResolver_StatusCountsCoverAllSessions(t *testing.T) 
 		t.Fatalf("构造 resolver 失败: %v", err)
 	}
 	raw, err := resolver.Customer360(tenant.WithTenantID(context.Background(), 7251), LeadReactTask{
-		Platform: "telegram", CanonicalAccountID: 11, ChannelID: 3,
+		GroupCode: "telegram", CanonicalAccountID: 11, ChannelID: 3,
 		AccountIDs: []string{"11", "acct-a"}, SourceRef: "acct-a", ScopeValid: true,
 		SenderID: "u-a",
 	}, "u-a")

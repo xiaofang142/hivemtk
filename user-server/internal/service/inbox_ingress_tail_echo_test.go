@@ -29,7 +29,7 @@ func TestInboxIngress_ThreadContainerTailEcho_Blocked(t *testing.T) {
 	for i, c := range []string{out1, out2} {
 		if err := db.Create(&model.MessageHub{
 			MsgID:          "mh:ob-thread-" + string(rune('0'+i)),
-			Platform:       platform,
+			GroupCode:      platform,
 			AccountID:      account,
 			Direction:      "outbound",
 			Status:         "delivered",
@@ -47,7 +47,7 @@ func TestInboxIngress_ThreadContainerTailEcho_Blocked(t *testing.T) {
 	// 结尾是我们的回复2 ⇒ 客户在这段内容里没有新发言。
 	threadContent := "多少钱一平？" + out1 + "全包吧" + out2
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		SenderName:     "抖音客户",
 		SenderType:     "customer",
@@ -82,7 +82,7 @@ func TestInboxIngress_ShortCustomerEchoOfTailPhrase_NotBlocked(t *testing.T) {
 	)
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:ob-short-tail",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -96,7 +96,7 @@ func TestInboxIngress_ShortCustomerEchoOfTailPhrase_NotBlocked(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		SenderName:     "抖音客户",
 		SenderType:     "customer",
@@ -129,7 +129,7 @@ func TestInboxIngress_ThreadWithCustomerTail_NotBlocked(t *testing.T) {
 	out1 := "全包的话大概每平一千二到一千五，具体要量房之后才能给您出准确报价单"
 	if err := db.Create(&model.MessageHub{
 		MsgID:          "mh:ob-thread-tail",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "outbound",
 		Status:         "delivered",
@@ -143,7 +143,7 @@ func TestInboxIngress_ThreadWithCustomerTail_NotBlocked(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       conv,
 		SenderName:     "抖音客户",
 		SenderType:     "customer",

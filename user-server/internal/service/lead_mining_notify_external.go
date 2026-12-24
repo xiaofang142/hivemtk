@@ -172,7 +172,7 @@ func selectLeadMiningNotifyRoutes(routes []model.LeadMiningNotifyRoute, channel,
 		if !r.Enabled {
 			continue
 		}
-		rc := strings.ToLower(strings.TrimSpace(r.Channel))
+		rc := strings.ToLower(strings.TrimSpace(r.GroupCode))
 		ra := strings.TrimSpace(r.AccountID)
 		switch {
 		case ra != "" && accountID != "" && ra == accountID && (rc == "" || rc == channel):

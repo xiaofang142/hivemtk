@@ -651,10 +651,10 @@ func (r *customerRepository) ReassignDNCOneID(ctx context.Context, oldOneID, new
 	dupSubQuery := db.
 		Table("customer_do_not_contact").
 		Where("tenant_id = ? AND one_id = ?", tenant.WriteTenantID(ctx), oldOneID).
-		Select("channel")
+		Select("group_code")
 	if err := db.
 		Table("customer_do_not_contact").
-		Where("tenant_id = ? AND one_id = ? AND channel IN (?)", tenant.WriteTenantID(ctx), newOneID, dupSubQuery).
+		Where("tenant_id = ? AND one_id = ? AND group_code IN (?)", tenant.WriteTenantID(ctx), newOneID, dupSubQuery).
 		Delete(nil).Error; err != nil {
 		return fmt.Errorf("delete duplicate DNC rows: %w", err)
 	}

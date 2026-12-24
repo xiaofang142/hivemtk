@@ -68,7 +68,7 @@ func commerceEncode(v any) string                    { b, _ := json.Marshal(v); 
 func commerceMutate(a *repository.CommerceAggregate) { a.Operation.Version++; a.Dirty = true }
 func commerceActive(u model.SystemUser) bool         { return u.ID != 0 && u.Enabled && u.Status == 1 }
 func commerceReadGuard(a *repository.CommerceAggregate, p dto.CommerceProfileResponse) error {
-	if !commerceActive(a.Actor) || !a.Member.CanRead || a.Member.ID == "" || a.Order.ID == 0 || a.Order.Platform != p.Product || a.Binding.ID == 0 || a.Binding.Revoked || a.Binding.ShopID != a.Policy.ShopID || a.Binding.ConnectionID != a.Connection.ID || a.Binding.ConsentVersion != a.Connection.ConsentVersion {
+	if !commerceActive(a.Actor) || !a.Member.CanRead || a.Member.ID == "" || a.Order.ID == 0 || a.Order.GroupCode != p.Product || a.Binding.ID == 0 || a.Binding.Revoked || a.Binding.ShopID != a.Policy.ShopID || a.Binding.ConnectionID != a.Connection.ID || a.Binding.ConsentVersion != a.Connection.ConsentVersion {
 		return ErrCommerceDenied
 	}
 	return nil
@@ -216,10 +216,10 @@ func (s *commerceService) Propose(ctx context.Context, actor uint, in dto.Commer
 			out = commerceOperationDTO(a.Operation, a.Attempts, a.Approval)
 			return nil
 		}
-		if in.AfterSaleID != 0 && (a.AfterSale.ID != in.AfterSaleID || a.AfterSale.Platform != p.Product || a.AfterSale.OrderID != a.Order.OrderID) {
+		if in.AfterSaleID != 0 && (a.AfterSale.ID != in.AfterSaleID || normalizeServiceGroupCode(a.AfterSale.GroupCode) != normalizeServiceGroupCode(p.Product) || a.AfterSale.OrderID != a.Order.OrderID) {
 			return ErrCommerceDenied
 		}
-		if in.OrderChangeID != 0 && (a.OrderChange.ID != in.OrderChangeID || a.OrderChange.Platform != p.Product || a.OrderChange.OrderID != a.Order.OrderID) {
+		if in.OrderChangeID != 0 && (a.OrderChange.ID != in.OrderChangeID || normalizeServiceGroupCode(a.OrderChange.Platform) != normalizeServiceGroupCode(p.Product) || a.OrderChange.OrderID != a.Order.OrderID) {
 			return ErrCommerceDenied
 		}
 		if in.ParentID != "" && (a.Parent.ID == "" || a.Parent.OrderID != in.OrderID || a.Parent.ShopID != in.ShopID || a.Parent.State != "succeeded") {

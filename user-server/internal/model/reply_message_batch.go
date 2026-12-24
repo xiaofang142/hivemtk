@@ -6,7 +6,6 @@ type ReplyMessageScope struct {
 	ScopeID            string    `gorm:"primaryKey;type:varchar(64)" json:"scope_id"`
 	TenantID           uint      `gorm:"not null;index:idx_reply_scope_tenant,priority:1" json:"tenant_id"`
 	CanonicalAccountID uint      `gorm:"not null;index:idx_reply_scope_tenant,priority:2" json:"canonical_account_id"`
-	Platform           string    `gorm:"type:varchar(32);not null" json:"platform"`
 	GroupCode          string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	Namespace          string    `gorm:"type:varchar(16);not null" json:"namespace"`
 	AccountID          string    `gorm:"type:varchar(100);not null" json:"account_id"`

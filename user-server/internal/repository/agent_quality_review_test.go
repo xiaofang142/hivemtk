@@ -17,7 +17,7 @@ func reviewTestSample(t *testing.T, tenantID uint) model.AgentQualitySample {
 	return model.AgentQualitySample{
 		TenantID: tenantID, WindowKey: "2026-W51", WindowStart: now.Add(-7 * 24 * time.Hour), WindowEnd: now,
 		Module: model.AgentQualityModuleLead, Layer: "lead_hit", ObjectType: "judgement", ObjectID: "j-1",
-		AccountID: 42, Platform: "qq", IsGroup: true, Scene: "demand", PolicyVersion: 3,
+		AccountID: 42, GroupCode: "qq", IsGroup: true, Scene: "demand", PolicyVersion: 3,
 		PopulationMode: model.AgentQualityPopulationImmutable, PopulationSize: 1, SampleSize: 1,
 		InclusionProbability: 1, Seed: "seed", SampleKey: "sample-key", Selected: true, Purpose: "weekly",
 		AuditAt: now, SampledAt: now, Version: 1,
@@ -119,8 +119,8 @@ func TestAgentQualityReviewListFailureRecordsFiltersAndPaginates(t *testing.T) {
 	).WithContext(ctx)
 	now := time.Unix(1700605000, 0).UTC()
 	for _, scope := range []model.LeadAnalysisScope{
-		{ScopeID: "scope-91", TenantID: 7, CanonicalAccountID: 91, Platform: "qq", Module: "lead", ConversationID: "g-91"},
-		{ScopeID: "scope-92", TenantID: 7, CanonicalAccountID: 92, Platform: "qq", Module: "lead", ConversationID: "g-92"},
+		{ScopeID: "scope-91", TenantID: 7, CanonicalAccountID: 91, GroupCode: "qq", Module: "lead", ConversationID: "g-91"},
+		{ScopeID: "scope-92", TenantID: 7, CanonicalAccountID: 92, GroupCode: "qq", Module: "lead", ConversationID: "g-92"},
 	} {
 		if err := db.Create(&scope).Error; err != nil {
 			t.Fatal(err)
@@ -135,7 +135,7 @@ func TestAgentQualityReviewListFailureRecordsFiltersAndPaginates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	receipt := model.ProfileTagReceipt{TenantID: 7, HubID: 901, Module: "profile", AccountID: 91, Platform: "qq", AgentID: 9, Mode: "enforce", Eligibility: "eligible", Partition: "fresh", EffectStatus: "pending", CreatedAt: now}
+	receipt := model.ProfileTagReceipt{TenantID: 7, HubID: 901, Module: "profile", AccountID: 91, GroupCode: "qq", AgentID: 9, Mode: "enforce", Eligibility: "eligible", Partition: "fresh", EffectStatus: "pending", CreatedAt: now}
 	if err := db.Create(&receipt).Error; err != nil {
 		t.Fatal(err)
 	}

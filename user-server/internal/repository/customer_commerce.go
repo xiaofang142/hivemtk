@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -99,9 +100,9 @@ func CRMOrderBindings(ctx context.Context, oneIDs []string) ([]model.CustomerCha
 		return nil, err
 	}
 	var bindings []model.CustomerChannel
-	err = query.Where("one_id IN ? AND channel_user_id <> '' AND account_id <> '' AND channel <> '' AND is_group = ?", oneIDs, false).
+	err = query.Where("one_id IN ? AND channel_user_id <> '' AND account_id <> '' AND group_code <> '' AND is_group = ?", oneIDs, false).
 		Where(`NOT EXISTS (SELECT 1 FROM customer_channels AS other WHERE other.tenant_id = customer_channels.tenant_id
-			AND other.channel = customer_channels.channel AND other.account_id = customer_channels.account_id
+			AND other.group_code = customer_channels.group_code AND other.account_id = customer_channels.account_id
 			AND other.channel_user_id = customer_channels.channel_user_id AND other.deleted_at IS NULL AND other.one_id <> customer_channels.one_id)`).
 		Find(&bindings).Error
 	return bindings, err
@@ -191,7 +192,7 @@ func CRMExternalOrderPage(ctx context.Context, sources []CRMOrderSource, offset,
 		return nil, total, err
 	}
 	var rows []model.ExternalOrder
-	err = query.Select("order_id", "platform", "source_account_id", "status", "total_amount", "pay_amount", "order_time", "pay_time", "created_at", "items").
+	err = query.Select("order_id", "group_code AS platform", "source_account_id", "status", "total_amount", "pay_amount", "order_time", "pay_time", "created_at", "items").
 		Order("COALESCE(order_time, created_at) DESC, id DESC").Offset(offset).Limit(size).Find(&rows).Error
 	return rows, total, err
 }
@@ -205,18 +206,17 @@ func CRMUnverifiedOrderCount(ctx context.Context, sources []CRMOrderSource) (int
 	for _, source := range sources {
 		scopeSQL, scopeArgs := integrationGroupCodeScopeSQLWithAlias("", source.Platform)
 		vars := append([]any{}, scopeArgs...)
-		vars = append(vars, source.AccountID, source.Phone, source.Phone, source.Name, source.Name)
+		vars = append(vars, source.AccountID, source.Phone, source.Phone, source.Name, source.Name, channelgroup.LegacyChannelGroupCode(source.Platform))
 		conditions = append(conditions, clause.Expr{
-			SQL:  "(" + scopeSQL + " AND source_account_id = ? AND ((CAST(? AS text) <> '' AND user_phone = ?) OR (CAST(? AS text) <> '' AND user_name = ?)))",
+			SQL: "(" + scopeSQL + " AND source_account_id = ? AND ((CAST(? AS text) <> '' AND user_phone = ?) OR (CAST(? AS text) <> '' AND user_name = ?)) AND " +
+				"(source_account_id = '' OR COALESCE(user_id, '') = '' OR NOT EXISTS (" +
+				"SELECT 1 FROM customer_channels AS binding WHERE binding.tenant_id = external_orders.tenant_id " +
+				"AND binding.group_code = ? AND binding.account_id = external_orders.source_account_id " +
+				"AND binding.channel_user_id = external_orders.user_id AND binding.deleted_at IS NULL AND binding.is_group = FALSE)))",
 			Vars: vars,
 		})
 	}
 	var total int64
-	err = query.Model(&model.ExternalOrder{}).Where(clause.Or(conditions...)).
-		Where(`source_account_id = '' OR COALESCE(user_id, '') = '' OR NOT EXISTS (
-			SELECT 1 FROM customer_channels AS binding WHERE binding.tenant_id = external_orders.tenant_id
-			AND binding.channel = external_orders.platform AND binding.account_id = external_orders.source_account_id
-			AND binding.channel_user_id = external_orders.user_id AND binding.deleted_at IS NULL AND binding.is_group = FALSE)`).
-		Count(&total).Error
+	err = query.Model(&model.ExternalOrder{}).Where(clause.Or(conditions...)).Count(&total).Error
 	return total, err
 }

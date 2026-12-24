@@ -35,7 +35,7 @@ func TestSupplyChainConfigRepository_RepeatedSaveIsIdempotentAndLegacyUpsertReen
 	if err := database.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "compat-account", Type: "dm", Status: 1, DataScope: "{}",
+	account := model.ChannelAccount{TenantID: 7, Name: "compat-account", Type: "dm", Status: 1, DataScope: "{}",
 		OwnerUserIDs: model.JSONStrings{strconv.FormatUint(uint64(owner.ID), 10)}, IdentifyCode: "compat-account-7"}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)

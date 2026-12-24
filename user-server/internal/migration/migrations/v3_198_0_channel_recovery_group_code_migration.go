@@ -60,6 +60,9 @@ func (m *ChannelRecoveryGroupCodeMigration) Up(ctx context.Context) error {
 			if err := tx.Exec(fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%s_group_code ON %s (group_code)", target.table, target.table)).Error; err != nil {
 				return err
 			}
+			if !tx.Migrator().HasColumn(target.table, target.legacyColumn) {
+				continue
+			}
 			var legacyCodes []string
 			if err := tx.Table(target.table).
 				Where("group_code = '' AND "+target.legacyColumn+" IS NOT NULL AND "+target.legacyColumn+" <> ''").

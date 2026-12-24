@@ -130,7 +130,7 @@ func TestParseCompliancePolicy_OutOfRangeQuietHourFallsBackToGlobalWindow(t *tes
 
 func TestDecide_DisabledPolicyAllowsEverything(t *testing.T) {
 	p := newTestCompliancePolicy(t, "")
-	dec := p.Decide(context.Background(), ComplianceInput{Channel: "sms", CustomerID: "c1"})
+	dec := p.Decide(context.Background(), ComplianceInput{GroupCode: "sms", CustomerID: "c1"})
 	if !dec.Allowed || dec.Deferred {
 		t.Fatalf("未配置策略必须放行，实际 %+v", dec)
 	}
@@ -146,7 +146,7 @@ func TestDecide_RegionQuietHoursDefers(t *testing.T) {
 	}`)
 	p.SetClock(complianceFixedClock) // 21:30 CST
 
-	dec := p.Decide(context.Background(), ComplianceInput{Channel: "email", Region: "us", CustomerID: "c1"})
+	dec := p.Decide(context.Background(), ComplianceInput{GroupCode: "email", Region: "us", CustomerID: "c1"})
 	if !dec.Allowed || !dec.Deferred {
 		t.Fatalf("静默窗口内应判延后，实际 %+v", dec)
 	}
@@ -167,7 +167,7 @@ func TestDecide_RegionOutsideQuietHoursAllows(t *testing.T) {
 	p := newTestCompliancePolicy(t, `{"enabled":true,"regions":{"US":{"quiet_hours_start":20,"quiet_hours_end":10}}}`)
 	p.SetClock(func() time.Time { return time.Date(2026, 10, 23, 11, 0, 0, 0, cstZone) })
 
-	dec := p.Decide(context.Background(), ComplianceInput{Channel: "email", Region: "US", CustomerID: "c1"})
+	dec := p.Decide(context.Background(), ComplianceInput{GroupCode: "email", Region: "US", CustomerID: "c1"})
 	if !dec.Allowed || dec.Deferred {
 		t.Fatalf("窗口外应放行，实际 %+v", dec)
 	}
@@ -182,7 +182,7 @@ func TestDecide_ChannelDeniedBeatsQuietHours(t *testing.T) {
 		"denied_channels":["sms"],"quiet_hours_start":20,"quiet_hours_end":10}}}`)
 	p.SetClock(complianceFixedClock)
 
-	dec := p.Decide(context.Background(), ComplianceInput{Channel: "sms", Region: "US", CustomerID: "c1"})
+	dec := p.Decide(context.Background(), ComplianceInput{GroupCode: "sms", Region: "US", CustomerID: "c1"})
 	if dec.Allowed || dec.Deferred {
 		t.Fatalf("被禁止的渠道必须直接拒绝（不能延后后照样发），实际 %+v", dec)
 	}
@@ -198,7 +198,7 @@ func TestDecide_IndustryAllowedChannelsWhitelist(t *testing.T) {
 	p := newTestCompliancePolicy(t, `{"enabled":true,"industries":{"medical":{"allowed_channels":["wecom"]}}}`)
 	p.SetClock(func() time.Time { return time.Date(2026, 10, 23, 11, 0, 0, 0, cstZone) })
 
-	denied := p.Decide(context.Background(), ComplianceInput{Channel: "sms", Industry: "medical", CustomerID: "c1"})
+	denied := p.Decide(context.Background(), ComplianceInput{GroupCode: "sms", Industry: "medical", CustomerID: "c1"})
 	if denied.Allowed {
 		t.Fatalf("白名单外渠道应拒绝，实际 %+v", denied)
 	}
@@ -206,7 +206,7 @@ func TestDecide_IndustryAllowedChannelsWhitelist(t *testing.T) {
 		t.Errorf("原因码应为 %s，实际 %s", ComplianceReasonChannelNotAllowed, denied.Reason)
 	}
 
-	allowed := p.Decide(context.Background(), ComplianceInput{Channel: "wecom", Industry: "MEDICAL", CustomerID: "c1"})
+	allowed := p.Decide(context.Background(), ComplianceInput{GroupCode: "wecom", Industry: "MEDICAL", CustomerID: "c1"})
 	if !allowed.Allowed {
 		t.Fatalf("白名单内渠道应放行，实际 %+v", allowed)
 	}
@@ -216,12 +216,12 @@ func TestDecide_RequireOptIn(t *testing.T) {
 	p := newTestCompliancePolicy(t, `{"enabled":true,"industries":{"medical":{"require_opt_in":true}}}`)
 	p.SetClock(func() time.Time { return time.Date(2026, 10, 23, 11, 0, 0, 0, cstZone) })
 
-	noOptIn := p.Decide(context.Background(), ComplianceInput{Channel: "wecom", Industry: "medical", CustomerID: "c1"})
+	noOptIn := p.Decide(context.Background(), ComplianceInput{GroupCode: "wecom", Industry: "medical", CustomerID: "c1"})
 	if noOptIn.Allowed || noOptIn.Reason != ComplianceReasonOptInRequired {
 		t.Fatalf("缺同意应拒绝，原因 opt_in_required，实际 %+v", noOptIn)
 	}
 
-	withOptIn := p.Decide(context.Background(), ComplianceInput{Channel: "wecom", Industry: "medical", CustomerID: "c1", OptIn: true})
+	withOptIn := p.Decide(context.Background(), ComplianceInput{GroupCode: "wecom", Industry: "medical", CustomerID: "c1", OptIn: true})
 	if !withOptIn.Allowed {
 		t.Fatalf("有同意应放行，实际 %+v", withOptIn)
 	}
@@ -231,7 +231,7 @@ func TestDecide_DailyLimitCountsOnlySuccessfulSends(t *testing.T) {
 	p := newTestCompliancePolicy(t, `{"enabled":true,"regions":{"US":{"daily_limit":1}}}`)
 	p.SetClock(func() time.Time { return time.Date(2026, 10, 23, 11, 0, 0, 0, cstZone) })
 	ctx := context.Background()
-	in := ComplianceInput{Channel: "email", Region: "US", CustomerID: "c1"}
+	in := ComplianceInput{GroupCode: "email", Region: "US", CustomerID: "c1"}
 
 	if dec := p.Decide(ctx, in); !dec.Allowed {
 		t.Fatalf("首次应放行，实际 %+v", dec)
@@ -252,7 +252,7 @@ func TestDecide_DailyLimitCountsOnlySuccessfulSends(t *testing.T) {
 func TestDecide_DailyLimitIsPerDay(t *testing.T) {
 	p := newTestCompliancePolicy(t, `{"enabled":true,"regions":{"US":{"daily_limit":1}}}`)
 	ctx := context.Background()
-	in := ComplianceInput{Channel: "email", Region: "US", CustomerID: "c1"}
+	in := ComplianceInput{GroupCode: "email", Region: "US", CustomerID: "c1"}
 
 	p.SetClock(func() time.Time { return time.Date(2026, 10, 23, 11, 0, 0, 0, cstZone) })
 	p.RecordSentInput(ctx, in)
@@ -270,7 +270,7 @@ func TestDecide_UnknownRegion(t *testing.T) {
 	t.Run("默认放行并留痕", func(t *testing.T) {
 		p := newTestCompliancePolicy(t, `{"enabled":true,"regions":{"US":{}}}`)
 		p.SetClock(func() time.Time { return time.Date(2026, 10, 23, 11, 0, 0, 0, cstZone) })
-		dec := p.Decide(context.Background(), ComplianceInput{Channel: "sms", Region: "JP", CustomerID: "c1"})
+		dec := p.Decide(context.Background(), ComplianceInput{GroupCode: "sms", Region: "JP", CustomerID: "c1"})
 		if !dec.Allowed {
 			t.Fatalf("unknown_region_deny=false 时应放行，实际 %+v", dec)
 		}
@@ -280,7 +280,7 @@ func TestDecide_UnknownRegion(t *testing.T) {
 	})
 	t.Run("显式 fail-closed", func(t *testing.T) {
 		p := newTestCompliancePolicy(t, `{"enabled":true,"unknown_region_deny":true,"regions":{"US":{}}}`)
-		dec := p.Decide(context.Background(), ComplianceInput{Channel: "sms", Region: "JP", CustomerID: "c1"})
+		dec := p.Decide(context.Background(), ComplianceInput{GroupCode: "sms", Region: "JP", CustomerID: "c1"})
 		if dec.Allowed || dec.Reason != ComplianceReasonRegionUnruled {
 			t.Fatalf("unknown_region_deny=true 时应拒绝，实际 %+v", dec)
 		}
@@ -289,7 +289,7 @@ func TestDecide_UnknownRegion(t *testing.T) {
 
 func TestDecide_DefaultRegionFallback(t *testing.T) {
 	p := newTestCompliancePolicy(t, `{"enabled":true,"default_region":"US","regions":{"US":{"denied_channels":["sms"]}}}`)
-	dec := p.Decide(context.Background(), ComplianceInput{Channel: "sms", CustomerID: "c1"})
+	dec := p.Decide(context.Background(), ComplianceInput{GroupCode: "sms", CustomerID: "c1"})
 	if dec.Allowed {
 		t.Fatal("请求未带地区时应回落 default_region=US，并按该规则拒绝 sms")
 	}
@@ -302,7 +302,7 @@ func TestDecide_RegionAndIndustryStackedAnyDenyWins(t *testing.T) {
 	p := newTestCompliancePolicy(t, `{"enabled":true,
 		"regions":{"US":{}},
 		"industries":{"medical":{"denied_channels":["sms"]}}}`)
-	dec := p.Decide(context.Background(), ComplianceInput{Channel: "sms", Region: "US", Industry: "medical", CustomerID: "c1"})
+	dec := p.Decide(context.Background(), ComplianceInput{GroupCode: "sms", Region: "US", Industry: "medical", CustomerID: "c1"})
 	if dec.Allowed {
 		t.Fatalf("地区放行但行业禁止 ⇒ 必须拒绝，实际 %+v", dec)
 	}
@@ -318,7 +318,7 @@ func TestDecide_EarliestDeferWins(t *testing.T) {
 		"industries":{"medical":{"quiet_hours_start":20,"quiet_hours_end":8}}}`)
 	p.SetClock(complianceFixedClock) // 21:30
 
-	dec := p.Decide(context.Background(), ComplianceInput{Channel: "email", Region: "US", Industry: "medical", CustomerID: "c1"})
+	dec := p.Decide(context.Background(), ComplianceInput{GroupCode: "email", Region: "US", Industry: "medical", CustomerID: "c1"})
 	if !dec.Deferred {
 		t.Fatalf("应判延后，实际 %+v", dec)
 	}
@@ -332,7 +332,7 @@ func TestCompliancePolicy_BadDocumentDegradesToDisabledWithoutFlood(t *testing.T
 	p := newTestCompliancePolicy(t, `{"enabled":true,`)
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
-		dec := p.Decide(ctx, ComplianceInput{Channel: "sms", CustomerID: "c1"})
+		dec := p.Decide(ctx, ComplianceInput{GroupCode: "sms", CustomerID: "c1"})
 		if !dec.Allowed {
 			t.Fatalf("坏文档按未启用处理（放行），实际 %+v", dec)
 		}
@@ -349,11 +349,11 @@ func TestCompliancePolicy_CacheInvalidatedOnParamChange(t *testing.T) {
 	p.SetPolicySourceForTest(func(context.Context) string { return raw })
 
 	ctx := context.Background()
-	if dec := p.Decide(ctx, ComplianceInput{Channel: "sms", Region: "US", CustomerID: "c1"}); dec.Allowed {
+	if dec := p.Decide(ctx, ComplianceInput{GroupCode: "sms", Region: "US", CustomerID: "c1"}); dec.Allowed {
 		t.Fatal("sms 应被拒")
 	}
 	raw = `{"enabled":false}`
-	if dec := p.Decide(ctx, ComplianceInput{Channel: "sms", Region: "US", CustomerID: "c1"}); !dec.Allowed {
+	if dec := p.Decide(ctx, ComplianceInput{GroupCode: "sms", Region: "US", CustomerID: "c1"}); !dec.Allowed {
 		t.Fatal("参数变更（原文变化）后缓存必须失效，否则运维改完策略 60s 都不生效")
 	}
 }
@@ -391,8 +391,8 @@ func TestComplianceDecision_DecisionString(t *testing.T) {
 func TestEvaluate_ReadsMetadata(t *testing.T) {
 	p := newTestCompliancePolicy(t, `{"enabled":true,"industries":{"medical":{"require_opt_in":true}}}`)
 	req := &ReachSendRequest{
-		Channel:  "wecom",
-		Metadata: map[string]string{ReachMetaIndustry: "medical"},
+		GroupCode: "wecom",
+		Metadata:  map[string]string{ReachMetaIndustry: "medical"},
 	}
 	if dec := p.Evaluate(context.Background(), req); dec.Allowed {
 		t.Fatal("metadata.industry=medical 且无 opt_in 应拒绝")
@@ -406,7 +406,7 @@ func TestEvaluate_ReadsMetadata(t *testing.T) {
 func TestCopyComplianceBatch_KeepsDecisionColumns(t *testing.T) {
 	// 漏拷判定列 = 审计表只剩 channel/recipient，事后答不出「为什么被拒」。
 	batch := []*ReachComplianceLog{{
-		Channel: "sms", RecipientID: "r1",
+		GroupCode: "sms", RecipientID: "r1",
 		Decision: ComplianceDecisionDeny, Reason: ComplianceReasonChannelNotAllowed,
 		Region: "US", Industry: "medical", PolicyScope: "industry:medical",
 	}}

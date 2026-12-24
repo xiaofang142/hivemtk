@@ -28,10 +28,10 @@ func TestEmployeeNotifyConfigMigrationBackfillsLegacyRoutes(t *testing.T) {
 	t.Cleanup(cleanup)
 
 	routes := []model.LeadMiningNotifyRoute{
-		{TenantID: tenantID, RouteID: "emp-backfill-inapp", Channel: "tenant", AccountID: "0", Scope: "tenant", NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"in_app"}, NotifyUserIDs: model.JSONStrings{"18"}, Enabled: true},
-		{TenantID: tenantID, RouteID: "emp-backfill-feishu", Channel: "feishu", AccountID: "10", Scope: "account", NotifyChannel: "feishu", Target: "8", NotifyTypes: model.JSONStrings{"feishu"}, NotifyUserIDs: model.JSONStrings{"18"}, Enabled: true},
-		{TenantID: tenantID, RouteID: "emp-backfill-wecom", Channel: "wecom", AccountID: "11", Scope: "account", NotifyChannel: "wecom", Target: "4", NotifyTypes: model.JSONStrings{"wecom"}, NotifyUserIDs: model.JSONStrings{"18"}, Enabled: true},
-		{TenantID: tenantID, RouteID: "emp-backfill-disabled", Channel: "telegram", AccountID: "12", Scope: "account", NotifyChannel: "telegram", Target: "9", NotifyTypes: model.JSONStrings{"telegram"}, NotifyUserIDs: model.JSONStrings{"18"}, Enabled: false},
+		{TenantID: tenantID, RouteID: "emp-backfill-inapp", GroupCode: "tenant", AccountID: "0", Scope: "tenant", NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"in_app"}, NotifyUserIDs: model.JSONStrings{"18"}, Enabled: true},
+		{TenantID: tenantID, RouteID: "emp-backfill-feishu", GroupCode: "feishu", AccountID: "10", Scope: "account", NotifyChannel: "feishu", Target: "8", NotifyTypes: model.JSONStrings{"feishu"}, NotifyUserIDs: model.JSONStrings{"18"}, Enabled: true},
+		{TenantID: tenantID, RouteID: "emp-backfill-wecom", GroupCode: "wecom", AccountID: "11", Scope: "account", NotifyChannel: "wecom", Target: "4", NotifyTypes: model.JSONStrings{"wecom"}, NotifyUserIDs: model.JSONStrings{"18"}, Enabled: true},
+		{TenantID: tenantID, RouteID: "emp-backfill-disabled", GroupCode: "telegram", AccountID: "12", Scope: "account", NotifyChannel: "telegram", Target: "9", NotifyTypes: model.JSONStrings{"telegram"}, NotifyUserIDs: model.JSONStrings{"18"}, Enabled: false},
 	}
 	for i := range routes {
 		if err := database.Create(&routes[i]).Error; err != nil {
@@ -82,12 +82,12 @@ func TestEmployeeNotifyConfigMigrationBackfillsLegacyRoutes(t *testing.T) {
 	}
 
 	var senders []model.TenantNotifySender
-	if err := database.Where("tenant_id = ?", tenantID).Order("channel").Find(&senders).Error; err != nil {
+	if err := database.Where("tenant_id = ?", tenantID).Order("group_code").Find(&senders).Error; err != nil {
 		t.Fatalf("load senders: %v", err)
 	}
 	senderMap := map[string]uint{}
 	for _, sender := range senders {
-		senderMap[sender.Channel] = sender.PlatformAccountID
+		senderMap[sender.GroupCode] = sender.PlatformAccountID
 	}
 	if senderMap["feishu"] != 8 || senderMap["wecom"] != 4 || senderMap["telegram"] != 0 {
 		t.Fatalf("unexpected sender backfill: %+v", senderMap)

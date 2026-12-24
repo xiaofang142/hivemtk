@@ -28,7 +28,7 @@ func TestBridgeLeadModule_DisabledTenantCannotStartWork(t *testing.T) {
 		if err := database.WithContext(ctx).Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
-		hub := &model.MessageHub{TenantID: id, Platform: "douyin", AccountID: "module-account", ConversationID: "module-conversation", MsgID: "module-inbound", Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: time.Now()}
+		hub := &model.MessageHub{TenantID: id, GroupCode: "douyin", AccountID: "module-account", ConversationID: "module-conversation", MsgID: "module-inbound", Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: time.Now()}
 		if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +66,7 @@ func TestBridgeLeadModule_DisabledTenantCannotStartWork(t *testing.T) {
 func TestBridgeLeadModule_UnconfirmedReadCannotStartWork(t *testing.T) {
 	database := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.BridgeLeadTask{}, &model.TenantModule{})
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-	hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "module-account", ConversationID: "module-conversation", MsgID: "module-fault", Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: time.Now()}
+	hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "module-account", ConversationID: "module-conversation", MsgID: "module-fault", Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: time.Now()}
 	if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 		t.Fatal(err)
 	}

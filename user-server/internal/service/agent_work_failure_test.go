@@ -125,7 +125,7 @@ func TestAgentWorkFailure_LeadParseFailuresBackoffReviewAndSuccessor(t *testing.
 	review, err := reviews.GetByIdentity(ctx, model.AgentWorkTypeLeadAnalysisCycle, cycle.CycleID, "", model.AgentWorkStageAnalyse, "parse_failures_exhausted")
 	require.NoError(t, err)
 	require.NotNil(t, review)
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform,
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: AccountNamespacePlatform,
 		AccountID: "41", IsGroup: true, ConversationID: "group", Module: "lead"}
 	require.ErrorIs(t, svc.cycleRepo.CompleteAt(ctx, identity, cycle.CycleID, oldToken,
 		&model.LeadMiningJudgement{EvidenceComplete: true}, "{}", clock.Now()), repository.ErrLeadAnalysisLeaseLost)

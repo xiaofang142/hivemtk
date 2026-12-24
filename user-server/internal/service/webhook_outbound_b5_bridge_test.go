@@ -39,6 +39,20 @@ var b5RegistryOutboxChannels = []string{
 
 func init() {
 	SetBridgeOutboxChannels(b5RegistryOutboxChannels)
+	replaceBridgeOutboxGroupsForTest(b5OutboxGroups(b5RegistryOutboxChannels))
+}
+
+func b5OutboxGroups(names []string) []string {
+	groups := make([]string, 0, len(names))
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		group := normalizeServiceGroupCode(name)
+		if group != "" && !seen[group] {
+			seen[group] = true
+			groups = append(groups, group)
+		}
+	}
+	return groups
 }
 
 // setupBridgeOutboxForTest 换掉能力集合并在用例结束后还原（查询驱动的接缝替换）。
@@ -47,7 +61,7 @@ func setupBridgeOutboxForTest(t *testing.T, names ...string) {
 	prev := BridgeOutboxChannels()
 	prevGroups := BridgeOutboxGroups()
 	SetBridgeOutboxChannels(names)
-	replaceBridgeOutboxGroupsForTest(nil)
+	replaceBridgeOutboxGroupsForTest(b5OutboxGroups(names))
 	t.Cleanup(func() {
 		SetBridgeOutboxChannels(prev)
 		replaceBridgeOutboxGroupsForTest(prevGroups)
@@ -135,7 +149,7 @@ func TestSendOutbound_Bridge_UnknownChannelRejected(t *testing.T) {
 
 	var n int64
 	if err := db.Model(&model.MessageHub{}).
-		Where("direction = ? AND platform = ?", "outbound", unknownCh).
+		Where("direction = ? AND group_code = ?", "outbound", unknownCh).
 		Count(&n).Error; err != nil {
 		t.Fatalf("查出站行失败: %v", err)
 	}
@@ -166,7 +180,7 @@ func TestSendOutbound_Bridge_SenderIDEqualsAccountID_NineChannels(t *testing.T) 
 		sender := "cust-b5-" + ch
 		hub := &model.MessageHub{
 			MsgID:          "mh:in-b5-" + ch,
-			Platform:       ch,
+			GroupCode:      ch,
 			AccountID:      account,
 			Direction:      "inbound",
 			MsgType:        "text",
@@ -212,8 +226,8 @@ func TestSendOutbound_Bridge_SenderIDEqualsAccountID_NineChannels(t *testing.T) 
 		if out.AccountID != account {
 			t.Errorf("[%s] AccountID = %q, want %q", ch, out.AccountID, account)
 		}
-		if out.Platform != ch {
-			t.Errorf("[%s] Platform = %q, want %q", ch, out.Platform, ch)
+		if out.GroupCode != normalizeServiceGroupCode(ch) {
+			t.Errorf("[%s] Platform = %q, want %q", ch, out.GroupCode, normalizeServiceGroupCode(ch))
 		}
 		if out.Status != "pending" {
 			t.Errorf("[%s] Status = %q, want pending（可被扩展领取）", ch, out.Status)
@@ -257,7 +271,7 @@ func TestSendOutbound_Bridge_ReplayKeepsSender(t *testing.T) {
 	account := seedCanonicalBridgeOutboundAccount(t, db, 1, "douyin", "b5-replay")
 	hub := &model.MessageHub{
 		MsgID:          "mh:in-b5-replay",
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		AccountID:      account,
 		Direction:      "inbound",
 		MsgType:        "text",
@@ -338,7 +352,7 @@ func TestSendOutbound_Bridge_MarkdownAlignedWithManualPath(t *testing.T) {
 	const convAI = "conv-b5-md-ai"
 	hub := &model.MessageHub{
 		MsgID:          "mh:in-b5-md-ai",
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		AccountID:      account,
 		Direction:      "inbound",
 		MsgType:        "text",

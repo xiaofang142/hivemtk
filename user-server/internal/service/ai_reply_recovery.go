@@ -130,7 +130,7 @@ func (s *WebhookService) scheduleAIReplyRecovery(ctx context.Context, channel We
 		return
 	}
 	s.ingressSvc.scheduleAIReplyRecovery(tenant.BackgroundWithTenant(ctx), &model.AIReplyRecovery{
-		Platform:       string(channel),
+		GroupCode:      string(channel),
 		AccountID:      accountID,
 		ConversationID: hubMsg.ConversationID,
 		OriginKey:      hubMsg.MsgID,
@@ -223,7 +223,7 @@ func (w *AIReplyRecoveryWorker) skipPendingReceipts(ctx context.Context, row *mo
 	if strings.TrimSpace(conversationID) == "" {
 		conversationID = row.ConversationID
 	}
-	closed, err := skipper.SkipPendingReplyReceiptsForScope(ctx, row.Platform, row.AccountID, conversationID, isGroup, groupID)
+	closed, err := skipper.SkipPendingReplyReceiptsForScope(ctx, row.GroupCode, row.AccountID, conversationID, isGroup, groupID)
 	if err != nil {
 		return err
 	} else if closed > 0 {
@@ -244,8 +244,8 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	if ingress.hubRepo == nil {
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryCap), "message hub repository unavailable")
 	}
-	scope := repository.MessageHubConversationScope{Platform: row.Platform, AccountID: row.AccountID}
-	last, err := ingress.hubRepo.GetLastInboundInScope(ctx, row.Platform, row.AccountID, row.ConversationID)
+	scope := repository.MessageHubConversationScope{GroupCode: row.GroupCode, AccountID: row.AccountID}
+	last, err := ingress.hubRepo.GetLastInboundInScope(ctx, row.GroupCode, row.AccountID, row.ConversationID)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return w.scheduleBackoff(ctx, row, err)
 	}
@@ -287,7 +287,7 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	}
 	if !unreplied {
 		if skipper, ok := w.store.(pendingReplyReceiptSkipper); ok {
-			if _, err := skipper.SkipPendingReplyReceipts(ctx, row.Platform, row.AccountID, last.ConversationID); err != nil {
+			if _, err := skipper.SkipPendingReplyReceipts(ctx, row.GroupCode, row.AccountID, last.ConversationID); err != nil {
 				return w.scheduleBackoff(ctx, row, err)
 			}
 		}
@@ -339,7 +339,7 @@ func (w *AIReplyRecoveryWorker) inboundDispositionTerminal(ctx context.Context, 
 	}
 	checker, ok := w.store.(terminalInboundDispositionChecker)
 	if ok {
-		terminal, err := checker.HasTerminalInboundDisposition(ctx, last.Platform, last.ConversationID, last.GroupID, last.SenderID, last.MsgID)
+		terminal, err := checker.HasTerminalInboundDisposition(ctx, last.GroupCode, last.ConversationID, last.GroupID, last.SenderID, last.MsgID)
 		if err != nil {
 			return false, err
 		}
@@ -351,15 +351,15 @@ func (w *AIReplyRecoveryWorker) inboundDispositionTerminal(ctx context.Context, 
 	if !ok {
 		return false, nil
 	}
-	return legacy.HasTerminalAIResult(ctx, last.Platform, last.AccountID, last.ConversationID, last.MsgID)
+	return legacy.HasTerminalAIResult(ctx, last.GroupCode, last.AccountID, last.ConversationID, last.MsgID)
 }
 
 func (w *AIReplyRecoveryWorker) sessionHumanLocked(ctx context.Context, last *model.MessageHub) bool {
 	if w.ingress == nil || last == nil {
 		return false
 	}
-	if channelHasGroupCapability(last.Platform, groupCapabilityMemberSessionLock) {
-		locked, _ := w.ingress.IsSessionHumanLocked(ctx, inboxAISessionID(last.Platform, last.AccountID, last.SenderID), last.Content)
+	if channelHasGroupCapability(last.GroupCode, groupCapabilityMemberSessionLock) {
+		locked, _ := w.ingress.IsSessionHumanLocked(ctx, inboxAISessionID(last.GroupCode, last.AccountID, last.SenderID), last.Content)
 		return locked
 	}
 	if w.ingress.inboxSvc == nil || w.ingress.inboxSvc.sessionRepo == nil {
@@ -377,7 +377,7 @@ func (w *AIReplyRecoveryWorker) replyAlreadyPending(ctx context.Context, row *mo
 	if w.ingress == nil || w.ingress.pendingOutbound == nil {
 		return false
 	}
-	pending, err := w.ingress.pendingOutbound.HasPendingInConversation(ctx, row.Platform, row.AccountID, row.ConversationID)
+	pending, err := w.ingress.pendingOutbound.HasPendingInConversation(ctx, row.GroupCode, row.AccountID, row.ConversationID)
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Str("conv_id", row.ConversationID).Msg("[AIReplyRecovery] 查询待投回复失败，按无排队继续")
 		return false
@@ -390,7 +390,7 @@ func (w *AIReplyRecoveryWorker) aiGenerationInFlight(ctx context.Context, row *m
 		return false
 	}
 	key := inboxConversationKey(ctx, InboxAIProcessingKey, row.ConversationID,
-		repository.MessageHubConversationScope{Platform: row.Platform, AccountID: row.AccountID})
+		repository.MessageHubConversationScope{GroupCode: row.GroupCode, AccountID: row.AccountID})
 	exists, err := w.ingress.cache.Exists(ctx, key)
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Str("conv_id", row.ConversationID).Msg("[AIReplyRecovery] 查询 AI 处理标记失败，按未在处理继续")
@@ -415,7 +415,7 @@ func (w *AIReplyRecoveryWorker) finishRetry(ctx context.Context, row *model.AIRe
 		aiReplyRecoveryExhaustedTotal.WithLabel().Inc()
 		logger.Ctx(ctx).Error().
 			Str("conv_id", row.ConversationID).
-			Str("platform", row.Platform).
+			Str("platform", row.GroupCode).
 			Str("account_id", row.AccountID).
 			Str("origin", row.Reason).
 			Int("attempts", row.Attempts).
@@ -441,7 +441,7 @@ func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
 	}
 	event := &model.MessageEvent{
 		EventID:        last.MsgID,
-		Channel:        last.Platform,
+		GroupCode:      last.GroupCode,
 		ConversationID: last.ConversationID,
 		SenderID:       last.SenderID,
 		SenderName:     last.SenderName,
@@ -453,8 +453,8 @@ func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
 		Timestamp:      last.SentAt,
 		Extra:          extra,
 	}
-	if channelHasGroupCapability(last.Platform, groupCapabilityMemberSessionLock) {
-		event.SessionID = inboxAISessionID(last.Platform, last.AccountID, last.SenderID)
+	if channelHasGroupCapability(last.GroupCode, groupCapabilityMemberSessionLock) {
+		event.SessionID = inboxAISessionID(last.GroupCode, last.AccountID, last.SenderID)
 	}
 	copyWeComApplicationIdentity(extra, last)
 	copySageXSourceMarkers(extra, last.Extra)

@@ -79,7 +79,7 @@ func TestSendOutbound_DingTalk_UsesSessionWebhook(t *testing.T) {
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	expiredAt := time.Now().Add(time.Hour).Unix()
 	hub := &model.MessageHub{
-		Platform:       "dingtalk",
+		GroupCode:      "dingtalk",
 		ConversationID: "cid-dt-1",
 		Direction:      "inbound",
 		SentAt:         time.Now(),
@@ -123,7 +123,7 @@ func TestSendOutbound_DingTalk_MsExpiryTimestampSends(t *testing.T) {
 	testutil.NewTestDB(t, &model.MessageHub{}, &model.SessionMessage{})
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
-	hub := &model.MessageHub{Platform: "dingtalk", ConversationID: "c-ms", SentAt: time.Now(),
+	hub := &model.MessageHub{GroupCode: "dingtalk", ConversationID: "c-ms", SentAt: time.Now(),
 		Extra: model.JSONMap{
 			"session_webhook":            srv.URL,
 			"session_webhook_expired_at": time.Now().Add(time.Hour).UnixMilli(),
@@ -150,7 +150,7 @@ func TestSendOutbound_DingTalk_ForeignHostRejected(t *testing.T) {
 	defer srv.Close()
 
 	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
-	hub := &model.MessageHub{Platform: "dingtalk", ConversationID: "c-ssrf",
+	hub := &model.MessageHub{GroupCode: "dingtalk", ConversationID: "c-ssrf",
 		Extra: model.JSONMap{"session_webhook": srv.URL}}
 	svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7",
 		&ParsedPayload{EventID: "e-ssrf", Sender: "s", Content: "hi"}, "reply", hub, nil)
@@ -177,11 +177,11 @@ func TestSendOutbound_DingTalk_MissingOrExpiredWebhook_NoCall(t *testing.T) {
 
 	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
 
-	hub1 := &model.MessageHub{Platform: "dingtalk", ConversationID: "c1", SentAt: time.Now()}
+	hub1 := &model.MessageHub{GroupCode: "dingtalk", ConversationID: "c1", SentAt: time.Now()}
 	svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7",
 		&ParsedPayload{EventID: "e1", Sender: "s", Content: "hi"}, "reply", hub1, nil)
 
-	hub2 := &model.MessageHub{Platform: "dingtalk", ConversationID: "c2", SentAt: time.Now(),
+	hub2 := &model.MessageHub{GroupCode: "dingtalk", ConversationID: "c2", SentAt: time.Now(),
 		Extra: model.JSONMap{
 			"session_webhook":            srv.URL,
 			"session_webhook_expired_at": time.Now().Add(-time.Hour).Unix(),

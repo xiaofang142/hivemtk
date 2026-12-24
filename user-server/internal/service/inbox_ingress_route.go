@@ -38,7 +38,7 @@ func (s *InboxIngressService) resolveRoute(ctx context.Context, event *model.Mes
 	}
 	decision, err := s.routeEngine.Resolve(ctx, event)
 	if err != nil {
-		logger.Ctx(ctx).Warn().Err(err).Str("channel", event.Channel).
+		logger.Ctx(ctx).Warn().Err(err).Str("channel", event.GroupCode).
 			Str("event_id", event.EventID).Msg("[Inbox] 路由解析失败，按无规则放行")
 		return nil
 	}
@@ -60,7 +60,7 @@ func (s *InboxIngressService) recordRouteDiscard(ctx context.Context, event *mod
 	accountID := extraString(event, "account_id")
 	row := &model.ChannelEventAudit{
 		TenantID:       tenantEventKey(ctx, event),
-		GroupCode:      channelgroup.LegacyChannelGroupCode(event.Channel),
+		GroupCode:      channelgroup.LegacyChannelGroupCode(event.GroupCode),
 		AccountID:      accountID,
 		ChannelMsgID:   event.EventID,
 		EventType:      event.EventType,
@@ -78,7 +78,7 @@ func (s *InboxIngressService) recordRouteDiscard(ctx context.Context, event *mod
 		row.Payload["peer_id"] = peerID
 	}
 	if _, err := s.auditRepo.Record(ctx, row); err != nil {
-		logger.Ctx(ctx).Warn().Err(err).Str("channel", event.Channel).
+		logger.Ctx(ctx).Warn().Err(err).Str("channel", event.GroupCode).
 			Uint("rule_id", decision.RuleID).Msg("[Inbox] 路由丢弃审计写入失败")
 	}
 }

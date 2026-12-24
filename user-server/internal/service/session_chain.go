@@ -260,7 +260,7 @@ func (s *RuleEngineService) matchConditions(rule *model.AutomationRule, sess *mo
 		var actual string
 		switch c.Field {
 		case "platform":
-			actual = string(sess.Platform)
+			actual = string(sess.GroupCode)
 		case "status":
 			actual = string(sess.Status)
 		case "one_id":
@@ -375,7 +375,7 @@ func (s *RuleEngineService) executeRule(ctx context.Context, rule *model.Automat
 		case RuleActSendMessage:
 			now := time.Now()
 			rec := &model.MessageHub{
-				Platform:       string(sess.Platform),
+				GroupCode:      string(sess.GroupCode),
 				MsgID:          fmt.Sprintf("rule_%s_%s_%d", rule.Name, sessionID, now.UnixNano()),
 				AccountID:      sess.AccountID,
 				Direction:      "outbound",

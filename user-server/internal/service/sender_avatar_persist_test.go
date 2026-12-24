@@ -29,7 +29,7 @@ func TestPersistBridgeHistory_SenderAvatarPersisted(t *testing.T) {
 	)
 
 	ev := &model.MessageEvent{
-		Channel:        platform,
+		GroupCode:      platform,
 		EventID:        "mh:av000001",
 		SenderID:       conv,
 		SenderType:     "customer",
@@ -60,7 +60,7 @@ func TestPersistBridgeHistory_SenderAvatarClamped(t *testing.T) {
 
 	long := "https://p3-sign.douyinpic.com/img/" + strings.Repeat("x", 600)
 	ev := &model.MessageEvent{
-		Channel:        model.ChannelXHS,
+		GroupCode:      model.ChannelXHS,
 		EventID:        "mh:av000002",
 		SenderID:       "conv-av-2",
 		SenderType:     "customer",
@@ -89,7 +89,7 @@ func TestPersistBridgeHistory_SenderAvatarEmptyStaysEmpty(t *testing.T) {
 	ctx := context.Background()
 
 	ev := &model.MessageEvent{
-		Channel:        model.ChannelJD,
+		GroupCode:      model.ChannelJD,
 		EventID:        "mh:av000003",
 		SenderID:       "conv-av-3",
 		SenderType:     "customer",
@@ -123,7 +123,7 @@ func TestInboxUpsert_SenderAvatar_NewThenKeepOldThenReplace(t *testing.T) {
 		customer = "conv-conv-av"
 	)
 	in := repository.UpsertFromMessageInput{
-		Platform:        platform,
+		GroupCode:       platform,
 		AccountID:       account,
 		CustomerID:      customer,
 		CustomerName:    "客户A",
@@ -135,7 +135,7 @@ func TestInboxUpsert_SenderAvatar_NewThenKeepOldThenReplace(t *testing.T) {
 		t.Fatalf("首次 upsert 失败: %v", err)
 	}
 	var conv model.InboxConversation
-	if err := db.Where("platform=? AND account_id=? AND customer_id=?", platform, account, customer).First(&conv).Error; err != nil {
+	if err := db.Where("group_code=? AND account_id=? AND customer_id=?", normalizeServiceGroupCode(platform), account, customer).First(&conv).Error; err != nil {
 		t.Fatalf("取回会话行失败: %v", err)
 	}
 	if conv.SenderAvatar != "https://f/av-new.png" {
@@ -148,7 +148,7 @@ func TestInboxUpsert_SenderAvatar_NewThenKeepOldThenReplace(t *testing.T) {
 	if err := repo.UpsertFromMessage(ctx, in); err != nil {
 		t.Fatalf("空头像 upsert 失败: %v", err)
 	}
-	if err := db.Where("platform=? AND account_id=? AND customer_id=?", platform, account, customer).First(&conv).Error; err != nil {
+	if err := db.Where("group_code=? AND account_id=? AND customer_id=?", normalizeServiceGroupCode(platform), account, customer).First(&conv).Error; err != nil {
 		t.Fatalf("取回会话行失败: %v", err)
 	}
 	if conv.SenderAvatar != "https://f/av-new.png" {
@@ -160,7 +160,7 @@ func TestInboxUpsert_SenderAvatar_NewThenKeepOldThenReplace(t *testing.T) {
 	if err := repo.UpsertFromMessage(ctx, in); err != nil {
 		t.Fatalf("新头像 upsert 失败: %v", err)
 	}
-	if err := db.Where("platform=? AND account_id=? AND customer_id=?", platform, account, customer).First(&conv).Error; err != nil {
+	if err := db.Where("group_code=? AND account_id=? AND customer_id=?", normalizeServiceGroupCode(platform), account, customer).First(&conv).Error; err != nil {
 		t.Fatalf("取回会话行失败: %v", err)
 	}
 	if conv.SenderAvatar != "https://f/av-newer.png" {
@@ -180,7 +180,7 @@ func TestInboxServiceUpsertInternal_SenderAvatarWired(t *testing.T) {
 
 	msg := &model.MessageHub{
 		MsgID:          "mh:av000004",
-		Platform:       "xianyu",
+		GroupCode:      "xianyu",
 		AccountID:      "acct-wire-1",
 		Direction:      "inbound",
 		MsgType:        "text",
@@ -194,7 +194,7 @@ func TestInboxServiceUpsertInternal_SenderAvatarWired(t *testing.T) {
 		t.Fatalf("upsertInternal 失败: %v", err)
 	}
 	var conv model.InboxConversation
-	if err := db.Where("platform=? AND account_id=? AND customer_id=?", "xianyu", "acct-wire-1", "conv-wire-1").First(&conv).Error; err != nil {
+	if err := db.Where("group_code=? AND account_id=? AND customer_id=?", normalizeServiceGroupCode("xianyu"), "acct-wire-1", "conv-wire-1").First(&conv).Error; err != nil {
 		t.Fatalf("取回会话行失败: %v", err)
 	}
 	if conv.SenderAvatar != "https://f/buyer.png" {

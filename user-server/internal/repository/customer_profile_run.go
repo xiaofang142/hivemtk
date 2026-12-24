@@ -84,7 +84,7 @@ func (r *customerProfileRunRepo) Upsert(ctx context.Context, run *model.Customer
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "channel_account_id"}, {Name: "conversation_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{
-			"platform", "is_group", "customer_id", "agent_id", "last_message_id",
+			"group_code", "is_group", "customer_id", "agent_id", "last_message_id",
 			"message_count", "status", "tags", "summary", "error", "last_run_at", "updated_at",
 		}),
 	}).Create(run).Error

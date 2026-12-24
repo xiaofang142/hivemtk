@@ -9,7 +9,7 @@ import (
 func testAssemblerInput() ContextAssemblerInput {
 	now := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	return ContextAssemblerInput{
-		Scope:   ConversationScope{TenantID: 7, Platform: "telegram", ChannelAccountID: 3, ConversationID: "dm-1", BusLLMSessionID: "llmsess-1", StablePeerID: "peer-1"},
+		Scope:   ConversationScope{TenantID: 7, GroupCode: "telegram", ChannelAccountID: 3, ConversationID: "dm-1", BusLLMSessionID: "llmsess-1", StablePeerID: "peer-1"},
 		Current: ContextMessage{MessageID: "hub:10", Role: "user", Content: "现在预算多少", SentAt: now, Visibility: VisibilityPublic},
 		Recent: []ContextMessage{
 			{MessageID: "hub:2", Role: "user", Content: "旧消息", SentAt: now.Add(-10 * time.Minute), Visibility: VisibilityPublic},

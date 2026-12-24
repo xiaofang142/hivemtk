@@ -415,13 +415,13 @@ func leadMiningEvidenceJSON(hub *model.MessageHub, jd *LeadJudgement, jctx *Lead
 		for _, id := range jctx.Evidence.RealMessageIDs() {
 			rows = append(rows, map[string]any{
 				"message_id": id, "conversation_id": hub.ConversationID,
-				"platform": hub.Platform, "reason": jd.Reason, "coverage": "snapshot",
+				"platform": hub.GroupCode, "reason": jd.Reason, "coverage": "snapshot",
 			})
 		}
 	}
 	rows = append(rows, map[string]any{
 		"message_id": hub.MsgID, "conversation_id": hub.ConversationID,
-		"sender_id": hub.SenderID, "platform": hub.Platform, "reason": jd.Reason, "coverage": "current",
+		"sender_id": hub.SenderID, "platform": hub.GroupCode, "reason": jd.Reason, "coverage": "current",
 	})
 	b, _ := json.Marshal(rows)
 	return string(b)
@@ -447,7 +447,7 @@ func leadMiningUserInfoWithKeywords(c *model.Customer, hub *model.MessageHub, ke
 	}
 	payload := map[string]any{
 		"customer_id": c.ID, "unified_id": c.UnifiedID, "name": c.Name,
-		"platform": hub.Platform, "sender_id": hub.SenderID, "sender_name": hub.SenderName,
+		"platform": hub.GroupCode, "sender_id": hub.SenderID, "sender_name": hub.SenderName,
 		"conversation_id": hub.ConversationID, "is_group": hub.IsGroup, "group_id": hub.GroupID,
 	}
 	if len(keywords) > 0 {

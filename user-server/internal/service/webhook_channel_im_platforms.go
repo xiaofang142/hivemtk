@@ -478,7 +478,7 @@ func (s *WebhookService) dispatchSlack(ctx context.Context, accountID string, p 
 		return nil, nil
 	}
 	in := &core.InboundMessage{
-		Platform:       model.ChannelSlack,
+		GroupCode:      model.ChannelSlack,
 		AccountID:      accountID,
 		MessageID:      msgID,
 		ConversationID: env.Event.Channel,
@@ -562,7 +562,7 @@ func (s *WebhookService) dispatchWeCombBot(ctx context.Context, accountID string
 		// 确定性幂等键：同一卡片同一点击重投只登记一次；不同 event_key 视为不同动作。
 		interactionID := fmt.Sprintf("wecombot_cb_%s_%s_%s", accountID, m.MsgID, key)
 		in := &core.InboundMessage{
-			Platform:       model.ChannelWeCombBot,
+			GroupCode:      model.ChannelWeCombBot,
 			AccountID:      accountID,
 			MessageID:      interactionID,
 			ConversationID: m.ChatID,
@@ -590,7 +590,7 @@ func (s *WebhookService) dispatchWeCombBot(ctx context.Context, accountID string
 		content = m.Markdown.Content
 	}
 	in := &core.InboundMessage{
-		Platform:       model.ChannelWeCombBot,
+		GroupCode:      model.ChannelWeCombBot,
 		AccountID:      accountID,
 		MessageID:      model.ChannelWeCombBot + "_" + m.MsgID,
 		ConversationID: m.ChatID,
@@ -661,7 +661,7 @@ func (s *WebhookService) dispatchCustom(ctx context.Context, accountID string, p
 		tm = time.Now().Unix()
 	}
 	msg := &core.InboundMessage{
-		Platform:       model.ChannelCustom,
+		GroupCode:      model.ChannelCustom,
 		AccountID:      accountID,
 		MessageID:      "custom_" + msgID,
 		ConversationID: conv,
@@ -688,9 +688,9 @@ func (s *WebhookService) ingressPlatformInbound(ctx context.Context, in *core.In
 		return nil, nil
 	}
 	ev := in.ToMessageEvent(in.AccountID)
-	if in.Platform == model.ChannelWeComCS {
+	if in.GroupCode == model.ChannelWeComCS {
 		ev.SenderType = "customer"
-		ev.SessionID = in.Platform + ":" + in.AccountID + ":" + in.ConversationID
+		ev.SessionID = in.GroupCode + ":" + in.AccountID + ":" + in.ConversationID
 	}
 	if ev.Extra == nil {
 		ev.Extra = map[string]any{}
@@ -708,7 +708,7 @@ func (s *WebhookService) ingressPlatformInbound(ctx context.Context, in *core.In
 		in.MsgType = model.MsgTypeText
 	}
 	hub := &model.MessageHub{
-		Platform:       in.Platform,
+		GroupCode:      in.GroupCode,
 		AccountID:      in.AccountID,
 		MsgID:          in.MessageID,
 		Direction:      "inbound",

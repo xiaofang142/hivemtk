@@ -35,7 +35,7 @@ func TestEchoBoundary_QuoteQuestionAllCharsSubset_NotBlocked(t *testing.T) {
 	)
 	outContent := "这个款式还有货"
 	if err := db.Create(&model.MessageHub{
-		MsgID: "mh:ob-bd-1", Platform: platform, AccountID: account,
+		MsgID: "mh:ob-bd-1", GroupCode: platform, AccountID: account,
 		Direction: "outbound", Status: "delivered", MsgType: "text",
 		ConversationID: conv, SenderID: account, Content: outContent,
 		SentAt: time.Now().Add(-20 * time.Second),
@@ -44,7 +44,7 @@ func TestEchoBoundary_QuoteQuestionAllCharsSubset_NotBlocked(t *testing.T) {
 	}
 
 	event := &model.MessageEvent{
-		Channel: platform, SenderID: conv, SenderName: "抖音客户", SenderType: "customer",
+		GroupCode: platform, SenderID: conv, SenderName: "抖音客户", SenderType: "customer",
 		Content: outContent + " 还有货吗", EventID: "mh:bd-subset-1",
 		ConversationID: conv, Extra: map[string]interface{}{"account_id": account},
 	}
@@ -71,7 +71,7 @@ func TestEchoBoundary_ThreadSelfTail_Blocked(t *testing.T) {
 	)
 	outContent := "好的，这边已经帮您登记好了"
 	if err := db.Create(&model.MessageHub{
-		MsgID: "mh:ob-bd-2", Platform: platform, AccountID: account,
+		MsgID: "mh:ob-bd-2", GroupCode: platform, AccountID: account,
 		Direction: "outbound", Status: "delivered", MsgType: "text",
 		ConversationID: conv, SenderID: account, Content: outContent,
 		SentAt: time.Now().Add(-30 * time.Second),
@@ -81,7 +81,7 @@ func TestEchoBoundary_ThreadSelfTail_Blocked(t *testing.T) {
 
 	customerMsg := "什么时候能发货" + "\n" + outContent
 	event := &model.MessageEvent{
-		Channel: platform, SenderID: conv, SenderName: "抖音客户", SenderType: "customer",
+		GroupCode: platform, SenderID: conv, SenderName: "抖音客户", SenderType: "customer",
 		Content: customerMsg, EventID: "mh:bd-thread-1",
 		ConversationID: conv, Extra: map[string]interface{}{"account_id": account},
 	}
@@ -110,7 +110,7 @@ func TestEchoBoundary_MultiBubbleQuoteWithQuestion_NotBlocked(t *testing.T) {
 	outB := "具体要量房之后才能给您出准确报价单"
 	for i, c := range []string{outA, outB} {
 		if err := db.Create(&model.MessageHub{
-			MsgID: fmt.Sprintf("mh:ob-bd-3-%d", i), Platform: platform, AccountID: account,
+			MsgID: fmt.Sprintf("mh:ob-bd-3-%d", i), GroupCode: platform, AccountID: account,
 			Direction: "outbound", Status: "delivered", MsgType: "text",
 			ConversationID: conv, SenderID: account, Content: c,
 			SentAt: time.Now().Add(-30 * time.Second),
@@ -121,7 +121,7 @@ func TestEchoBoundary_MultiBubbleQuoteWithQuestion_NotBlocked(t *testing.T) {
 
 	customerMsg := outA + "\n" + outB + "\n那半包呢？能便宜多少？"
 	event := &model.MessageEvent{
-		Channel: platform, SenderID: conv, SenderName: "抖音客户", SenderType: "customer",
+		GroupCode: platform, SenderID: conv, SenderName: "抖音客户", SenderType: "customer",
 		Content: customerMsg, EventID: "mh:bd-multi-1",
 		ConversationID: conv, Extra: map[string]interface{}{"account_id": account},
 	}

@@ -36,20 +36,20 @@ func BenchmarkAckOutboundDeliveredBatchReturningWithStatus_500_P0_5(b *testing.B
 	db := newBenchDB(b, &model.MessageHub{})
 	repo := &MessageHubRepository{db: db}
 	const (
-		channel   = "douyin_web"
+		channel   = "sagex"
 		accountID = "acc_bench_500"
 		convID    = "conv_bench_500"
 		N         = 500
 	)
 	ctx := context.Background()
 
-	if err := db.Exec("DELETE FROM message_hub WHERE platform = ? AND account_id = ?", channel, accountID).Error; err != nil {
+	if err := db.Exec("DELETE FROM message_hub WHERE group_code = ? AND account_id = ?", channel, accountID).Error; err != nil {
 		b.Fatalf("清空失败: %v", err)
 	}
 	hubs := make([]*model.MessageHub, 0, N)
 	for i := 0; i < N; i++ {
 		hubs = append(hubs, &model.MessageHub{
-			Platform:       channel,
+			GroupCode:      channel,
 			AccountID:      accountID,
 			ConversationID: convID,
 			MsgID:          fmt.Sprintf("mh:bench_500_%d", i),
@@ -71,7 +71,7 @@ func BenchmarkAckOutboundDeliveredBatchReturningWithStatus_500_P0_5(b *testing.B
 	for i := 0; i < b.N; i++ {
 		if i > 0 {
 			if err := db.Model(&model.MessageHub{}).
-				Where("platform = ? AND account_id = ?", channel, accountID).
+				Where("group_code = ? AND account_id = ?", channel, accountID).
 				Update("status", "pending").Error; err != nil {
 				b.Fatalf("重置 pending 失败: %v", err)
 			}
@@ -96,20 +96,20 @@ func TestAckOutboundDeliveredBatchReturningWithStatus_500_P0_5_PerfThreshold(t *
 	db := newBenchDB(t, &model.MessageHub{})
 	repo := &MessageHubRepository{db: db}
 	const (
-		channel   = "douyin_web"
+		channel   = "sagex"
 		accountID = "acc_p0_5_perf"
 		convID    = "conv_p0_5_perf"
 		N         = 500
 	)
 	ctx := context.Background()
 
-	if err := db.Exec("DELETE FROM message_hub WHERE platform = ? AND account_id = ?", channel, accountID).Error; err != nil {
+	if err := db.Exec("DELETE FROM message_hub WHERE group_code = ? AND account_id = ?", channel, accountID).Error; err != nil {
 		t.Fatalf("清空失败: %v", err)
 	}
 	hubs := make([]*model.MessageHub, 0, N)
 	for i := 0; i < N; i++ {
 		hubs = append(hubs, &model.MessageHub{
-			Platform:       channel,
+			GroupCode:      channel,
 			AccountID:      accountID,
 			ConversationID: convID,
 			MsgID:          fmt.Sprintf("mh:p0_5_perf_%d", i),
@@ -131,7 +131,7 @@ func TestAckOutboundDeliveredBatchReturningWithStatus_500_P0_5_PerfThreshold(t *
 	durations := make([]time.Duration, 0, R)
 	for i := 0; i < R; i++ {
 		if err := db.Model(&model.MessageHub{}).
-			Where("platform = ? AND account_id = ?", channel, accountID).
+			Where("group_code = ? AND account_id = ?", channel, accountID).
 			Update("status", "pending").Error; err != nil {
 			t.Fatalf("重置 pending 失败: %v", err)
 		}

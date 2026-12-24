@@ -20,7 +20,7 @@ func seedReplayAISession(t *testing.T, database *gorm.DB, ctx context.Context, r
 	}
 	session := &model.CustomerSession{
 		TenantID: rec.TenantID, SessionID: fmt.Sprintf("review-session-%d-%d", rec.ID, time.Now().UnixNano()),
-		Platform: model.Platform(rec.Platform), AccountID: rec.AccountID, UserID: rec.SenderID,
+		GroupCode: string(rec.GroupCode), AccountID: rec.AccountID, UserID: rec.SenderID,
 		HandlerType: model.HandlerTypeAI, Status: model.SessionStatusAIHandling,
 	}
 	if err := database.WithContext(ctx).Create(session).Error; err != nil {
@@ -40,7 +40,7 @@ func TestDelayedReplayPermission_BothPathsRespectHumanAndNewReply(t *testing.T) 
 				kind := model.DelayedKindSendRetry
 				ctx = OutboundSessionIDToContext(ctx, "permission-original-session")
 				original, rec := seedPendingAIReplay(t, database, ctx, "permission-conversation", "合成待投答案", kind, time.Now().Add(-time.Second))
-				ctx = localBridgeSubmitContextCustomEdition(t, ctx, rec.Platform, rec.AccountID, "text")
+				ctx = localBridgeSubmitContextCustomEdition(t, ctx, rec.GroupCode, rec.AccountID, "text")
 				if scenario != "会话缺失" {
 					session := seedReplayAISession(t, database, ctx, rec)
 					if scenario != "会话已更换" {
@@ -78,7 +78,7 @@ func TestDelayedReplayPermission_BothPathsRespectHumanAndNewReply(t *testing.T) 
 					releaseReplyClaimForTest(t, fmt.Sprintf("delayed-%d-%s", rec.ID, claims[0].ClaimToken))
 					svc.replayDelayedOutbound(ctx, &claims[0])
 				} else {
-					replayed, failed := offline.ReplayDelayedOutbound(ctx, rec.Platform, rec.AccountID, 10)
+					replayed, failed := offline.ReplayDelayedOutbound(ctx, rec.GroupCode, rec.AccountID, 10)
 					if failed != 0 || (replayed == 1) != (wantStatus == model.DelayedStatusSent) || replayed > 1 {
 						t.Fatalf("回扫结果不符合会话权限，成功 %d，失败 %d", replayed, failed)
 					}
@@ -102,7 +102,7 @@ func TestDelayedReplayPermission_BothPathsRespectHumanAndNewReply(t *testing.T) 
 func seedDeliveredReplayAnswer(t *testing.T, database *gorm.DB, ctx context.Context, task *model.DelayedOutboundReply, receiverID string, sentAt time.Time) {
 	t.Helper()
 	answer := &model.MessageHub{
-		TenantID: task.TenantID, Platform: task.Platform, AccountID: task.AccountID,
+		TenantID: task.TenantID, GroupCode: task.GroupCode, AccountID: task.AccountID,
 		ConversationID: task.ConversationID, MsgID: "human-answer-" + task.ConversationID, Direction: "outbound",
 		Status: "delivered", Content: "合成人工已解决", SentAt: sentAt, MsgType: model.MsgTypeText, ReceiverID: receiverID,
 	}

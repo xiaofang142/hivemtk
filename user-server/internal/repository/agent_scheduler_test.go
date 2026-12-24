@@ -39,7 +39,7 @@ func (f *subjectStreamFixture) advance(d time.Duration) {
 }
 
 func subjectStreamIdentity(tenantID uint, sender, partition string, threshold int) LeadAnalysisIdentity {
-	return LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: "platform", AccountID: "41",
+	return LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: "platform", AccountID: "41",
 		IsGroup: true, ConversationID: "group", Module: "lead", SubjectStream: true, SenderID: sender,
 		Partition: partition, PolicyVersion: 1, BatchThreshold: threshold}
 }
@@ -50,7 +50,7 @@ func (f *subjectStreamFixture) message(t *testing.T, tenantID uint, id uint, sen
 	if group {
 		conversation = "group"
 	}
-	hub := &model.MessageHub{ID: id, TenantID: tenantID, Platform: "qq", AccountID: "41", MsgID: fmt.Sprintf("subject-%d-%d", tenantID, id),
+	hub := &model.MessageHub{ID: id, TenantID: tenantID, GroupCode: "qq", AccountID: "41", MsgID: fmt.Sprintf("subject-%d-%d", tenantID, id),
 		Direction: "inbound", MsgType: "text", Content: fmt.Sprintf("subject message %d", id), SenderID: sender, SenderName: sender,
 		IsGroup: group, ConversationID: conversation, GroupID: func() string {
 			if group {

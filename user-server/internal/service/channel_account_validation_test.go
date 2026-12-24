@@ -38,7 +38,7 @@ func TestValidateChannelAccountSaveTextLengths(t *testing.T) {
 }
 
 func TestChannelAccountManageUpdateRejectsOverlongFields(t *testing.T) {
-	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, ChannelID: 51, Name: "主账号"}}
+	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, Name: "主账号"}}
 	svc := &channelAccountManageService{repo: repo}
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	cases := []struct {

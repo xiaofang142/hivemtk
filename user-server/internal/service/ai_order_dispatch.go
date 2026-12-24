@@ -40,7 +40,7 @@ func dispatchAIGenerationInOrder(ctx context.Context, hub *model.MessageHub, run
 		return
 	}
 	tid, _ := tenant.FromContext(ctx)
-	key := fmt.Sprintf("%d|%s|%s|%s", tid, hub.Platform, hub.AccountID,
+	key := fmt.Sprintf("%d|%s|%s|%s", tid, hub.GroupCode, hub.AccountID,
 		firstNonEmpty(hub.ConversationKey, hub.ConversationID))
 	globalAIOrderDispatcher.enqueue(ctx, key, aiOrderJob{
 		seq: *hub.ClientSeq, eventID: hub.MsgID, run: run,

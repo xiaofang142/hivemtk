@@ -106,7 +106,8 @@ const (
 )
 
 type CreateIntegrationAccountRequest struct {
-	Platform    string         `json:"platform" binding:"required"`
+	GroupCode   string         `json:"group_code"`
+	Platform    string         `json:"platform"`
 	AccountName string         `json:"account_name"`
 	APIKey      string         `json:"api_key"`
 	APISecret   string         `json:"api_secret"`
@@ -137,6 +138,13 @@ func validateIntegrationWebhookURL(raw string) error {
 }
 
 func (s *IntegrationService) CreateIntegrationAccount(ctx context.Context, req *CreateIntegrationAccountRequest) (*model.IntegrationAccount, error) {
+	if strings.TrimSpace(req.GroupCode) == "" {
+		req.GroupCode = strings.TrimSpace(req.Platform)
+	}
+	req.GroupCode = strings.TrimSpace(req.GroupCode)
+	if req.GroupCode == "" {
+		return nil, bizerr.New(bizerr.CodeParamInvalid, "group_code 不能为空")
+	}
 	if err := validateIntegrationWebhookURL(req.WebhookURL); err != nil {
 		return nil, err
 	}
@@ -147,7 +155,7 @@ func (s *IntegrationService) CreateIntegrationAccount(ctx context.Context, req *
 	}
 
 	account := &model.IntegrationAccount{
-		Platform:    req.Platform,
+		GroupCode:   req.GroupCode,
 		AccountName: req.AccountName,
 		APIKey:      req.APIKey,
 		APISecret:   req.APISecret,
@@ -278,7 +286,7 @@ func (c *XiaoshouyiClient) GetAccessToken(ctx context.Context) (string, error) {
 }
 
 func (s *IntegrationService) SyncCustomers(ctx context.Context, account *model.IntegrationAccount) (int, error) {
-	switch account.Platform {
+	switch account.GroupCode {
 	case string(PlatformXiaoshouyi):
 		return s.syncXiaoshouyiCustomers(ctx, account)
 	case string(PlatformFenxiangxiao):
@@ -290,7 +298,7 @@ func (s *IntegrationService) SyncCustomers(ctx context.Context, account *model.I
 		// （2026-11-02 API 全量回归实测：custom 平台同步稳定 500）。
 		return 0, bizerr.Wrap(bizerr.CodeParamInvalid,
 			"该平台不支持客户同步（仅支持 销售易 / 纷享销客）",
-			fmt.Errorf("platform=%s", account.Platform))
+			fmt.Errorf("platform=%s", account.GroupCode))
 	}
 }
 
@@ -302,7 +310,7 @@ func (s *IntegrationService) syncXiaoshouyiCustomers(ctx context.Context, accoun
 	}
 
 	syncLog := &model.SyncLog{
-		Platform:  account.Platform,
+		GroupCode: account.GroupCode,
 		SyncType:  "customer",
 		Status:    0,
 		StartTime: time.Now(),
@@ -370,7 +378,7 @@ func (s *IntegrationService) syncXiaoshouyiCustomers(ctx context.Context, accoun
 	count := 0
 	for _, c := range result.Data {
 		customer := &model.ExternalCustomer{
-			Platform:      account.Platform,
+			GroupCode:     account.GroupCode,
 			ExternalID:    c.ID,
 			Name:          c.Name,
 			Phone:         c.Phone,
@@ -384,7 +392,7 @@ func (s *IntegrationService) syncXiaoshouyiCustomers(ctx context.Context, accoun
 			LastContactAt: func() *time.Time { t := time.Unix(c.ModifiedTime, 0); return &t }(),
 		}
 
-		existing, _ := s.customerRepo.GetByExternalID(ctx, account.Platform, c.ID)
+		existing, _ := s.customerRepo.GetByExternalID(ctx, account.GroupCode, c.ID)
 		if existing != nil {
 			customer.ID = existing.ID
 			if e := s.customerRepo.Update(ctx, customer); e != nil {
@@ -561,7 +569,7 @@ func (s *IntegrationService) syncFenxiangxiaoCustomers(ctx context.Context, acco
 	}
 
 	syncLog := &model.SyncLog{
-		Platform:  account.Platform,
+		GroupCode: account.GroupCode,
 		SyncType:  "customer",
 		Status:    0,
 		StartTime: time.Now(),
@@ -584,7 +592,7 @@ func (s *IntegrationService) syncFenxiangxiaoCustomers(ctx context.Context, acco
 	for _, c := range leads {
 		tagsJSON, _ := json.Marshal(c.Tags)
 		customer := &model.ExternalCustomer{
-			Platform:   account.Platform,
+			GroupCode:  account.GroupCode,
 			ExternalID: c.ID,
 			Name:       c.Name,
 			Phone:      c.Phone,
@@ -598,7 +606,7 @@ func (s *IntegrationService) syncFenxiangxiaoCustomers(ctx context.Context, acco
 			Tags:       string(tagsJSON),
 		}
 
-		existing, _ := s.customerRepo.GetByExternalID(ctx, account.Platform, c.ID)
+		existing, _ := s.customerRepo.GetByExternalID(ctx, account.GroupCode, c.ID)
 		if existing != nil {
 			customer.ID = existing.ID
 			if e := s.customerRepo.Update(ctx, customer); e != nil {
@@ -650,7 +658,7 @@ func NewTaobaoClient(account *model.IntegrationAccount) *TaobaoClient {
 }
 
 func (s *IntegrationService) SyncOrders(ctx context.Context, account *model.IntegrationAccount) (int, error) {
-	switch account.Platform {
+	switch account.GroupCode {
 	case string(PlatformTaobao):
 		return s.syncTaobaoOrders(ctx, account)
 	case string(PlatformJD):
@@ -658,7 +666,7 @@ func (s *IntegrationService) SyncOrders(ctx context.Context, account *model.Inte
 	default:
 		return 0, bizerr.Wrap(bizerr.CodeParamInvalid,
 			"该平台不支持订单同步（仅支持 淘宝 / 京东）",
-			fmt.Errorf("platform=%s", account.Platform))
+			fmt.Errorf("platform=%s", account.GroupCode))
 	}
 }
 
@@ -666,7 +674,7 @@ func (s *IntegrationService) syncTaobaoOrders(ctx context.Context, account *mode
 	client := NewTaobaoClient(account)
 
 	syncLog := &model.SyncLog{
-		Platform:  account.Platform,
+		GroupCode: account.GroupCode,
 		SyncType:  "order",
 		Status:    0,
 		StartTime: time.Now(),
@@ -768,7 +776,7 @@ func (s *IntegrationService) syncTaobaoOrders(ctx context.Context, account *mode
 		}
 
 		order := &model.ExternalOrder{
-			Platform:  account.Platform,
+			GroupCode: account.GroupCode,
 			OrderID:   t.TID,
 			Status:    t.Status,
 			OrderTime: orderTime,
@@ -780,7 +788,7 @@ func (s *IntegrationService) syncTaobaoOrders(ctx context.Context, account *mode
 			Items:     string(itemsJSON),
 		}
 
-		existing, lookErr := s.orderRepo.GetByOrderID(ctx, account.Platform, t.TID)
+		existing, lookErr := s.orderRepo.GetByOrderID(ctx, account.GroupCode, t.TID)
 		if lookErr != nil {
 			// 读不动库时**不猜**它是新单：老代码 `existing, _ :=` 把读故障读成"没见过"，
 			// 于是走 Create —— 轻则撞唯一键丢单，重则插出同一单的第二行（G15 第④条）。
@@ -836,7 +844,7 @@ func (s *IntegrationService) syncJDOrders(ctx context.Context, account *model.In
 	client := NewJDClient(account)
 
 	syncLog := &model.SyncLog{
-		Platform:  account.Platform,
+		GroupCode: account.GroupCode,
 		SyncType:  "order",
 		Status:    0,
 		StartTime: time.Now(),
@@ -935,7 +943,7 @@ func (s *IntegrationService) syncJDOrders(ctx context.Context, account *model.In
 		}
 
 		order := &model.ExternalOrder{
-			Platform:  account.Platform,
+			GroupCode: account.GroupCode,
 			OrderID:   o.OrderID,
 			Status:    o.OrderStatus,
 			OrderTime: orderTime,
@@ -947,7 +955,7 @@ func (s *IntegrationService) syncJDOrders(ctx context.Context, account *model.In
 			Items:     string(itemsJSON),
 		}
 
-		existing, lookErr := s.orderRepo.GetByOrderID(ctx, account.Platform, o.OrderID)
+		existing, lookErr := s.orderRepo.GetByOrderID(ctx, account.GroupCode, o.OrderID)
 		if lookErr != nil {
 			logger.Errorf("[Integration] 订单读取失败, 本轮跳过(下轮重同步) orderId=%s: %v", o.OrderID, lookErr)
 			continue
@@ -983,7 +991,7 @@ func (s *IntegrationService) syncJDOrders(ctx context.Context, account *model.In
 
 // SyncProducts 同步商品
 func (s *IntegrationService) SyncProducts(ctx context.Context, account *model.IntegrationAccount) (int, error) {
-	switch account.Platform {
+	switch account.GroupCode {
 	case string(PlatformTaobao):
 		return s.syncTaobaoProducts(ctx, account)
 	case string(PlatformJD):
@@ -991,7 +999,7 @@ func (s *IntegrationService) SyncProducts(ctx context.Context, account *model.In
 	default:
 		return 0, bizerr.Wrap(bizerr.CodeParamInvalid,
 			"该平台不支持商品同步（仅支持 淘宝 / 京东）",
-			fmt.Errorf("platform=%s", account.Platform))
+			fmt.Errorf("platform=%s", account.GroupCode))
 	}
 }
 
@@ -999,7 +1007,7 @@ func (s *IntegrationService) syncTaobaoProducts(ctx context.Context, account *mo
 	client := NewTaobaoClient(account)
 
 	syncLog := &model.SyncLog{
-		Platform:  account.Platform,
+		GroupCode: account.GroupCode,
 		SyncType:  "product",
 		Status:    0,
 		StartTime: time.Now(),
@@ -1067,7 +1075,7 @@ func (s *IntegrationService) syncTaobaoProducts(ctx context.Context, account *mo
 		}
 
 		product := &model.ExternalProduct{
-			Platform:   account.Platform,
+			GroupCode:  account.GroupCode,
 			ProductID:  item.NumIid,
 			Name:       item.Title,
 			Price:      yuanToFen(item.Price),
@@ -1077,7 +1085,7 @@ func (s *IntegrationService) syncTaobaoProducts(ctx context.Context, account *mo
 			Status:     status,
 		}
 
-		existing, _ := s.productRepo.GetByProductID(ctx, account.Platform, item.NumIid)
+		existing, _ := s.productRepo.GetByProductID(ctx, account.GroupCode, item.NumIid)
 		if existing != nil {
 			product.ID = existing.ID
 			if e := s.productRepo.Update(ctx, product); e != nil {
@@ -1105,7 +1113,7 @@ func (s *IntegrationService) syncJDProducts(ctx context.Context, account *model.
 	client := NewJDClient(account)
 
 	syncLog := &model.SyncLog{
-		Platform:  account.Platform,
+		GroupCode: account.GroupCode,
 		SyncType:  "product",
 		Status:    0,
 		StartTime: time.Now(),
@@ -1167,7 +1175,7 @@ func (s *IntegrationService) syncJDProducts(ctx context.Context, account *model.
 		imagesJSON, _ := json.Marshal(sku.Images)
 
 		product := &model.ExternalProduct{
-			Platform:   account.Platform,
+			GroupCode:  account.GroupCode,
 			ProductID:  sku.SkuId,
 			Name:       sku.Name,
 			Price:      yuanToFen(sku.Price),
@@ -1177,7 +1185,7 @@ func (s *IntegrationService) syncJDProducts(ctx context.Context, account *model.
 			Status:     sku.Status,
 		}
 
-		existing, _ := s.productRepo.GetByProductID(ctx, account.Platform, sku.SkuId)
+		existing, _ := s.productRepo.GetByProductID(ctx, account.GroupCode, sku.SkuId)
 		if existing != nil {
 			product.ID = existing.ID
 			if e := s.productRepo.Update(ctx, product); e != nil {
@@ -1287,7 +1295,7 @@ func (s *IntegrationService) UpsertOrderFromWebhook(ctx context.Context, platfor
 	created := existing == nil
 	o := existing
 	if created {
-		o = &model.ExternalOrder{Platform: platform, OrderID: orderID}
+		o = &model.ExternalOrder{GroupCode: platform, OrderID: orderID}
 	}
 	// 只挡"往回"这个值，别的列照旧更新：镜像的价值在于它尽量新，
 	// 而一次迟到的 created 把已付的单擦回待付是假事实（G15 第②条）。
@@ -1359,7 +1367,7 @@ func (s *IntegrationService) UpsertOrderFromWebhook(ctx context.Context, platfor
 // 订单事件由渠道自己重投，塞进那个队列只会让它按另一套契约被反复回放。
 func (s *IntegrationService) recordOrderWebhookEvent(ctx context.Context, platform, orderID, status string, raw map[string]any) error {
 	event := &model.WebhookEvent{
-		Platform:  platform,
+		GroupCode: platform,
 		EventID:   orderWebhookEventKey(platform, orderID, status, raw),
 		EventType: "order.updated",
 		RawData:   orderWebhookCanonicalText(raw),
@@ -1388,7 +1396,7 @@ func (s *IntegrationService) saveOrderMirror(ctx context.Context, o *model.Exter
 	if err == nil {
 		return nil
 	}
-	back, gerr := s.orderRepo.GetByOrderID(ctx, o.Platform, o.OrderID)
+	back, gerr := s.orderRepo.GetByOrderID(ctx, o.GroupCode, o.OrderID)
 	if gerr != nil || back == nil {
 		return err
 	}

@@ -78,7 +78,7 @@ func hasMessageID(messages []agentcontext.ContextMessage, id string) bool {
 
 func TestCrossAccountSameCustomerContextIsolation(t *testing.T) {
 	base := agentcontext.ConversationScope{
-		TenantID: 7, Platform: "douyin", StablePeerID: "oneid-1",
+		TenantID: 7, GroupCode: "douyin", StablePeerID: "oneid-1",
 	}
 	scopeA := base
 	scopeA.ChannelAccountID = 11
@@ -124,7 +124,7 @@ func TestCrossAccountSameCustomerContextIsolation(t *testing.T) {
 
 func TestCrossGroupContextIsolation(t *testing.T) {
 	base := agentcontext.ConversationScope{
-		TenantID: 7, Platform: "feishu", ChannelAccountID: 21,
+		TenantID: 7, GroupCode: "feishu", ChannelAccountID: 21,
 		IsGroup: true, GroupID: "group-1", ConversationID: "thread-9",
 	}
 	scopeB := base
@@ -150,7 +150,7 @@ func TestCrossGroupContextIsolation(t *testing.T) {
 
 func TestCrossGroupPrivateFactsAreFiltered(t *testing.T) {
 	scope := agentcontext.ConversationScope{
-		TenantID: 7, Platform: "feishu", ChannelAccountID: 21,
+		TenantID: 7, GroupCode: "feishu", ChannelAccountID: 21,
 		IsGroup: true, GroupID: "group-1", ConversationID: "thread-9",
 	}
 	reader := &crossScopeReader{wantAccount: "21", wantGroup: "group-1"}
@@ -175,7 +175,7 @@ func TestCrossGroupPrivateFactsAreFiltered(t *testing.T) {
 
 func TestCrossTenantContextBuilderFailClosed(t *testing.T) {
 	scope := agentcontext.ConversationScope{
-		TenantID: 7, Platform: "douyin", ChannelAccountID: 11, StablePeerID: "peer-1",
+		TenantID: 7, GroupCode: "douyin", ChannelAccountID: 11, StablePeerID: "peer-1",
 	}
 	reader := &crossScopeReader{wantAccount: "11"}
 	ctx := tenant.WithTenantID(context.Background(), 8)

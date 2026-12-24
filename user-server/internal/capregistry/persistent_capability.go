@@ -120,7 +120,7 @@ func (r PersistentCapabilityResolver) authorize(ctx context.Context, source Capa
 	if binding.ID == 0 {
 		return submissionDenial("capability_mapping_missing")
 	}
-	if binding.TenantID != id || binding.Source != source.Kind || binding.Product != source.Product || binding.ResourceID != source.ResourceID ||
+	if binding.TenantID != id || binding.Source != source.Kind || !CapabilityProductMatches(source.Product, binding.Product) || binding.ResourceID != source.ResourceID ||
 		binding.ShopID == "" || binding.Region == "" || binding.ConnectionID == 0 || binding.ConsentVersion <= 0 {
 		return submissionDenial("request_binding_mismatch")
 	}

@@ -37,7 +37,7 @@ func (r *businessAccountAuthRepository) Upsert(ctx context.Context, a *model.Bus
 		return r.db(ctx).Create(a).Error
 	}
 	return db.EnsureAffected(r.db(ctx).Model(a).
-		Scopes(groupCodeScope(a.Channel)).Where("tenant_id = ? AND user_id = ? AND account_id = ? AND deleted_at IS NULL", tid, a.UserID, a.AccountID).
+		Scopes(groupCodeScope(a.GroupCode)).Where("tenant_id = ? AND user_id = ? AND account_id = ? AND deleted_at IS NULL", tid, a.UserID, a.AccountID).
 		Select("scope", "granted_by", "updated_at").Updates(a))
 }
 

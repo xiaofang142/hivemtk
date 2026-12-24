@@ -22,7 +22,7 @@ func TestIntegrationAccount_BasicFields(t *testing.T) {
 
 	account := &IntegrationAccount{
 		ID:           1,
-		Platform:     "crm_xiaoshouyi",
+		GroupCode:    "crm_xiaoshouyi",
 		AccountName:  "Test Account",
 		APIKey:       "tes" + "t_api_key",
 		APISecret:    "test_api_" + "secret",
@@ -38,8 +38,8 @@ func TestIntegrationAccount_BasicFields(t *testing.T) {
 	if account.ID != 1 {
 		t.Errorf("Expected ID 1, got %d", account.ID)
 	}
-	if account.Platform != "crm_xiaoshouyi" {
-		t.Errorf("Expected Platform 'crm_xiaoshouyi', got %s", account.Platform)
+	if account.GroupCode != "crm_xiaoshouyi" {
+		t.Errorf("Expected Platform 'crm_xiaoshouyi', got %s", account.GroupCode)
 	}
 	if account.AccountName != "Test Account" {
 		t.Errorf("Expected AccountName 'Test Account', got %s", account.AccountName)
@@ -54,10 +54,10 @@ func TestIntegrationAccount_PlatformValues(t *testing.T) {
 
 	for _, platform := range platforms {
 		account := &IntegrationAccount{
-			Platform: platform,
+			GroupCode: platform,
 		}
-		if account.Platform != platform {
-			t.Errorf("Expected Platform %s, got %s", platform, account.Platform)
+		if account.GroupCode != platform {
+			t.Errorf("Expected Platform %s, got %s", platform, account.GroupCode)
 		}
 	}
 }
@@ -76,7 +76,7 @@ func TestSyncLog_BasicFields(t *testing.T) {
 
 	log := &SyncLog{
 		ID:           1,
-		Platform:     "crm_xiaoshouyi",
+		GroupCode:    "crm_xiaoshouyi",
 		SyncType:     "customer",
 		Status:       1,
 		RecordCount:  100,
@@ -126,7 +126,7 @@ func TestExternalCustomer_BasicFields(t *testing.T) {
 
 	customer := &ExternalCustomer{
 		ID:            1,
-		Platform:      "crm_xiaoshouyi",
+		GroupCode:     "crm_xiaoshouyi",
 		ExternalID:    "ext-001",
 		Name:          "John Doe",
 		Phone:         "13800138000",
@@ -170,7 +170,7 @@ func TestExternalOrder_BasicFields(t *testing.T) {
 
 	order := &ExternalOrder{
 		ID:             1,
-		Platform:       "ecommerce_taobao",
+		GroupCode:      "ecommerce_taobao",
 		OrderID:        "tb-123456",
 		OrderNo:        "internal-001",
 		UserID:         "user-001",
@@ -210,7 +210,7 @@ func TestExternalProduct_TableName(t *testing.T) {
 func TestExternalProduct_BasicFields(t *testing.T) {
 	product := &ExternalProduct{
 		ID:            1,
-		Platform:      "ecommerce_taobao",
+		GroupCode:     "ecommerce_taobao",
 		ProductID:     "prod-001",
 		Name:          "Test Product",
 		CategoryID:    "cat-001",
@@ -251,7 +251,7 @@ func TestWebhookEvent_BasicFields(t *testing.T) {
 
 	event := &WebhookEvent{
 		ID:          1,
-		Platform:    "crm_xiaoshouyi",
+		GroupCode:   "crm_xiaoshouyi",
 		EventID:     "evt-001",
 		EventType:   "customer.created",
 		RawData:     `{"event": "customer.created"}`,
@@ -286,7 +286,7 @@ func TestExternalOrderIsScopedToPlatform(t *testing.T) {
 
 	// 复合唯一键：(platform, order_id)。命名 + 两列都挂同一个索引名 + priority 定序，
 	// 缺任何一样都组不成复合键（匿名 uniqueIndex 会被 GORM 建成两个单列索引）。
-	platformTag := gormTagOf(t, st, "Platform")
+	platformTag := gormTagOf(t, st, "GroupCode")
 	orderTag := gormTagOf(t, st, "OrderID")
 	if got := compositeUniqueName(platformTag, 1); got != ExternalOrderScopedUniqueIndex {
 		t.Errorf("platform 应挂在 %s 的 priority:1 上，实际标签 %q", ExternalOrderScopedUniqueIndex, platformTag)

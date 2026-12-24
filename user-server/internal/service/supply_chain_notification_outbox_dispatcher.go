@@ -246,7 +246,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) RunOnce(ctx context.Context, tena
 			}
 			continue
 		}
-		channel := SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel)
+		channel := SupplyChainNotificationTemplateChannel(dispatchContext.Event.GroupCode)
 		request := SupplyChainOutboxSendRequest{
 			TenantID: tenantID, DeliveryID: dispatchContext.Delivery.ID,
 			IdempotencyKey: dispatchContext.Delivery.IdempotencyKey, AttemptKey: attemptKey,
@@ -384,7 +384,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		return SupplyChainNotificationRenderedNotification{}, "", "recipient_not_current", nil
 	}
 	if dispatchContext.Event.PairID == "" || dispatchContext.Event.ChannelAccountID == "" ||
-		!supplyChainOutboxNotificationChannelValid(dispatchContext.Event.Channel) ||
+		!supplyChainOutboxNotificationChannelValid(dispatchContext.Event.GroupCode) ||
 		dispatchContext.Event.GroupVersion == 0 || dispatchContext.Event.TemplateVersion == 0 ||
 		dispatchContext.Event.ViewLevel != SupplyChainNotificationSafeTaskView ||
 		dispatchContext.Event.Status != "pending" {
@@ -433,7 +433,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 			snapshot.GroupID == eventAccount.Group.GroupID && snapshot.GroupVersion == eventAccount.Group.Version &&
 			snapshot.EmployeeUserID == dispatchContext.Recipient.EmployeeUserID &&
 			snapshot.ChannelIdentity == dispatchContext.Recipient.ChannelIdentity &&
-			strings.EqualFold(strings.TrimSpace(snapshot.IdentitySource), dispatchContext.Event.Channel) {
+			strings.EqualFold(strings.TrimSpace(snapshot.IdentitySource), dispatchContext.Event.GroupCode) {
 			memberCurrent = true
 			break
 		}
@@ -448,7 +448,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 		return SupplyChainNotificationRenderedNotification{}, "", "template_disabled", nil
 	}
 	if dispatchContext.Template == nil || dispatchContext.Template.TenantID != tenantID ||
-		dispatchContext.Template.TemplateKey != dispatchContext.Event.Channel ||
+		dispatchContext.Template.TemplateKey != dispatchContext.Event.GroupCode ||
 		dispatchContext.Template.Version != uint(dispatchContext.Event.TemplateVersion) ||
 		dispatchContext.Template.Status == "draft" {
 		return SupplyChainNotificationRenderedNotification{}, "", "template_unavailable", nil
@@ -535,7 +535,7 @@ func (dispatcher *SupplyChainOutboxDispatcher) preflight(ctx context.Context, te
 			runtimeValues[name] = value
 		}
 	}
-	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(dispatchContext.Event.Channel), dispatchContext.Template, dispatchContext.Event.ID, runtimeValues)
+	rendered, err := supplyChainOutboxRenderTemplate(tenantID, SupplyChainNotificationTemplateChannel(dispatchContext.Event.GroupCode), dispatchContext.Template, dispatchContext.Event.ID, runtimeValues)
 	if err != nil {
 		return SupplyChainNotificationRenderedNotification{}, "", "template_render_failed", nil
 	}

@@ -73,7 +73,7 @@ func retrievalObservationContext(ctx context.Context) (context.Context, bool) {
 	}
 	c.TenantID = id
 	// 缺少会话边界时不借用父载体的轮次；知识查询本身仍可按租户记录。
-	if c.Channel == "" || c.AccountID == "" || c.ConversationID == "" {
+	if c.GroupCode == "" || c.AccountID == "" || c.ConversationID == "" {
 		c.TurnID = ""
 		c.AnswerAttempt = 0
 	}
@@ -89,7 +89,7 @@ func (h *HybridSearcher) observeSearch(ctx context.Context, query, productID str
 	hash := sha256.Sum256([]byte(query))
 	row := &model.KnowledgeSearchLog{
 		TenantID: c.TenantID, ProductID: productID, QueryHash: hex.EncodeToString(hash[:]), QueryChars: utf8.RuneCountInString(query),
-		TraceID: c.TraceID, TurnID: c.TurnID, Channel: c.Channel, AccountID: c.AccountID, ConversationID: c.ConversationID, AnswerAttempt: c.AnswerAttempt,
+		TraceID: c.TraceID, TurnID: c.TurnID, Channel: c.GroupCode, AccountID: c.AccountID, ConversationID: c.ConversationID, AnswerAttempt: c.AnswerAttempt,
 		TimingVersion: tracing.TimingVersion, DurationMeasured: true, StartedAt: &operation.started, CompletedAt: &operation.completed,
 		LatencyMs: int(operation.completed.Sub(operation.started).Milliseconds()), TopK: topK, ResultCount: fusedCount, Source: "hybrid",
 		EmbeddingLatencyMs: operation.embedding.elapsed(), VectorLatencyMs: operation.vector.elapsed(), BM25LatencyMs: operation.keyword.elapsed(),

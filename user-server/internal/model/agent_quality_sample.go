@@ -32,7 +32,7 @@ type AgentQualitySample struct {
 	ObjectType           string      `gorm:"type:varchar(32);not null;uniqueIndex:uq_quality_sample_object,priority:5" json:"object_type"`
 	ObjectID             string      `gorm:"type:varchar(128);not null;uniqueIndex:uq_quality_sample_object,priority:6" json:"object_id"`
 	AccountID            uint        `gorm:"not null;index:idx_quality_sample_list,priority:5" json:"account_id"`
-	Platform             string      `gorm:"type:varchar(32);not null;default:''" json:"platform"`
+	GroupCode            string      `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	IsGroup              bool        `gorm:"not null;default:false" json:"is_group"`
 	Scene                string      `gorm:"type:varchar(64);not null;default:''" json:"scene"`
 	PolicyVersion        uint        `gorm:"not null;default:0" json:"policy_version"`
@@ -101,7 +101,7 @@ type AgentQualitySampleCandidate struct {
 	Module         string
 	Layer          string
 	AccountID      uint
-	Platform       string
+	GroupCode      string
 	IsGroup        bool
 	Scene          string
 	PolicyVersion  uint

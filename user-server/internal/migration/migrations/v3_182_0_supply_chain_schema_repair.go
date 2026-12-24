@@ -53,7 +53,7 @@ func (migration *SupplyChainSchemaRepairMigration) Up(ctx context.Context) error
 			`ALTER TABLE supply_chain_tasks ADD COLUMN IF NOT EXISTS context_end_at timestamp with time zone`,
 			`ALTER TABLE supply_chain_notification_events ADD COLUMN IF NOT EXISTS channel character varying(16) NOT NULL DEFAULT ''`,
 			`DROP INDEX IF EXISTS uq_supply_chain_notification_event`,
-			`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_notification_event ON supply_chain_notification_events (tenant_id, pair_id, channel_account_id, channel)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_notification_event ON supply_chain_notification_events (tenant_id, pair_id, channel_account_id, group_code)`,
 			`ALTER TABLE supply_chain_match_task_states ADD COLUMN IF NOT EXISTS next_retry_at timestamp with time zone`,
 			`ALTER TABLE supply_chain_match_task_states DROP CONSTRAINT IF EXISTS ck_supply_chain_match_task_state_status`,
 			`ALTER TABLE supply_chain_match_task_states ADD CONSTRAINT ck_supply_chain_match_task_state_status CHECK (status IN ('completed', 'retryable', 'exhausted'))`,

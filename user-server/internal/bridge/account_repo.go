@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 )
@@ -48,11 +49,12 @@ func (r *BridgeAccountRepository) Upsert(ctx context.Context, u BridgeAccountUps
 	// 账号在线位与归属就此静默缺失。记下最后一次冲突，循环耗尽后如实返回。
 	var lastUniqueErr error
 	for attempt := 0; attempt < 2; attempt++ {
+		groupCode := channelgroup.LegacyChannelGroupCode(u.Channel)
 		var acc model.BridgeAccount
-		err := r.db.WithContext(ctx).Where("channel = ? AND account_id = ?", u.Channel, u.AccountID).First(&acc).Error
+		err := r.db.WithContext(ctx).Where("group_code = ? AND account_id = ?", groupCode, u.AccountID).First(&acc).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			acc = model.BridgeAccount{
-				Channel:   u.Channel,
+				GroupCode: groupCode,
 				AccountID: u.AccountID,
 				UserID:    u.UserID,
 				Status:    u.Status,
@@ -73,7 +75,7 @@ func (r *BridgeAccountRepository) Upsert(ctx context.Context, u BridgeAccountUps
 				return cerr
 			}
 			if u.AgentID != 0 {
-				return r.upsertBinding(ctx, u.Channel, u.AccountID, u.AgentID)
+				return r.upsertBinding(ctx, groupCode, u.AccountID, u.AgentID)
 			}
 			return nil
 		} else if err != nil {
@@ -83,7 +85,7 @@ func (r *BridgeAccountRepository) Upsert(ctx context.Context, u BridgeAccountUps
 		if acc.UserID != u.UserID {
 			now := time.Now()
 			if uerr := r.db.WithContext(ctx).Model(&model.BridgeAccount{}).
-				Where("channel = ? AND account_id = ?", u.Channel, u.AccountID).
+				Where("group_code = ? AND account_id = ?", groupCode, u.AccountID).
 				Updates(map[string]any{"status": u.Status, "last_sync_at": now}).Error; uerr != nil {
 				// 归属冲突与刷新失败是两件事：只报后者会让调用方以为"仅归属未改"，
 				// 线上却连在线位都没刷新；包在一起交给 handler 一并留痕。
@@ -120,7 +122,7 @@ func (r *BridgeAccountRepository) Upsert(ctx context.Context, u BridgeAccountUps
 			return gorm.ErrRecordNotFound
 		}
 		if u.AgentID != 0 {
-			return r.upsertBinding(ctx, u.Channel, u.AccountID, u.AgentID)
+			return r.upsertBinding(ctx, groupCode, u.AccountID, u.AgentID)
 		}
 		return nil
 	}
@@ -147,18 +149,19 @@ func isUniqueViolation(err error) bool {
 }
 
 func (r *BridgeAccountRepository) upsertBinding(ctx context.Context, channel, accountID string, agentID uint) error {
+	groupCode := channelgroup.LegacyChannelGroupCode(channel)
 	r.db.Model(&model.ChannelAgentBinding{}).WithContext(ctx).
-		Where("channel_type = ? AND account_id = ? AND agent_id <> ?", channel, accountID, agentID).
+		Where("group_code = ? AND account_id = ? AND agent_id <> ?", groupCode, accountID, agentID).
 		Update("is_primary", false)
 
 	var b model.ChannelAgentBinding
 	err := r.db.WithContext(ctx).
-		Where("channel_type = ? AND account_id = ? AND agent_id = ?", channel, accountID, agentID).
+		Where("group_code = ? AND account_id = ? AND agent_id = ?", groupCode, accountID, agentID).
 		First(&b).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		primary, enabled := true, true
 		b = model.ChannelAgentBinding{
-			ChannelType: channel, AccountID: accountID, AgentID: agentID,
+			GroupCode: groupCode, AccountID: accountID, AgentID: agentID,
 			IsPrimary: &primary, Enabled: &enabled,
 		}
 		return r.db.WithContext(ctx).Create(&b).Error
@@ -188,7 +191,7 @@ func (r *BridgeAccountRepository) SetOffline(ctx context.Context, channel, accou
 		dbCtx = context.WithoutCancel(ctx)
 	}
 	return r.db.WithContext(dbCtx).Model(&model.BridgeAccount{}).
-		Where("channel = ? AND account_id = ?", channel, accountID).
+		Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(channel), accountID).
 		Updates(map[string]any{"status": "offline", "last_sync_at": now}).Error
 }
 
@@ -198,11 +201,12 @@ func (r *BridgeAccountRepository) MarkVerifiedAccountOnline(ctx context.Context,
 		return ErrBridgeTenantUnresolved
 	}
 	now := time.Now()
+	groupCode := channelgroup.LegacyChannelGroupCode(channel)
 	account := model.BridgeAccount{
-		TenantID: tenantID, Channel: channel, AccountID: accountID, Status: "online", LastSyncAt: &now,
+		TenantID: tenantID, GroupCode: groupCode, AccountID: accountID, Status: "online", LastSyncAt: &now,
 	}
 	return r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "channel"}, {Name: "account_id"}},
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "group_code"}, {Name: "account_id"}},
 		DoUpdates: clause.Assignments(map[string]any{
 			"status":       "online",
 			"last_sync_at": gorm.Expr("GREATEST(bridge_accounts.last_sync_at, EXCLUDED.last_sync_at)"),
@@ -217,7 +221,7 @@ func (r *BridgeAccountRepository) TouchLastSync(ctx context.Context, channel, ac
 		ctx = context.Background()
 	}
 	result := r.db.WithContext(ctx).Model(&model.BridgeAccount{}).
-		Where("channel = ? AND account_id = ?", channel, accountID).
+		Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(channel), accountID).
 		Updates(map[string]any{"last_sync_at": now, "status": "online"})
 	if result.Error != nil {
 		return result.Error
@@ -273,7 +277,7 @@ func (r *BridgeAccountRepository) ListForUser(ctx context.Context, userID uint) 
 		views = append(views, BridgeAccountView{
 			ID:          a.ID,
 			UserID:      a.UserID,
-			Channel:     a.Channel,
+			Channel:     a.GroupCode,
 			AccountID:   a.AccountID,
 			AccountName: a.AccountName,
 			AgentID:     a.AgentID,
@@ -291,7 +295,7 @@ func (r *BridgeAccountRepository) ListForUser(ctx context.Context, userID uint) 
 // round trip，ListByUser 内部仍走 isOnlineByLastSync 直接判定。
 func (r *BridgeAccountRepository) IsOnline(ctx context.Context, channel, accountID string) (bool, error) {
 	var acc model.BridgeAccount
-	if err := r.db.WithContext(ctx).Where("channel = ? AND account_id = ?", channel, accountID).First(&acc).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(channel), accountID).First(&acc).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, nil
 		}
@@ -307,7 +311,7 @@ func (r *BridgeAccountRepository) IsOnline(ctx context.Context, channel, account
 // 一次越权尝试（或跨租户访问）变成 500，运维看到的是服务故障而非拒绝。
 func (r *BridgeAccountRepository) GetByChannelAccount(ctx context.Context, channel, accountID string) (*model.BridgeAccount, error) {
 	var acc model.BridgeAccount
-	err := r.db.WithContext(ctx).Where("channel = ? AND account_id = ?", channel, accountID).First(&acc).Error
+	err := r.db.WithContext(ctx).Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(channel), accountID).First(&acc).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil

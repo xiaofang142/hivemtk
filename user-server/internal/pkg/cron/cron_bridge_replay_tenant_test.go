@@ -41,7 +41,7 @@ func TestBridgeOfflineReplayCron_ScansEachActiveTenant(t *testing.T) {
 	} {
 		ctxT := tenant.WithTenantID(context.Background(), tc.tenantID)
 		acc := &model.BridgeAccount{
-			Channel:    "douyin",
+			GroupCode:  "douyin",
 			AccountID:  tc.account,
 			Status:     "online",
 			LastSyncAt: ptrTime(time.Now()),
@@ -76,7 +76,7 @@ func TestBridgeOfflineReplayCron_OffModeRunsOnce(t *testing.T) {
 
 	ctxT := tenant.WithTenantID(context.Background(), tenant.DefaultTenantID)
 	acc := &model.BridgeAccount{
-		Channel:    "douyin",
+		GroupCode:  "douyin",
 		AccountID:  "replay-acct-default",
 		Status:     "online",
 		LastSyncAt: ptrTime(time.Now()),

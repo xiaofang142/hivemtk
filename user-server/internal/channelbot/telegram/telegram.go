@@ -1138,7 +1138,7 @@ func (u *Update) ToInbound(accountID string) *core.InboundMessage {
 				platformMsgID = strconv.FormatInt(cb.Message.MessageID, 10)
 			}
 			return &core.InboundMessage{
-				Platform:       "telegram",
+				GroupCode:      "telegram",
 				AccountID:      accountID,
 				MessageID:      interactionID,
 				ConversationID: chatID,
@@ -1178,7 +1178,7 @@ func (u *Update) ToInbound(accountID string) *core.InboundMessage {
 		isGroup = msg.Chat.Type == "group" || msg.Chat.Type == "supergroup"
 	}
 	return &core.InboundMessage{
-		Platform:       "telegram",
+		GroupCode:      "telegram",
 		AccountID:      accountID,
 		MessageID:      "tg_" + accountID + "_" + strconv.FormatInt(msg.MessageID, 10),
 		ConversationID: chatID,

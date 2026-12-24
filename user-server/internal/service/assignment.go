@@ -210,7 +210,7 @@ func (s *AssignmentService) assignRoundRobin(sess *model.CustomerSession, candid
 func extractSessionSkills(sess *model.CustomerSession) []string {
 
 	var skills []string
-	switch sess.Platform {
+	switch sess.GroupCode {
 	case "wechat", "weixin", "personal_wx", "wecom":
 		skills = append(skills, "wechat")
 	case "douyin", "kuaishou", "tiktok", "xiaohongshu", "xianyu",

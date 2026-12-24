@@ -32,9 +32,9 @@ func TestBridgeObservation_ResultExitIsExplicit(t *testing.T) {
 			database := testutil.NewTestDB(t, &model.MessageTrace{})
 			hub := bridgeInboundHub("douyin", "result-observation-account", "result-observation-conv", "customer")
 			hub.TenantID = c01TenantA
-			turn := tracing.BusinessTurnID(c01TenantA, hub.Platform, hub.AccountID, hub.ConversationID, hub.MsgID)
+			turn := tracing.BusinessTurnID(c01TenantA, hub.GroupCode, hub.AccountID, hub.ConversationID, hub.MsgID)
 			ctx := tracing.WithCarrier(tenant.WithTenantID(baseCtx, c01TenantA), &tracing.Carrier{TurnID: turn,
-				Channel: hub.Platform, AccountID: hub.AccountID, ConversationID: hub.ConversationID, MsgID: hub.MsgID})
+				GroupCode: hub.GroupCode, AccountID: hub.AccountID, ConversationID: hub.ConversationID, MsgID: hub.MsgID})
 			ws.deliverAIResult(ctx, webhookReplyRequest{channel: ChannelDouyin, accountID: hub.AccountID, hub: hub,
 				payload: &ParsedPayload{EventID: "result-observation", ChatID: hub.ConversationID}}, tc.result, nil)
 			var rows []model.MessageTrace
@@ -62,19 +62,19 @@ func TestBridgeObservation_EnqueueStartsAfterPersistence(t *testing.T) {
 	accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, "douyin", "observation-account")
 	hub := bridgeInboundHub("douyin", accountID, "observation-conversation", "observation-customer")
 	hub.TenantID = c01TenantA
-	turnID := tracing.BusinessTurnID(c01TenantA, hub.Platform, hub.AccountID, hub.ConversationID, hub.MsgID)
+	turnID := tracing.BusinessTurnID(c01TenantA, hub.GroupCode, hub.AccountID, hub.ConversationID, hub.MsgID)
 	ctx := tracing.WithCarrier(tenant.WithTenantID(baseCtx, c01TenantA), &tracing.Carrier{
 		TenantID: c01TenantA, TraceID: "observation-trace", TurnID: turnID, MsgID: hub.MsgID, Direction: "inbound", AnswerAttempt: 1,
-		Channel: hub.Platform, AccountID: hub.AccountID, ConversationID: hub.ConversationID,
+		GroupCode: hub.GroupCode, AccountID: hub.AccountID, ConversationID: hub.ConversationID,
 	})
 	if err := database.Create(&model.MessageTrace{TenantID: c01TenantA, TraceID: "observation-trace",
-		Channel: hub.Platform, AccountID: hub.AccountID, ConversationID: hub.ConversationID,
+		GroupCode: hub.GroupCode, AccountID: hub.AccountID, ConversationID: hub.ConversationID,
 		MsgID: hub.MsgID, Direction: "inbound", Node: tracing.NodeIngest}).Error; err != nil {
 		t.Fatal(err)
 	}
 	eventID := "observation-enqueue"
 	useLegacyBridgeFixture(t)
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.Platform, hub.AccountID, "text")
+	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.GroupCode, hub.AccountID, "text")
 	releaseReplyClaimForTest(t, eventID)
 	var insertedID uint
 	var insertedAt time.Time
@@ -138,7 +138,7 @@ func TestBridgeObservation_AckMeasuresActualUpdate(t *testing.T) {
 	ctx := tenant.WithTenantID(baseCtx, c01TenantA)
 	turnID := tracing.BusinessTurnID(c01TenantA, "douyin", "observation-ack-account", "observation-ack-conv", "inbound-ack")
 	claimed := time.Now().Add(-time.Second)
-	hub := &model.MessageHub{TenantID: c01TenantA, Platform: "douyin", AccountID: "observation-ack-account",
+	hub := &model.MessageHub{TenantID: c01TenantA, GroupCode: "douyin", AccountID: "observation-ack-account",
 		ConversationID: "observation-ack-conv", MsgID: "observation-ack-out", Direction: "outbound", MsgType: "text",
 		Status: "inflight", ClaimedAt: &claimed, PushAttempts: 2,
 		Extra: model.JSONMap{"turn_id": turnID, "answer_attempt": 2}, SentAt: time.Now()}
@@ -146,7 +146,7 @@ func TestBridgeObservation_AckMeasuresActualUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := time.Now()
-	result, err := ws.ingressSvc.AckOutboundDeliveredDetailed(ctx, hub.Platform, hub.AccountID, []string{hub.MsgID}, hub.ConversationID, "delivered", nil)
+	result, err := ws.ingressSvc.AckOutboundDeliveredDetailed(ctx, hub.GroupCode, hub.AccountID, []string{hub.MsgID}, hub.ConversationID, "delivered", nil)
 	if err != nil || result.AckedItemsCount != 1 {
 		t.Fatalf("真实ACK失败：%v", err)
 	}
@@ -165,7 +165,7 @@ func TestBridgeObservation_IngestPersistsAuthoritativeTurn(t *testing.T) {
 	svc := NewInboxIngressService()
 	svc.hubRepo = repository.NewMessageHubRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), c01TenantA)
-	event := &model.MessageEvent{EventID: "observation-ingest", Channel: "douyin", ConversationID: "observation-ingest-conv",
+	event := &model.MessageEvent{EventID: "observation-ingest", GroupCode: "douyin", ConversationID: "observation-ingest-conv",
 		SenderID: "observation-customer", SenderType: "customer", Content: "合成客户事实", Timestamp: time.Now(),
 		Extra: map[string]any{"account_id": "observation-ingest-account", "turn_id": "untrusted-client-turn"}}
 	if err := svc.persistMessage(ctx, event); err != nil {
@@ -175,7 +175,7 @@ func TestBridgeObservation_IngestPersistsAuthoritativeTurn(t *testing.T) {
 	if err := database.Where("msg_id = ?", event.EventID).First(&hub).Error; err != nil {
 		t.Fatal(err)
 	}
-	turnID := tracing.BusinessTurnID(c01TenantA, event.Channel, "observation-ingest-account", event.ConversationID, event.EventID)
+	turnID := tracing.BusinessTurnID(c01TenantA, normalizeServiceGroupCode(event.GroupCode), "observation-ingest-account", event.ConversationID, event.EventID)
 	var node model.MessageTrace
 	if err := database.Where("node = ? AND msg_id = ?", tracing.NodeIngest, event.EventID).First(&node).Error; err != nil {
 		t.Fatal(err)
@@ -193,23 +193,23 @@ func TestBridgeObservation_RegenerationHasOwnAttempt(t *testing.T) {
 	hub := bridgeInboundHub("douyin", accountID, "observation-rerun-conv", "observation-customer")
 	hub.TenantID = c01TenantA
 	reply := "已经排队的合成答案"
-	if err := database.Create(&model.MessageHub{TenantID: c01TenantA, Platform: hub.Platform, AccountID: hub.AccountID,
+	if err := database.Create(&model.MessageHub{TenantID: c01TenantA, GroupCode: hub.GroupCode, AccountID: hub.AccountID,
 		ConversationID: hub.ConversationID, Direction: "outbound", Status: "delivered", MsgType: "text", Content: reply,
-		MsgID: ContentHashMsgID(hub.Platform, hub.ConversationID, reply), SentAt: time.Now()}).Error; err != nil {
+		MsgID: ContentHashMsgID(hub.GroupCode, hub.ConversationID, reply), SentAt: time.Now()}).Error; err != nil {
 		t.Fatal(err)
 	}
-	turnID := tracing.BusinessTurnID(c01TenantA, hub.Platform, hub.AccountID, hub.ConversationID, hub.MsgID)
+	turnID := tracing.BusinessTurnID(c01TenantA, hub.GroupCode, hub.AccountID, hub.ConversationID, hub.MsgID)
 	ctx := tracing.WithCarrier(tenant.WithTenantID(baseCtx, c01TenantA), &tracing.Carrier{
 		TraceID: "observation-rerun-trace", TurnID: turnID, MsgID: hub.MsgID, AnswerAttempt: 1,
-		Channel: hub.Platform, AccountID: hub.AccountID, ConversationID: hub.ConversationID,
+		GroupCode: hub.GroupCode, AccountID: hub.AccountID, ConversationID: hub.ConversationID,
 	})
 	eventID := "observation-rerun"
 	useLegacyBridgeFixture(t)
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.Platform, hub.AccountID, "text")
+	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.GroupCode, hub.AccountID, "text")
 	releaseReplyClaimForTest(t, eventID)
 	ws.deliverAIResult(ctx, webhookReplyRequest{channel: ChannelDouyin, accountID: hub.AccountID, hub: hub,
 		payload:  &ParsedPayload{EventID: eventID, ChatID: hub.ConversationID, Sender: hub.SenderID},
-		incoming: &IncomingContext{MessageID: eventID, Platform: model.Platform(hub.Platform)},
+		incoming: &IncomingContext{MessageID: eventID, GroupCode: string(hub.GroupCode)},
 	}, &HandleResult{SessionID: "observation-session", AIReplied: true, Reply: reply},
 		func(context.Context, *IncomingContext, *AgentContext) (*HandleResult, error) {
 			return &HandleResult{SessionID: "observation-session", AIReplied: true, Reply: "NO_REPLY"}, nil

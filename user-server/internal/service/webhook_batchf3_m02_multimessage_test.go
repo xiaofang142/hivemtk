@@ -60,7 +60,7 @@ func TestM02_WhatsAppMultiMessageBatchFeedsEveryMessageToAI(t *testing.T) {
 
 	for i, id := range ids {
 		var got model.MessageHub
-		if err := db.Where("platform = ? AND account_id = ? AND msg_id = ?", "whatsapp", m02AccountID, id).
+		if err := db.Where("group_code = ? AND account_id = ? AND msg_id = ?", "whatsapp", m02AccountID, id).
 			First(&got).Error; err != nil {
 			t.Fatalf("hub %s 应入库: %v", id, err)
 		}

@@ -27,10 +27,10 @@ import (
 
 func TestCustomerChannelBindingsSkipsEmptyIdentity(t *testing.T) {
 	rows := []model.CustomerChannel{
-		{Channel: "wechat", ChannelUserID: "wx-abc"},
-		{Channel: "  ", ChannelUserID: "x"},      // 渠道名为空
-		{Channel: "feishu", ChannelUserID: "  "}, // 身份为空
-		{Channel: "email", ChannelUserID: "a@b.c"},
+		{GroupCode: "wechat", ChannelUserID: "wx-abc"},
+		{GroupCode: "  ", ChannelUserID: "x"},      // 渠道名为空
+		{GroupCode: "feishu", ChannelUserID: "  "}, // 身份为空
+		{GroupCode: "email", ChannelUserID: "a@b.c"},
 	}
 	got := CustomerChannelBindings(rows)
 
@@ -52,8 +52,8 @@ func TestCustomerChannelBindingsFirstRowWins(t *testing.T) {
 	// 同一 (one_id, channel) 唯一约束下不该出现重复；真有重复时按行序取第一条，
 	// 不做"最后一条覆盖"——后写的可能是脏数据，静默采纳它才是错的方向。
 	rows := []model.CustomerChannel{
-		{Channel: "wechat", ChannelUserID: "first"},
-		{Channel: "wechat", ChannelUserID: "second"},
+		{GroupCode: "wechat", ChannelUserID: "first"},
+		{GroupCode: "wechat", ChannelUserID: "second"},
 	}
 	if got := CustomerChannelBindings(rows)["wechat"]; got != "first" {
 		t.Fatalf("重复渠道应取首行 first，实际 %q", got)

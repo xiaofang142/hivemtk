@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
@@ -62,7 +63,7 @@ func seedWebhookIdentifyTenantAccountWithPlatformID(t *testing.T, database *gorm
 		t.Fatalf("创建 %s 渠道身份失败: %v", channel, err)
 	}
 	account := &model.ChannelAccount{
-		ID: channelAccountID, TenantID: tenantID, ChannelID: ch.ID, Name: channel + " 回调账号",
+		ID: channelAccountID, TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channel), Name: channel + " 回调账号",
 		DataScope: "{}", IdentifyCode: fmt.Sprintf("cid_controller_%s_%d", channel, channelAccountID), Status: 1,
 	}
 	if err := system.Create(account).Error; err != nil {
@@ -70,7 +71,7 @@ func seedWebhookIdentifyTenantAccountWithPlatformID(t *testing.T, database *gorm
 	}
 	if withMapping && platformAccountID != 0 {
 		mapping := &model.PlatformChannelAccount{
-			TenantID: tenantID, Platform: channel,
+			TenantID: tenantID, GroupCode: channel,
 			PlatformAccountID: platformAccountID, ChannelAccountID: channelAccountID,
 		}
 		if err := system.Create(mapping).Error; err != nil {
@@ -158,7 +159,7 @@ func TestWebhookRoute_IdentifyCodeIdentity(t *testing.T) {
 				{"wrong_account", "/api/webhook/tiktok/38?identify_code=" + identity.IdentifyCode, nil, http.StatusNotFound},
 				{"zero_account", "/api/webhook/tiktok/0?identify_code=" + identity.IdentifyCode, nil, http.StatusNotFound},
 				{"alias_account", "/api/webhook/tiktok/unproven?identify_code=" + identity.IdentifyCode, nil, http.StatusNotFound},
-				{"wrong_channel", "/api/webhook/douyin/" + accountID + "?identify_code=" + identity.IdentifyCode, nil, http.StatusNotFound},
+				{"wrong_channel", "/api/webhook/telegram/" + accountID + "?identify_code=" + identity.IdentifyCode, nil, http.StatusNotFound},
 				{"invalid_query_does_not_fall_back_to_header", base + "?identify_code=cid_unknown", map[string]string{"X-Channel-Identify-Code": identity.IdentifyCode}, http.StatusNotFound},
 			} {
 				t.Run(tc.name, func(t *testing.T) {

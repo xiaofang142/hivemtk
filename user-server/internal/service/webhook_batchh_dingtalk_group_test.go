@@ -90,7 +90,7 @@ func batchHSend(t *testing.T, fixture *dingTalkInboundFixture, payload map[strin
 func batchHReadHub(t *testing.T, fixture *dingTalkInboundFixture, convID string) model.MessageHub {
 	t.Helper()
 	var hub model.MessageHub
-	if err := fixture.database.WithContext(fixture.ctx).Where("platform = ? AND account_id = ? AND conversation_id = ?", model.ChannelDingTalk, fixture.scope.AccountID, convID).
+	if err := fixture.database.WithContext(fixture.ctx).Where("group_code = ? AND account_id = ? AND conversation_id = ?", model.ChannelDingTalk, fixture.scope.AccountID, convID).
 		First(&hub).Error; err != nil {
 		t.Fatalf("会话 %s 应有一行 message_hub: %v", convID, err)
 	}

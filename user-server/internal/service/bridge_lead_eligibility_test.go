@@ -32,7 +32,7 @@ func TestBridgeLead_OnlyTrustedLiveInboundIsEligible(t *testing.T) {
 			svc.hubRepo = repository.NewMessageHubRepositoryWithDB(database)
 			svc.cache = nil
 			ctx := tenant.WithTenantID(context.Background(), tenant.DefaultTenantID)
-			event := &model.MessageEvent{EventID: "lead-eligibility", Channel: "douyin", SenderID: "customer-one", SenderType: tc.sender,
+			event := &model.MessageEvent{EventID: "lead-eligibility", GroupCode: "douyin", SenderID: "customer-one", SenderType: tc.sender,
 				ConversationID: "lead-conversation", Content: "请问采购方案和报价", MsgType: "text", Timestamp: time.Now(),
 				Extra: map[string]any{"account_id": "lead-account", "bridge_lead_eligible": true}}
 			if tc.old {

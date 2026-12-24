@@ -81,7 +81,7 @@ func TestHubIngressAuthorityExtraFromEvent(t *testing.T) {
 	}
 
 	derived := hubIngressAuthorityExtraFromEvent(ctx, "10", &model.MessageEvent{
-		EventID: "evt-10", Channel: "personal_wx", IsGroup: true, GroupID: "g-1", ConversationID: "thread-9",
+		EventID: "evt-10", GroupCode: "personal_wx", IsGroup: true, GroupID: "g-1", ConversationID: "thread-9",
 	})
 	if got, ok := derived["llm_session_id"].(string); !ok || !strings.HasPrefix(got, "llmsess_") {
 		t.Fatalf("总线缺失时服务端必须确定性派生 session: %v", derived["llm_session_id"])
@@ -95,13 +95,13 @@ func TestHubIngressAuthorityExtraFromEvent(t *testing.T) {
 
 func TestHubIngressBusLLMSessionIDDerivationIsStable(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	base := &model.MessageEvent{Channel: "personal_wx", IsGroup: true, GroupID: "g-1", ConversationID: "thread-1", SenderID: "u-1"}
+	base := &model.MessageEvent{GroupCode: "personal_wx", IsGroup: true, GroupID: "g-1", ConversationID: "thread-1", SenderID: "u-1"}
 	a := hubIngressBusLLMSessionID(ctx, "10", base)
-	b := hubIngressBusLLMSessionID(ctx, "10", &model.MessageEvent{Channel: "personal_wx", IsGroup: true, GroupID: "g-1", ConversationID: "thread-2", SenderID: "u-2"})
+	b := hubIngressBusLLMSessionID(ctx, "10", &model.MessageEvent{GroupCode: "personal_wx", IsGroup: true, GroupID: "g-1", ConversationID: "thread-2", SenderID: "u-2"})
 	if a == "" || a != b {
 		t.Fatalf("同群不同线程/发言人必须复用同一派生 session: %q vs %q", a, b)
 	}
-	c := hubIngressBusLLMSessionID(ctx, "10", &model.MessageEvent{Channel: "personal_wx", IsGroup: true, GroupID: "g-2", ConversationID: "thread-1"})
+	c := hubIngressBusLLMSessionID(ctx, "10", &model.MessageEvent{GroupCode: "personal_wx", IsGroup: true, GroupID: "g-2", ConversationID: "thread-1"})
 	if a == c {
 		t.Fatalf("跨群不得复用 session: %q", a)
 	}

@@ -25,7 +25,7 @@ func TestReplayLease_InvalidExecutionCannotCreateOutbound(t *testing.T) {
 		{name: "已终态", changeStored: func(r *DelayedOutboundReply) { r.Status = model.DelayedStatusSent }},
 		{name: "跨租户副本", changeCopy: func(r *DelayedOutboundReply) { r.TenantID = 19 }},
 		{name: "错误账号", changeCopy: func(r *DelayedOutboundReply) { r.AccountID = "other-account" }},
-		{name: "错误分组", changeCopy: func(r *DelayedOutboundReply) { r.Platform = "telegram" }},
+		{name: "错误分组", changeCopy: func(r *DelayedOutboundReply) { r.GroupCode = "telegram" }},
 		{name: "错误会话", changeCopy: func(r *DelayedOutboundReply) { r.ConversationID = "other-conversation" }},
 		{name: "错误发送者", changeCopy: func(r *DelayedOutboundReply) { r.SenderID = "other-customer" }},
 		{name: "陈旧载荷", changeCopy: func(r *DelayedOutboundReply) { r.Content = "陈旧副本，不应发送" }},

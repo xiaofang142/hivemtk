@@ -359,7 +359,7 @@ func (r *LeadNotifyRepository) deliveryQuery(ctx context.Context, query model.Le
 		q = q.Where("route_id = ?", query.RouteID)
 	}
 	if query.Channel != "" {
-		q = q.Scopes(groupCodeScope(query.Channel))
+		q = q.Scopes(integrationGroupCodeScope(query.Channel))
 	}
 	return q, nil
 }

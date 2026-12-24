@@ -9,7 +9,7 @@ import (
 
 func TestNormalizeEvent_DefaultEventType(t *testing.T) {
 	svc := &InboxIngressService{}
-	ev := &model.MessageEvent{Channel: model.ChannelTelegram, SenderID: "u1", Content: "hi"}
+	ev := &model.MessageEvent{GroupCode: model.ChannelTelegram, SenderID: "u1", Content: "hi"}
 	if err := svc.NormalizeEvent(context.Background(), ev); err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
@@ -20,7 +20,7 @@ func TestNormalizeEvent_DefaultEventType(t *testing.T) {
 
 func TestNormalizeEvent_KeepsExplicitEventType(t *testing.T) {
 	svc := &InboxIngressService{}
-	ev := &model.MessageEvent{Channel: model.ChannelTelegram, SenderID: "u1", EventType: model.EventTypeMessageEdited}
+	ev := &model.MessageEvent{GroupCode: model.ChannelTelegram, SenderID: "u1", EventType: model.EventTypeMessageEdited}
 	if err := svc.NormalizeEvent(context.Background(), ev); err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
@@ -32,7 +32,7 @@ func TestNormalizeEvent_KeepsExplicitEventType(t *testing.T) {
 func TestHandleIngress_EditedEventWithoutRepo_IsIsolated(t *testing.T) {
 	svc := &InboxIngressService{}
 	ev := &model.MessageEvent{
-		EventID: "m-1", Channel: model.ChannelTelegram, SenderID: "u1",
+		EventID: "m-1", GroupCode: model.ChannelTelegram, SenderID: "u1",
 		EventType: model.EventTypeMessageEdited, Content: "edited",
 	}
 	res, err := svc.HandleIngressMessage(context.Background(), ev)
@@ -50,7 +50,7 @@ func TestHandleIngress_EditedEventWithoutRepo_IsIsolated(t *testing.T) {
 func TestHandleIngress_MemberEvent_AuditReason(t *testing.T) {
 	svc := &InboxIngressService{}
 	ev := &model.MessageEvent{
-		EventID: "evt-2", Channel: model.ChannelWeCom, SenderID: "u2",
+		EventID: "evt-2", GroupCode: model.ChannelWeCom, SenderID: "u2",
 		EventType: model.EventTypeGroupMemberJoined,
 		Extra:     map[string]any{"account_id": "7"},
 	}
@@ -69,7 +69,7 @@ func TestHandleIngress_MemberEvent_AuditReason(t *testing.T) {
 func TestHandleIngress_InteractionCallback_SetsInteractionID(t *testing.T) {
 	svc := &InboxIngressService{}
 	ev := &model.MessageEvent{
-		EventID: "cb-1", Channel: model.ChannelTelegram, SenderID: "u3",
+		EventID: "cb-1", GroupCode: model.ChannelTelegram, SenderID: "u3",
 		EventType: model.EventTypeInteractionCallback,
 		Extra:     map[string]any{"interaction_id": "cb-abc"},
 	}

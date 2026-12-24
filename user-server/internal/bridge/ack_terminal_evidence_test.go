@@ -14,11 +14,11 @@ func TestAckTerminalEvidence(t *testing.T) {
 	for _, status := range []string{"delivered", "failed", "unknown"} {
 		t.Run(status, func(t *testing.T) {
 			db := setupBridgeTestDB(t, &model.MessageHub{})
-			hub := &model.MessageHub{Platform: "personalwx", AccountID: "ack-proof", ConversationID: "conv", MsgID: "msg", Direction: "outbound", MsgType: "text", Content: "proof", Status: status}
+			hub := &model.MessageHub{GroupCode: "sagex", AccountID: "ack-proof", ConversationID: "conv", MsgID: "msg", Direction: "outbound", MsgType: "text", Content: "proof", Status: status}
 			if err := db.Create(hub).Error; err != nil {
 				t.Fatal(err)
 			}
-			result, err := service.NewInboxIngressService().AckOutboundDeliveredDetailed(context.Background(), hub.Platform, hub.AccountID, []string{hub.MsgID}, hub.ConversationID, status, nil)
+			result, err := service.NewInboxIngressService().AckOutboundDeliveredDetailed(context.Background(), hub.GroupCode, hub.AccountID, []string{hub.MsgID}, hub.ConversationID, status, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -30,11 +30,11 @@ func TestAckTerminalEvidence(t *testing.T) {
 func TestAckStaleClaimHasNoTerminalEvidence(t *testing.T) {
 	db := setupBridgeTestDB(t, &model.MessageHub{})
 	claimed := time.Now().UTC().Truncate(time.Microsecond)
-	hub := &model.MessageHub{Platform: "personalwx", AccountID: "stale-proof", ConversationID: "conv", MsgID: "msg", Direction: "outbound", MsgType: "text", Content: "proof", Status: "inflight", ClaimedAt: &claimed}
+	hub := &model.MessageHub{GroupCode: "sagex", AccountID: "stale-proof", ConversationID: "conv", MsgID: "msg", Direction: "outbound", MsgType: "text", Content: "proof", Status: "inflight", ClaimedAt: &claimed}
 	if err := db.Create(hub).Error; err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.NewInboxIngressService().AckOutboundDeliveredDetailedFenced(context.Background(), hub.Platform, hub.AccountID, []string{hub.MsgID}, hub.ConversationID, "delivered", nil, service.AckOutboundClaimFence{hub.MsgID: claimed.Add(-time.Minute)})
+	result, err := service.NewInboxIngressService().AckOutboundDeliveredDetailedFenced(context.Background(), hub.GroupCode, hub.AccountID, []string{hub.MsgID}, hub.ConversationID, "delivered", nil, service.AckOutboundClaimFence{hub.MsgID: claimed.Add(-time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,11 +53,11 @@ func TestAckAcceptedClaimReturnsTerminalEvidence(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			db := setupBridgeTestDB(t, &model.MessageHub{})
 			claimed := time.Now().UTC().Truncate(time.Microsecond)
-			hub := &model.MessageHub{Platform: "personalwx", AccountID: "accepted-proof", ConversationID: "conv", MsgID: "msg", Direction: "outbound", MsgType: "text", Content: "proof", Status: "inflight", ClaimedAt: &claimed}
+			hub := &model.MessageHub{GroupCode: "sagex", AccountID: "accepted-proof", ConversationID: "conv", MsgID: "msg", Direction: "outbound", MsgType: "text", Content: "proof", Status: "inflight", ClaimedAt: &claimed}
 			if err := db.Create(hub).Error; err != nil {
 				t.Fatal(err)
 			}
-			result, err := service.NewInboxIngressService().AckOutboundDeliveredDetailedFenced(context.Background(), hub.Platform, hub.AccountID, []string{hub.MsgID}, hub.ConversationID, status, nil, service.AckOutboundClaimFence{hub.MsgID: claimed})
+			result, err := service.NewInboxIngressService().AckOutboundDeliveredDetailedFenced(context.Background(), hub.GroupCode, hub.AccountID, []string{hub.MsgID}, hub.ConversationID, status, nil, service.AckOutboundClaimFence{hub.MsgID: claimed})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,12 +73,12 @@ func TestAckAcceptedClaimReturnsTerminalEvidence(t *testing.T) {
 func TestAckMixedConversationsHaveNoTerminalEvidence(t *testing.T) {
 	db := setupBridgeTestDB(t, &model.MessageHub{})
 	for _, status := range []string{"delivered", "unknown"} {
-		hub := &model.MessageHub{Platform: "personalwx", AccountID: "mixed-proof", ConversationID: status, MsgID: "msg", Direction: "outbound", MsgType: "text", Content: "proof", Status: status}
+		hub := &model.MessageHub{GroupCode: "sagex", AccountID: "mixed-proof", ConversationID: status, MsgID: "msg", Direction: "outbound", MsgType: "text", Content: "proof", Status: status}
 		if err := db.Create(hub).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	result, err := service.NewInboxIngressService().AckOutboundDeliveredDetailed(context.Background(), "personalwx", "mixed-proof", []string{"msg"}, "", "delivered", nil)
+	result, err := service.NewInboxIngressService().AckOutboundDeliveredDetailed(context.Background(), "sagex", "mixed-proof", []string{"msg"}, "", "delivered", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

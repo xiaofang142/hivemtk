@@ -54,10 +54,10 @@ func TestOrderWebhookAndCustomerLookup_FT(t *testing.T) {
 	if found.PayAmount != 19900 {
 		t.Errorf("pay_amount 期望=19900(分), 实际=%d", found.PayAmount)
 	}
-	if found.Platform != "taobao" {
-		t.Errorf("platform 期望=taobao, 实际=%s", found.Platform)
+	if found.GroupCode != "taobao" {
+		t.Errorf("platform 期望=taobao, 实际=%s", found.GroupCode)
 	}
 
 	t.Logf("PASS: order_id=%s platform=%s status=%s pay=%.2f元 items=%s",
-		found.OrderID, found.Platform, found.Status, float64(found.PayAmount)/100, found.Items)
+		found.OrderID, found.GroupCode, found.Status, float64(found.PayAmount)/100, found.Items)
 }

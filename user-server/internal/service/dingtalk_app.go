@@ -132,7 +132,7 @@ func (s *DingTalkAppService) ReceiveMessage(ctx context.Context, accountID uint,
 	event := &model.MessageEvent{
 		EventID:        fmt.Sprintf("dt-%d-%s", accountID, dingTalkDedupKey(payload, msg.MsgID)),
 		SessionID:      fmt.Sprintf("dt-%d-%s", accountID, msg.ConversationID),
-		Channel:        model.ChannelDingTalk,
+		GroupCode:      model.ChannelDingTalk,
 		SenderID:       sender,
 		SenderName:     msg.SenderNick,
 		SenderType:     "customer",

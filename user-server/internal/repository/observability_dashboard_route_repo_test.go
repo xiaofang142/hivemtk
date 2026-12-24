@@ -46,9 +46,9 @@ func TestObservabilityDashboardRepo_RouteReadsAgainstRealPG(t *testing.T) {
 	// 夹具：customer_sessions 3 行（已了结 1 / 转人工 1 / 进行中 1）
 	now := time.Now()
 	sessions := []model.CustomerSession{
-		{SessionID: "sess-route-1", Platform: "douyin", Status: model.SessionStatusClosed, ClosedAt: &now},
-		{SessionID: "sess-route-2", Platform: "douyin", Status: model.SessionStatusHumanHandling, HandoffAt: &now},
-		{SessionID: "sess-route-3", Platform: "wechat", Status: model.SessionStatusPending},
+		{SessionID: "sess-route-1", GroupCode: "douyin", Status: model.SessionStatusClosed, ClosedAt: &now},
+		{SessionID: "sess-route-2", GroupCode: "douyin", Status: model.SessionStatusHumanHandling, HandoffAt: &now},
+		{SessionID: "sess-route-3", GroupCode: "wechat", Status: model.SessionStatusPending},
 	}
 	if err := db.Create(&sessions).Error; err != nil {
 		t.Fatalf("插 customer_sessions 夹具失败: %v", err)

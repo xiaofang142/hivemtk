@@ -61,7 +61,7 @@ func snapshotCalls(mu *sync.Mutex, calls *[]string) []string {
 func replyFor(channel, eventID, conversationID, sender string) (*ParsedPayload, *model.MessageHub) {
 	p := &ParsedPayload{EventID: eventID, Sender: sender, ChatID: conversationID, Content: "在吗"}
 	hub := &model.MessageHub{
-		Platform:       channel,
+		GroupCode:      channel,
 		ConversationID: conversationID,
 		SenderID:       sender,
 		Direction:      "inbound",
@@ -113,7 +113,7 @@ func TestWeComCSAcceptanceSim(t *testing.T) {
 
 	p, _ := replyFor(model.ChannelWeComCS, "evt-cs-sim", "ext-user-1", "ext-user-1")
 	hub := seedInboundHub(t, dbutil.GetDB(), model.ChannelWeComCS, fmt.Sprint(acc.ID), p.Sender, p.EventID)
-	releaseReplyClaimForTest(t, tracing.BusinessTurnID(hub.TenantID, hub.Platform, hub.AccountID, hub.ConversationID, p.EventID))
+	releaseReplyClaimForTest(t, tracing.BusinessTurnID(hub.TenantID, hub.GroupCode, hub.AccountID, hub.ConversationID, p.EventID))
 	sentOK, err := svc.sendOutbound(outboundTestContext(), ChannelWeComCS, fmt.Sprint(acc.ID), p, "客服答复", hub, nil)
 	if !sentOK || err != nil {
 		t.Fatalf("sendOutbound = %v, %v", sentOK, err)

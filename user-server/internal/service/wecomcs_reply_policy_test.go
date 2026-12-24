@@ -209,7 +209,7 @@ func TestWeComCSRecoveryReplaysExpiredNoticeFromSavedCursor(t *testing.T) {
 	}
 	notice := fmt.Sprintf(`<xml><ToUserName>corp</ToUserName><MsgType>event</MsgType><Event>kf_msg_or_event</Event><Token>expired</Token><OpenKfId>kf</OpenKfId><CreateTime>%d</CreateTime></xml>`, time.Now().Add(-11*time.Minute).Unix())
 	ciphertext := wecomOfficialEncrypt(t, acc.AESKey, notice, acc.CorpID)
-	event := &model.WebhookEvent{EventID: "recover-wecomcs", Platform: model.ChannelWeComCS, AccountID: fmt.Sprint(acc.ID), RawData: "<xml><Encrypt>" + ciphertext + "</Encrypt></xml>"}
+	event := &model.WebhookEvent{EventID: "recover-wecomcs", GroupCode: model.ChannelWeComCS, AccountID: fmt.Sprint(acc.ID), RawData: "<xml><Encrypt>" + ciphertext + "</Encrypt></xml>"}
 	if err := database.Create(event).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestWeComCSReplyWindowAndQuota(t *testing.T) {
 	check(false)
 	seedInboundHub(t, database, model.ChannelWeComCS, accountID, "buyer", "recent")
 	for index := range 5 {
-		row := &model.MessageHub{Platform: model.ChannelWeComCS, AccountID: accountID, Direction: "outbound", ConversationID: "buyer", ReceiverID: "buyer", Status: OutboundStatusSent, SentAt: time.Now(), MsgID: fmt.Sprint(index), MsgType: "text"}
+		row := &model.MessageHub{GroupCode: model.ChannelWeComCS, AccountID: accountID, Direction: "outbound", ConversationID: "buyer", ReceiverID: "buyer", Status: OutboundStatusSent, SentAt: time.Now(), MsgID: fmt.Sprint(index), MsgType: "text"}
 		if err := database.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}

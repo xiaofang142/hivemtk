@@ -276,7 +276,7 @@ func (c *CustomerSessionController) SendMessage(ctx *gin.Context) {
 	if req.SenderType == "agent" {
 		outbound := service.NewInboxReplyOutboundService(c.webhookService)
 		delivery, message, replyErr := c.sessionService.ReplyAsAgent(ctx.Request.Context(), session, &service.InboxReplyRequest{
-			Platform:   session.Platform,
+			GroupCode:  session.GroupCode,
 			AccountID:  session.AccountID,
 			SessionID:  session.SessionID,
 			Content:    req.Content,

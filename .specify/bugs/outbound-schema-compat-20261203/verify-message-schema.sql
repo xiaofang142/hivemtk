@@ -29,18 +29,18 @@ SELECT count(*) AS message_rows FROM public.message_hub;
 SELECT count(*) AS legacy_duplicate_groups
 FROM (
     SELECT 1 FROM public.message_hub
-    WHERE tenant_id IS NOT NULL AND platform IS NOT NULL AND msg_id IS NOT NULL
+    WHERE tenant_id IS NOT NULL AND group_code IS NOT NULL AND msg_id IS NOT NULL
       AND conversation_id IS NOT NULL AND direction IS NOT NULL
-    GROUP BY tenant_id, platform, msg_id, conversation_id, direction
+    GROUP BY tenant_id, group_code, msg_id, conversation_id, direction
     HAVING count(*) > 1
 ) AS duplicates;
 
 SELECT count(*) AS account_duplicate_groups
 FROM (
     SELECT 1 FROM public.message_hub
-    WHERE tenant_id IS NOT NULL AND platform IS NOT NULL AND account_id IS NOT NULL
+    WHERE tenant_id IS NOT NULL AND group_code IS NOT NULL AND account_id IS NOT NULL
       AND msg_id IS NOT NULL AND conversation_id IS NOT NULL AND direction IS NOT NULL
-    GROUP BY tenant_id, platform, account_id, msg_id, conversation_id, direction
+    GROUP BY tenant_id, group_code, account_id, msg_id, conversation_id, direction
     HAVING count(*) > 1
 ) AS duplicates;
 

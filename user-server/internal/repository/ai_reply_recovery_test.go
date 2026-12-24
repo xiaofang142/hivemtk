@@ -14,7 +14,7 @@ import (
 
 func aiReplyRecoveryTestTask(conversationID string, next time.Time) *model.AIReplyRecovery {
 	return &model.AIReplyRecovery{
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		AccountID:      "acc-1",
 		ConversationID: conversationID,
 		OriginKey:      "origin-" + conversationID,
@@ -243,10 +243,10 @@ func TestAIReplyRecovery_MarkDeliveredRequiresClaimToken(t *testing.T) {
 func TestAIReplyRecovery_EnqueueStaleReplyReceipts(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.MessageTrace{}, &model.ConversationMessageDisposition{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.AIReplyRecovery{}, &model.TenantConfigParam{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	identity := ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "wecom", Namespace: "platform", AccountID: "4", ConversationID: "wecom-4-member", IsGroup: false}
+	identity := ReplyMessageBatchIdentity{CanonicalAccountID: 91, GroupCode: "wecom", Namespace: "platform", AccountID: "4", ConversationID: "wecom-4-member", IsGroup: false}
 	hubRepo := NewMessageHubRepositoryWithDB(database)
 	hub := &model.MessageHub{
-		ID: 601, TenantID: 7, Platform: identity.Platform, AccountID: identity.AccountID,
+		ID: 601, TenantID: 7, GroupCode: identity.GroupCode, AccountID: identity.AccountID,
 		MsgID: "stale-receipt", Direction: "inbound", MsgType: "text", Content: "报价",
 		ConversationID: identity.ConversationID, Extra: model.JSONMap{"account_namespace": identity.Namespace},
 	}
@@ -341,7 +341,7 @@ func TestAIReplyRecovery_HasTerminalInboundDisposition(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	store := NewAIReplyRecoveryRepository(database)
 	disposition := model.ConversationMessageDisposition{
-		TenantID: tenant.DefaultTenantID, Platform: "qq", ChannelAccountID: 11,
+		TenantID: tenant.DefaultTenantID, GroupCode: "qq", ChannelAccountID: 11,
 		ConversationID: "conv-disposition", MessageID: "msg-disposition", MessageCursor: "msg-disposition",
 		BusLLMSessionIDBlind: "0000000000000000000000000000000000000000000000000000000000000000",
 		Status:               model.ConversationDispositionSkipped, Reason: "no_reply",
@@ -370,12 +370,12 @@ func TestAIReplyRecovery_SkipPendingReplyReceiptsForScopeIgnoresLastDirection(t 
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	hubRepo := NewMessageHubRepositoryWithDB(database)
-	hub := &model.MessageHub{TenantID: 7, Platform: "wecom", AccountID: "4", MsgID: "pending-private", Direction: "inbound", MsgType: "text", Content: "hello", ConversationID: "wecom-4-member", Extra: model.JSONMap{"account_namespace": "platform"}}
+	hub := &model.MessageHub{TenantID: 7, GroupCode: "wecom", AccountID: "4", MsgID: "pending-private", Direction: "inbound", MsgType: "text", Content: "hello", ConversationID: "wecom-4-member", Extra: model.JSONMap{"account_namespace": "platform"}}
 	if err := hubRepo.Create(ctx, hub); err != nil {
 		t.Fatal(err)
 	}
 	batches := NewReplyMessageBatchRepositoryWithDB(database)
-	identity := ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "wecom", Namespace: "platform", AccountID: "4", ConversationID: "wecom-4-member"}
+	identity := ReplyMessageBatchIdentity{CanonicalAccountID: 91, GroupCode: "wecom", Namespace: "platform", AccountID: "4", ConversationID: "wecom-4-member"}
 	if err := batches.Register(ctx, identity, int64(hub.ID)); err != nil {
 		t.Fatal(err)
 	}

@@ -212,7 +212,7 @@ func TestAgentQualityMetrics_JourneySnapshotIncludesMetrics(t *testing.T) {
 	leadReceived := now.Add(-20 * time.Minute)
 	leadCompleted := leadReceived.Add(4 * time.Minute)
 	if err := db.Create(&model.AgentQualityReceipt{
-		TenantID: 4242, HubID: 501, Module: model.AgentQualityModuleLead, AccountID: 42, Platform: "qq",
+		TenantID: 4242, HubID: 501, Module: model.AgentQualityModuleLead, AccountID: 42, GroupCode: "qq",
 		AgentID: 9, PolicyVersion: 2, Mode: "enforce", Eligibility: "eligible", Reason: "qualified",
 		InitialPartition: "fresh", Partition: "fresh", ReceivedAt: leadReceived, ResultCode: "done",
 		FirstCompletedAt: &leadCompleted, EffectStatus: "none", CreatedAt: leadReceived,
@@ -222,7 +222,7 @@ func TestAgentQualityMetrics_JourneySnapshotIncludesMetrics(t *testing.T) {
 	profileReceived := now.Add(-40 * time.Minute)
 	profileCompleted := profileReceived.Add(4 * time.Minute)
 	if err := db.Create(&model.AgentQualityReceipt{
-		TenantID: 4242, HubID: 502, Module: model.AgentQualityModuleProfile, AccountID: 42, Platform: "qq",
+		TenantID: 4242, HubID: 502, Module: model.AgentQualityModuleProfile, AccountID: 42, GroupCode: "qq",
 		AgentID: 10, PolicyVersion: 2, Mode: "enforce", Eligibility: "eligible", Reason: "qualified",
 		InitialPartition: "fresh", Partition: "fresh", ReceivedAt: profileReceived, ResultCode: "done",
 		FirstCompletedAt: &profileCompleted, EffectStatus: "none", CreatedAt: profileReceived,
@@ -231,7 +231,7 @@ func TestAgentQualityMetrics_JourneySnapshotIncludesMetrics(t *testing.T) {
 	}
 	profileNotDue := now.Add(-2 * time.Minute)
 	if err := db.Create(&model.AgentQualityReceipt{
-		TenantID: 4242, HubID: 503, Module: model.AgentQualityModuleProfile, AccountID: 42, Platform: "qq",
+		TenantID: 4242, HubID: 503, Module: model.AgentQualityModuleProfile, AccountID: 42, GroupCode: "qq",
 		AgentID: 10, PolicyVersion: 2, Mode: "enforce", Eligibility: "eligible", Reason: "qualified",
 		InitialPartition: "fresh", Partition: "fresh", ReceivedAt: profileNotDue, ResultCode: "pending",
 		EffectStatus: "none", CreatedAt: profileNotDue,
@@ -241,7 +241,7 @@ func TestAgentQualityMetrics_JourneySnapshotIncludesMetrics(t *testing.T) {
 	sample := model.AgentQualitySample{
 		TenantID: 4242, WindowKey: "2026-W51", WindowStart: now.Add(-time.Hour), WindowEnd: now,
 		Module: model.AgentQualityModuleReply, Layer: "reply_silent", ObjectType: "decision", ObjectID: "trace-1",
-		AccountID: 42, Platform: "qq", PopulationMode: model.AgentQualityPopulationImmutable,
+		AccountID: 42, GroupCode: "qq", PopulationMode: model.AgentQualityPopulationImmutable,
 		PopulationSize: 1, SampleSize: 1, InclusionProbability: 1, Selected: true, Purpose: "weekly",
 		AuditAt: now, SampledAt: now, Version: 1,
 	}

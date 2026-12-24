@@ -42,7 +42,7 @@ func mkMsg(suffix string) *model.MessageHub {
 	now := time.Now()
 	return &model.MessageHub{
 
-		Platform:       "wecom",
+		GroupCode:      "wecom",
 		AccountID:      "acc-001",
 		MsgID:          "msg-" + suffix,
 		Direction:      "inbound",
@@ -285,13 +285,13 @@ func TestInboxList_FilterPlatform(t *testing.T) {
 	svc, db := newInboxService(t)
 	m1 := mkMsg("p1")
 	m1.ID = 1
-	m1.Platform = "wecom"
+	m1.GroupCode = "wecom"
 	db.Create(m1)
 	svc.UpsertFromMessage(context.Background(), m1)
 
 	m2 := mkMsg("p2")
 	m2.ID = 2
-	m2.Platform = "douyin"
+	m2.GroupCode = "douyin"
 	m2.SenderID = "user-2"
 	db.Create(m2)
 	svc.UpsertFromMessage(context.Background(), m2)
@@ -1051,18 +1051,18 @@ func TestInboxStats_ByPlatform(t *testing.T) {
 	svc, db := newInboxService(t)
 	m1 := mkMsg("bp1")
 	m1.ID = 1
-	m1.Platform = "wecom"
+	m1.GroupCode = "wecom"
 	db.Create(m1)
 	svc.UpsertFromMessage(context.Background(), m1)
 	m2 := mkMsg("bp2")
 	m2.ID = 2
-	m2.Platform = "wecom"
+	m2.GroupCode = "wecom"
 	m2.SenderID = "u2"
 	db.Create(m2)
 	svc.UpsertFromMessage(context.Background(), m2)
 	m3 := mkMsg("bp3")
 	m3.ID = 3
-	m3.Platform = "douyin"
+	m3.GroupCode = "douyin"
 	m3.SenderID = "u3"
 	db.Create(m3)
 	svc.UpsertFromMessage(context.Background(), m3)
@@ -1070,8 +1070,8 @@ func TestInboxStats_ByPlatform(t *testing.T) {
 	if stats.ByPlatform["wecom"] != 2 {
 		t.Errorf("expected wecom=2, got %d", stats.ByPlatform["wecom"])
 	}
-	if stats.ByPlatform["douyin"] != 1 {
-		t.Errorf("expected douyin=1, got %d", stats.ByPlatform["douyin"])
+	if stats.ByPlatform[normalizeServiceGroupCode("douyin")] != 1 {
+		t.Errorf("expected sagex=1, got %d", stats.ByPlatform[normalizeServiceGroupCode("douyin")])
 	}
 }
 
@@ -1907,7 +1907,7 @@ func TestGetMessagesByConversation_MergesAISessionMessages(t *testing.T) {
 	now := time.Now()
 	hub := mkMsg("merge-ai")
 	hub.ID = 1
-	hub.Platform = "tiktok"
+	hub.GroupCode = "tiktok"
 	hub.AccountID = "1"
 	hub.SenderID = "customer-merge"
 	hub.SenderName = "Merge Customer"
@@ -1924,7 +1924,7 @@ func TestGetMessagesByConversation_MergesAISessionMessages(t *testing.T) {
 	if err != nil || conv == nil {
 		t.Fatalf("读会话失败: conv=%+v err=%v", conv, err)
 	}
-	aiSessionID := fmt.Sprintf("sess_%s_%s_%s", hub.Platform, hub.AccountID, hub.SenderID)
+	aiSessionID := fmt.Sprintf("sess_%s_%s_%s", hub.GroupCode, hub.AccountID, hub.SenderID)
 	if err := db.Create(&model.SessionMessage{
 		SessionID: aiSessionID, SenderType: "ai", SenderID: "ai_assistant",
 		Content: "AI 已收到，马上为您安排演示", CreatedAt: now.Add(time.Second),
@@ -1969,7 +1969,7 @@ func TestGetMessagesByConversation_DedupesAIEchoAfterAck(t *testing.T) {
 
 	inbound := mkMsg("echo-after-ack-in")
 	inbound.ID = 1
-	inbound.Platform = "tiktok"
+	inbound.GroupCode = "tiktok"
 	inbound.AccountID = "1"
 	inbound.SenderID = "customer-echo-ack"
 	inbound.SenderName = "Echo Customer"
@@ -1991,7 +1991,7 @@ func TestGetMessagesByConversation_DedupesAIEchoAfterAck(t *testing.T) {
 
 	outbound := mkMsg("echo-after-ack-out")
 	outbound.ID = 2
-	outbound.Platform = "tiktok"
+	outbound.GroupCode = "tiktok"
 	outbound.AccountID = "1"
 	outbound.SenderID = "1"
 	outbound.ReceiverID = inbound.SenderID
@@ -2007,7 +2007,7 @@ func TestGetMessagesByConversation_DedupesAIEchoAfterAck(t *testing.T) {
 		t.Fatalf("写 hub AI 回复失败: %v", err)
 	}
 
-	aiSessionID := fmt.Sprintf("sess_%s_%s_%s", inbound.Platform, inbound.AccountID, inbound.SenderID)
+	aiSessionID := fmt.Sprintf("sess_%s_%s_%s", inbound.GroupCode, inbound.AccountID, inbound.SenderID)
 	if err := db.Create(&model.SessionMessage{
 		SessionID: aiSessionID, SenderType: "ai", SenderID: "1",
 		Content: outbound.Content, CreatedAt: now.Add(1020 * time.Millisecond),

@@ -119,7 +119,7 @@ func TestSupplyChainConfigRepository_BindingRequiresActiveAgentAndCurrentGroup(t
 	if err := database.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "合成账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "synthetic-config-account-7"}
+	account := model.ChannelAccount{TenantID: 7, GroupCode: "wecom", Name: "合成账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "synthetic-config-account-7"}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestSupplyChainConfigRepository_RejectsDisabledChannelAccountBinding(t *tes
 	if err := database.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "禁用账号", Type: "dm", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "synthetic-disabled-config-account"}
+	account := model.ChannelAccount{TenantID: 7, GroupCode: "wecom", Name: "禁用账号", Type: "dm", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "synthetic-disabled-config-account"}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -218,9 +218,9 @@ func TestSupplyChainConfigRepository_ListBindingsReturnsAccountMetadataAndTenant
 			t.Fatal(err)
 		}
 	}
-	enabledAccount := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "启用账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-enabled"}
-	disabledAccount := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "停用账号", Type: "dm", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-disabled"}
-	foreignAccount := model.ChannelAccount{TenantID: 8, ChannelID: foreignChannel.ID, Name: "外租户账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-foreign"}
+	enabledAccount := model.ChannelAccount{TenantID: 7, GroupCode: "wecom", Name: "启用账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-enabled"}
+	disabledAccount := model.ChannelAccount{TenantID: 7, GroupCode: "wecom", Name: "停用账号", Type: "dm", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-disabled"}
+	foreignAccount := model.ChannelAccount{TenantID: 8, GroupCode: "sagex", Name: "外租户账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-foreign"}
 	for _, row := range []*model.ChannelAccount{&enabledAccount, &disabledAccount, &foreignAccount} {
 		if err := database.Create(row).Error; err != nil {
 			t.Fatal(err)
@@ -422,7 +422,7 @@ func TestSupplyChainConfigRepository_RevokedAgentBindingRules(t *testing.T) {
 	}
 	accountIDs := make([]string, 0, 2)
 	for index, name := range []string{"撤销账号甲", "撤销账号乙"} {
-		account := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: name, Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "revoked-binding-account-" + strconv.Itoa(index)}
+		account := model.ChannelAccount{TenantID: 7, Name: name, Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "revoked-binding-account-" + strconv.Itoa(index)}
 		if err := database.Create(&account).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -486,7 +486,7 @@ func TestSupplyChainConfigRepository_DeleteAgentConcurrentWithEnableBindingSeria
 	if err := database.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "并发撤销账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "concurrent-revoke-account"}
+	account := model.ChannelAccount{TenantID: 7, Name: "并发撤销账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "concurrent-revoke-account"}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}

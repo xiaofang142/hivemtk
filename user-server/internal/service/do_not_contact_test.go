@@ -106,8 +106,8 @@ func TestDoNotContact_BlockFromPhone_FallbackKey(t *testing.T) {
 	if err := db.Where("one_id = ?", PhoneOneIDPrefix+"13800001111").First(&rec).Error; err != nil {
 		t.Fatalf("Expected fallback key row: %v", err)
 	}
-	if rec.Channel != "" || rec.Source != model.DNCSourceSMSKeyword {
-		t.Errorf("Unexpected row: channel=%q source=%q", rec.Channel, rec.Source)
+	if rec.GroupCode != "" || rec.Source != model.DNCSourceSMSKeyword {
+		t.Errorf("Unexpected row: channel=%q source=%q", rec.GroupCode, rec.Source)
 	}
 
 	if !svc.IsBlocked(ctx, PhoneOneIDPrefix+"13800001111", "sms") {

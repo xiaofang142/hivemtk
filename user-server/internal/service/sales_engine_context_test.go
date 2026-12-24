@@ -15,12 +15,12 @@ func salesContextTestRequest() *SalesRequest {
 		CustomerID:      "c-1",
 		MessageID:       "hub:9",
 		UserMessage:     "这个还来得及吗",
-		Platform:        "wecom",
+		GroupCode:       "wecom",
 		BusLLMSessionID: "llmsess_abc",
 		ContextView: &agentcontext.AgentConversationContext{
 			SnapshotID: "snap-1",
 			Scope: agentcontext.ConversationScope{
-				TenantID: 7, Platform: "wecom", ChannelAccountID: 11,
+				TenantID: 7, GroupCode: "wecom", ChannelAccountID: 11,
 				BusLLMSessionID: "llmsess_abc",
 			},
 			Current: agentcontext.ContextMessage{

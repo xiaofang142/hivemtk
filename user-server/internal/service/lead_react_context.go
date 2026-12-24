@@ -93,7 +93,7 @@ func leadReactHash(parts ...string) string {
 func buildLeadReactToolInvocation(task LeadReactTask, toolName, query, step string) model.ToolInvocation {
 	risk := leadReactToolRisk(toolName)
 	authorization := leadReactHash(
-		strconv.FormatUint(uint64(task.TenantID), 10), task.Platform, task.SourceRef,
+		strconv.FormatUint(uint64(task.TenantID), 10), task.GroupCode, task.SourceRef,
 		strconv.FormatBool(task.ScopeValid), task.ConversationID, task.GroupID, task.SenderID,
 		strconv.FormatBool(task.IsGroup), strings.Join(task.AccountIDs, ","),
 	)

@@ -34,7 +34,7 @@ func TestLeadAnalysisProcess_FrozenChunksShareReactAndDetectionCoverage(t *testi
 	judge := &cycleReactCaptureJudge{}
 	svc.judge = judge
 	svc.messageGate = &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
-		return &model.ChannelAccount{ID: 91, TenantID: 7, ChannelID: 3, Status: 1,
+		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1,
 			GroupLeadEnabled: true, GroupLeadMessageThreshold: 25, LeadMiningAgentID: uintPtr(9)}, nil
 	}}
 	detected := map[string]bool{}
@@ -79,7 +79,7 @@ func TestLeadAnalysisProcess_FailedChunkRetainsEntireCycleForRestart(t *testing.
 	judge := &cycleReactCaptureJudge{failAt: 2}
 	svc.judge = judge
 	svc.messageGate = &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
-		return &model.ChannelAccount{ID: 91, TenantID: 7, ChannelID: 3, Status: 1,
+		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1,
 			GroupLeadEnabled: true, GroupLeadMessageThreshold: 25, LeadMiningAgentID: uintPtr(9)}, nil
 	}}
 	var last *model.MessageHub

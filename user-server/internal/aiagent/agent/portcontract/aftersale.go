@@ -14,7 +14,7 @@ const (
 // AfterSaleRequest 发起售后请求（客服侧发起，动作回写电商）。
 // 这是客服系统对"订单"唯一允许写入的形态：写的是「售后请求」，不是「订单本身」。
 type AfterSaleRequest struct {
-	Platform      string `json:"platform"`
+	GroupCode     string `json:"group_code"`
 	OrderID       string `json:"order_id"`
 	CustomerPhone string `json:"customer_phone"`
 	CustomerName  string `json:"customer_name"`
@@ -26,7 +26,7 @@ type AfterSaleRequest struct {
 // AfterSaleView 售后只读视图
 type AfterSaleView struct {
 	ID            uint   `json:"id"`
-	Platform      string `json:"platform"`
+	GroupCode     string `json:"group_code"`
 	OrderID       string `json:"order_id"`
 	CustomerPhone string `json:"customer_phone"`
 	CustomerName  string `json:"customer_name"`

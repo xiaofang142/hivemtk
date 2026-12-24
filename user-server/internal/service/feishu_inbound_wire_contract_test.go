@@ -82,7 +82,7 @@ func TestFeishuInbound_OfficialPayloadShape(t *testing.T) {
 	}
 
 	var cnt int64
-	if err := db.Model(&model.MessageHub{}).Where("platform = ? AND conversation_id = ?", "feishu", "oc_shape").Count(&cnt).Error; err != nil {
+	if err := db.Model(&model.MessageHub{}).Where("group_code = ? AND conversation_id = ?", "feishu", "oc_shape").Count(&cnt).Error; err != nil {
 		t.Fatalf("count hub: %v", err)
 	}
 	if cnt != 3 {

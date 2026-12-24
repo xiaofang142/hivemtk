@@ -44,7 +44,7 @@ func (stub *supplyChainSourcePermissionStoreStub) LoadSupplyChainQueryCustomerBy
 func supplyChainSourcePermissionFixture() (*model.MessageHub, model.Customer, repository.SupplyChainQuerySourceReference) {
 	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	hub := &model.MessageHub{
-		ID: 501, TenantID: 71, Platform: "qq", AccountID: "101", ConversationID: "conv-1",
+		ID: 501, TenantID: 71, GroupCode: "qq", AccountID: "101", ConversationID: "conv-1",
 		MsgID: "msg-1", Direction: "inbound", MsgType: "text", SenderID: "member-1",
 		SenderName: "成员一", Content: "合成来源原话", SentAt: occurred,
 	}
@@ -217,7 +217,7 @@ func TestSupplyChainQuerySourcePermissionUsesMergedOriginAndPersonalWechatIdenti
 	}
 
 	personalHub := &model.MessageHub{
-		ID: 601, TenantID: 71, Platform: "personal_wx", AccountID: "wx-account", ConversationID: "wx-conv",
+		ID: 601, TenantID: 71, GroupCode: "personal_wx", AccountID: "wx-account", ConversationID: "wx-conv",
 		MsgID: "wx-msg", Direction: "inbound", MsgType: "text", SenderID: "wxid-1",
 		SenderName: "微信客户", Content: "个人微信原话", SentAt: hub.SentAt,
 	}

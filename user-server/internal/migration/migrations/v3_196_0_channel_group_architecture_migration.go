@@ -50,10 +50,15 @@ func (m *ChannelGroupArchitectureMigration) Up(ctx context.Context) error {
 			return nil
 		}
 		if err := tx.Exec(`ALTER TABLE channel_accounts
-			ADD COLUMN IF NOT EXISTS group_code varchar(64) NOT NULL DEFAULT '',
-			ALTER COLUMN channel_id DROP NOT NULL,
-			ALTER COLUMN channel_id SET DEFAULT 0`).Error; err != nil {
+			ADD COLUMN IF NOT EXISTS group_code varchar(64) NOT NULL DEFAULT ''`).Error; err != nil {
 			return fmt.Errorf("add channel_accounts group_code: %w", err)
+		}
+		if tx.Migrator().HasColumn("channel_accounts", "channel_id") {
+			if err := tx.Exec(`ALTER TABLE channel_accounts
+				ALTER COLUMN channel_id DROP NOT NULL,
+				ALTER COLUMN channel_id SET DEFAULT 0`).Error; err != nil {
+				return fmt.Errorf("relax channel_accounts channel_id: %w", err)
+			}
 		}
 		if err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_channel_accounts_group_code ON channel_accounts (group_code)`).Error; err != nil {
 			return fmt.Errorf("create channel_accounts group_code index: %w", err)
@@ -91,6 +96,9 @@ func seedInitialChannelGroups(tx *gorm.DB) error {
 }
 
 func backfillChannelAccountGroupCodes(tx *gorm.DB) error {
+	if !tx.Migrator().HasColumn("channel_accounts", "channel_id") {
+		return tx.Exec("UPDATE channel_accounts SET group_code = ? WHERE (group_code = '' OR group_code IS NULL)", channelgroup.CodeCustom).Error
+	}
 	var channels []model.Channel
 	if err := tx.Order("id ASC").Find(&channels).Error; err != nil {
 		return err
@@ -99,8 +107,16 @@ func backfillChannelAccountGroupCodes(tx *gorm.DB) error {
 	for i := range channels {
 		channelCodes[channels[i].ID] = channels[i].Code
 	}
-	var accounts []model.ChannelAccount
-	if err := tx.Where("group_code = '' OR group_code IS NULL").Order("id ASC").Find(&accounts).Error; err != nil {
+	type channelAccountGroupRow struct {
+		ID        uint
+		TenantID  uint
+		ChannelID uint
+	}
+	var accounts []channelAccountGroupRow
+	if err := tx.Table("channel_accounts").
+		Select("id, tenant_id, channel_id").
+		Where("group_code = '' OR group_code IS NULL").
+		Order("id ASC").Scan(&accounts).Error; err != nil {
 		return err
 	}
 	for i := range accounts {

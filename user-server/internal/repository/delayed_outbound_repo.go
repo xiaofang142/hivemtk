@@ -52,7 +52,7 @@ func NewDelayedOutboundRepositoryWithDB(db *gorm.DB) *DelayedOutboundRepository 
 func delayedReplyScope(query *gorm.DB, task *model.DelayedOutboundReply) *gorm.DB {
 	namespace, _ := task.HubExtra["account_namespace"].(string)
 	return query.Model(&model.MessageHub{}).
-		Scopes(groupCodeScope(task.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", task.TenantID, task.AccountID, task.ConversationID).
+		Scopes(groupCodeScope(task.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", task.TenantID, task.AccountID, task.ConversationID).
 		Where("direction = 'outbound' AND recalled_at IS NULL AND is_group = ? AND (NOT is_group OR group_id = ?)", task.IsGroup, task.GroupID).
 		Where("COALESCE(COALESCE(NULLIF(extra, ''), '{}')::jsonb->>'account_namespace', '') = ?", namespace).
 		Where(outboundDeliveryPredicate(""))
@@ -61,7 +61,7 @@ func delayedReplyScope(query *gorm.DB, task *model.DelayedOutboundReply) *gorm.D
 func heldQuietReply(query *gorm.DB, task *model.DelayedOutboundReply) *gorm.DB {
 	extra := "COALESCE(NULLIF(extra, ''), '{}')::jsonb"
 	return delayedReplyScope(query, task).
-		Where("msg_id = ? AND receiver_id = ? AND content = ?", task.Platform+"-out-"+task.CorrelationID, task.SenderID, task.Content).
+		Where("right(msg_id, length(?) + 5) = '-out-' || ? AND receiver_id = ? AND content = ?", task.CorrelationID, task.CorrelationID, task.SenderID, task.Content).
 		Where(extra+"->>'correlation_id' = ? AND COALESCE("+extra+"->>'origin', '') = ?", task.CorrelationID, task.Origin).
 		Where("COALESCE("+extra+"->>'session_id', '') = ?", task.SessionID).
 		Where("("+extra+"->'cards') IS NOT DISTINCT FROM (?::jsonb->'cards')", task.Cards).
@@ -75,7 +75,7 @@ func heldQuietReply(query *gorm.DB, task *model.DelayedOutboundReply) *gorm.DB {
 
 func hasDeliveredReplacement(tx *gorm.DB, task *model.DelayedOutboundReply, until time.Time) (bool, error) {
 	namespace, _ := task.HubExtra["account_namespace"].(string)
-	if namespace != "channel" && namespace != "platform" || task.CreatedAt.IsZero() || strings.TrimSpace(task.CorrelationID) == "" || strings.TrimSpace(task.Platform) == "" ||
+	if namespace != "channel" && namespace != "platform" || task.CreatedAt.IsZero() || strings.TrimSpace(task.CorrelationID) == "" || strings.TrimSpace(task.GroupCode) == "" ||
 		strings.TrimSpace(task.AccountID) == "" || strings.TrimSpace(task.ConversationID) == "" || strings.TrimSpace(task.SenderID) == "" ||
 		task.IsGroup && strings.TrimSpace(task.GroupID) == "" {
 		return false, nil
@@ -89,7 +89,7 @@ func hasDeliveredReplacement(tx *gorm.DB, task *model.DelayedOutboundReply, unti
 		Where(trustedDelayedReplyMetadata(extra)).
 		Where("COALESCE("+extra+"->>'delivery_state', '') IN ('', 'sent', 'delivered')").
 		Where("COALESCE(msg_type, '') <> ?", "event").
-		Where("btrim(msg_id) <> '' AND msg_id <> ?", task.Platform+"-out-"+task.CorrelationID).
+		Where("btrim(msg_id) <> '' AND right(msg_id, length(?) + 5) <> '-out-' || ?", task.CorrelationID, task.CorrelationID).
 		Where("COALESCE(COALESCE(NULLIF(extra, ''), '{}')::jsonb->>'correlation_id', '') <> ?", task.CorrelationID).
 		Where("COALESCE(COALESCE(NULLIF(extra, ''), '{}')::jsonb->>'llm_correlation_id', '') <> ?", task.CorrelationID).
 		Clauses(clause.Locking{Strength: "SHARE"})
@@ -104,7 +104,7 @@ func activeDelayedReplay(query *gorm.DB, snapshot *model.DelayedOutboundReply, n
 		Where(activeDelayedLeasePredicate).Where("lease_until > ?", now).
 		Where("created_at = ? AND claimed_at = ? AND lease_until = ? AND send_at = ? AND attempts = ?", snapshot.CreatedAt, snapshot.ClaimedAt, snapshot.LeaseUntil, snapshot.SendAt, snapshot.Attempts).
 		Where("kind = ? AND is_group = ? AND (NOT is_group OR group_id = ?)", snapshot.Kind, snapshot.IsGroup, snapshot.GroupID).
-		Scopes(groupCodeScope(snapshot.Platform)).Where("account_id = ? AND conversation_id = ? AND sender_id = ?", snapshot.AccountID, snapshot.ConversationID, snapshot.SenderID).
+		Scopes(groupCodeScope(snapshot.GroupCode)).Where("account_id = ? AND conversation_id = ? AND sender_id = ?", snapshot.AccountID, snapshot.ConversationID, snapshot.SenderID).
 		Where("content = ? AND COALESCE(origin, '') = ? AND COALESCE(session_id, '') = ?", snapshot.Content, snapshot.Origin, snapshot.SessionID).
 		Where("COALESCE(cards, '{}'::jsonb) = ?::jsonb AND COALESCE(hub_extra, '{}'::jsonb) = ?::jsonb", snapshot.Cards, snapshot.HubExtra).
 		Where(delayedOutboundIntentPredicate(""))
@@ -138,7 +138,7 @@ func (r *MessageHubRepository) FindOtherQuietHoursConflict(ctx context.Context, 
 	}
 	var conflict model.MessageHub
 	err := r.db.WithContext(tenant.OnlyTenant(ctx, held.TenantID)).
-		Scopes(groupCodeScope(held.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", held.TenantID, held.AccountID, held.ConversationID).
+		Scopes(groupCodeScope(held.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", held.TenantID, held.AccountID, held.ConversationID).
 		Where("id <> ? AND content = ? AND direction = 'outbound' AND status IN ?", held.ID, held.Content, []string{"pending", "inflight", "committing", "sent", "delivered"}).
 		First(&conflict).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -159,13 +159,13 @@ func (r *MessageHubRepository) HoldOutboundForQuietHours(ctx context.Context, ro
 	}
 	tenantID := tenant.WriteTenantID(ctx)
 	correlationID := hubOutboundCorrelationID(row.Extra)
-	if tenantID == 0 || tenantID != row.TenantID || correlationID == "" || row.Platform == "" || row.AccountID == "" || row.ConversationID == "" {
+	if tenantID == 0 || tenantID != row.TenantID || correlationID == "" || row.GroupCode == "" || row.AccountID == "" || row.ConversationID == "" {
 		return errors.New("quiet outbound hold identity unavailable")
 	}
 	return r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Transaction(func(tx *gorm.DB) error {
 		var current model.MessageHub
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Scopes(groupCodeScope(row.Platform)).Where("tenant_id = ? AND id = ? AND account_id = ? AND conversation_id = ? AND direction = ?", tenantID, row.ID, row.AccountID, row.ConversationID, "outbound").
+			Scopes(groupCodeScope(row.GroupCode)).Where("tenant_id = ? AND id = ? AND account_id = ? AND conversation_id = ? AND direction = ?", tenantID, row.ID, row.AccountID, row.ConversationID, "outbound").
 			First(&current).Error; err != nil {
 			return err
 		}
@@ -204,7 +204,7 @@ func (r *DelayedOutboundRepository) WithReplaySettlement(ctx context.Context, sn
 		}
 		var canonical model.MessageHub
 		if err := delayedReplyScope(tx, &current).Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ? AND msg_id = ? AND status = 'pending'", canonicalID, current.Platform+"-out-"+current.CorrelationID).
+			Where("id = ? AND right(msg_id, length(?) + 5) = '-out-' || ? AND status = 'pending'", canonicalID, current.CorrelationID, current.CorrelationID).
 			First(&canonical).Error; err != nil {
 			return err
 		}
@@ -230,7 +230,7 @@ func (r *DelayedOutboundRepository) CompleteQuietHoursReplay(ctx context.Context
 		return "", errors.New("quiet replay completion scope unavailable")
 	}
 	tenantID := tenant.WriteTenantID(ctx)
-	if tenantID == 0 || snapshot.TenantID != tenantID || snapshot.ID == 0 || snapshot.ClaimToken == "" || snapshot.Platform == "" || snapshot.AccountID == "" || snapshot.ConversationID == "" || snapshot.CorrelationID == "" || snapshot.CreatedAt.IsZero() {
+	if tenantID == 0 || snapshot.TenantID != tenantID || snapshot.ID == 0 || snapshot.ClaimToken == "" || snapshot.GroupCode == "" || snapshot.AccountID == "" || snapshot.ConversationID == "" || snapshot.CorrelationID == "" || snapshot.CreatedAt.IsZero() {
 		return "", errors.New("quiet replay completion identity unavailable")
 	}
 	status := ""
@@ -457,7 +457,7 @@ func (r *MessageHubRepository) WithQuietHoursTransaction(ctx context.Context, de
 func stagedQuietHoursReply(query *gorm.DB, task *model.DelayedOutboundReply) *gorm.DB {
 	return query.Model(&model.DelayedOutboundReply{}).
 		Where("tenant_id = ? AND kind = ? AND correlation_id = ?", task.TenantID, model.DelayedKindQuietHours, task.CorrelationID).
-		Scopes(groupCodeScope(task.Platform)).Where("account_id = ? AND conversation_id = ? AND sender_id = ?", task.AccountID, task.ConversationID, task.SenderID).
+		Scopes(groupCodeScope(task.GroupCode)).Where("account_id = ? AND conversation_id = ? AND sender_id = ?", task.AccountID, task.ConversationID, task.SenderID).
 		Where("is_group = ? AND (NOT is_group OR group_id = ?) AND content = ? AND origin = ?", task.IsGroup, task.GroupID, task.Content, task.Origin).
 		Where("(hub_extra->'account_namespace') IS NOT DISTINCT FROM (?::jsonb->'account_namespace')", task.HubExtra).
 		Where("(hub_extra->'source_message_id') IS NOT DISTINCT FROM (?::jsonb->'source_message_id')", task.HubExtra).
@@ -546,7 +546,7 @@ func (r *DelayedOutboundRepository) ConfirmReplayLease(ctx context.Context, snap
 	if tenantID == 0 || snapshot.TenantID != tenantID {
 		return nil, errors.New("delayed outbound: 重放租户不匹配")
 	}
-	if snapshot.ID == 0 || snapshot.ClaimToken == "" || snapshot.Platform == "" || snapshot.AccountID == "" || snapshot.ConversationID == "" || snapshot.SenderID == "" {
+	if snapshot.ID == 0 || snapshot.ClaimToken == "" || snapshot.GroupCode == "" || snapshot.AccountID == "" || snapshot.ConversationID == "" || snapshot.SenderID == "" {
 		return nil, errors.New("delayed outbound: 重放身份或令牌缺失")
 	}
 	var current model.DelayedOutboundReply
@@ -861,7 +861,7 @@ func (r *DelayedOutboundRepository) CreateMessageHubIdempotent(ctx context.Conte
 		return nil, err
 	}
 	conflict := clause.OnConflict{
-		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "group_code"}, {Name: "account_id"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
 		DoUpdates: clause.Assignments(map[string]interface{}{
 			"status":      "pending",
 			"deleted_at":  nil,
@@ -944,7 +944,7 @@ func (r *DelayedOutboundRepository) CreateMessageHubAudit(ctx context.Context, m
 		return msg, nil
 	}
 	conflict := clause.OnConflict{
-		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "group_code"}, {Name: "account_id"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
 		DoNothing: true,
 	}
 	if err := r.db.WithContext(ctx).Clauses(conflict).Create(msg).Error; err != nil {
@@ -965,5 +965,5 @@ func prepareMessageHubTenant(ctx context.Context, msg *model.MessageHub) error {
 		return nil
 	}
 	return fmt.Errorf("message_hub 落库缺租户上下文（fail-closed）：platform=%s msg_id=%s conv=%s",
-		msg.Platform, msg.MsgID, msg.ConversationID)
+		msg.GroupCode, msg.MsgID, msg.ConversationID)
 }

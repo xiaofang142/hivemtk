@@ -10,7 +10,7 @@ import (
 )
 
 func m5Session() *model.CustomerSession {
-	return &model.CustomerSession{Platform: "douyin", Priority: 1}
+	return &model.CustomerSession{GroupCode: "douyin", Priority: 1}
 }
 
 func m5Agents() []AgentInfo {

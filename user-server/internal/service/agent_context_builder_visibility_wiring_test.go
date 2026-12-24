@@ -13,7 +13,7 @@ import (
 func TestConversationContextBuilderUsesGroupVisibilityFilter(t *testing.T) {
 	base := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 	scope := agentcontext.ConversationScope{
-		TenantID: 7, Platform: "telegram", ChannelAccountID: 3,
+		TenantID: 7, GroupCode: "telegram", ChannelAccountID: 3,
 		IsGroup: true, GroupID: "group-1", ConversationID: "thread-9",
 	}
 	rows := []HistoryMessage{
@@ -28,7 +28,7 @@ func TestConversationContextBuilderUsesGroupVisibilityFilter(t *testing.T) {
 
 	before := base.Add(-time.Hour)
 	membership := model.ConversationMembership{
-		TenantID: scope.TenantID, Platform: scope.Platform, ChannelAccountID: scope.ChannelAccountID,
+		TenantID: scope.TenantID, GroupCode: scope.GroupCode, ChannelAccountID: scope.ChannelAccountID,
 		GroupID: scope.GroupID, MemberID: "u1", JoinedAt: &before,
 		EvidenceSource: "channel_event", EvidenceRef: "join-1",
 	}
@@ -76,7 +76,7 @@ func TestConversationContextBuilderUsesGroupVisibilityFilter(t *testing.T) {
 
 func TestFilterVisibleGroupMessagesGroupAudienceWithoutMemberships(t *testing.T) {
 	scope := agentcontext.ConversationScope{
-		TenantID: 7, Platform: "telegram", ChannelAccountID: 3,
+		TenantID: 7, GroupCode: "telegram", ChannelAccountID: 3,
 		IsGroup: true, GroupID: "group-1",
 	}
 	messages := []agentcontext.ContextMessage{

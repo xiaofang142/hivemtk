@@ -279,21 +279,21 @@ func (s *AIAgentService) UpdateAIAgentFromJSON(ctx context.Context, id uint, raw
 
 // ChannelBindingDTO 渠道绑定创建 DTO（脱离 model 的入参）
 type ChannelBindingDTO struct {
-	ChannelType string `json:"channel_type" binding:"required"`
-	AccountID   string `json:"account_id" binding:"required"`
-	AgentID     uint   `json:"agent_id" binding:"required"`
-	IsPrimary   *bool  `json:"is_primary"`
-	Enabled     *bool  `json:"enabled"`
+	GroupCode string `json:"group_code" binding:"required"`
+	AccountID string `json:"account_id" binding:"required"`
+	AgentID   uint   `json:"agent_id" binding:"required"`
+	IsPrimary *bool  `json:"is_primary"`
+	Enabled   *bool  `json:"enabled"`
 }
 
 // CreateChannelBinding 创建渠道绑定
 func (s *ChannelAgentBindingService) CreateChannelBinding(ctx context.Context, req *ChannelBindingDTO) (*model.ChannelAgentBinding, error) {
 	b := &model.ChannelAgentBinding{
-		ChannelType: NormalizeChannelType(req.ChannelType),
-		AccountID:   req.AccountID,
-		AgentID:     req.AgentID,
-		IsPrimary:   boolDefaultTrue(req.IsPrimary),
-		Enabled:     boolDefaultTrue(req.Enabled),
+		GroupCode: NormalizeChannelType(req.GroupCode),
+		AccountID: req.AccountID,
+		AgentID:   req.AgentID,
+		IsPrimary: boolDefaultTrue(req.IsPrimary),
+		Enabled:   boolDefaultTrue(req.Enabled),
 	}
 	if err := s.Create(ctx, b); err != nil {
 		return nil, err
@@ -317,7 +317,7 @@ func (s *ChannelAgentBindingService) UpdateChannelBindingFromJSON(ctx context.Co
 	// PATCH 语义：未传的字段保留原值，防止漏字段把绑定意外停用
 	var rawKeys map[string]json.RawMessage
 	_ = json.Unmarshal(rawJSON, &rawKeys)
-	existing.ChannelType = NormalizeChannelType(req.ChannelType)
+	existing.GroupCode = NormalizeChannelType(req.GroupCode)
 	existing.AccountID = req.AccountID
 	existing.AgentID = req.AgentID
 	if _, ok := rawKeys["is_primary"]; ok && req.IsPrimary != nil {

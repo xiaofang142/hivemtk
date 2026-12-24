@@ -42,10 +42,10 @@ func TestInboxConversationRepository_FindLatestByPlatformAndPeer(t *testing.T) {
 
 	// 同平台同会话两条，按 id DESC 应取最新；不同平台/租户不得混入。
 	rows := []model.InboxConversation{
-		{TenantID: 1, Platform: "wecom", AccountID: "1", CustomerID: "c1", ConversationID: "conv-1", Status: "open"},
-		{TenantID: 1, Platform: "wecom", AccountID: "2", CustomerID: "c1", ConversationID: "conv-1", Status: "open"},
-		{TenantID: 2, Platform: "wecom", AccountID: "9", CustomerID: "c1", ConversationID: "conv-1", Status: "open"},
-		{TenantID: 1, Platform: "telegram", AccountID: "3", CustomerID: "c1", ConversationID: "conv-1", Status: "open"},
+		{TenantID: 1, GroupCode: "wecom", AccountID: "1", CustomerID: "c1", ConversationID: "conv-1", Status: "open"},
+		{TenantID: 1, GroupCode: "wecom", AccountID: "2", CustomerID: "c1", ConversationID: "conv-1", Status: "open"},
+		{TenantID: 2, GroupCode: "wecom", AccountID: "9", CustomerID: "c1", ConversationID: "conv-1", Status: "open"},
+		{TenantID: 1, GroupCode: "telegram", AccountID: "3", CustomerID: "c1", ConversationID: "conv-1", Status: "open"},
 	}
 	for i := range rows {
 		if err := db.Create(&rows[i]).Error; err != nil {
@@ -59,7 +59,7 @@ func TestInboxConversationRepository_FindLatestByPlatformAndPeer(t *testing.T) {
 	}
 	// 客户键分支：无 conversation_id 时按 customer_id 查，不得取到别租户/平台。
 	got, err = repo.FindLatestByPlatformAndPeer(ctx, 1, "wecom", "", "c1")
-	if err != nil || got == nil || got.TenantID != 1 || got.Platform != "wecom" {
+	if err != nil || got == nil || got.TenantID != 1 || got.GroupCode != "wecom" {
 		t.Fatalf("客户键命中失败: got=%+v err=%v", got, err)
 	}
 	// 反例：未命中返回 gorm.ErrRecordNotFound（由调用方 swallow），不返回别的会话。

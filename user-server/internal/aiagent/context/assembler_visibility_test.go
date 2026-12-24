@@ -5,7 +5,7 @@ import "testing"
 func TestAssembleGroupVisibilityProof(t *testing.T) {
 	base := func() ContextAssemblerInput {
 		return ContextAssemblerInput{
-			Scope: ConversationScope{TenantID: 1, Platform: "wechat", ChannelAccountID: 2, IsGroup: true, GroupID: "g1"},
+			Scope: ConversationScope{TenantID: 1, GroupCode: "wechat", ChannelAccountID: 2, IsGroup: true, GroupID: "g1"},
 			Current: ContextMessage{
 				MessageID:  "m-current",
 				SenderID:   "u1",

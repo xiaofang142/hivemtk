@@ -14,7 +14,7 @@ func TestRecheck_PendingSendRetrySuppressesRegeneration(t *testing.T) {
 	inbound := f.inbound("in-retry", "conv-retry-lane", "帮我查下订单", now.Add(-2*time.Minute))
 	f.registerInbound(t, inbound)
 	rec := &model.DelayedOutboundReply{
-		Platform: f.scope.Platform, AccountID: f.scope.AccountID, ConversationID: inbound.ConversationID,
+		GroupCode: f.scope.GroupCode, AccountID: f.scope.AccountID, ConversationID: inbound.ConversationID,
 		SenderID: inbound.SenderID, Content: "已生成但没投出去的回复",
 		SendAt: now.Add(60 * time.Second), Status: model.DelayedStatusPending,
 		Kind: model.DelayedKindSendRetry,

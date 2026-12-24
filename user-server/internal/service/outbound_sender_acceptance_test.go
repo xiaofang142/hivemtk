@@ -81,7 +81,7 @@ func TestWecomSender_ApplicationMemberReceipt(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	source := &model.MessageHub{TenantID: 1, Platform: "wecom", AccountID: "104", MsgID: "evt-sa-wecom", SenderID: "member42", ConversationID: "wecom-104-member42", Direction: "inbound", Extra: model.JSONMap{"wecom_member_id": "member42"}}
+	source := &model.MessageHub{TenantID: 1, GroupCode: "wecom", AccountID: "104", MsgID: "evt-sa-wecom", SenderID: "member42", ConversationID: "wecom-104-member42", Direction: "inbound", Extra: model.JSONMap{"wecom_member_id": "member42"}}
 	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelWeCom, "104",
 		&ParsedPayload{EventID: source.MsgID, Sender: source.SenderID, ChatID: source.ConversationID, Content: "在吗"},
 		" delegation 正文", source, nil)
@@ -108,7 +108,7 @@ func TestWecomSender_ApplicationMemberReceipt(t *testing.T) {
 		t.Errorf("text.content 不符: %v", sendBody["text"])
 	}
 	var rows []model.MessageHub
-	if err := database.Where("platform = ? AND direction = ?", "wecom", "outbound").Find(&rows).Error; err != nil {
+	if err := database.Where("group_code = ? AND direction = ?", "wecom", "outbound").Find(&rows).Error; err != nil {
 		t.Fatalf("应落 message_hub 出站行: %v", err)
 	}
 	if len(rows) != 1 || rows[0].Status != "sent" || rows[0].PlatformMsgID != "m1" || rows[0].ReceiverID != source.SenderID || rows[0].ConversationID != source.ConversationID {
@@ -238,7 +238,7 @@ func TestTelegramSender_GroupMention(t *testing.T) {
 		FromUsername: "golden_user", FromName: "Golden", FromUserID: 555001,
 		ReplyToMsgID: 4242, TriggerReason: "mention",
 	})
-	hub := &model.MessageHub{Platform: "telegram", ConversationID: "-100555001", IsGroup: true, SenderID: "555001"}
+	hub := &model.MessageHub{GroupCode: "telegram", ConversationID: "-100555001", IsGroup: true, SenderID: "555001"}
 	sent, sendErr := svc.sendOutbound(ctx, ChannelTelegram, "102",
 		&ParsedPayload{EventID: "evt-sa-tg-group", Sender: "555001", Content: "在吗"},
 		"群聊回复正文", hub, nil)
@@ -276,7 +276,7 @@ func TestTelegramSender_Cards(t *testing.T) {
 
 	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelTelegram, "102",
 		&ParsedPayload{EventID: "evt-sa-tg-card", Sender: "555001", Content: "在吗"},
-		"卡片正文", &model.MessageHub{Platform: "telegram", ConversationID: "555001", SenderID: "555001"},
+		"卡片正文", &model.MessageHub{GroupCode: "telegram", ConversationID: "555001", SenderID: "555001"},
 		[]model.RichCard{{Title: "工单", Buttons: []model.CardButton{{Text: "查看", URL: "https://example.com/tg-card"}}}})
 	if !sent || sendErr != nil {
 		t.Fatalf("卡片出站应成功: sent=%v err=%v", sent, sendErr)
@@ -315,7 +315,7 @@ func qqAcceptFixture(t *testing.T, router *goldenRouter, calls *[]goldenCall) {
 		t.Fatalf("seed qq channel: %v", err)
 	}
 	if err := database.Create(&model.ChannelAccount{
-		ID: 105, TenantID: 1, ChannelID: 1, Name: "qq-sa", SelfIdentifyName: "qq-sa", Type: "dm", Status: 1,
+		ID: 105, TenantID: 1, Name: "qq-sa", SelfIdentifyName: "qq-sa", Type: "dm", Status: 1,
 		OwnerUserIDs: model.JSONStrings{"1"}, DataScope: "{}",
 	}).Error; err != nil {
 		t.Fatalf("seed qq channel account: %v", err)
@@ -333,7 +333,7 @@ func qqAcceptFixture(t *testing.T, router *goldenRouter, calls *[]goldenCall) {
 func qqAcceptSend(t *testing.T, svc *WebhookService, evtID, msgID string) (bool, error) {
 	t.Helper()
 	releaseReplyClaimForTest(t, evtID)
-	hub := &model.MessageHub{Platform: "qq", ConversationID: "cs-sa-qq", MsgID: msgID,
+	hub := &model.MessageHub{GroupCode: "qq", ConversationID: "cs-sa-qq", MsgID: msgID,
 		SenderID: "cust-sa-qq", Extra: model.JSONMap{"channel_msg_id": msgID}}
 	return svc.sendOutbound(edition.WithContext(outboundTestContext(), edition.TypeCustom), ChannelQQ, "105",
 		&ParsedPayload{EventID: evtID, Sender: "cust-sa-qq", Content: "在吗"},
@@ -394,7 +394,7 @@ func TestWhatsappSender_PayloadShape(t *testing.T) {
 
 	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelWhatsapp, "106",
 		&ParsedPayload{EventID: "evt-sa-wa", Sender: "8613800000000", Content: "在吗"},
-		"wa 正文", &model.MessageHub{Platform: "whatsapp", ConversationID: "cs-sa-wa"}, nil)
+		"wa 正文", &model.MessageHub{GroupCode: "whatsapp", ConversationID: "cs-sa-wa"}, nil)
 	if !sent || sendErr != nil {
 		t.Fatalf("whatsapp 出站应成功: sent=%v err=%v", sent, sendErr)
 	}
@@ -412,7 +412,7 @@ func TestWhatsappSender_PayloadShape(t *testing.T) {
 
 func whatsappSeedOldInbound(t *testing.T, database *gorm.DB, conv string) {
 	t.Helper()
-	hub := &model.MessageHub{Platform: "whatsapp", AccountID: "106", Direction: "inbound",
+	hub := &model.MessageHub{GroupCode: "whatsapp", AccountID: "106", Direction: "inbound",
 		MsgID: "mh-sa-wa-in-" + conv, SenderID: "8613800000000", Content: "问",
 		ConversationID: conv, SentAt: time.Now().Add(-25 * time.Hour)}
 	if err := database.Create(hub).Error; err != nil {
@@ -438,7 +438,7 @@ func TestWhatsappSender_WindowExpired(t *testing.T) {
 
 	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelWhatsapp, "106",
 		&ParsedPayload{EventID: "evt-sa-wa-exp", Sender: "8613800000000", Content: "在吗"},
-		"超窗正文", &model.MessageHub{Platform: "whatsapp", ConversationID: "cs-sa-wa-exp"}, nil)
+		"超窗正文", &model.MessageHub{GroupCode: "whatsapp", ConversationID: "cs-sa-wa-exp"}, nil)
 	got := senderReadCalls(&calls, &mu)
 	if got := len(got); got != 0 {
 		t.Fatalf("超 24h 窗且未配模板：零 HTTP 请求，实际 %d", got)
@@ -474,7 +474,7 @@ func TestWhatsappSender_WindowExpiredWithTemplate(t *testing.T) {
 
 	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelWhatsapp, "106",
 		&ParsedPayload{EventID: "evt-sa-wa-tpl", Sender: "8613800000000", Content: "在吗"},
-		"超窗模板正文", &model.MessageHub{Platform: "whatsapp", ConversationID: "cs-sa-wa-tpl"}, nil)
+		"超窗模板正文", &model.MessageHub{GroupCode: "whatsapp", ConversationID: "cs-sa-wa-tpl"}, nil)
 	if !sent || sendErr != nil {
 		t.Fatalf("超窗+模板应按模板发送成功: sent=%v err=%v", sent, sendErr)
 	}
@@ -496,7 +496,7 @@ func TestWhatsappSender_WindowExpiredWithTemplate(t *testing.T) {
 func dingtalkSend(t *testing.T, svc *WebhookService, evtID, webhookURL string, expiredAt int64) (bool, error, *[]goldenCall, *sync.Mutex) {
 	t.Helper()
 	releaseReplyClaimForTest(t, evtID)
-	hub := &model.MessageHub{Platform: "dingtalk", ConversationID: "cs-sa-dt",
+	hub := &model.MessageHub{GroupCode: "dingtalk", ConversationID: "cs-sa-dt",
 		Extra: model.JSONMap{"session_webhook": webhookURL, "session_webhook_expired_at": expiredAt}}
 	var mu sync.Mutex
 	calls := make([]goldenCall, 0, 2)
@@ -685,8 +685,8 @@ func TestBridgeSender_DuplicateOccupied(t *testing.T) {
 	}
 	content := "golden 桥接重复正文"
 	dup := &model.MessageHub{
-		MsgID:    ContentHashMsgID("douyin", conv, content),
-		Platform: "douyin", AccountID: account, Direction: "outbound",
+		MsgID:     ContentHashMsgID("douyin", conv, content),
+		GroupCode: "douyin", AccountID: account, Direction: "outbound",
 		Status: "delivered", MsgType: "text", SenderID: account,
 		ReceiverID: hub.SenderID, Content: content,
 		ConversationID: conv, IsAIReply: true, SentAt: time.Now(),
@@ -709,7 +709,7 @@ func TestBridgeSender_DuplicateOccupied(t *testing.T) {
 		t.Fatalf("重复占位应为不可重试失败，got %+v", sendErr)
 	}
 	var auditRow model.MessageHub
-	if err := database.Where("platform = ? AND conversation_id = ? AND status = ?", "douyin", conv, "failed").
+	if err := database.Where("group_code = ? AND conversation_id = ? AND status = ?", "sagex", conv, "failed").
 		Order("id desc").First(&auditRow).Error; err != nil {
 		t.Fatalf("应落 failed 占位行（坐席可见）: %v", err)
 	}
@@ -743,7 +743,7 @@ func TestBridgeSender_UndeliverableReason(t *testing.T) {
 		t.Fatalf("占位账号失败不可重试，got %+v", sendErr)
 	}
 	var count int64
-	if err := database.Model(&model.MessageHub{}).Where("platform = ? AND conversation_id = ? AND direction = ?", "douyin", conv, "outbound").Count(&count).Error; err != nil {
+	if err := database.Model(&model.MessageHub{}).Where("group_code = ? AND conversation_id = ? AND direction = ?", "sagex", conv, "outbound").Count(&count).Error; err != nil {
 		t.Fatal(err)
 	}
 	if ce.Category != CategoryBadRequest || count != 0 {

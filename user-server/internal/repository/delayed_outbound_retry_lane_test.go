@@ -15,7 +15,7 @@ func TestDelayedOutboundRetryLane(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 18)
 
 	rec := &model.DelayedOutboundReply{
-		TenantID: 18, Platform: "telegram", AccountID: "5", ConversationID: "conv-retry-1", CorrelationID: "retry-lane",
+		TenantID: 18, GroupCode: "telegram", AccountID: "5", ConversationID: "conv-retry-1", CorrelationID: "retry-lane",
 		SenderID: "cust1", Content: "回复内容", SendAt: time.Now().Add(time.Minute),
 		Status: model.DelayedStatusPending, Kind: model.DelayedKindSendRetry,
 	}
@@ -80,9 +80,9 @@ func TestDelayedOutboundRetryLane(t *testing.T) {
 		t.Fatal("没有送达记录时不得将任务标为已替代")
 	}
 	replacement := model.MessageHub{
-		TenantID: rec.TenantID, Platform: rec.Platform, AccountID: rec.AccountID, ConversationID: rec.ConversationID,
+		TenantID: rec.TenantID, GroupCode: rec.GroupCode, AccountID: rec.AccountID, ConversationID: rec.ConversationID,
 		SenderID: rec.AccountID, ReceiverID: rec.SenderID, Direction: "outbound", MsgType: "text", Content: "人工答复",
-		MsgID: rec.Platform + "-out-replacement", Status: "delivered", SentAt: time.Now(),
+		MsgID: rec.GroupCode + "-out-replacement", Status: "delivered", SentAt: time.Now(),
 		Extra: model.JSONMap{"account_namespace": rec.HubExtra["account_namespace"], "correlation_id": "replacement", "origin": "human"},
 	}
 	if err := db.WithContext(ctx).Create(&replacement).Error; err != nil {

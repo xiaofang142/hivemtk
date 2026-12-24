@@ -45,7 +45,7 @@ func TestLeadNotifyWeComRecipientRequiresAccountAndUser(t *testing.T) {
 	}
 	for _, tc := range cases {
 		err := sender.Send(t.Context(), &model.LeadNotifyOutbox{
-			Channel:   model.LeadNotifyChannelWeCom,
+			GroupCode: model.LeadNotifyChannelWeCom,
 			Recipient: tc.recipient,
 			Content:   "线索通知",
 		})

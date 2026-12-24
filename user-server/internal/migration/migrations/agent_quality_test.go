@@ -14,7 +14,7 @@ import (
 func TestAgentQualityMigrationPreservesExistingMessages(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 7)
 	database := testutil.NewTestDB(t, &model.MessageHub{}).WithContext(ctx)
-	hub := model.MessageHub{TenantID: 7, Platform: "test", AccountID: "42", MsgID: "previous", Direction: "inbound", CreatedAt: time.Unix(1700000000, 0)}
+	hub := model.MessageHub{TenantID: 7, GroupCode: "test", AccountID: "42", MsgID: "previous", Direction: "inbound", CreatedAt: time.Unix(1700000000, 0)}
 	if err := database.Create(&hub).Error; err != nil {
 		t.Fatal(err)
 	}

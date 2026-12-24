@@ -36,7 +36,7 @@ func TestPublishPlatformEvent_TopicPerType(t *testing.T) {
 			return nil
 		})
 		publishPlatformEvent(context.Background(), &model.MessageEvent{
-			EventID: "e-1", Channel: model.ChannelTelegram, EventType: c.eventType,
+			EventID: "e-1", GroupCode: model.ChannelTelegram, EventType: c.eventType,
 			SenderID: "u1", Timestamp: time.Now(),
 		}, "acc-1")
 		select {
@@ -62,7 +62,7 @@ func TestPublishPlatformEvent_DoesNotUseReceivedTopic(t *testing.T) {
 		return nil
 	})
 	publishPlatformEvent(context.Background(), &model.MessageEvent{
-		EventID: "e-2", Channel: model.ChannelTelegram, EventType: model.EventTypeGroupMemberLeft,
+		EventID: "e-2", GroupCode: model.ChannelTelegram, EventType: model.EventTypeGroupMemberLeft,
 	}, "")
 	select {
 	case <-leaked:

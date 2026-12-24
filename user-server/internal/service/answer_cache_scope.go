@@ -30,15 +30,15 @@ func (o *SmartCSOrchestrator) answerCacheNamespace(
 	}
 	tenantID := tenant.WriteTenantID(ctx)
 	if tenantID == 0 || session.TenantID != tenantID || agent.AgentID == 0 ||
-		in.AccountID == "" || in.AccountID == "default" || in.Platform == "" || session.SessionID == "" ||
-		session.Platform != in.Platform || session.AccountID != in.AccountID {
+		in.AccountID == "" || in.AccountID == "default" || in.GroupCode == "" || session.SessionID == "" ||
+		session.GroupCode != in.GroupCode || session.AccountID != in.AccountID {
 		return ""
 	}
 	if !o.engine.answerCacheExecutionStable(ctx, agent) {
 		return ""
 	}
 	req := &SalesRequest{SessionID: session.SessionID, CustomerID: session.UserID, OneID: in.OneID,
-		UserMessage: in.Content, Platform: string(in.Platform)}
+		UserMessage: in.Content, GroupCode: string(in.GroupCode)}
 	memory, err := o.engine.recallMemory(ctx, req)
 	if err != nil || memory == nil || answerCacheMemoryIsPersonal(memory) {
 		return ""
@@ -73,10 +73,10 @@ func (o *SmartCSOrchestrator) answerCacheNamespace(
 		Compact      string
 		CardDelivery string
 	}{
-		Version: 1, TenantID: tenantID, Channel: string(in.Platform), AccountID: in.AccountID,
+		Version: 1, TenantID: tenantID, Channel: string(in.GroupCode), AccountID: in.AccountID,
 		Agent: agent, KBVersion: kbVersion, Embedding: config, Dispatcher: dispatch,
 		Threshold: o.answerCacheThreshold(agent), Compact: compactReplyPolicy,
-		CardDelivery: channelCardPrompt(string(in.Platform)),
+		CardDelivery: channelCardPrompt(string(in.GroupCode)),
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

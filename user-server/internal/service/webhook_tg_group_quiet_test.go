@@ -662,8 +662,8 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 			evtID := "hjob-" + uid + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 			raw := r49GroupUpdate(int64(len(evtID))+9300, 41, c.userID, c.content)
 			evt := &model.WebhookEvent{
-				TenantID: tenant.DefaultTenantID,
-				Platform: string(ChannelTelegram), EventID: evtID, EventType: "message",
+				TenantID:  tenant.DefaultTenantID,
+				GroupCode: string(ChannelTelegram), EventID: evtID, EventType: "message",
 				AccountID: "1", RawData: string(raw), Processed: false,
 			}
 			if err := db.Create(evt).Error; err != nil {
@@ -752,8 +752,8 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 		evtID := "hjob-nogate-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 		raw := r49GroupUpdate(9400, 42, 1777, "")
 		evt := &model.WebhookEvent{
-			TenantID: tenant.DefaultTenantID,
-			Platform: string(ChannelTelegram), EventID: evtID, EventType: "message",
+			TenantID:  tenant.DefaultTenantID,
+			GroupCode: string(ChannelTelegram), EventID: evtID, EventType: "message",
 			AccountID: "1", RawData: string(raw), Processed: false,
 		}
 		if err := db.Create(evt).Error; err != nil {

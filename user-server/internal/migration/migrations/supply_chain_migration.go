@@ -89,7 +89,7 @@ var supplyChainConstraints = []string{
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_task_item ON supply_chain_task_items (tenant_id, task_id, ordinal)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_pair_tenant_id ON supply_chain_match_pairs (tenant_id, id)`,
 	`DROP INDEX IF EXISTS uq_supply_chain_notification_event`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_notification_event ON supply_chain_notification_events (tenant_id, pair_id, channel_account_id, channel)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_notification_event ON supply_chain_notification_events (tenant_id, pair_id, channel_account_id, group_code)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_notification_tenant_id ON supply_chain_notification_events (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_recipient_tenant_id ON supply_chain_notification_recipients (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uq_supply_chain_contribution_pair_tenant ON supply_chain_recommendation_contributions (tenant_id, pair_id, customer_id, role)`,

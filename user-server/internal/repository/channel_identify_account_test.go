@@ -22,8 +22,8 @@ func TestChannelIdentifyAccount_ValidCodesUnionAndGrace(t *testing.T) {
 	future := time.Now().Add(time.Minute)
 	past := time.Now().Add(-time.Minute)
 	accounts := []model.ChannelAccount{
-		{TenantID: 1, ChannelID: ch.ID, Name: "a", IdentifyCode: "acct-a-new", PrevCode: "acct-a-old", PrevValidUntil: &future, Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: 1, ChannelID: ch.ID, Name: "b", IdentifyCode: "acct-b", PrevCode: "acct-b-expired", PrevValidUntil: &past, Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, Name: "a", IdentifyCode: "acct-a-new", PrevCode: "acct-a-old", PrevValidUntil: &future, Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: 1, Name: "b", IdentifyCode: "acct-b", PrevCode: "acct-b-expired", PrevValidUntil: &past, Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	}
 	for i := range accounts {
 		if err := database.WithContext(ctx).Create(&accounts[i]).Error; err != nil {
@@ -59,7 +59,7 @@ func TestChannelIdentifyAccount_GetByIdentifyCodeGrace(t *testing.T) {
 	}
 	future := time.Now().Add(time.Minute)
 	acc := model.ChannelAccount{
-		TenantID: 1, ChannelID: ch.ID, Name: "grace-account",
+		TenantID: 1, Name: "grace-account",
 		IdentifyCode: "grace-new", PrevCode: "grace-old", PrevValidUntil: &future,
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}

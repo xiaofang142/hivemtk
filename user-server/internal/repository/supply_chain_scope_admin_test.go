@@ -115,10 +115,10 @@ func TestSupplyChainScopeAdminRepository_GrantAndRevokeCascadeActiveScopeWork(t 
 	if err := database.Create(&model.SystemUser{ID: 23, TenantID: 41, Username: "scope-admin", Password: "synthetic", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, ChannelID: 1, Name: "synthetic-31", Type: "dm", Status: 1, IdentifyCode: "synthetic-scope-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, Name: "synthetic-31", Type: "dm", Status: 1, IdentifyCode: "synthetic-scope-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 32, TenantID: 41, ChannelID: 1, Name: "synthetic-32", Type: "dm", Status: 1, IdentifyCode: "synthetic-scope-32", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 32, TenantID: 41, Name: "synthetic-32", Type: "dm", Status: 1, IdentifyCode: "synthetic-scope-32", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive, Version: 2}).Error; err != nil {
@@ -309,7 +309,7 @@ func TestSupplyChainScopeAdminRepository_RejectsDisabledChannelAccount(t *testin
 	if err := database.Create(&model.SystemUser{ID: 23, TenantID: 41, Username: "scope-admin", Password: "synthetic", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, ChannelID: 1, Name: "disabled-31", Type: "dm", Status: 0, IdentifyCode: "synthetic-disabled-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, Name: "disabled-31", Type: "dm", Status: 0, IdentifyCode: "synthetic-disabled-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive, Version: 1}).Error; err != nil {
@@ -362,7 +362,7 @@ func TestSupplyChainWorkerRuntimeRejectsDisabledChannelAccountContext(t *testing
 	if err := database.Create(&model.Channel{ID: 1, TenantID: 41, Name: "wecom", Code: "wecom", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, ChannelID: 1, Name: "disabled-31", Type: "dm", Status: 0, IdentifyCode: "synthetic-runtime-disabled-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, Name: "disabled-31", Type: "dm", Status: 0, IdentifyCode: "synthetic-runtime-disabled-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive, Version: 1}).Error; err != nil {
@@ -394,10 +394,10 @@ func TestSupplyChainScopeAdminRepository_GrantAllowsActiveTenantAccountWithoutBi
 	if err := database.Create(&model.SystemUser{ID: 23, TenantID: 41, Username: "scope-admin-unbound", Password: "synthetic", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, ChannelID: 1, Name: "synthetic-31", Type: "dm", Status: 1, IdentifyCode: "synthetic-unbound-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, Name: "synthetic-31", Type: "dm", Status: 1, IdentifyCode: "synthetic-unbound-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.ChannelAccount{ID: 32, TenantID: 41, ChannelID: 1, Name: "synthetic-32", Type: "dm", Status: 1, IdentifyCode: "synthetic-unbound-32", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := database.Create(&model.ChannelAccount{ID: 32, TenantID: 41, Name: "synthetic-32", Type: "dm", Status: 1, IdentifyCode: "synthetic-unbound-32", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(&model.SupplyChainAgent{ID: 7, TenantID: 41, Name: "synthetic-agent", Status: model.SupplyChainStatusActive, Version: 1}).Error; err != nil {

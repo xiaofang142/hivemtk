@@ -33,7 +33,7 @@ func protocol4AckBody(t *testing.T, fixture bridgeIdentifyFixture, platform stri
 
 func TestOutboundProtocol_RejectsLegacyBeforeClaimOrAck(t *testing.T) {
 	database, handler, fixture := newCanonicalAckHandler(t, "douyin", "legacy-rejected")
-	row := model.MessageHub{TenantID: fixture.TenantID, Platform: "douyin", AccountID: fixture.AccountID, MsgID: "legacy", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "pending"}
+	row := model.MessageHub{TenantID: fixture.TenantID, GroupCode: "douyin", AccountID: fixture.AccountID, MsgID: "legacy", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "pending"}
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestOutboundProtocol_DispositionKeepsConversationFence(t *testing.T) {
 func TestOutboundProtocol_PartialScopeRejectedBeforeAnyAck(t *testing.T) {
 	database, handler, fixture := newCanonicalAckHandler(t, "douyin", "partial-scope")
 	claimed := time.Now().UTC().Truncate(time.Microsecond)
-	row := model.MessageHub{TenantID: fixture.TenantID, Platform: "douyin", AccountID: fixture.AccountID, MsgID: "partial", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "committing", ClaimedAt: &claimed, PushAttempts: 1}
+	row := model.MessageHub{TenantID: fixture.TenantID, GroupCode: "douyin", AccountID: fixture.AccountID, MsgID: "partial", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "committing", ClaimedAt: &claimed, PushAttempts: 1}
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}

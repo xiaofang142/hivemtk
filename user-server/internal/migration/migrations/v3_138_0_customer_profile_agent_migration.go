@@ -83,7 +83,7 @@ func (m *CustomerProfileAgentMigration) Up(ctx context.Context) error {
 		tenant_id BIGINT NOT NULL DEFAULT 1,
 		channel_account_id BIGINT NOT NULL DEFAULT 0,
 		conversation_id VARCHAR(100) NOT NULL DEFAULT '',
-		platform VARCHAR(30) DEFAULT '',
+		group_code VARCHAR(64) NOT NULL DEFAULT '',
 		is_group BOOLEAN NOT NULL DEFAULT false,
 		customer_id VARCHAR(128) DEFAULT '',
 		agent_id BIGINT NOT NULL DEFAULT 0,

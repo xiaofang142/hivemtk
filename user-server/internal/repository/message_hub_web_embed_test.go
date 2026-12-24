@@ -35,7 +35,7 @@ func TestFindDeliverableWebEmbedSession_RequiresSessionAndAccount(t *testing.T) 
 	now := time.Now()
 
 	older := &model.CustomerSession{
-		SessionID: "sess-old", Platform: model.PlatformWebEmbed, AccountID: "acc-1",
+		SessionID: "sess-old", GroupCode: model.PlatformWebEmbed, AccountID: "acc-1",
 		Status: model.SessionStatusWaiting, LastMessageAt: &now,
 	}
 	if err := db.Create(older).Error; err != nil {
@@ -43,14 +43,14 @@ func TestFindDeliverableWebEmbedSession_RequiresSessionAndAccount(t *testing.T) 
 	}
 	newerAt := now.Add(time.Minute)
 	newer := &model.CustomerSession{
-		SessionID: "sess-new", Platform: model.PlatformWebEmbed, AccountID: "acc-1",
+		SessionID: "sess-new", GroupCode: model.PlatformWebEmbed, AccountID: "acc-1",
 		Status: model.SessionStatusHumanHandling, LastMessageAt: &newerAt,
 	}
 	if err := db.Create(newer).Error; err != nil {
 		t.Fatalf("seed newer: %v", err)
 	}
 	other := &model.CustomerSession{
-		SessionID: "sess-other", Platform: model.PlatformWebEmbed, AccountID: "acc-2",
+		SessionID: "sess-other", GroupCode: model.PlatformWebEmbed, AccountID: "acc-2",
 		Status: model.SessionStatusHumanHandling, LastMessageAt: &newerAt,
 	}
 	if err := db.Create(other).Error; err != nil {
@@ -90,7 +90,7 @@ func TestUpdateHubExtra_PreservesStatus(t *testing.T) {
 	ctx := context.Background()
 
 	hub := &model.MessageHub{
-		Platform: "web_embed", AccountID: "acc-1", MsgID: "msg-1",
+		GroupCode: "web_embed", AccountID: "acc-1", MsgID: "msg-1",
 		Direction: "outbound", Status: "pending", Content: "hi",
 	}
 	if err := db.Create(hub).Error; err != nil {

@@ -516,7 +516,7 @@ func validateLeadAnalysisContext(ctx context.Context, jctx *LeadJudgeContext, cu
 		len(jctx.ContextView.Provenance.Omitted) != 0 || !reflect.DeepEqual(*jctx.Scope, jctx.ContextView.Scope) {
 		return fmt.Errorf("frozen lead analysis context is incomplete")
 	}
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: jctx.ChannelAccountID, Platform: jctx.Platform, AccountID: jctx.AccountID,
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: jctx.ChannelAccountID, GroupCode: jctx.GroupCode, AccountID: jctx.AccountID,
 		IsGroup: jctx.IsGroup, ConversationID: jctx.Scope.ConversationID, Module: "lead"}
 	if identity.IsGroup {
 		identity.ConversationID = jctx.Scope.GroupID
@@ -524,7 +524,7 @@ func validateLeadAnalysisContext(ctx context.Context, jctx *LeadJudgeContext, cu
 	identity.Namespace, _ = current.Extra["account_namespace"].(string)
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || tid != jctx.Scope.TenantID || jctx.Scope.ChannelAccountID != jctx.ChannelAccountID ||
-		jctx.Scope.Platform != jctx.Platform || jctx.Scope.IsGroup != jctx.IsGroup || jctx.GroupID != jctx.Scope.GroupID ||
+		jctx.Scope.GroupCode != jctx.GroupCode || jctx.Scope.IsGroup != jctx.IsGroup || jctx.GroupID != jctx.Scope.GroupID ||
 		(jctx.IsGroup && jctx.Scope.ConversationID != jctx.Scope.GroupID) || jctx.Scope.StablePeerID != current.SenderID ||
 		(identity.Namespace != AccountNamespaceChannel && identity.Namespace != AccountNamespacePlatform) {
 		return fmt.Errorf("frozen lead analysis scope conflicts with current ownership")

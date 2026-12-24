@@ -344,18 +344,18 @@ func (repository *supplyChainOutboxDispatchRepository) LoadSupplyChainOutboxDisp
 			contextRow.SellerAccount = accountContext
 		}
 	}
-	if validSupplyChainNotificationTemplateKey(contextRow.Event.Channel) && contextRow.Event.TemplateVersion > 0 {
+	if validSupplyChainNotificationTemplateKey(contextRow.Event.GroupCode) && contextRow.Event.TemplateVersion > 0 {
 		var revision model.SupplyChainNotificationTemplateRevision
-		err := database.Where("tenant_id = ? AND template_key = ? AND version = ?", tenantID, contextRow.Event.Channel, contextRow.Event.TemplateVersion).First(&revision).Error
+		err := database.Where("tenant_id = ? AND template_key = ? AND version = ?", tenantID, contextRow.Event.GroupCode, contextRow.Event.TemplateVersion).First(&revision).Error
 		if err == nil {
 			contextRow.Template = &revision
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrSupplyChainWorkerRuntimeUnavailable
 		}
 	}
-	if validSupplyChainNotificationTemplateKey(contextRow.Event.Channel) {
+	if validSupplyChainNotificationTemplateKey(contextRow.Event.GroupCode) {
 		var state model.SupplyChainNotificationTemplateState
-		err := database.Where("tenant_id = ? AND template_key = ?", tenantID, contextRow.Event.Channel).First(&state).Error
+		err := database.Where("tenant_id = ? AND template_key = ?", tenantID, contextRow.Event.GroupCode).First(&state).Error
 		if err == nil {
 			contextRow.TemplateState = &state
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -451,13 +451,16 @@ func loadSupplyChainNotificationAccountContext(ctx context.Context, database *go
 	if accountContext.Account.TenantID != tenantID || accountContext.Account.Status != 1 {
 		return nil, ErrSupplyChainWorkerRuntimeNotFound
 	}
-	var channel model.Channel
-	if err := database.Where("id = ?", accountContext.Account.ChannelID).First(&channel).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrSupplyChainWorkerRuntimeUnavailable
-	}
-	if channel.ID != 0 {
-		accountContext.ChannelCode = channel.Code
-		accountContext.ChannelName = channel.Name
+	accountContext.ChannelCode = accountContext.Account.GroupCode
+	accountContext.ChannelName = accountContext.Account.Name
+	if groupCode := strings.TrimSpace(accountContext.Account.GroupCode); groupCode != "" {
+		var channel model.Channel
+		if err := database.Where("code = ? AND tenant_id IN ?", groupCode, []uint{0, tenantID}).Order("tenant_id DESC").First(&channel).Error; err == nil && channel.ID != 0 {
+			accountContext.ChannelCode = channel.Code
+			accountContext.ChannelName = channel.Name
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSupplyChainWorkerRuntimeUnavailable
+		}
 	}
 	if IsSupplyChainAutoGroupIDForTenant(tenantID, accountContext.Binding.AccountGroupID) && accountContext.Binding.AccountGroupVersion > 0 {
 		snapshots, snapshotErr := loadSupplyChainOwnerSnapshots(ctx, database, tenantID, accountID, accountContext.Binding.AccountGroupID, accountContext.Binding.AccountGroupVersion)

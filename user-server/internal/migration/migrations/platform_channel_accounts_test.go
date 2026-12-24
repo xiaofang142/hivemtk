@@ -20,10 +20,10 @@ func TestPlatformChannelAccountsMigration(t *testing.T) {
 	require.True(t, ok)
 	require.NoError(t, m.Up(ctx))
 	require.NoError(t, m.Up(ctx))
-	row := model.PlatformChannelAccount{TenantID: 7, Platform: "qq", PlatformAccountID: 41, ChannelAccountID: 91}
+	row := model.PlatformChannelAccount{TenantID: 7, GroupCode: "qq", PlatformAccountID: 41, ChannelAccountID: 91}
 	require.NoError(t, database.WithContext(ctx).Create(&row).Error)
-	require.Error(t, database.WithContext(ctx).Create(&model.PlatformChannelAccount{TenantID: 7, Platform: "qq", PlatformAccountID: 41, ChannelAccountID: 92}).Error)
-	require.Error(t, database.WithContext(ctx).Create(&model.PlatformChannelAccount{TenantID: 8, Platform: "qq", PlatformAccountID: 41, ChannelAccountID: 91}).Error)
+	require.Error(t, database.WithContext(ctx).Create(&model.PlatformChannelAccount{TenantID: 7, GroupCode: "qq", PlatformAccountID: 41, ChannelAccountID: 92}).Error)
+	require.Error(t, database.WithContext(ctx).Create(&model.PlatformChannelAccount{TenantID: 8, GroupCode: "qq", PlatformAccountID: 41, ChannelAccountID: 91}).Error)
 	require.NoError(t, m.Down(ctx))
 	var count int64
 	require.NoError(t, database.WithContext(ctx).Model(&model.PlatformChannelAccount{}).Count(&count).Error)

@@ -24,8 +24,8 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		domesticAccount := model.ChannelAccount{TenantID: 1, ChannelID: domestic.ID, Name: "domestic", IdentifyCode: "write-domestic", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
-		foreignAccount := model.ChannelAccount{TenantID: 1, ChannelID: foreign.ID, Name: "foreign", IdentifyCode: "write-foreign", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+		domesticAccount := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "domestic", IdentifyCode: "write-domestic", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+		foreignAccount := model.ChannelAccount{TenantID: 1, GroupCode: "telegram", Name: "foreign", IdentifyCode: "write-foreign", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 		seedCtx := edition.WithContext(context.Background(), edition.TypeCustom)
 		for _, row := range []*model.ChannelAccount{&domesticAccount, &foreignAccount} {
 			if err := accountRepo.Create(seedCtx, row); err != nil {
@@ -45,9 +45,9 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 		{name: "unknown", version: "bogus", allow: false},
 	} {
 		t.Run(tc.name+"/create", func(t *testing.T) {
-			database, repo, domestic, foreign, _, _ := newDB(t)
+			database, repo, _, _, _, _ := newDB(t)
 			ctx := edition.WithContext(context.Background(), tc.version)
-			domesticNew := model.ChannelAccount{TenantID: 1, ChannelID: domestic.ID, Name: "new-domestic", IdentifyCode: "write-new-domestic", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+			domesticNew := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "new-domestic", IdentifyCode: "write-new-domestic", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 			err := repo.Create(ctx, &domesticNew)
 			if (err == nil) != tc.allow {
 				t.Fatalf("Create domestic gate wrong: err=%v allow=%v", err, tc.allow)
@@ -59,11 +59,11 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 					t.Fatalf("被拒 Create 不得落库: count=%d", count)
 				}
 			}
-			foreignNew := model.ChannelAccount{TenantID: 1, ChannelID: foreign.ID, Name: "new-foreign", IdentifyCode: "write-new-foreign", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+			foreignNew := model.ChannelAccount{TenantID: 1, GroupCode: "telegram", Name: "new-foreign", IdentifyCode: "write-new-foreign", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 			if err := repo.Create(ctx, &foreignNew); err != nil {
 				t.Fatalf("国外渠道 Create 不得误伤: %v", err)
 			}
-			orphan := model.ChannelAccount{TenantID: 1, ChannelID: 999999, Name: "orphan", IdentifyCode: "write-orphan", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+			orphan := model.ChannelAccount{TenantID: 1, Name: "orphan", IdentifyCode: "write-orphan", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 			if err := repo.Create(ctx, &orphan); err == nil {
 				t.Fatal("孤儿渠道 Create 必须拒绝")
 			}
@@ -95,10 +95,10 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 			var got model.ChannelAccount
 			database.First(&got, foreignAccount.ID)
 			if tc.allow {
-				if got.ChannelID != domestic.ID {
+				if got.GroupCode != "sagex" {
 					t.Fatalf("custom 迁移应生效: %+v", got)
 				}
-			} else if got.ChannelID != foreignAccount.ChannelID {
+			} else if got.GroupCode != foreignAccount.GroupCode {
 				t.Fatalf("禁用迁移不得改变数据: %+v", got)
 			}
 		})
@@ -106,7 +106,7 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 		t.Run(tc.name+"/delete-and-bulk-write", func(t *testing.T) {
 			database, repo, domestic, _, domesticAccount, foreignAccount := newDB(t)
 			ctx := edition.WithContext(context.Background(), tc.version)
-			deleteTarget := model.ChannelAccount{TenantID: 1, ChannelID: domestic.ID, Name: "delete-target", IdentifyCode: "write-delete-target", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+			deleteTarget := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "delete-target", IdentifyCode: "write-delete-target", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 			if err := repo.Create(edition.WithContext(context.Background(), edition.TypeCustom), &deleteTarget); err != nil {
 				t.Fatal(err)
 			}

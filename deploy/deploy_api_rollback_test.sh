@@ -109,13 +109,13 @@ phase=before
 printf 'schema-%s\n' "${phase}" >> "${CASE_ROOT}/events.log"
 cat > "${CASE_ROOT}/query-${phase}.sql"
 case "${SCENARIO}" in
-  compatible_legacy_platform_three) columns='platform,msg_id,conversation_id'; key_count=3 ;;
-  compatible_legacy_platform_four) columns='platform,msg_id,conversation_id,direction'; key_count=4 ;;
-  compatible_legacy_account_five) columns='platform,account_id,msg_id,conversation_id,direction'; key_count=5 ;;
-  compatible_legacy_tenant_four) columns='tenant_id,platform,msg_id,conversation_id'; key_count=4 ;;
-  compatible_five) columns='tenant_id,platform,msg_id,conversation_id,direction'; key_count=5 ;;
-  compatible_six) columns='tenant_id,platform,account_id,msg_id,conversation_id,direction'; key_count=6 ;;
-  *) columns='tenant_id,platform,msg_id,conversation_id,direction'; key_count=5 ;;
+  compatible_legacy_platform_three) columns='group_code,msg_id,conversation_id'; key_count=3 ;;
+  compatible_legacy_platform_four) columns='group_code,msg_id,conversation_id,direction'; key_count=4 ;;
+  compatible_legacy_account_five) columns='group_code,account_id,msg_id,conversation_id,direction'; key_count=5 ;;
+  compatible_legacy_tenant_four) columns='tenant_id,group_code,msg_id,conversation_id'; key_count=4 ;;
+  compatible_five) columns='tenant_id,group_code,msg_id,conversation_id,direction'; key_count=5 ;;
+  compatible_six) columns='tenant_id,group_code,account_id,msg_id,conversation_id,direction'; key_count=6 ;;
+  *) columns='tenant_id,group_code,msg_id,conversation_id,direction'; key_count=5 ;;
 esac
 constraint_backed=false
 if [ "${SCENARIO}" = before_constraint_backed ] || { [ "${SCENARIO}" = after_constraint_backed ] && [ "${phase}" = after ]; }; then
@@ -128,7 +128,7 @@ if [ "${phase}" = before ]; then
   esac
 else
   case "${SCENARIO}" in
-    schema_changed) columns='tenant_id,platform,account_id,msg_id,conversation_id,direction' ;;
+    schema_changed) columns='tenant_id,group_code,account_id,msg_id,conversation_id,direction' ;;
     after_read_failure) exit 77 ;;
     after_unknown) printf 'unknown\n'; exit 0 ;;
     after_empty) exit 0 ;;

@@ -19,7 +19,7 @@ func TestChannelForAccount_FallsBackToGlobalPreset(t *testing.T) {
 	}
 	ch := model.Channel{ID: chID, TenantID: repository.ChannelGlobalTenantID, Code: "tiktok"}
 	acc := model.ChannelAccount{
-		TenantID: 1, ChannelID: ch.ID, Name: "acc", IdentifyCode: "cid_test",
+		TenantID: 1, Name: "acc", IdentifyCode: "cid_test",
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := database.Create(&acc).Error; err != nil {

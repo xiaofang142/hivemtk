@@ -23,7 +23,7 @@ func TestChannelAccountPolicyMigration(t *testing.T) {
 		require.NoError(t, db.Migrator().DropColumn(&model.ChannelAccount{}, column))
 	}
 	require.NoError(t, db.WithContext(ctx).Table("channel_accounts").Create(map[string]any{
-		"id": 41, "tenant_id": 7, "channel_id": 3, "name": "legacy", "identify_code": "legacy-policy-41",
+		"id": 41, "tenant_id": 7, "group_code": "sagex", "name": "legacy", "identify_code": "legacy-policy-41",
 	}).Error)
 	registry = migration.NewMigrationRegistry()
 	RegisterMigrations(registry, db)

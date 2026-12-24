@@ -68,7 +68,7 @@ func (s *MessageHubService) DeliverWebEmbedOutbound(ctx context.Context, msg *mo
 // deliverWebEmbedOutboundLogged Push 旁路的投递入口：失败只 Warn 不阻断落库响应，
 // 轨迹已随 hub 行 pending 状态留在待办里可重查。
 func (s *MessageHubService) deliverWebEmbedOutboundLogged(ctx context.Context, msg *model.MessageHub) {
-	if msg == nil || msg.Direction != "outbound" || msg.Platform != string(model.PlatformWebEmbed) {
+	if msg == nil || msg.Direction != "outbound" || msg.GroupCode != string(model.PlatformWebEmbed) {
 		return
 	}
 	if err := s.DeliverWebEmbedOutbound(ctx, msg); err != nil {

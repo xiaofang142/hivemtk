@@ -40,9 +40,9 @@ func TestRecoveryListStaleUnprocessed(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
 
-	stale := &model.WebhookEvent{Platform: "whatsapp", EventID: "evt_stale_1", AccountID: "1", RawData: "{}", Processed: false}
-	fresh := &model.WebhookEvent{Platform: "whatsapp", EventID: "evt_fresh_1", AccountID: "1", RawData: "{}", Processed: false}
-	done := &model.WebhookEvent{Platform: "whatsapp", EventID: "evt_done_1", AccountID: "1", RawData: "{}", Processed: true}
+	stale := &model.WebhookEvent{GroupCode: "whatsapp", EventID: "evt_stale_1", AccountID: "1", RawData: "{}", Processed: false}
+	fresh := &model.WebhookEvent{GroupCode: "whatsapp", EventID: "evt_fresh_1", AccountID: "1", RawData: "{}", Processed: false}
+	done := &model.WebhookEvent{GroupCode: "whatsapp", EventID: "evt_done_1", AccountID: "1", RawData: "{}", Processed: true}
 	for _, e := range []*model.WebhookEvent{stale, fresh, done} {
 		if err := repo.Create(ctx, e); err != nil {
 			t.Fatalf("create %s: %v", e.EventID, err)
@@ -74,7 +74,7 @@ func TestRecoveryListStaleUnprocessed_SkipsDeadLettered(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
 	dead := time.Now()
-	evt := &model.WebhookEvent{Platform: "whatsapp", EventID: "evt_dead_1", AccountID: "1", RawData: "{}", Processed: false, DeadLetteredAt: &dead, LastError: "raw payload missing"}
+	evt := &model.WebhookEvent{GroupCode: "whatsapp", EventID: "evt_dead_1", AccountID: "1", RawData: "{}", Processed: false, DeadLetteredAt: &dead, LastError: "raw payload missing"}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("创建死信事件失败: %v", err)
 	}
@@ -116,7 +116,7 @@ func assertRecoveryDeadLettered(t *testing.T, fresh *model.WebhookEvent) {
 func TestReplayLegacyRowWithoutAccount_DeadLetters(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
-	evt := &model.WebhookEvent{Platform: "whatsapp", EventID: "evt_legacy_1", AccountID: "", RawData: "{}", Processed: false}
+	evt := &model.WebhookEvent{GroupCode: "whatsapp", EventID: "evt_legacy_1", AccountID: "", RawData: "{}", Processed: false}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestReplayLegacyRowWithoutAccount_DeadLetters(t *testing.T) {
 func TestReplayTruncatedPayload_DeadLetters(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
-	evt := &model.WebhookEvent{Platform: "whatsapp", EventID: "evt_trunc_1", AccountID: "1", RawData: `{"a":1` + webhookRawTruncatedSuffix, Processed: false}
+	evt := &model.WebhookEvent{GroupCode: "whatsapp", EventID: "evt_trunc_1", AccountID: "1", RawData: `{"a":1` + webhookRawTruncatedSuffix, Processed: false}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestReplayExhaustedAttempts_DeadLettersWithoutHandling(t *testing.T) {
 	ctx := context.Background()
 	called := 0
 	sc.handleFn = func(context.Context, *webhookJob) { called++ }
-	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_poison_1", AccountID: "1", RawData: "not-json", Processed: false, RecoveryAttempts: webhookRecoveryMaxRetry}
+	evt := &model.WebhookEvent{GroupCode: "custom", EventID: "evt_poison_1", AccountID: "1", RawData: "not-json", Processed: false, RecoveryAttempts: webhookRecoveryMaxRetry}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestReplayUnprocessedAfterHandle_RecordsDurableAttempt(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
 	sc.handleFn = func(context.Context, *webhookJob) {}
-	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_retry_1", AccountID: "1", RawData: "{}", Processed: false}
+	evt := &model.WebhookEvent{GroupCode: "custom", EventID: "evt_retry_1", AccountID: "1", RawData: "{}", Processed: false}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestReplayLastAttemptFailure_DeadLetters(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
 	sc.handleFn = func(context.Context, *webhookJob) {}
-	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_retry_last", AccountID: "1", RawData: "{}", Processed: false, RecoveryAttempts: webhookRecoveryMaxRetry - 1}
+	evt := &model.WebhookEvent{GroupCode: "custom", EventID: "evt_retry_last", AccountID: "1", RawData: "{}", Processed: false, RecoveryAttempts: webhookRecoveryMaxRetry - 1}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestReplayHandlePanic_StaysUnprocessed(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
 	sc.handleFn = func(context.Context, *webhookJob) { panic("dispatch exploded") }
-	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_panic_1", AccountID: "1", RawData: "{}", Processed: false}
+	evt := &model.WebhookEvent{GroupCode: "custom", EventID: "evt_panic_1", AccountID: "1", RawData: "{}", Processed: false}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestReplay_CarriesEventTenantIntoJob(t *testing.T) {
 		job.event.Processed = true
 		_ = repo.Update(ctx, job.event)
 	}
-	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_tenant_1", AccountID: "1", RawData: "{}", Processed: false}
+	evt := &model.WebhookEvent{GroupCode: "custom", EventID: "evt_tenant_1", AccountID: "1", RawData: "{}", Processed: false}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestReplayMarksProcessedOnUnknownPlatform(t *testing.T) {
 		_ = repo.Update(ctx, job.event)
 	}
 	raw := `{"event_id":"evt_replay_ok","event_type":"message","content":"hi","from":"u1"}`
-	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_replay_ok", AccountID: "1", RawData: raw, Processed: false}
+	evt := &model.WebhookEvent{GroupCode: "custom", EventID: "evt_replay_ok", AccountID: "1", RawData: raw, Processed: false}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestScanOnceReplaysStaleBatch(t *testing.T) {
 		_ = repo.Update(ctx, job.event)
 	}
 	for i := 0; i < 3; i++ {
-		evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_batch_" + time.Now().Format("150405.000000000"), AccountID: "1", RawData: "{}", Processed: false}
+		evt := &model.WebhookEvent{GroupCode: "custom", EventID: "evt_batch_" + time.Now().Format("150405.000000000"), AccountID: "1", RawData: "{}", Processed: false}
 		if err := repo.Create(ctx, evt); err != nil {
 			t.Fatalf("create: %v", err)
 		}

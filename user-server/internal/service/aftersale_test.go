@@ -41,7 +41,7 @@ func TestCommerceAfterSale_ExternalFailureNotSwallowed(t *testing.T) {
 	c := NewAfterSaleExternalClientFromConfig(AfterSaleIntegration{BaseURL: srv.URL})
 	c.authorizer = func(context.Context, *portcontract.AfterSaleRequest) error { return nil }
 	svc := NewAfterSaleService(repository.NewAfterSaleRepositoryWithDB(db))
-	v, e := svc.Create(ctx, &portcontract.AfterSaleRequest{Platform: "fixture", OrderID: "o", Type: "refund"})
+	v, e := svc.Create(ctx, &portcontract.AfterSaleRequest{GroupCode: "fixture", OrderID: "o", Type: "refund"})
 	if e != nil || v == nil || v.ExternalID != "" {
 		t.Fatalf("本地case应明确无外部引用: %v", e)
 	}

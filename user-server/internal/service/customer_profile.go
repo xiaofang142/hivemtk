@@ -374,7 +374,7 @@ func (s *CustomerProfileService) Enqueue(hub *model.MessageHub) {
 		return
 	}
 	if s.gate != nil {
-		decision, gateErr := s.gate.Decide(tenantContext, messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra), AccountMessageProfile)
+		decision, gateErr := s.gate.Decide(tenantContext, messagePolicyScope(hub.GroupCode, hub.AccountID, hub.IsGroup, hub.Extra), AccountMessageProfile)
 		if gateErr != nil {
 			logger.Warnf("[customer-profile] 画像账号策略解析失败 id=%d tenant=%d: %v", hub.ID, hub.TenantID, gateErr)
 			return
@@ -523,7 +523,7 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 	if err := s.validateProfileTaskClaim(ctx, task); err != nil {
 		return false, time.Time{}, err
 	}
-	scope := messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)
+	scope := messagePolicyScope(hub.GroupCode, hub.AccountID, hub.IsGroup, hub.Extra)
 	decision, err := s.gate.Decide(ctx, scope, AccountMessageProfile)
 	if err != nil {
 		return false, time.Time{}, err
@@ -623,7 +623,7 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 			cursorOnFailure = run.LastMessageID
 		}
 	}
-	historyScope := repository.MessageHubHistoryScope{Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
+	historyScope := repository.MessageHubHistoryScope{GroupCode: hub.GroupCode, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
 	window := profileHistoryWindow(hub, historyConversationID)
 	count, err := s.hubRepo.CountSince(ctx, historyScope, window, afterID)
 	if err != nil {
@@ -707,7 +707,7 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 	runRecord := &model.CustomerProfileRun{
 		ChannelAccountID: decision.Account.ID,
 		ConversationID:   conversationID,
-		Platform:         hub.Platform,
+		GroupCode:        hub.GroupCode,
 		IsGroup:          hub.IsGroup,
 		CustomerID:       customer.ID,
 		AgentID:          agent.ID,
@@ -736,7 +736,7 @@ func (s *CustomerProfileService) recordRunFailure(ctx context.Context, accountID
 	run := &model.CustomerProfileRun{
 		ChannelAccountID: accountID,
 		ConversationID:   conversationID,
-		Platform:         hub.Platform,
+		GroupCode:        hub.GroupCode,
 		IsGroup:          hub.IsGroup,
 		AgentID:          agent.ID,
 		LastMessageID:    lastMessageID,
@@ -758,15 +758,16 @@ func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid
 	if name == "" {
 		name = hub.SenderID
 	}
+	platform := messageSourcePlatform(hub)
 	customer := &model.Customer{
 		TenantID:             tid,
 		Name:                 name,
-		SourceChannel:        hub.Platform,
+		SourceChannel:        platform,
 		SourceAccountID:      hub.AccountID,
 		SourceConversationID: hub.ConversationID,
 		SourceMessageID:      hub.MsgID,
 	}
-	if isPersonalWechatPlatform(hub.Platform) {
+	if isPersonalWechatPlatform(platform) {
 		if tid != hub.TenantID {
 			return nil, ErrChannelTenantUnresolved
 		}
@@ -777,14 +778,14 @@ func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid
 		}
 		return resolved, err
 	}
-	customer.UnifiedID = leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, hub.SenderID)
+	customer.UnifiedID = leadMiningUnifiedIDFor(platform, hub.AccountID, hub.SenderID)
 	if customer.UnifiedID == "" {
 		return nil, errors.New("客户身份不可识别")
 	}
 	if hub.Direction == "inbound" {
 		recordCustomerTouch(customer, inboundTouchTime(hub))
 	}
-	if isWebVisitorPlatform(hub.Platform) {
+	if isWebVisitorPlatform(platform) {
 		if tid == 0 || (hub.TenantID != 0 && hub.TenantID != tid) {
 			return nil, ErrChannelTenantUnresolved
 		}
@@ -800,7 +801,7 @@ func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid
 		}
 		return recordInboundOrigin(ctx, s.custRepo, existing, customer, hub)
 	}
-	applyLeadMiningIdentity(customer, hub.Platform, hub.SenderID)
+	applyLeadMiningIdentity(customer, platform, hub.SenderID)
 	if err := s.custRepo.Create(ctx, customer); err != nil {
 		return nil, err
 	}
@@ -810,7 +811,7 @@ func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid
 func (s *CustomerProfileService) profileTranscript(ctx context.Context, tid uint, hub *model.MessageHub) (string, error) {
 	q := MessageHistoryQuery{
 		TenantID:   tid,
-		Platform:   hub.Platform,
+		GroupCode:  hub.GroupCode,
 		AccountIDs: []string{hub.AccountID},
 		IsGroup:    hub.IsGroup,
 		Limit:      customerProfileHistoryLimit,

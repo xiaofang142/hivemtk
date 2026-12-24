@@ -1141,7 +1141,7 @@ func postMigrateDropLegacyExternalOrderKey(db *gorm.DB) {
 		return
 	}
 	const ddl = "CREATE UNIQUE INDEX IF NOT EXISTS " + model.ExternalOrderScopedUniqueIndex +
-		" ON external_orders (platform, order_id)"
+		" ON external_orders (group_code, order_id)"
 	if err := db.Exec(ddl).Error; err != nil {
 		logger.Warn(fmt.Sprintf("post-migrate: CREATE %s 失败(存量里可能有同平台重复订单号，需人工清重后重启): %v",
 			model.ExternalOrderScopedUniqueIndex, err))
@@ -1151,7 +1151,7 @@ func postMigrateDropLegacyExternalOrderKey(db *gorm.DB) {
 		logger.Warn("post-migrate: " + why + " ⇒ 订单幂等键的库级兜底并未生效，需人工 DROP 那枚同名非唯一索引后重启")
 		return
 	}
-	logger.Info(fmt.Sprintf("post-migrate: external_orders 订单幂等键已是 (platform, order_id)，旧单列唯一索引 %s 已删除",
+	logger.Info(fmt.Sprintf("post-migrate: external_orders 订单幂等键已是 (group_code, order_id)，旧单列唯一索引 %s 已删除",
 		model.ExternalOrderLegacyOrderIDIndex))
 }
 
@@ -1194,7 +1194,7 @@ func migrateMessageHubIdentity(database *gorm.DB) error {
 			return fmt.Errorf("drop legacy %s: %w", messageHubLegacyIndex, err)
 		}
 		if !exists {
-			if err := transaction.Exec("CREATE UNIQUE INDEX " + messageHubIdentityIndex + " ON message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction)").Error; err != nil {
+			if err := transaction.Exec("CREATE UNIQUE INDEX " + messageHubIdentityIndex + " ON message_hub (tenant_id, group_code, account_id, msg_id, conversation_id, direction)").Error; err != nil {
 				return fmt.Errorf("create account-scoped %s: %w", messageHubIdentityIndex, err)
 			}
 		}
@@ -1256,7 +1256,7 @@ func postMigrateMessageHubUniqueIndex() {
 	if err := migrateMessageHubIdentity(DB); err != nil {
 		panic(fmt.Errorf("message_hub identity migration failed: %w", err))
 	}
-	logger.Info("post-migrate: message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction) 唯一索引已就绪")
+	logger.Info("post-migrate: message_hub (tenant_id, group_code, account_id, msg_id, conversation_id, direction) 唯一索引已就绪")
 }
 
 func isTolerableMigrateError(err error) bool {

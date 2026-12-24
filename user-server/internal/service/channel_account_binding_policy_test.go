@@ -145,11 +145,11 @@ func TestChannelAccountBinding_RejectsInvalidPolicyOnCreateAndUpdate(t *testing.
 }
 
 func TestChannelAccountBinding_LegacyUnboundPolicyAllowsUnrelatedEdit(t *testing.T) {
-	account := &model.ChannelAccount{ID: 41, TenantID: bindingTenantID, ChannelID: 3, Name: "旧账号", PrivateReplyEnabled: true}
+	account := &model.ChannelAccount{ID: 41, TenantID: bindingTenantID, Name: "旧账号", PrivateReplyEnabled: true}
 	accounts := &policyAccountRepository{account: account}
 	service := &channelAccountService{repo: accounts}
 	ctx := tenant.WithTenantID(context.Background(), bindingTenantID)
-	edit := dto.ChannelAccountSave{ChannelID: account.ChannelID, Name: "改名后"}
+	edit := dto.ChannelAccountSave{GroupCode: account.GroupCode, Name: "改名后"}
 	if err := service.Update(ctx, bindingTenantID, account.ID, &edit); err != nil {
 		t.Fatalf("旧账号缺少绑定时仍应允许改名，实际错误 %v", err)
 	}

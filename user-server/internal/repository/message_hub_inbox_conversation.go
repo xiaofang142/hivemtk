@@ -180,7 +180,7 @@ func (r *InboxConversationRepository) CreateOrUpdateByChannel(ctx context.Contex
 		!strings.Contains(err.Error(), "SQLSTATE 23505") {
 		return err
 	}
-	existing, findErr := r.FindByPlatformAccountCustomer(ctx, conv.Platform, conv.AccountID, conv.CustomerID)
+	existing, findErr := r.FindByPlatformAccountCustomer(ctx, conv.GroupCode, conv.AccountID, conv.CustomerID)
 	if findErr != nil || existing == nil {
 		return err
 	}
@@ -283,7 +283,7 @@ func (r *InboxConversationRepository) ListByAccount(ctx context.Context, platfor
 }
 
 type UpsertFromMessageInput struct {
-	Platform     string
+	GroupCode    string
 	AccountID    string
 	CustomerID   string
 	CustomerName string
@@ -328,12 +328,12 @@ func (r *InboxConversationRepository) UpsertFromMessageTx(ctx context.Context, t
 	// 同时用陈旧快照重写 waiting_since/first_reply_at。锁住之后计数仍用
 	// gorm.Expr 自增（防御 UpdateLastMessage/RecordOutbound 旁路写入）。
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Scopes(groupCodeScope(in.Platform)).Where("account_id = ? AND customer_id = ?", in.AccountID, in.CustomerID).
+		Scopes(groupCodeScope(in.GroupCode)).Where("account_id = ? AND customer_id = ?", in.AccountID, in.CustomerID).
 		First(&conv).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		conv = model.InboxConversation{
-			Platform:           in.Platform,
+			GroupCode:          in.GroupCode,
 			AccountID:          in.AccountID,
 			CustomerID:         in.CustomerID,
 			CustomerName:       in.CustomerName,

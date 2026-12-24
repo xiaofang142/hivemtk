@@ -37,7 +37,7 @@ func setupMessageHubTestDB(t *testing.T) *gorm.DB {
 
 func newHub(platform, accountID, msgID, direction, msgType, content string, status string) *model.MessageHub {
 	return &model.MessageHub{
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      accountID,
 		MsgID:          msgID,
 		ConversationID: "conv_" + msgID,
@@ -72,8 +72,8 @@ func TestMessageHubRepository_Create_Inbound(t *testing.T) {
 	if err := db.First(&got, hub.ID).Error; err != nil {
 		t.Fatalf("DB 查询失败: %v", err)
 	}
-	if got.Platform != "wechat" {
-		t.Errorf("Platform 期望 wechat, 实际 %s", got.Platform)
+	if got.GroupCode != "wechat_official" {
+		t.Errorf("GroupCode 期望 wechat_official, 实际 %s", got.GroupCode)
 	}
 	if got.Direction != "inbound" {
 		t.Errorf("Direction 期望 inbound, 实际 %s", got.Direction)
@@ -164,7 +164,7 @@ func TestMessageHubRepository_ListRecentBySender(t *testing.T) {
 		}
 	}
 
-	hubs, err := repo.ListRecentBySender(ctx, MessageHubHistoryScope{Platform: "wechat", AccountIDs: []string{"acc_r1"}}, "s_customer_a", 10)
+	hubs, err := repo.ListRecentBySender(ctx, MessageHubHistoryScope{GroupCode: "wechat", AccountIDs: []string{"acc_r1"}}, "s_customer_a", 10)
 	if err != nil {
 		t.Fatalf("ListRecentBySender 失败: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestMessageHubRepository_ListRecentBySender_Limit(t *testing.T) {
 		}
 	}
 
-	hubs, err := repo.ListRecentBySender(ctx, MessageHubHistoryScope{Platform: "douyin_web", AccountIDs: []string{"acc_r2"}}, "s_lim", 2)
+	hubs, err := repo.ListRecentBySender(ctx, MessageHubHistoryScope{GroupCode: "douyin_web", AccountIDs: []string{"acc_r2"}}, "s_lim", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestMessageHubRepository_ListRecentBySender_PlatformIsolation(t *testing.T)
 		}
 	}
 
-	hubs, err := repo.ListRecentBySender(ctx, MessageHubHistoryScope{Platform: "wechat", AccountIDs: []string{"acc_iso"}}, "s_multi_platform", 10)
+	hubs, err := repo.ListRecentBySender(ctx, MessageHubHistoryScope{GroupCode: "wechat", AccountIDs: []string{"acc_iso"}}, "s_multi_platform", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +571,7 @@ func TestMessageHubRepository_ClaimPendingOutbound(t *testing.T) {
 
 	var pendingCount int64
 	db.Model(&model.MessageHub{}).
-		Where("platform = 'wechat' AND account_id = 'claim_acc' AND direction = 'outbound' AND status = 'pending'").
+		Where("group_code = 'wechat_official' AND account_id = 'claim_acc' AND direction = 'outbound' AND status = 'pending'").
 		Count(&pendingCount)
 	if pendingCount != 2 {
 		t.Errorf("剩余 pending 应为 2, 实际 %d", pendingCount)
@@ -653,7 +653,7 @@ func TestMessageHubRepository_CreateWithInboxTx_Idempotent(t *testing.T) {
 	hub := newHub("wechat", "acc_idem", "m_idem_1", "inbound", "text", "idem", "pending")
 
 	input := UpsertFromMessageInput{
-		Platform:           "wechat",
+		GroupCode:          "wechat",
 		AccountID:          "acc_idem",
 		CustomerID:         "cust_idem",
 		CustomerName:       "客户A",

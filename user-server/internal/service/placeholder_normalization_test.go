@@ -46,11 +46,11 @@ func TestNormalizeEventRewritesPlaceholderMsgType(t *testing.T) {
 	}
 	for _, c := range cases {
 		ev := &model.MessageEvent{
-			Channel:  "personal_wx",
-			SenderID: "u1",
-			Content:  c.content,
-			MsgType:  c.msgType,
-			Extra:    map[string]any{},
+			GroupCode: "personal_wx",
+			SenderID:  "u1",
+			Content:   c.content,
+			MsgType:   c.msgType,
+			Extra:     map[string]any{},
 		}
 		if err := svc.NormalizeEvent(context.Background(), ev); err != nil {
 			t.Fatalf("NormalizeEvent(%q): %v", c.content, err)

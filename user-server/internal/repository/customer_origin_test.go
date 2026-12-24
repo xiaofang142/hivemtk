@@ -58,13 +58,13 @@ func TestCustomerOriginRepositoryCursorPaginationTenantIsolationAndCAS(t *testin
 		t.Fatal("missing tenant context must fail closed")
 	}
 	rows := []*model.MessageHub{
-		{TenantID: 18, Platform: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-1", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(time.Minute)},
-		{TenantID: 18, Platform: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-2", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(2 * time.Minute)},
-		{TenantID: 18, Platform: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-3", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(3 * time.Minute)},
-		{TenantID: 18, Platform: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-out", Direction: "outbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(4 * time.Minute)},
-		{TenantID: 18, Platform: "wechat", AccountID: "acc-102", ConversationID: "conv-1", MsgID: "m-account", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(4 * time.Minute)},
-		{TenantID: 19, Platform: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-tenant", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(4 * time.Minute)},
-		{TenantID: 18, Platform: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-deleted", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(5 * time.Minute), DeletedAt: gorm.DeletedAt{Time: base, Valid: true}},
+		{TenantID: 18, GroupCode: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-1", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(time.Minute)},
+		{TenantID: 18, GroupCode: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-2", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(2 * time.Minute)},
+		{TenantID: 18, GroupCode: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-3", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(3 * time.Minute)},
+		{TenantID: 18, GroupCode: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-out", Direction: "outbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(4 * time.Minute)},
+		{TenantID: 18, GroupCode: "wechat", AccountID: "acc-102", ConversationID: "conv-1", MsgID: "m-account", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(4 * time.Minute)},
+		{TenantID: 19, GroupCode: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-tenant", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(4 * time.Minute)},
+		{TenantID: 18, GroupCode: "wechat", AccountID: "acc-101", ConversationID: "conv-1", MsgID: "m-deleted", Direction: "inbound", MsgType: "text", SenderID: "wx-a", SentAt: base.Add(5 * time.Minute), DeletedAt: gorm.DeletedAt{Time: base, Valid: true}},
 	}
 	for _, row := range rows {
 		createCtx := ctx

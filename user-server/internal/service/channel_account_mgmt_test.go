@@ -221,10 +221,10 @@ func (m *memManageRepo) CountManaged(_ context.Context, opts repository.ChannelA
 
 func seedManageAccounts() (*memAccountRepo, *memManageRepo) {
 	rows := []model.ChannelAccount{
-		{TenantID: 1, ID: 1, ChannelID: 1, Name: "acc-1", Remark: "带备注", SelfIdentifyName: "自己", Type: "dm", Status: 1},
-		{TenantID: 1, ID: 2, ChannelID: 1, Name: "acc-2", Remark: "停用备注", SelfIdentifyName: "自己2", Type: "group", Status: 0},
-		{TenantID: 1, ID: 3, ChannelID: 1, Name: "acc-3", Status: 1},
-		{TenantID: 2, ID: 4, ChannelID: 1, Name: "other-tenant", Status: 1},
+		{TenantID: 1, ID: 1, Name: "acc-1", Remark: "带备注", SelfIdentifyName: "自己", Type: "dm", Status: 1},
+		{TenantID: 1, ID: 2, Name: "acc-2", Remark: "停用备注", SelfIdentifyName: "自己2", Type: "group", Status: 0},
+		{TenantID: 1, ID: 3, Name: "acc-3", Status: 1},
+		{TenantID: 2, ID: 4, Name: "other-tenant", Status: 1},
 	}
 	a := &memAccountRepo{rows: append([]model.ChannelAccount{}, rows...), nextID: 5}
 	// 管理仓储与写仓储共享同一行切片，模拟同一张表（更新后列表可见）

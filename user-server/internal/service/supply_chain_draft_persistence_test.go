@@ -83,7 +83,7 @@ func TestSupplyChainDraftPersistence_PreservesHistoricalEvidenceProvenance(t *te
 	digest := sha256.Sum256([]byte(historical.Content))
 	draft.Evidence[0] = SupplyChainNormalizedFieldEvidence{
 		Field: "title", Quote: "上海美业投流", SystemMessageID: uint64(historical.ID), MessageRef: "hub:808",
-		SourceAccountID: historical.AccountID, ConversationID: historical.ConversationID, Platform: historical.Platform,
+		SourceAccountID: historical.AccountID, ConversationID: historical.ConversationID, GroupCode: historical.GroupCode,
 		SenderID: historical.SenderID, OccurredAt: historical.SentAt, ContentHash: hex.EncodeToString(digest[:]),
 	}
 
@@ -149,7 +149,7 @@ func TestSupplyChainDraftPersistence_RejectsReauthorizedSourceIdentityMismatch(t
 		func(message *model.MessageHub) { message.AccountID = "other-account" },
 		func(message *model.MessageHub) { message.ID++ },
 		func(message *model.MessageHub) { message.ConversationID = "other-conversation" },
-		func(message *model.MessageHub) { message.Platform = "other-platform" },
+		func(message *model.MessageHub) { message.GroupCode = "other-platform" },
 		func(message *model.MessageHub) { message.SenderID = "other-sender" },
 		func(message *model.MessageHub) { message.Direction = "outbound" },
 	} {
@@ -264,14 +264,14 @@ func TestSupplyChainDraftPersistence_PassesLeaseAndStructuredFactsToWriter(t *te
 
 func supplyChainDraftSource(tenantID uint) *model.MessageHub {
 	occurredAt := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
-	return &model.MessageHub{ID: 809, TenantID: tenantID, AccountID: "account-17", ConversationID: "conversation-4", Platform: "synthetic", SenderID: "customer-23", Direction: "inbound", Content: "需要一百件合金部件，材质合金，价格面议，下月交付", SentAt: occurredAt}
+	return &model.MessageHub{ID: 809, TenantID: tenantID, AccountID: "account-17", ConversationID: "conversation-4", GroupCode: "synthetic", SenderID: "customer-23", Direction: "inbound", Content: "需要一百件合金部件，材质合金，价格面议，下月交付", SentAt: occurredAt}
 }
 
 func supplyChainNormalizedDraft(source *model.MessageHub) SupplyChainNormalizedDraft {
 	return SupplyChainNormalizedDraft{
 		TaskID: "task-809", Ordinal: 1, ModelVersion: "synthetic-model-v1",
 		Role: model.SupplyChainRoleBuyer, Status: "review_required", SystemMessageID: uint64(source.ID),
-		SourceAccountID: source.AccountID, ConversationID: source.ConversationID, Platform: source.Platform, SenderID: source.SenderID,
+		SourceAccountID: source.AccountID, ConversationID: source.ConversationID, GroupCode: source.GroupCode, SenderID: source.SenderID,
 		Title: "合金部件采购", ProductServiceType: "合金部件", Description: "需要一百件合金部件",
 		Specifications: []SupplyChainNormalizedSpecification{{Name: "材质", Value: "合金"}}, Price: "面议", TimeWindow: "下月",
 		Evidence: []SupplyChainNormalizedFieldEvidence{

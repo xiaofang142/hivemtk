@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -34,7 +35,7 @@ func newExplicitOutboundFixture(t *testing.T, tenantID uint, channelCode string)
 		t.Fatalf("写入渠道夹具失败: %v", err)
 	}
 	account := &model.ChannelAccount{
-		TenantID: tenantID, ChannelID: channel.ID, Name: "active-" + channelCode,
+		TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channelCode), Name: "active-" + channelCode,
 		IdentifyCode: fmt.Sprintf("explicit-code-%s-%d", channelCode, tenantID), Status: 1,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
@@ -49,8 +50,12 @@ func newExplicitOutboundFixture(t *testing.T, tenantID uint, channelCode string)
 
 func (f *explicitOutboundFixture) addAccount(t *testing.T, tenantID, channelID uint, name string, status int) *model.ChannelAccount {
 	t.Helper()
+	var channel model.Channel
+	if err := f.db.WithContext(tenant.WithSystemScope(context.Background())).Where("id = ?", channelID).Take(&channel).Error; err != nil {
+		t.Fatalf("读取额外账号渠道失败: %v", err)
+	}
 	account := &model.ChannelAccount{
-		TenantID: tenantID, ChannelID: channelID, Name: name,
+		TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channel.Code), Name: name,
 		IdentifyCode: "explicit-code-" + name, Status: status,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
@@ -69,7 +74,7 @@ func (f *explicitOutboundFixture) addAccount(t *testing.T, tenantID, channelID u
 func (f *explicitOutboundFixture) send(t *testing.T, ctx context.Context, channelCode, accountID, bindingAccountID, conversationID string) (bool, error, int64) {
 	t.Helper()
 	hub := &model.MessageHub{
-		MsgID: "mh-in-" + conversationID, Platform: channelCode, AccountID: bindingAccountID,
+		MsgID: "mh-in-" + conversationID, GroupCode: channelCode, AccountID: bindingAccountID,
 		Direction: "inbound", MsgType: "text", SenderID: "customer-" + conversationID,
 		Content: "在吗", ConversationID: conversationID, SentAt: time.Now(),
 	}
@@ -152,7 +157,7 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 	})
 	t.Run("wrong-channel", func(t *testing.T) {
 		fixture := newExplicitOutboundFixture(t, 41, "douyin")
-		otherChannel := &model.Channel{TenantID: 41, Name: "weibo", Code: "weibo", Type: "dm", Enabled: true}
+		otherChannel := &model.Channel{TenantID: 41, Name: "telegram", Code: "telegram", Type: "dm", Enabled: true}
 		if err := fixture.db.WithContext(tenant.WithSystemScope(context.Background())).Create(otherChannel).Error; err != nil {
 			t.Fatalf("写入错渠道夹具失败: %v", err)
 		}
@@ -164,7 +169,7 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 	})
 	t.Run("cross-tenant", func(t *testing.T) {
 		fixture := newExplicitOutboundFixture(t, 41, "douyin")
-		otherChannel := &model.Channel{TenantID: 42, Name: "kuaishou", Code: "kuaishou", Type: "dm", Enabled: true}
+		otherChannel := &model.Channel{TenantID: 42, Name: "feishu", Code: "feishu", Type: "dm", Enabled: true}
 		if err := fixture.db.WithContext(tenant.WithSystemScope(context.Background())).Create(otherChannel).Error; err != nil {
 			t.Fatalf("写入跨租户渠道夹具失败: %v", err)
 		}
@@ -187,7 +192,7 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 		sent, sendErr, count := fixture.send(t, ctx, "douyin", explicitID, explicitID, "conv-explicit-edition-denied")
 		requireExplicitOutboundRejected(t, sent, sendErr, count)
 	})
-	t.Run("channel-repository-error-visible", func(t *testing.T) {
+	t.Run("legacy-channel-repository-unused", func(t *testing.T) {
 		fixture := newExplicitOutboundFixture(t, 41, "douyin")
 		explicitID := strconv.FormatUint(uint64(fixture.account.ID), 10)
 		queryErr := errors.New("explicit channel repository unavailable")
@@ -202,9 +207,8 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 		t.Cleanup(func() { _ = fixture.db.Callback().Query().Remove(callback) })
 		ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
 		sent, sendErr, count := fixture.send(t, ctx, "douyin", explicitID, explicitID, "conv-explicit-channel-repo-error")
-		requireExplicitOutboundRejected(t, sent, sendErr, count)
-		if !strings.Contains(sendErr.Error(), queryErr.Error()) {
-			t.Fatalf("渠道仓储运行错误被降级/吞掉: want=%q got=%q", queryErr.Error(), sendErr.Error())
+		if !sent || sendErr != nil || count != 1 {
+			t.Fatalf("显式账号应仅按 group_code 解析，不受旧渠道仓储故障影响: sent=%v outbox=%d err=%v", sent, count, sendErr)
 		}
 	})
 	t.Run("repository-error-visible", func(t *testing.T) {

@@ -116,7 +116,7 @@ func HealthOverview(ctx context.Context) (*HealthOverviewData, error) {
 
 	triad := syncGapTriadExpr()
 	missingInbox := d.Select("1").Table("inbox_conversations ic").
-		Where("ic.platform = m.platform AND ic.account_id = m.account_id AND ic.customer_id = " + triad)
+		Where("ic.group_code = m.group_code AND ic.account_id = m.account_id AND ic.customer_id = " + triad)
 	if err := d.Table("message_hub m").
 		Where("m.created_at > now() - interval '7 days'").
 		Where("NOT EXISTS (?)", missingInbox).
@@ -229,10 +229,10 @@ func Anomalies(ctx context.Context) (*AnomalyGroups, error) {
 	var gaps []gapRow
 	triad2 := syncGapTriadExpr()
 	missingInbox2 := d.Select("1").Table("inbox_conversations ic").
-		Where("ic.platform = m.platform AND ic.account_id = m.account_id AND ic.customer_id = " + triad2)
+		Where("ic.group_code = m.group_code AND ic.account_id = m.account_id AND ic.customer_id = " + triad2)
 	if err := d.Table("message_hub m").
 		Select("m.conversation_id, "+
-			"(SELECT channel FROM message_trace mt WHERE mt.conversation_id = m.conversation_id ORDER BY id DESC LIMIT 1) AS channel, "+
+			"(SELECT group_code FROM message_trace mt WHERE mt.conversation_id = m.conversation_id ORDER BY id DESC LIMIT 1) AS channel, "+
 			"count(*) AS message_count").
 		Where("m.created_at > now() - interval '7 days'").
 		Where("NOT EXISTS (?)", missingInbox2).
@@ -251,7 +251,7 @@ func Anomalies(ctx context.Context) (*AnomalyGroups, error) {
 	}
 	var reach, unreachStuck []stuckRow
 	stuckSel := "h.conversation_id, " +
-		"(SELECT channel FROM message_trace mt WHERE mt.conversation_id = h.conversation_id ORDER BY id DESC LIMIT 1) AS channel, " +
+		"(SELECT group_code FROM message_trace mt WHERE mt.conversation_id = h.conversation_id ORDER BY id DESC LIMIT 1) AS channel, " +
 		"EXTRACT(EPOCH FROM (now() - h.sent_at))/60 AS age_min"
 	if err := d.Table("message_hub h").
 		Select(stuckSel).
@@ -446,7 +446,7 @@ func Lifecycle(ctx context.Context, conversationID, traceID string, limit int) (
 			}
 			return items[i].ID < items[j].ID
 		})
-		lc := LifecycleData{TraceID: items[0].TraceID, TurnID: items[0].TurnID, AccountID: items[0].AccountID, ConversationID: items[0].ConversationID, Channel: items[0].Channel}
+		lc := LifecycleData{TraceID: items[0].TraceID, TurnID: items[0].TurnID, AccountID: items[0].AccountID, ConversationID: items[0].ConversationID, Channel: items[0].GroupCode}
 		var prev *LifecycleNode
 		for _, t := range items {
 			ln := LifecycleNode{
@@ -462,7 +462,7 @@ func Lifecycle(ctx context.Context, conversationID, traceID string, limit int) (
 				Node:             t.Node,
 				NodeLabel:        tracing.NodeLabel(t.Node),
 				NodeOrder:        t.NodeOrder,
-				Channel:          t.Channel,
+				Channel:          t.GroupCode,
 				Direction:        t.Direction,
 				MsgID:            t.MsgID,
 				Input:            t.Input,
@@ -562,7 +562,7 @@ func TraceTree(ctx context.Context, traceID, conversationID, msgID string, scope
 		data.TraceID = rows[0].TraceID
 		data.TurnID = rows[0].TurnID
 		data.ConversationID = rows[0].ConversationID
-		data.Channel = rows[0].Channel
+		data.Channel = rows[0].GroupCode
 		data.AccountID = rows[0].AccountID
 	}
 	return data, nil

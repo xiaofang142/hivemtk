@@ -31,7 +31,7 @@ type BridgeFollowEvent struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID        uint   `gorm:"primaryKey;autoIncrement" json:"id"`
-	Channel   string `gorm:"type:varchar(32);not null;index" json:"channel"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID string `gorm:"type:varchar(128);index" json:"account_id"`
 	// ConversationID 会话定位键（bridge 帧原值）
 	ConversationID string `gorm:"type:varchar(191);not null;index" json:"conversation_id"`

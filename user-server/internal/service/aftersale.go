@@ -102,7 +102,7 @@ func (s *AfterSaleService) Create(ctx context.Context, req *portcontract.AfterSa
 		return nil, authorizeAfterSaleSubmit(ctx, req)
 	}
 	as := &model.AfterSale{
-		Platform:      req.Platform,
+		GroupCode:     req.GroupCode,
 		OrderID:       req.OrderID,
 		CustomerPhone: req.CustomerPhone,
 		CustomerName:  req.CustomerName,
@@ -229,7 +229,7 @@ func afterSaleToView(as *model.AfterSale) *portcontract.AfterSaleView {
 	}
 	return &portcontract.AfterSaleView{
 		ID:            as.ID,
-		Platform:      as.Platform,
+		GroupCode:     as.GroupCode,
 		OrderID:       as.OrderID,
 		CustomerPhone: as.CustomerPhone,
 		CustomerName:  as.CustomerName,

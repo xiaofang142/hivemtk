@@ -71,38 +71,68 @@ func (m *WeComChannelSplitMigration) Up(ctx context.Context) error {
 			return fmt.Errorf("wecom channel split migration: rename %s: %w", item.code, err)
 		}
 	}
+	if db.Migrator().HasColumn("channel_accounts", "channel_id") {
+		if err := db.Exec(
+			`UPDATE channel_accounts
+			 SET channel_id = (SELECT id FROM channels WHERE code = ? LIMIT 1), updated_at = NOW()
+			 WHERE channel_id = (SELECT id FROM channels WHERE code = ? LIMIT 1)
+			   AND (remark LIKE ? OR identify_code = ?)`,
+			model.ChannelWeComListener,
+			model.ChannelWeCom,
+			"%SageX 企业微信监听%",
+			"cid_t18_wecom_hivemtk",
+		).Error; err != nil {
+			return fmt.Errorf("wecom channel split migration: move listener accounts: %w", err)
+		}
+	}
 	if err := db.Exec(
 		`UPDATE channel_accounts
-		 SET channel_id = (SELECT id FROM channels WHERE code = ? LIMIT 1), updated_at = NOW()
-		 WHERE channel_id = (SELECT id FROM channels WHERE code = ? LIMIT 1)
-		   AND (remark LIKE ? OR identify_code = ?)`,
-		model.ChannelWeComListener,
-		model.ChannelWeCom,
+		 SET group_code = ?, updated_at = NOW()
+		 WHERE (remark LIKE ? OR identify_code = ?)
+		   AND (group_code IS NULL OR group_code <> ?)`,
+		"sagex",
 		"%SageX 企业微信监听%",
 		"cid_t18_wecom_hivemtk",
+		"wecom_listener",
 	).Error; err != nil {
 		return fmt.Errorf("wecom channel split migration: move listener accounts: %w", err)
 	}
 	if db.Migrator().HasTable("platform_channel_accounts") {
-		if err := db.Exec(
-			`UPDATE platform_channel_accounts pca
-			 SET channel_account_id = target.id
-			 FROM channel_accounts moved,
-			      channels listener_channel,
-			      channel_accounts target,
-			      channels old_channel
-			 WHERE pca.platform = 'wecom'
-			   AND moved.id = pca.channel_account_id
-			   AND listener_channel.id = moved.channel_id
-			   AND listener_channel.code = ?
-			   AND target.tenant_id = pca.tenant_id
-			   AND old_channel.id = target.channel_id
-			   AND old_channel.code = ?
-			   AND target.remark LIKE 'wecom_accounts.id=' || pca.platform_account_id::text || ';%'`,
-			model.ChannelWeComListener,
-			model.ChannelWeCom,
-		).Error; err != nil {
-			return fmt.Errorf("wecom channel split migration: repair platform mappings: %w", err)
+		if db.Migrator().HasColumn("channel_accounts", "channel_id") && db.Migrator().HasColumn("platform_channel_accounts", "platform") {
+			if err := db.Exec(
+				`UPDATE platform_channel_accounts pca
+				 SET channel_account_id = target.id
+				 FROM channel_accounts moved,
+				      channels listener_channel,
+				      channel_accounts target,
+				      channels old_channel
+				 WHERE pca.platform = 'wecom'
+				   AND moved.id = pca.channel_account_id
+				   AND listener_channel.id = moved.channel_id
+				   AND listener_channel.code = ?
+				   AND target.tenant_id = pca.tenant_id
+				   AND old_channel.id = target.channel_id
+				   AND old_channel.code = ?
+				   AND target.remark LIKE 'wecom_accounts.id=' || pca.platform_account_id::text || ';%'`,
+				model.ChannelWeComListener,
+				model.ChannelWeCom,
+			).Error; err != nil {
+				return fmt.Errorf("wecom channel split migration: repair platform mappings: %w", err)
+			}
+		} else {
+			if err := db.Exec(
+				`UPDATE platform_channel_accounts pca
+				 SET channel_account_id = target.id
+				 FROM channel_accounts moved,
+				      channel_accounts target
+				 WHERE pca.group_code = 'wecom'
+				   AND moved.id = pca.channel_account_id
+				   AND moved.group_code IN ('sagex', 'wecom_listener')
+				   AND target.tenant_id = pca.tenant_id
+				   AND target.group_code = 'wecom'
+				   AND target.remark LIKE 'wecom_accounts.id=' || pca.platform_account_id::text || ';%'`).Error; err != nil {
+				return fmt.Errorf("wecom channel split migration: repair platform mappings: %w", err)
+			}
 		}
 	}
 	return nil

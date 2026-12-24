@@ -271,8 +271,7 @@ func TestSupplyChainMatchItemTriggerWorkerBackoffExhaustionAndRecovery(t *testin
 	}
 	agent := fixture.agent
 	channelAccount := model.ChannelAccount{
-		ID: 70199, TenantID: fixture.tenantID, ChannelID: fixture.channel.ID,
-		Name: "未绑定补齐账号", Type: "dm", Status: 1,
+		ID: 70199, TenantID: fixture.tenantID, Name: "未绑定补齐账号", Type: "dm", Status: 1,
 		IdentifyCode: "worker-missing-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)},
 	}
 	fixture.create(&channelAccount)

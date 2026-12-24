@@ -65,7 +65,7 @@ func (r *InboxConversationRepository) HasVisibleConversationInGroup(ctx context.
 	}
 	var n int64
 	err := inboxGroupThreadScope(r.db.WithContext(ctx).Table("message_hub AS mh"), tenantID, platform, accountID, groupIdentity).
-		Joins("JOIN inbox_conversations AS c ON c.conversation_id = mh.conversation_id AND c.platform = mh.platform AND c.account_id = mh.account_id AND c.tenant_id = mh.tenant_id").
+		Joins("JOIN inbox_conversations AS c ON c.conversation_id = mh.conversation_id AND c.group_code = mh.group_code AND c.account_id = mh.account_id AND c.tenant_id = mh.tenant_id").
 		Where("c.assigned_to = ?", username).
 		Count(&n).Error
 	return n > 0, err
@@ -149,7 +149,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	}
 	var shared []sharedRow
 	if err := r.db.WithContext(ctx).Model(&model.InboxConversation{}).
-		Select("tenant_id, platform, account_id, conversation_id, customer_id").
+		Select("tenant_id, group_code AS platform, account_id, conversation_id, customer_id").
 		Where("conversation_id IN ? AND conversation_id <> ''", ids).
 		Scan(&shared).Error; err != nil {
 		return err
@@ -184,7 +184,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	}
 	var hubs []hubRow
 	if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Select("tenant_id, platform, account_id, conversation_id, sender_id, is_group, COALESCE(group_id, '') AS group_id, COALESCE(conversation_key, '') AS conversation_key, COALESCE(extra, '') AS extra, occurred_at, client_seq, id").
+		Select("tenant_id, group_code AS platform, account_id, conversation_id, sender_id, is_group, COALESCE(group_id, '') AS group_id, COALESCE(conversation_key, '') AS conversation_key, COALESCE(extra, '') AS extra, occurred_at, client_seq, id").
 		Where("conversation_id IN ?", ids).
 		Scan(&hubs).Error; err != nil {
 		return err
@@ -228,7 +228,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 				seenGroupScopes[key] = true
 				groupScopes = append(groupScopes, clause.And(
 					clause.Eq{Column: "tenant_id", Value: h.TenantID},
-					clause.Eq{Column: "platform", Value: h.Platform},
+					clause.Eq{Column: "group_code", Value: h.Platform},
 					clause.Eq{Column: "account_id", Value: h.AccountID},
 					clause.Eq{Column: "group_id", Value: gid},
 				))
@@ -245,9 +245,9 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 			KeyCount        int64
 		}
 		if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-			Select("tenant_id, platform, account_id, group_id, MIN(conversation_key) AS conversation_key, COUNT(DISTINCT conversation_key) AS key_count").
+			Select("tenant_id, group_code AS platform, account_id, group_id, MIN(conversation_key) AS conversation_key, COUNT(DISTINCT conversation_key) AS key_count").
 			Where("conversation_key <> ''").Where(clause.Or(groupScopes...)).
-			Group("tenant_id, platform, account_id, group_id").Scan(&groupKeys).Error; err != nil {
+			Group("tenant_id, group_code, account_id, group_id").Scan(&groupKeys).Error; err != nil {
 			return err
 		}
 		for _, group := range groupKeys {
@@ -355,7 +355,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 		if c.ConversationID == "" {
 			continue
 		}
-		k := convScopeKey(c.TenantID, c.Platform, c.AccountID, c.ConversationID)
+		k := convScopeKey(c.TenantID, c.GroupCode, c.AccountID, c.ConversationID)
 		hm := hubByConv[k]
 		isGroup := len(customerSet[k]) >= 2
 		groupName, groupID, stable := "", "", ""
@@ -366,7 +366,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 		if !isGroup {
 			continue
 		}
-		prefix := t10ScopePrefix(c.TenantID, c.Platform, c.AccountID)
+		prefix := t10ScopePrefix(c.TenantID, c.GroupCode, c.AccountID)
 		if stable == "" {
 			// 旧 APK 会话名就是群名；新 APK 不同通知标题都指向同一稳定键。
 			stable = nameToStable[stableNameKey(prefix, strings.TrimSpace(c.ConversationID))]
@@ -381,7 +381,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 		c.ConversationType = "group"
 		c.GroupName = name
 		c.GroupID = groupID
-		c.GroupKey = c.Platform + "|" + c.AccountID + "|" + stable
+		c.GroupKey = c.GroupCode + "|" + c.AccountID + "|" + stable
 		c.MemberCount = len(customerSetByStable[sk])
 		if hm != nil && len(hm.senders) > c.MemberCount {
 			c.MemberCount = len(hm.senders)

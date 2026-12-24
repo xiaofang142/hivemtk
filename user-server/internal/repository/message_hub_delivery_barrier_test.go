@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -41,15 +42,15 @@ func ensureSyntheticReplyAccount(t *testing.T, databaseContext context.Context, 
 	}
 	if result.RowsAffected == 0 {
 		account = model.ChannelAccount{
-			TenantID: tenantID, ID: 1, ChannelID: channel.ID, Name: "synthetic", Status: 1,
+			TenantID: tenantID, ID: 1, Name: "synthetic", Status: 1,
 			AutoReplyAgentID: &agentID, GroupReplyEnabled: true, PrivateReplyEnabled: true,
 			OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
 		}
 		if err := database.WithContext(databaseContext).Create(&account).Error; err != nil {
 			t.Fatalf("准备合成渠道账号失败：%v", err)
 		}
-	} else if account.TenantID != tenantID || account.ChannelID != channel.ID || account.Status != 1 || account.AutoReplyAgentID == nil || *account.AutoReplyAgentID != agentID || !account.GroupReplyEnabled || !account.PrivateReplyEnabled {
-		if err := database.WithContext(databaseContext).Exec("UPDATE channel_accounts SET tenant_id = ?, channel_id = ?, status = 1, auto_reply_agent_id = ?, group_reply_enabled = true, private_reply_enabled = true WHERE id = 1", tenantID, channel.ID, agentID).Error; err != nil {
+	} else if account.TenantID != tenantID || account.GroupCode != channelGroupCodeForTest(&channel) || account.Status != 1 || account.AutoReplyAgentID == nil || *account.AutoReplyAgentID != agentID || !account.GroupReplyEnabled || !account.PrivateReplyEnabled {
+		if err := database.WithContext(databaseContext).Exec("UPDATE channel_accounts SET tenant_id = ?, group_code = ?, status = 1, auto_reply_agent_id = ?, group_reply_enabled = true, private_reply_enabled = true WHERE id = 1", tenantID, channelGroupCodeForTest(&channel), agentID).Error; err != nil {
 			t.Fatalf("更新合成渠道账号失败：%v", err)
 		}
 	}
@@ -61,7 +62,7 @@ func seedDeliveryBarrierPair(t *testing.T, databaseContext context.Context, data
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	turnID := tracing.BusinessTurnID(tenantID, platform, accountID, conversationID, "source-"+identity)
 	source := model.MessageHub{
-		TenantID: tenantID, Platform: platform, AccountID: accountID, ConversationID: conversationID,
+		TenantID: tenantID, GroupCode: platform, AccountID: accountID, ConversationID: conversationID,
 		MsgID: "source-" + identity, Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: "customer", SentAt: now.Add(-sourceAge), CreatedAt: now.Add(-sourceAge),
 		Extra: model.JSONMap{"account_namespace": "channel", "turn_id": turnID, "ingress_entry": "gateway"},
@@ -73,7 +74,7 @@ func seedDeliveryBarrierPair(t *testing.T, databaseContext context.Context, data
 		t.Fatalf("准备来源消息失败：%v", err)
 	}
 	batchSource := model.MessageHub{
-		TenantID: tenantID, Platform: platform, AccountID: accountID, ConversationID: conversationID,
+		TenantID: tenantID, GroupCode: platform, AccountID: accountID, ConversationID: conversationID,
 		MsgID: "batch-source-" + identity, Direction: "inbound", Status: "received", MsgType: "text",
 		SentAt: now.Add(-time.Hour), CreatedAt: now.Add(-time.Hour),
 		Extra: model.JSONMap{"account_namespace": "channel"},
@@ -84,7 +85,7 @@ func seedDeliveryBarrierPair(t *testing.T, databaseContext context.Context, data
 	correlationID := "correlation-" + identity
 	batchID := "batch-" + identity
 	outbound := model.MessageHub{
-		TenantID: tenantID, Platform: platform, AccountID: accountID, ConversationID: conversationID,
+		TenantID: tenantID, GroupCode: platform, AccountID: accountID, ConversationID: conversationID,
 		MsgID: platform + "-out-" + correlationID, Direction: "outbound", Status: outboundStatus, MsgType: "text",
 		SenderID: accountID, ReceiverID: source.SenderID,
 		IsAIReply: true, PushAttempts: 0, PushError: "", SentAt: now, CreatedAt: now, UpdatedAt: now,
@@ -103,7 +104,7 @@ func seedDeliveryBarrierPair(t *testing.T, databaseContext context.Context, data
 		t.Fatalf("准备正式出站失败：%v", err)
 	}
 	scope := model.ReplyMessageScope{
-		ScopeID: "scope-" + identity, TenantID: tenantID, CanonicalAccountID: 1, Platform: platform,
+		ScopeID: "scope-" + identity, TenantID: tenantID, CanonicalAccountID: 1, GroupCode: platform,
 		Namespace: "channel", AccountID: accountID, ConversationID: conversationID,
 	}
 	batch := model.ReplyMessageBatch{
@@ -124,7 +125,7 @@ func seedDeliveryBarrierPair(t *testing.T, databaseContext context.Context, data
 	}
 	if delayedStatus != "" {
 		delayed := model.DelayedOutboundReply{
-			TenantID: tenantID, Platform: platform, AccountID: accountID, ConversationID: conversationID,
+			TenantID: tenantID, GroupCode: platform, AccountID: accountID, ConversationID: conversationID,
 			CorrelationID: correlationID, Content: "合成延迟回复", Status: delayedStatus, SendAt: now.Add(-time.Minute),
 			HubExtra: model.JSONMap{"account_namespace": delayedNamespace},
 		}
@@ -226,7 +227,7 @@ func TestOutboundDeliveryBarrier_UnresolvedDelayedIntentBlocksBatchAndSingleClai
 	crossTenant := seedDeliveryBarrierPair(t, ctx, database, 6102, platform, accountID, conversationID,
 		"cross-tenant", time.Minute, nil, "pending", "", "")
 	foreignAccountIntent := model.DelayedOutboundReply{
-		TenantID: 6102, Platform: platform, AccountID: "different-account", ConversationID: conversationID,
+		TenantID: 6102, GroupCode: platform, AccountID: "different-account", ConversationID: conversationID,
 		CorrelationID: "correlation-cross-account", Status: model.DelayedStatusUnknown,
 		HubExtra: model.JSONMap{"account_namespace": "channel"},
 	}
@@ -235,7 +236,7 @@ func TestOutboundDeliveryBarrier_UnresolvedDelayedIntentBlocksBatchAndSingleClai
 	}
 	foreignTenantContext := tenant.WithTenantID(context.Background(), 6108)
 	foreignTenantIntent := model.DelayedOutboundReply{
-		TenantID: 6108, Platform: platform, AccountID: accountID, ConversationID: conversationID,
+		TenantID: 6108, GroupCode: platform, AccountID: accountID, ConversationID: conversationID,
 		CorrelationID: "correlation-cross-tenant", Status: model.DelayedStatusUnknown,
 		HubExtra: model.JSONMap{"account_namespace": "channel"},
 	}
@@ -298,7 +299,7 @@ func TestOutboundDeliveryBarrier_CommitRechecksFreshnessAndDelayedIntent(t *test
 			return false, err
 		}
 		claim := model.OutboundClaim{
-			TenantID: current.TenantID, Platform: current.Platform, AccountID: current.AccountID,
+			TenantID: current.TenantID, Platform: current.GroupCode, AccountID: current.AccountID,
 			ConversationID: current.ConversationID, MsgID: current.MsgID,
 			ClaimedAt: *current.ClaimedAt, PushAttempts: 1,
 		}
@@ -385,7 +386,7 @@ func TestOutboundDeliveryBarrier_RequiresConsumedBatchInMatchingNamespace(t *tes
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	turnID := tracing.BusinessTurnID(6107, platform, accountID, conversationID, "synthetic-batch-source")
 	source := model.MessageHub{
-		TenantID: 6107, Platform: platform, AccountID: accountID, ConversationID: conversationID,
+		TenantID: 6107, GroupCode: platform, AccountID: accountID, ConversationID: conversationID,
 		MsgID: "synthetic-batch-source", Direction: "inbound", Status: "received", MsgType: "text",
 		SenderID: "customer", SentAt: now, CreatedAt: now,
 		Extra: model.JSONMap{"account_namespace": "channel", "turn_id": turnID},
@@ -394,7 +395,7 @@ func TestOutboundDeliveryBarrier_RequiresConsumedBatchInMatchingNamespace(t *tes
 		t.Fatalf("准备批次入站消息失败：%v", err)
 	}
 	batchSource := model.MessageHub{
-		TenantID: 6107, Platform: platform, AccountID: accountID, ConversationID: conversationID,
+		TenantID: 6107, GroupCode: platform, AccountID: accountID, ConversationID: conversationID,
 		MsgID: "synthetic-batch-count-source", Direction: "inbound", Status: "received", MsgType: "text",
 		SentAt: now, CreatedAt: now,
 		Extra: model.JSONMap{"account_namespace": "channel"},
@@ -403,7 +404,7 @@ func TestOutboundDeliveryBarrier_RequiresConsumedBatchInMatchingNamespace(t *tes
 		t.Fatalf("准备批次计数消息失败：%v", err)
 	}
 	outbound := model.MessageHub{
-		TenantID: 6107, Platform: platform, AccountID: accountID, ConversationID: conversationID,
+		TenantID: 6107, GroupCode: platform, AccountID: accountID, ConversationID: conversationID,
 		MsgID: platform + "-out-synthetic-batch-correlation", Direction: "outbound", Status: "pending", MsgType: "text", IsAIReply: true,
 		SenderID: accountID, ReceiverID: source.SenderID, SentAt: now, CreatedAt: now,
 		Extra: model.JSONMap{
@@ -434,7 +435,7 @@ func TestOutboundDeliveryBarrier_RequiresConsumedBatchInMatchingNamespace(t *tes
 		t.Fatalf("没有批次收据的出站不得认领，实际 rows=%+v err=%v", rows, err)
 	}
 	scope := model.ReplyMessageScope{
-		ScopeID: scopeID, TenantID: 6107, CanonicalAccountID: 1, Platform: platform,
+		ScopeID: scopeID, TenantID: 6107, CanonicalAccountID: 1, GroupCode: platform,
 		Namespace: "platform", AccountID: accountID, ConversationID: conversationID,
 	}
 	batch := model.ReplyMessageBatch{
@@ -591,12 +592,12 @@ func TestOutboundDeliveryBarrier_CommitRejectsRevokedReceipt(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 6111)
 	repository := NewMessageHubRepositoryWithDB(database)
 	row := seedDeliveryBarrierPair(t, ctx, database, 6111, "synthetic_revocation", "account", "conversation", "revocation", time.Minute, nil, "pending", "", "")
-	rows, err := repository.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 1, time.Minute)
+	rows, err := repository.ClaimPendingOutbound(ctx, row.GroupCode, row.AccountID, 1, time.Minute)
 	if err != nil || len(rows) != 1 || rows[0].ClaimedAt == nil {
 		t.Fatalf("认领有效出站失败，rows=%v err=%v", rows, err)
 	}
 	claim := model.OutboundClaim{
-		TenantID: row.TenantID, Platform: row.Platform, AccountID: row.AccountID, ConversationID: row.ConversationID,
+		TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 		MsgID: row.MsgID, ClaimedAt: *rows[0].ClaimedAt, PushAttempts: rows[0].PushAttempts,
 	}
 	if found, err := repository.FindOutboundClaim(ctx, claim); err != nil || found == nil || found.ID != row.ID {
@@ -635,7 +636,7 @@ func TestOutboundDeliveryBarrier_ExpiredCommitSettlesUnknownWithoutReplay(t *tes
 		t.Fatalf("来源过期也必须结算超时提交，settled=%d err=%v", settled, err)
 	}
 	claim := model.OutboundClaim{
-		TenantID: row.TenantID, Platform: row.Platform, AccountID: row.AccountID, ConversationID: row.ConversationID,
+		TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 		MsgID: row.MsgID, ClaimedAt: stale, PushAttempts: row.PushAttempts,
 	}
 	if _, applied, err := repository.AckOutboundClaim(ctx, claim, model.BridgeAckStatusDelivered, time.Minute); err != nil || applied {
@@ -648,7 +649,7 @@ func TestOutboundDeliveryBarrier_ExpiredCommitSettlesUnknownWithoutReplay(t *tes
 	if current.Status != model.BridgeAckStatusUnknown || current.PushError != "outbound_commit_expired" || current.PushAttempts != row.PushAttempts {
 		t.Fatalf("提交超时必须保留未知结果及尝试次数，row=%v", current)
 	}
-	if rows, err := repository.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 1, time.Minute); err != nil || len(rows) != 0 {
+	if rows, err := repository.ClaimPendingOutbound(ctx, row.GroupCode, row.AccountID, 1, time.Minute); err != nil || len(rows) != 0 {
 		t.Fatalf("超时提交不得再次投递，rows=%v err=%v", rows, err)
 	}
 }
@@ -669,7 +670,7 @@ func TestOutboundDeliveryBarrier_OnlyRetriesUncommittedProtocolFourClaims(t *tes
 			t.Fatal(err)
 		}
 		claim := model.OutboundClaim{
-			TenantID: row.TenantID, Platform: row.Platform, AccountID: row.AccountID, ConversationID: row.ConversationID,
+			TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 			MsgID: row.MsgID, ClaimedAt: stale, PushAttempts: row.PushAttempts,
 		}
 		if identity == "legacy" {
@@ -716,7 +717,7 @@ func TestOutboundDeliveryBarrier_ConflictPreservesIdentityAndAllowsFreshRetry(t 
 	if stored, err := repository.CreateMessageHubIdempotent(ctx, &retry); err != nil || stored == nil || stored.ID != row.ID {
 		t.Fatalf("同轮可信的未认领失败行应能恢复，stored=%v err=%v", stored, err)
 	}
-	rows, err := NewMessageHubRepositoryWithDB(database).ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 2, time.Minute)
+	rows, err := NewMessageHubRepositoryWithDB(database).ClaimPendingOutbound(ctx, row.GroupCode, row.AccountID, 2, time.Minute)
 	if err != nil || len(rows) != 1 || rows[0].ID != row.ID || rows[0].Content != retry.Content || rows[0].PushAttempts != 1 {
 		t.Fatalf("恢复后只允许认领原行一次，rows=%v err=%v", rows, err)
 	}
@@ -806,7 +807,7 @@ func TestOutboundDeliveryBarrier_ConcurrentClaimAndCommitHaveOneWinner(t *testin
 		if index%2 == 0 {
 			return repository.ClaimOutboundForPush(ctx, uint64(row.ID), time.Minute)
 		}
-		rows, err := repository.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 1, time.Minute)
+		rows, err := repository.ClaimPendingOutbound(ctx, row.GroupCode, row.AccountID, 1, time.Minute)
 		return len(rows) == 1, err
 	})
 	var current model.MessageHub
@@ -814,7 +815,7 @@ func TestOutboundDeliveryBarrier_ConcurrentClaimAndCommitHaveOneWinner(t *testin
 		t.Fatalf("并发认领应只消耗一次预算，row=%v err=%v", current, err)
 	}
 	claim := model.OutboundClaim{
-		TenantID: row.TenantID, Platform: row.Platform, AccountID: row.AccountID, ConversationID: row.ConversationID,
+		TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 		MsgID: row.MsgID, ClaimedAt: *current.ClaimedAt, PushAttempts: current.PushAttempts,
 	}
 	assertOneWinner(func(int) (bool, error) {
@@ -854,4 +855,20 @@ func TestOutboundDeliveryBarrier_GroupRequiresMatchingSourceAndBatchScope(t *tes
 	check(false)
 	setGroup(&model.ReplyMessageScope{}, "scope_id = ?", "scope-group", "conversation_id", "group-one")
 	check(true)
+}
+
+func channelGroupCodeForTest(ch *model.Channel) string {
+	if ch == nil {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(ch.Code)) {
+	case "douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "personal_wx", "qq", "wechat", "weixin", "wecom_listener":
+		return "sagex"
+	case "wecomcs":
+		return "wecomcs"
+	case "weixin_official":
+		return "wechat_official"
+	default:
+		return strings.ToLower(strings.TrimSpace(ch.Code))
+	}
 }

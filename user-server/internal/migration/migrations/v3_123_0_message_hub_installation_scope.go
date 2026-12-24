@@ -49,7 +49,7 @@ func (m *MessageHubInstallationScopeMigration) Up(ctx context.Context) error {
 		}
 		if err := tx.Exec(`
 			CREATE UNIQUE INDEX ` + messageHubClientSeqInstallationUniqueIndex + `
-			ON message_hub (tenant_id, platform, account_id,
+			ON message_hub (tenant_id, group_code, account_id,
 			                COALESCE(NULLIF(conversation_key, ''), conversation_id),
 			                COALESCE(NULLIF(installation_id, ''), ''), client_seq)
 			WHERE client_seq IS NOT NULL AND deleted_at IS NULL

@@ -37,7 +37,7 @@ func TestCS02_DupWindow_ReasonRowAndTriggerCount(t *testing.T) {
 	content := "CS02窗口重复三件套专用：查退款进度 " + nonce
 	conv := "conv-cs02-dup-window"
 	firstEvent := r23Event(nonce, "evt-cs02-dup-1", conv, content)
-	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, firstEvent.Channel, resolveAccountID(firstEvent), &model.ChannelRouteRule{})
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, firstEvent.GroupCode, resolveAccountID(firstEvent), &model.ChannelRouteRule{})
 	svc, tr, ctx := fixture.svc, fixture.trigger, fixture.ctx
 	db := fixture.database.WithContext(ctx)
 
@@ -98,7 +98,7 @@ func TestCS02_DupDecision_DoesNotReleaseFirstCallerKey(t *testing.T) {
 	content := "CS02占坑不被他调用删除专用：发票能开吗 " + nonce
 	conv := "conv-cs02-hold-key"
 	firstEvent := r23Event(nonce, "evt-cs02-hold-1", conv, content)
-	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, firstEvent.Channel, resolveAccountID(firstEvent), &model.ChannelRouteRule{})
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, firstEvent.GroupCode, resolveAccountID(firstEvent), &model.ChannelRouteRule{})
 	svc, tr, ctx := fixture.svc, fixture.trigger, fixture.ctx
 	db := fixture.database.WithContext(ctx)
 

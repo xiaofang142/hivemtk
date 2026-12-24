@@ -49,7 +49,7 @@ func verifyPersistedReplyThreshold(t *testing.T, groupID string, threshold int) 
 		event := &model.MessageEvent{
 			EventID:        fmt.Sprintf("reply-threshold-%s-%d", conversationID, eventIndex),
 			EventType:      model.EventTypeMessageReceived,
-			Channel:        "qq",
+			GroupCode:      "qq",
 			SenderID:       "customer-1",
 			SenderType:     "customer",
 			ConversationID: conversationID,
@@ -130,7 +130,7 @@ func replyBatchClaimTestContext(counter *replyBatchReleaseCounter) context.Conte
 	ctx := tenant.WithTenantID(context.Background(), 18)
 	claim := &replyMessageBatchClaim{
 		repository: counter,
-		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: "channel", AccountID: "41", ConversationID: "conv-release"},
+		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: "channel", AccountID: "41", ConversationID: "conv-release"},
 		batch:      &model.ReplyMessageBatch{BatchID: "batch-release", LeaseToken: "lease-release"},
 	}
 	return context.WithValue(ctx, replyMessageBatchClaimContextKey{}, claim)

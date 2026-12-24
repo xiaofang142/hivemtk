@@ -177,7 +177,7 @@ func TestMarketingFlowService_sendActionAssignAgent(t *testing.T) {
 		SessionID: "sess-assign-1",
 		UserID:    "user-assign-1",
 		UserName:  "测试用户",
-		Platform:  "douyin",
+		GroupCode: "douyin",
 		Status:    reachmodel.SessionStatusAIHandling,
 	}
 	if err := database.Create(session).Error; err != nil {
@@ -276,7 +276,7 @@ func TestMarketingFlowService_sendActionAssignAgent_NoAgents(t *testing.T) {
 	session := &reachmodel.CustomerSession{
 		SessionID: "sess-no-agent",
 		UserID:    "user-no-agent",
-		Platform:  "douyin",
+		GroupCode: "douyin",
 		Status:    reachmodel.SessionStatusPending,
 	}
 	if err := database.Create(session).Error; err != nil {

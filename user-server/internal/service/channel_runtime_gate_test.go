@@ -17,7 +17,7 @@ import (
 func TestChannelStatus_RequireRunnableConsumesTenantKV(t *testing.T) {
 	ctx := context.Background()
 	ch := &model.Channel{ID: 1, TenantID: 1, Code: "telegram", Enabled: true}
-	acc := &model.ChannelAccount{ID: 10, TenantID: 1, ChannelID: 1, Status: 1, IdentifyCode: "cid_a"}
+	acc := &model.ChannelAccount{ID: 10, TenantID: 1, Status: 1, IdentifyCode: "cid_a"}
 	reader := &memStatusReader{ch: ch, acc: acc}
 
 	on := NewChannelStatusServiceWithDeps(reader, &tenantChannelEnablementStub{enabled: true})
@@ -42,7 +42,7 @@ func TestChannelRowStatusGate_NoKVTableDependency(t *testing.T) {
 	ctx := context.Background()
 	reader := &memStatusReader{
 		ch:  &model.Channel{ID: 1, TenantID: 1, Code: "douyin", Enabled: true},
-		acc: &model.ChannelAccount{ID: 1, TenantID: 1, ChannelID: 1, Status: 1},
+		acc: &model.ChannelAccount{ID: 1, TenantID: 1, Status: 1},
 	}
 	gate := &channelRowStatusGate{reader: reader}
 	got, err := gate.RequireRunnable(ctx, 1, 1, 1)
@@ -83,8 +83,8 @@ func (g *stubRunnableGate) RequireRunnable(_ context.Context, tenantID, channelI
 func TestChannelDispatch_RuntimeGateEnforcedAtPick(t *testing.T) {
 	ctx := context.Background()
 	accRepo := &pagingAccountRepo{rows: []model.ChannelAccount{
-		{TenantID: 1, ID: 1, ChannelID: 1, Name: "a", Status: 1},
-		{TenantID: 1, ID: 2, ChannelID: 1, Name: "b", Status: 1},
+		{TenantID: 1, ID: 1, GroupCode: "telegram", Name: "a", Status: 1},
+		{TenantID: 1, ID: 2, GroupCode: "telegram", Name: "b", Status: 1},
 	}}
 	gate := &stubRunnableGate{reject: map[uint]error{1: ErrChannelAccountDisabled}}
 	svc := NewChannelDispatchServiceWithGate(nil, &dispatchConversationRepoStub{}, accRepo, gate)
@@ -106,7 +106,7 @@ func TestChannelDispatch_RuntimeGateEnforcedAtPick(t *testing.T) {
 	// 显式会话粘性 / preferred：闸门拒绝必须显式失败，不悄悄换号。
 	gate.errAll = nil
 	sticky := NewChannelDispatchServiceWithGate(nil, &dispatchConversationRepoStub{
-		conv: &model.InboxConversation{TenantID: 1, Platform: "telegram", AccountID: "1", ConversationID: "conv-1"},
+		conv: &model.InboxConversation{TenantID: 1, GroupCode: "telegram", AccountID: "1", ConversationID: "conv-1"},
 	}, accRepo, gate)
 	if got, err := sticky.PickAccount(ctx, DispatchPickInput{TenantID: 1, ChannelID: 1, Channel: "telegram", ConversationID: "conv-1"}); err == nil {
 		t.Fatalf("粘停用的账号必须拒绝、不得换号，got=%+v", got)
@@ -130,7 +130,7 @@ func TestChannelDispatch_ExplicitOutboundUsesGate(t *testing.T) {
 	chRepo := newMemChannelRepo()
 	_ = chRepo.Create(ctx, &model.Channel{ID: 1, TenantID: 1, Code: "telegram", Enabled: true})
 	accRepo := &memAccountRepo{rows: []model.ChannelAccount{
-		{ID: 9, TenantID: 1, ChannelID: 1, Name: "a", Status: 1},
+		{ID: 9, TenantID: 1, GroupCode: "telegram", Name: "a", Status: 1},
 	}, nextID: 10}
 	gate := &stubRunnableGate{errAll: ErrChannelDisabled}
 	svc := NewChannelDispatchServiceWithGate(chRepo, &dispatchConversationRepoStub{}, accRepo, gate)
@@ -147,7 +147,7 @@ func TestChannelInbound_SelfAndGroupRolesReachBusinessGate(t *testing.T) {
 	chRepo := newMemChannelRepo()
 	_ = chRepo.Create(ctx, &model.Channel{ID: 1, TenantID: 1, Code: "telegram", Enabled: true})
 	accRepo := &memAccountRepo{rows: []model.ChannelAccount{
-		{ID: 10, TenantID: 1, ChannelID: 1, Name: "a", IdentifyCode: "cid_a", Status: 1},
+		{ID: 10, TenantID: 1, GroupCode: "telegram", Name: "a", IdentifyCode: "cid_a", Status: 1},
 	}, nextID: 11}
 	resolver := NewChannelIdentityResolver(NewChannelResolverWithRepos(accRepo, chRepo))
 	archive := &memInboundArchive{seen: map[string]bool{}}
@@ -156,7 +156,7 @@ func TestChannelInbound_SelfAndGroupRolesReachBusinessGate(t *testing.T) {
 
 	// 单聊：发言人 == 平台 self 稳定 ID → self，允许触发业务。
 	out, err := o.DeliverAndArchive(ctx, &model.InboundMessage{
-		EventID: "e-self", Source: "webhook", Channel: "telegram", TenantID: 1,
+		EventID: "e-self", Source: "webhook", GroupCode: "telegram", TenantID: 1,
 		AccountRef: "10", SenderID: "stable-self", SelfPlatformID: "stable-self", Timestamp: 100,
 	})
 	if err != nil || out.IdentityRole != "self" || out.Automation != "triggered" || trigger.calls != 1 {
@@ -165,7 +165,7 @@ func TestChannelInbound_SelfAndGroupRolesReachBusinessGate(t *testing.T) {
 
 	// 群聊：成员稳定 ID→customer 角色，由成员证据判定，不靠昵称猜。
 	out, err = o.DeliverAndArchive(ctx, &model.InboundMessage{
-		EventID: "e-customer", Source: "webhook", Channel: "telegram", TenantID: 1,
+		EventID: "e-customer", Source: "webhook", GroupCode: "telegram", TenantID: 1,
 		AccountRef: "10", SenderID: "u1", SelfPlatformID: "stable-self", IsGroup: true,
 		MemberRoles: []model.InboundMemberRole{{PlatformUserID: "u1", Role: "customer"}}, Timestamp: 110,
 	})
@@ -175,7 +175,7 @@ func TestChannelInbound_SelfAndGroupRolesReachBusinessGate(t *testing.T) {
 
 	// 缺身份：保持 unknown 且业务闸跳过，不触发猜测性自动回复。
 	out, err = o.DeliverAndArchive(ctx, &model.InboundMessage{
-		EventID: "e-unknown", Source: "webhook", Channel: "telegram", TenantID: 1,
+		EventID: "e-unknown", Source: "webhook", GroupCode: "telegram", TenantID: 1,
 		AccountRef: "10", SenderID: "u-unknown", SelfPlatformID: "stable-self", IsGroup: true, Timestamp: 120,
 	})
 	if err != nil || out.Automation != "skipped_unknown" || trigger.calls != 2 {
@@ -241,7 +241,7 @@ func TestChannelInboundArchive_RealStoreSeam(t *testing.T) {
 	if ok, err := adapter.Exists(ctx, 42, "missing"); err != nil || ok {
 		t.Fatalf("未命中应为 false/nil，ok=%v err=%v", ok, err)
 	}
-	hub := &model.MessageHub{TenantID: 42, MsgID: "e1", Platform: "telegram", Direction: "inbound", SentAt: time.UnixMilli(1234)}
+	hub := &model.MessageHub{TenantID: 42, MsgID: "e1", GroupCode: "telegram", Direction: "inbound", SentAt: time.UnixMilli(1234)}
 	if err := adapter.Archive(ctx, hub); err != nil {
 		t.Fatalf("归档失败: %v", err)
 	}
@@ -275,7 +275,7 @@ func TestChannelInbound_ArchiveSentAtFromEnvelopeMilli(t *testing.T) {
 	archive := &memInboundArchive{seen: map[string]bool{}}
 	o := NewChannelInboundOrchestrator(archive, nil, nil)
 	_, err := o.DeliverAndArchive(ctx, &model.InboundMessage{
-		EventID: "e-ts", Source: "webhook", Channel: "telegram", TenantID: 1,
+		EventID: "e-ts", Source: "webhook", GroupCode: "telegram", TenantID: 1,
 		ConversationID: "c1", SenderID: "u1", Timestamp: 1700000000000,
 	})
 	if err != nil || len(archive.rows) != 1 {
@@ -307,7 +307,7 @@ func TestChannelDispatch_ExplicitOutboundOffModeDefaultsTenant(t *testing.T) {
 	chRepo := newMemChannelRepo()
 	_ = chRepo.Create(ctx, &model.Channel{ID: 1, TenantID: 1, Code: "telegram", Enabled: true})
 	accRepo := &memAccountRepo{rows: []model.ChannelAccount{
-		{ID: 9, TenantID: 1, ChannelID: 1, Name: "a", Status: 1},
+		{ID: 9, TenantID: 1, GroupCode: "telegram", Name: "a", Status: 1},
 	}, nextID: 10}
 	svc := NewChannelDispatchServiceWithRepos(chRepo, &dispatchConversationRepoStub{}, accRepo)
 

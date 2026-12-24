@@ -57,7 +57,7 @@ func eventAcceptDB(t *testing.T) *gorm.DB {
 func evidenceEventMine(kind, account string) *model.MessageEvent {
 	return &model.MessageEvent{
 		EventID:   "evt-acc-" + kind + "-" + account,
-		Channel:   "douyin",
+		GroupCode: "douyin",
 		EventType: kind, // 必须显式携带：空类型会被归一成 message.received 走消息管线
 		MsgType:   "text",
 		SenderID:  "sender-acc",
@@ -71,7 +71,7 @@ func ingressEventSeed(t *testing.T) (*InboxIngressService, *myFakeAITrigger, *go
 	t.Helper()
 	database := eventAcceptDB(t)
 	seed := &model.MessageHub{
-		Platform: "douyin", AccountID: "acc-e", MsgID: "mh-e-in", Direction: "inbound",
+		GroupCode: "douyin", AccountID: "acc-e", MsgID: "mh-e-in", Direction: "inbound",
 		Content: "原内容", ConversationID: "c-e", Status: "delivered",
 		SenderID: "cust-e", SentAt: time.Now(),
 	}
@@ -88,7 +88,7 @@ func ingressEventSeed(t *testing.T) (*InboxIngressService, *myFakeAITrigger, *go
 
 func TestNormalizeEvent_DefaultsToReceived(t *testing.T) {
 	svc := NewInboxIngressService()
-	ev := &model.MessageEvent{Channel: "douyin", MsgType: "text"}
+	ev := &model.MessageEvent{GroupCode: "douyin", MsgType: "text"}
 	if err := svc.NormalizeEvent(context.Background(), ev); err != nil {
 		t.Fatalf("NormalizeEvent 失败: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestNormalizeEvent_DefaultsToReceived(t *testing.T) {
 
 func TestNormalizeEvent_PreservesExplicitType(t *testing.T) {
 	svc := NewInboxIngressService()
-	ev := &model.MessageEvent{Channel: "douyin", MsgType: "text", EventType: model.EventTypeGroupMemberJoined}
+	ev := &model.MessageEvent{GroupCode: "douyin", MsgType: "text", EventType: model.EventTypeGroupMemberJoined}
 	if err := svc.NormalizeEvent(context.Background(), ev); err != nil {
 		t.Fatalf("NormalizeEvent 失败: %v", err)
 	}
@@ -114,9 +114,9 @@ func hubRecallSeed(t *testing.T) (*repository.MessageHubRepository, *gorm.DB) {
 	t.Helper()
 	database := testutil.NewTestDB(t, &model.MessageHub{})
 	rows := []*model.MessageHub{
-		{Platform: "douyin", AccountID: "acc-r", MsgID: "mh-r-in", Direction: "inbound",
+		{GroupCode: "douyin", AccountID: "acc-r", MsgID: "mh-r-in", Direction: "inbound",
 			Content: "旧内容", ConversationID: "c-r", Status: "delivered", SentAt: time.Now()},
-		{Platform: "douyin", AccountID: "acc-r", MsgID: "mh-r-out", Direction: "outbound",
+		{GroupCode: "douyin", AccountID: "acc-r", MsgID: "mh-r-out", Direction: "outbound",
 			Content: "外发", ConversationID: "c-r", Status: "delivered", SentAt: time.Now()},
 	}
 	for _, r := range rows {

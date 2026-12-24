@@ -228,8 +228,8 @@ func resolveSupplyChainCustomerForItem(ctx context.Context, database *gorm.DB, t
 				return resolved, nil
 			}
 		}
-		if strings.TrimSpace(canonical.Platform) != "" && strings.TrimSpace(canonical.SenderID) != "" {
-			unifiedID := strings.ToLower(strings.TrimSpace(canonical.Platform)) + ":" + strings.TrimSpace(canonical.SenderID)
+		if strings.TrimSpace(canonical.GroupCode) != "" && strings.TrimSpace(canonical.SenderID) != "" {
+			unifiedID := strings.ToLower(strings.TrimSpace(canonical.GroupCode)) + ":" + strings.TrimSpace(canonical.SenderID)
 			candidates = nil
 			if err := database.WithContext(ctx).Unscoped().
 				Where("tenant_id = ? AND unified_id = ?", tenantID, unifiedID).

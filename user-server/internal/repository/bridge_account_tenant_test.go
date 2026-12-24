@@ -14,7 +14,7 @@ import (
 
 func seedBridgeAccountTenantRow(t *testing.T, db *gorm.DB, tenantID uint, channel, accountID string) {
 	t.Helper()
-	row := &model.BridgeAccount{TenantID: tenantID, Channel: channel, AccountID: accountID, Status: "offline"}
+	row := &model.BridgeAccount{TenantID: tenantID, GroupCode: channel, AccountID: accountID, Status: "offline"}
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(row).Error; err != nil {
 		t.Fatalf("写入 bridge_accounts 夹具失败: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestBridgeAccountTenantRepository_ResolveTenantIDMatrix(t *testing.T) {
 		db := testutil.NewTestDB(t, &model.BridgeAccount{})
 		seedBridgeAccountTenantRow(t, db, 7, "douyin", "zero-tenant")
 		if err := db.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.BridgeAccount{}).
-			Where("channel = ? AND account_id = ?", "douyin", "zero-tenant").Update("tenant_id", 0).Error; err != nil {
+			Where("group_code = ? AND account_id = ?", "sagex", "zero-tenant").Update("tenant_id", 0).Error; err != nil {
 			t.Fatalf("更新 tenant_id=0 失败: %v", err)
 		}
 		repo := NewBridgeAccountTenantRepositoryWithDB(db)

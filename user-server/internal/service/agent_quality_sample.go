@@ -364,7 +364,7 @@ func BuildAgentQualitySamplePlan(candidates []model.AgentQualitySampleCandidate,
 			row := model.AgentQualitySample{
 				WindowKey: options.WindowKey, WindowStart: options.WindowStart, WindowEnd: options.WindowEnd,
 				Module: options.Module, Layer: layer, ObjectType: candidate.ObjectType, ObjectID: candidate.ObjectID,
-				AccountID: candidate.AccountID, Platform: candidate.Platform, IsGroup: candidate.IsGroup,
+				AccountID: candidate.AccountID, GroupCode: candidate.GroupCode, IsGroup: candidate.IsGroup,
 				Scene: candidate.Scene, PolicyVersion: candidate.PolicyVersion, PopulationMode: populationMode,
 				PopulationSize: populationSize, SampleSize: sampleSize, InclusionProbability: inclusion,
 				Seed: options.Seed, SampleKey: candidate.SampleKey, Selected: selected, Purpose: options.Purpose,

@@ -42,9 +42,9 @@ func TestSupplyChainOutboxClaimLeaseMigrationIsIdempotentAndRepairsPendingEvents
 		t.Fatal(err)
 	}
 	events := []model.SupplyChainNotificationEvent{
-		{ID: "claim-lease-event-unknown", TenantID: tenantID, PairID: pair.ID, ChannelAccountID: "claim-lease-account-1", Channel: "wecom", GroupVersion: 1, ViewLevel: "safe_task", TemplateVersion: 1, Status: "unknown"},
-		{ID: "claim-lease-event-failed", TenantID: tenantID, PairID: pair.ID, ChannelAccountID: "claim-lease-account-2", Channel: "wecom", GroupVersion: 1, ViewLevel: "safe_task", TemplateVersion: 1, Status: "failed"},
-		{ID: "claim-lease-event-sent", TenantID: tenantID, PairID: pair.ID, ChannelAccountID: "claim-lease-account-3", Channel: "wecom", GroupVersion: 1, ViewLevel: "safe_task", TemplateVersion: 1, Status: "sent"},
+		{ID: "claim-lease-event-unknown", TenantID: tenantID, PairID: pair.ID, ChannelAccountID: "claim-lease-account-1", GroupCode: "wecom", GroupVersion: 1, ViewLevel: "safe_task", TemplateVersion: 1, Status: "unknown"},
+		{ID: "claim-lease-event-failed", TenantID: tenantID, PairID: pair.ID, ChannelAccountID: "claim-lease-account-2", GroupCode: "wecom", GroupVersion: 1, ViewLevel: "safe_task", TemplateVersion: 1, Status: "failed"},
+		{ID: "claim-lease-event-sent", TenantID: tenantID, PairID: pair.ID, ChannelAccountID: "claim-lease-account-3", GroupCode: "wecom", GroupVersion: 1, ViewLevel: "safe_task", TemplateVersion: 1, Status: "sent"},
 	}
 	for index := range events {
 		if err := database.WithContext(ctx).Create(&events[index]).Error; err != nil {

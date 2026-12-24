@@ -43,8 +43,8 @@ func TestSupplyChainQueryDataProviderLoadsLegacyScopePairsWithTenantContext(t *t
 		mustCreate(&revision)
 	}
 	for _, account := range []model.ChannelAccount{
-		{ID: 101, TenantID: 71, ChannelID: 1, Name: "legacy buyer account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "legacy-query-code-101"},
-		{ID: 102, TenantID: 71, ChannelID: 1, Name: "legacy seller account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "legacy-query-code-102"},
+		{ID: 101, TenantID: 71, Name: "legacy buyer account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "legacy-query-code-101"},
+		{ID: 102, TenantID: 71, Name: "legacy seller account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "legacy-query-code-102"},
 	} {
 		mustCreate(&account)
 	}

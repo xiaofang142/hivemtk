@@ -164,7 +164,7 @@ func TestHistoryToEvent(t *testing.T) {
 	if ev == nil {
 		t.Fatal("HistoryToEvent 返回 nil")
 	}
-	if ev.Channel != "douyin" || ev.ConversationID != "conv-1" || ev.SessionID != "douyin:acc-1:g-1" {
+	if ev.GroupCode != "sagex" || ev.Extra["source_channel"] != "douyin" || ev.ConversationID != "conv-1" || ev.SessionID != "douyin:acc-1:g-1" {
 		t.Errorf("会话元数据应取自 parent: %+v", ev)
 	}
 	if ev.EventID != "h-9" || ev.Content != "出站轮次" || ev.Extra["sender_type"] != "self" {

@@ -31,7 +31,7 @@ func TestInboxIngress_OfficialMediaPersistsBeforeDownload(t *testing.T) {
 			trigger := &fakeAITrigger{}
 			svc.SetAITrigger(trigger)
 			event := &model.MessageEvent{
-				Channel: tc.channel, SenderID: "official-media-peer", SenderType: "customer",
+				GroupCode: tc.channel, SenderID: "official-media-peer", SenderType: "customer",
 				EventID: "official-media-" + tc.channel, ConversationID: "official-media-" + tc.channel,
 				Content: tc.content, MsgType: tc.msgType,
 				Extra: model.JSONMap{"account_id": "13", tc.refKey: "pending-download-reference"},
@@ -60,7 +60,7 @@ func TestInboxIngress_BridgeMediaPlaceholderRemainsFiltered(t *testing.T) {
 	trigger := &fakeAITrigger{}
 	svc.SetAITrigger(trigger)
 	event := &model.MessageEvent{
-		Channel: model.ChannelXHS, SenderID: "bridge-media-peer", SenderType: "customer",
+		GroupCode: model.ChannelXHS, SenderID: "bridge-media-peer", SenderType: "customer",
 		EventID: "bridge-media-placeholder", ConversationID: "bridge-media-placeholder",
 		Content: "[图片]", MsgType: "image", Extra: model.JSONMap{"account_id": "13", "bridge": true},
 	}

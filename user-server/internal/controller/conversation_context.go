@@ -50,7 +50,7 @@ func (c *ConversationContextController) Get(ctx *gin.Context) {
 			response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
 			return
 		}
-		scopes = append(scopes, service.ConversationContextScope{Platform: platform, IsGroup: group, GroupID: groupID})
+		scopes = append(scopes, service.ConversationContextScope{GroupCode: platform, IsGroup: group, GroupID: groupID})
 	}
 	snap, err := c.svc.SnapshotForUser(ctx.Request.Context(), userID, uint(accountID), convID, scopes...)
 	if err != nil {

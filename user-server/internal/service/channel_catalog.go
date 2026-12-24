@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/repository"
 )
 
@@ -57,6 +58,7 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 		return nil, err
 	}
 	enabledByID := make(map[uint]dto.ChannelOption, len(channels))
+	enabledByGroup := make(map[string]dto.ChannelOption, len(channels))
 	out := &dto.ChannelCatalogResponse{
 		Channels: make([]dto.ChannelCatalogItem, 0, len(channels)),
 		Accounts: make([]dto.ChannelAccountCatalogItem, 0, len(accounts)),
@@ -65,6 +67,10 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 	for i := range channels {
 		ch := channels[i]
 		enabledByID[ch.ID] = ch
+		groupCode := channelgroup.LegacyChannelGroupCode(ch.Code)
+		if _, exists := enabledByGroup[groupCode]; !exists || ch.Code == groupCode {
+			enabledByGroup[groupCode] = ch
+		}
 		if isCatalogTrackedPlatform(ch.Code) {
 			platforms[strings.ToLower(strings.TrimSpace(ch.Code))] = true
 		}
@@ -126,7 +132,7 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 	}
 	for i := range accounts {
 		acc := accounts[i]
-		ch, ok := enabledByID[acc.ChannelID]
+		ch, ok := enabledByGroup[channelgroup.LegacyChannelGroupCode(acc.GroupCode)]
 		if !ok {
 			continue
 		}
@@ -135,7 +141,7 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 			label = acc.IdentifyCode
 		}
 		item := dto.ChannelAccountCatalogItem{
-			ID: acc.ID, ChannelID: acc.ChannelID, ChannelCode: ch.Code,
+			ID: acc.ID, ChannelID: ch.ID, ChannelCode: ch.Code,
 			Name: acc.Name, Label: label, IdentifyCode: acc.IdentifyCode,
 			SelfIdentifyName: acc.SelfIdentifyName, Type: acc.Type,
 			CredentialReady: true,

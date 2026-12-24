@@ -14,7 +14,7 @@ func TestHumanizeContextAwareDispatchRequest(t *testing.T) {
 		SnapshotID: "snap-humanize",
 		Scope: agentcontext.ConversationScope{
 			TenantID:         7,
-			Platform:         "wecom",
+			GroupCode:        "wecom",
 			ChannelAccountID: 11,
 			BusLLMSessionID:  "llmsess_abc",
 		},
@@ -56,7 +56,7 @@ func TestHumanizeRegeneratePromptIncludesContextView(t *testing.T) {
 	view := &agentcontext.AgentConversationContext{
 		SnapshotID: "snap-humanize",
 		Scope: agentcontext.ConversationScope{
-			TenantID: 7, Platform: "wecom", ChannelAccountID: 11,
+			TenantID: 7, GroupCode: "wecom", ChannelAccountID: 11,
 			IsGroup: true, GroupID: "group-1", BusLLMSessionID: "llmsess_abc",
 		},
 		Current: agentcontext.ContextMessage{MessageID: "hub:9", SenderID: "u-1", Content: "这个还来得及吗", Visibility: agentcontext.VisibilityPublic},

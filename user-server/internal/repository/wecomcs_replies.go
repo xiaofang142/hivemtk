@@ -34,7 +34,7 @@ func (r *MessageHubRepository) CountWeComCSRepliesSince(ctx context.Context, acc
 
 func (r *MessageHubRepository) ReserveWeComCSReply(ctx context.Context, row *model.MessageHub, checkWindow func(*model.MessageHub, int64) error) error {
 	tenantID, err := platformAccountTenant(ctx)
-	if err != nil || row == nil || row.ID == 0 || row.TenantID != tenantID || row.Platform != model.ChannelWeComCS ||
+	if err != nil || row == nil || row.ID == 0 || row.TenantID != tenantID || row.GroupCode != model.ChannelWeComCS ||
 		row.AccountID == "" || row.ConversationID == "" || row.ReceiverID != row.ConversationID || row.Direction != "outbound" ||
 		hubOutboundCorrelationID(row.Extra) == "" || checkWindow == nil {
 		return ErrPlatformAccountIdentity

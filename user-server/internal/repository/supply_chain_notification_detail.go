@@ -156,11 +156,11 @@ func (repository *supplyChainNotificationDetailRepository) LoadSupplyChainNotifi
 	if !supplyChainNotificationDetailPairActive(pair, query.TenantID, event.PairID) {
 		return nil, ErrSupplyChainNotificationDetailForbidden
 	}
-	buyer, err := loadSupplyChainNotificationDetailSide(ctx, repository.database, query.TenantID, pair.BuyerItemID, pair.BuyerRevision, model.SupplyChainRoleBuyer, query.EmployeeUserID, recipient.ChannelIdentity, event.Channel)
+	buyer, err := loadSupplyChainNotificationDetailSide(ctx, repository.database, query.TenantID, pair.BuyerItemID, pair.BuyerRevision, model.SupplyChainRoleBuyer, query.EmployeeUserID, recipient.ChannelIdentity, event.GroupCode)
 	if err != nil {
 		return nil, err
 	}
-	seller, err := loadSupplyChainNotificationDetailSide(ctx, repository.database, query.TenantID, pair.SellerItemID, pair.SellerRevision, model.SupplyChainRoleSeller, query.EmployeeUserID, recipient.ChannelIdentity, event.Channel)
+	seller, err := loadSupplyChainNotificationDetailSide(ctx, repository.database, query.TenantID, pair.SellerItemID, pair.SellerRevision, model.SupplyChainRoleSeller, query.EmployeeUserID, recipient.ChannelIdentity, event.GroupCode)
 	if err != nil {
 		return nil, err
 	}
@@ -588,14 +588,7 @@ func loadSupplyChainNotificationDetailAccountDisplay(ctx context.Context, databa
 		accountName = accountID
 	}
 	channelName := "unknown"
-	var channel model.Channel
-	if err := database.WithContext(ctx).Where("id = ?", account.ChannelID).First(&channel).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return accountName, channelName, nil
-		}
-		return "", "", errors.Join(ErrSupplyChainNotificationDetailUnavailable, err)
-	}
-	if code := strings.TrimSpace(channel.Code); code != "" {
+	if code := strings.TrimSpace(account.GroupCode); code != "" {
 		channelName = code
 	}
 	return accountName, channelName, nil

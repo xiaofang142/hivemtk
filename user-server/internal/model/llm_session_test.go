@@ -25,7 +25,7 @@ func TestLLMSessionLedgerTableNames(t *testing.T) {
 func TestLLMSessionStateSchema(t *testing.T) {
 	modelSchema := parseAgentContextModel(t, &LLMSessionState{})
 	for _, name := range []string{
-		"tenant_id", "platform", "channel_account_id", "llm_conversation_id", "scope_hash",
+		"tenant_id", "group_code", "channel_account_id", "llm_conversation_id", "scope_hash",
 		"bus_llm_session_id_enc", "bus_llm_session_id_blind", "execution_scenario_id",
 		"provider", "model", "protocol", "region", "generation", "prompt_prefix_version",
 		"context_schema_version", "capability_fingerprint", "retention_mode", "expires_at",

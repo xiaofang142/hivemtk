@@ -56,7 +56,7 @@ func seedHandoffSession(t *testing.T, database *gorm.DB, sessionID, oneID string
 		SessionID: sessionID,
 		UserID:    "cust_" + sessionID,
 		OneID:     oneID,
-		Platform:  model.PlatformWeb,
+		GroupCode: model.PlatformWeb,
 		Status:    model.SessionStatusAIHandling,
 	}
 	if err := database.Create(s).Error; err != nil {

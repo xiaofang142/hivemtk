@@ -40,10 +40,10 @@ func ensureDuplicatePolicyOutboundIndex(t *testing.T, database *gorm.DB) {
 	if err := database.Exec("DROP INDEX IF EXISTS idx_duplicate_policy_bridge_outbound").Error; err != nil {
 		t.Fatalf("reset bridge idempotency index: %v", err)
 	}
-	if err := database.Exec("CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id, platform, msg_id, conversation_id, direction)").Error; err != nil {
+	if err := database.Exec("CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id, group_code, msg_id, conversation_id, direction)").Error; err != nil {
 		t.Fatalf("create message hub outbound index: %v", err)
 	}
-	if err := database.Exec("CREATE UNIQUE INDEX idx_duplicate_policy_bridge_outbound ON message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction)").Error; err != nil {
+	if err := database.Exec("CREATE UNIQUE INDEX idx_duplicate_policy_bridge_outbound ON message_hub (tenant_id, group_code, account_id, msg_id, conversation_id, direction)").Error; err != nil {
 		t.Fatalf("create bridge idempotency index: %v", err)
 	}
 }
@@ -150,7 +150,7 @@ func TestDeliverAIResult_DuplicateRegenerationRechecksReplyPolicy(t *testing.T) 
 			authorizationCallsBeforeRegeneration := 0
 			ws.deliverAIResult(ctx, webhookReplyRequest{
 				channel: ChannelDouyin, accountID: accountID, payload: payload, hub: hub, agent: agent,
-				incoming: &IncomingContext{Platform: "douyin", AccountID: accountID, SenderID: hub.SenderID, MessageID: payload.EventID},
+				incoming: &IncomingContext{GroupCode: "douyin", AccountID: accountID, SenderID: hub.SenderID, MessageID: payload.EventID},
 			}, &HandleResult{SessionID: "duplicate-policy-session", AIReplied: true, Reply: "first reply before duplicate"},
 				func(context.Context, *IncomingContext, *AgentContext) (*HandleResult, error) {
 					regenerationCalls++

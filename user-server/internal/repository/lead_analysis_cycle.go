@@ -43,7 +43,7 @@ func leadCycleBackgroundLimit(threshold int) int {
 
 type LeadAnalysisIdentity struct {
 	CanonicalAccountID uint
-	Platform           string
+	GroupCode          string
 	Namespace          string
 	AccountID          string
 	IsGroup            bool
@@ -132,7 +132,7 @@ func leadLengthEncodedTupleDigest(values ...string) string {
 
 type LeadSubjectStreamTuple struct {
 	TenantID           uint
-	Platform           string
+	GroupCode          string
 	CanonicalAccountID uint
 	Module             string
 	IsGroup            bool
@@ -146,31 +146,32 @@ func LeadSubjectStreamScopeID(tuple LeadSubjectStreamTuple) string {
 	if tuple.IsGroup {
 		groupFlag = "group"
 	}
-	return leadLengthEncodedTupleDigest("lead-subject-stream-v1", strconv.FormatUint(uint64(tuple.TenantID), 10), tuple.Platform,
+	return leadLengthEncodedTupleDigest("lead-subject-stream-v1", strconv.FormatUint(uint64(tuple.TenantID), 10), tuple.GroupCode,
 		strconv.FormatUint(uint64(tuple.CanonicalAccountID), 10), tuple.Module, groupFlag, tuple.ConversationID, tuple.SenderID, tuple.Partition)
 }
 
 func leadAnalysisScope(ctx context.Context, identity LeadAnalysisIdentity) (model.LeadAnalysisScope, error) {
 	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || identity.CanonicalAccountID == 0 || identity.Platform == "" ||
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || identity.CanonicalAccountID == 0 || identity.GroupCode == "" ||
 		identity.AccountID == "" || identity.ConversationID == "" || (identity.Namespace != "channel" && identity.Namespace != "platform") ||
 		(identity.Module != "lead" && identity.Module != "reply") {
 		return model.LeadAnalysisScope{}, ErrLeadAnalysisIdentity
 	}
-	conversationScopeID, err := leadConversationScopeID(tid, identity.Platform, identity.CanonicalAccountID, identity.IsGroup, identity.ConversationID, identity.Module)
+	identity.GroupCode = resolvedGroupCode(identity.GroupCode)
+	conversationScopeID, err := leadConversationScopeID(tid, identity.GroupCode, identity.CanonicalAccountID, identity.IsGroup, identity.ConversationID, identity.Module)
 	if err != nil {
 		return model.LeadAnalysisScope{}, err
 	}
 	scopeID := conversationScopeID
 	scope := model.LeadAnalysisScope{ScopeID: scopeID, TenantID: tid, CanonicalAccountID: identity.CanonicalAccountID,
-		Platform: identity.Platform, Module: identity.Module, IsGroup: identity.IsGroup, ConversationID: identity.ConversationID,
+		GroupCode: identity.GroupCode, Module: identity.Module, IsGroup: identity.IsGroup, ConversationID: identity.ConversationID,
 		ConversationScopeID: conversationScopeID}
 	if identity.Module == "lead" && identity.SubjectStream {
 		if strings.TrimSpace(identity.SenderID) == "" || strings.TrimSpace(identity.SenderID) != identity.SenderID ||
 			(identity.Partition != "fresh" && identity.Partition != "history") {
 			return model.LeadAnalysisScope{}, ErrLeadAnalysisIdentity
 		}
-		scope.ScopeID = LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: tid, Platform: identity.Platform,
+		scope.ScopeID = LeadSubjectStreamScopeID(LeadSubjectStreamTuple{TenantID: tid, GroupCode: identity.GroupCode,
 			CanonicalAccountID: identity.CanonicalAccountID, Module: identity.Module, IsGroup: identity.IsGroup,
 			ConversationID: identity.ConversationID, SenderID: identity.SenderID, Partition: identity.Partition})
 		scope.SenderID, scope.Partition = identity.SenderID, identity.Partition
@@ -198,7 +199,7 @@ func (r *leadAnalysisCycleRepo) RegisterWithPolicy(ctx context.Context, identity
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var hub model.MessageHub
-		if err := tx.Scopes(groupCodeScope(identity.Platform)).Where("tenant_id = ? AND id = ? AND account_id = ? AND is_group = ?", scope.TenantID, hubID, identity.AccountID, identity.IsGroup).Take(&hub).Error; err != nil {
+		if err := tx.Scopes(groupCodeScope(identity.GroupCode)).Where("tenant_id = ? AND id = ? AND account_id = ? AND is_group = ?", scope.TenantID, hubID, identity.AccountID, identity.IsGroup).Take(&hub).Error; err != nil {
 			return err
 		}
 		namespace, _ := hub.Extra["account_namespace"].(string)
@@ -222,7 +223,7 @@ func (r *leadAnalysisCycleRepo) RegisterWithPolicy(ctx context.Context, identity
 			return err
 		}
 		if scope.ConversationScopeID != "" && scope.ConversationScopeID != scope.ConversationID && identity.SubjectStream {
-			expectedConversationScopeID, keyErr := leadConversationScopeID(scope.TenantID, scope.Platform, scope.CanonicalAccountID, scope.IsGroup, scope.ConversationID, scope.Module)
+			expectedConversationScopeID, keyErr := leadConversationScopeID(scope.TenantID, scope.GroupCode, scope.CanonicalAccountID, scope.IsGroup, scope.ConversationID, scope.Module)
 			if keyErr != nil || scope.ConversationScopeID != expectedConversationScopeID || scope.SenderID != identity.SenderID || scope.Partition != identity.Partition {
 				return ErrLeadAnalysisIdentity
 			}
@@ -505,7 +506,7 @@ func (r *leadAnalysisCycleRepo) claimLegacyAt(ctx context.Context, identity Lead
 
 func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity LeadAnalysisIdentity, ids model.JSONStrings, backgroundLimit int) (*model.LeadAnalysisSnapshot, error) {
 	query := func() *gorm.DB {
-		q := tx.Model(&model.MessageHub{}).Scopes(groupCodeScope(identity.Platform)).Where("tenant_id = ? AND account_id = ? AND is_group = ?", scope.TenantID, identity.AccountID, identity.IsGroup)
+		q := tx.Model(&model.MessageHub{}).Scopes(groupCodeScope(identity.GroupCode)).Where("tenant_id = ? AND account_id = ? AND is_group = ?", scope.TenantID, identity.AccountID, identity.IsGroup)
 		if identity.IsGroup {
 			q = q.Where("group_id = ?", identity.ConversationID).
 				Where("(visibility = ? OR audience_json @> jsonb_build_array(group_id))", model.VisibilityPublic)

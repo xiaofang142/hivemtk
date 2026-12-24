@@ -187,8 +187,10 @@ func matchesPrivateChannelBusBatch(ctx context.Context, req outboundLifecycleReq
 		return false
 	}
 	identity := claim.identity
+	requestedGroup := normalizeServiceGroupCode(string(req.Channel))
 	return claim.batch.TenantID == source.TenantID && claim.batch.BatchID == source.Extra["reply_message_batch_id"] &&
-		identity.Platform == string(req.Channel) && identity.Platform == source.Platform && identity.Namespace == "channel" &&
+		normalizeServiceGroupCode(identity.GroupCode) == requestedGroup &&
+		normalizeServiceGroupCode(identity.GroupCode) == normalizeServiceGroupCode(source.GroupCode) && identity.Namespace == "channel" &&
 		identity.AccountID == req.AccountID && identity.AccountID == source.AccountID &&
 		!identity.IsGroup && identity.ConversationID == source.ConversationID
 }
@@ -278,7 +280,7 @@ func (l *outboundLifecycle) prepare(ctx context.Context, req outboundLifecycleRe
 	}
 	row := &model.MessageHub{
 		TenantID:           req.Source.TenantID,
-		Platform:           string(req.Channel),
+		GroupCode:          string(req.Channel),
 		MsgID:              outboundHubMsgID(req.Channel, correlationID),
 		Direction:          "outbound",
 		Status:             OutboundStatusPending,
@@ -429,7 +431,7 @@ func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, r
 	extra := model.JSONMap{
 		"retryable": status == OutboundStatusPending,
 	}
-	if row.Platform == model.ChannelWeComCS {
+	if row.GroupCode == model.ChannelWeComCS {
 		extra[repository.WeComCSReplyReservation] = row.Extra[repository.WeComCSReplyReservation]
 	}
 	if status == OutboundStatusSendFailed || status == OutboundStatusUnknown {

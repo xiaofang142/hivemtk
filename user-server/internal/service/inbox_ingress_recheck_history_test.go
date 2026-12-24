@@ -28,11 +28,11 @@ func newRecheckHistoryFixture(t *testing.T) (*replyIngressFixture, *model.Messag
 	conversation := "recheck-history"
 	f.registerInbound(t, f.inbound("fifo-count", conversation, "较早计数消息", time.Now().Add(-time.Minute)))
 	f.registerInbound(t, f.inbound("actual-source", conversation, "实际最新来源", time.Now().Add(-time.Second)))
-	old, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, f.scope.Platform, f.scope.AccountID, conversation, "fifo-count")
+	old, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, f.scope.GroupCode, f.scope.AccountID, conversation, "fifo-count")
 	if err != nil {
 		t.Fatal(err)
 	}
-	latest, err := f.svc.hubRepo.GetLastInboundInScope(f.ctx, f.scope.Platform, f.scope.AccountID, conversation)
+	latest, err := f.svc.hubRepo.GetLastInboundInScope(f.ctx, f.scope.GroupCode, f.scope.AccountID, conversation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestRecheckHistory_HoldInvalidAndReadErrorStopBeforeClaim(t *testing.T) {
 func TestRecheckHistory_KnownTerminalClosesOnlyExactReceipt(t *testing.T) {
 	f, old, latest := newRecheckHistoryFixture(t)
 	setRecheckHistoryBoundary(t, f, fmt.Sprintf(`{"version":1,"phase":"frozen","max_hub_id":"%d"}`, latest.ID))
-	if err := f.database.WithContext(f.ctx).Create(&model.MessageTrace{TenantID: latest.TenantID, Channel: latest.Platform,
+	if err := f.database.WithContext(f.ctx).Create(&model.MessageTrace{TenantID: latest.TenantID, GroupCode: latest.GroupCode,
 		AccountID: latest.AccountID, ConversationID: latest.ConversationID, MsgID: latest.MsgID, Node: "ai_result", Status: "skipped",
 		Output: `{"outcome":"handoff","send_accepted":false,"enqueued":false}`}).Error; err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestRecheckHistory_RunningRecoveryIsPreservedWithoutClaim(t *testing.T) {
 	f, old, latest := newRecheckHistoryFixture(t)
 	setRecheckHistoryBoundary(t, f, fmt.Sprintf(`{"version":1,"phase":"frozen","max_hub_id":"%d"}`, latest.ID))
 	lease := time.Now().Add(time.Minute)
-	row := model.AIReplyRecovery{TenantID: latest.TenantID, Platform: latest.Platform, AccountID: latest.AccountID,
+	row := model.AIReplyRecovery{TenantID: latest.TenantID, GroupCode: latest.GroupCode, AccountID: latest.AccountID,
 		ConversationID: latest.ConversationID, OriginKey: "other-origin", Status: "running", ClaimToken: "worker-owns", Revision: 7, LeaseUntil: &lease}
 	if err := f.database.WithContext(f.ctx).Create(&row).Error; err != nil {
 		t.Fatal(err)

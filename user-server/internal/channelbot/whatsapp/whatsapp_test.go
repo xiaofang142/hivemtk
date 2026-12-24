@@ -170,7 +170,7 @@ func TestParseWebhook_FirstMessage(t *testing.T) {
 		t.Fatalf("unexpected first message: %s %s %s %s %s %v", from, msgID, typ, content, name, ok)
 	}
 	in := ev.ToInbound("acc1")
-	if in.Platform != "whatsapp" || in.ConversationID != "5511" || in.SenderName != "Bob" {
+	if in.GroupCode != "whatsapp" || in.ConversationID != "5511" || in.SenderName != "Bob" {
 		t.Fatalf("unexpected inbound: %+v", in)
 	}
 }

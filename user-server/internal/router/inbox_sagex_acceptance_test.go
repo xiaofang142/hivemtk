@@ -122,7 +122,7 @@ func TestInboxPolicySageXUploaderAcceptance(t *testing.T) {
 						}
 						attempt.ACKStatuses = append(attempt.ACKStatuses, ack.Status)
 					}
-					if err := f.database.Model(&model.MessageHub{}).Where("tenant_id = ? AND platform = ? AND account_id = ? AND direction = ?", 1, app.platform, accountID, "inbound").Count(&attempt.CommittedRows).Error; err != nil {
+					if err := f.database.Model(&model.MessageHub{}).Where("tenant_id = ? AND group_code = ? AND account_id = ? AND direction = ?", 1, app.platform, accountID, "inbound").Count(&attempt.CommittedRows).Error; err != nil {
 						faults.errors = append(faults.errors, "committed message count failed")
 					}
 					faults.attempts = append(faults.attempts, attempt)
@@ -137,7 +137,7 @@ func TestInboxPolicySageXUploaderAcceptance(t *testing.T) {
 						return
 					}
 				} else {
-					if err := f.database.Model(&model.MessageHub{}).Where("tenant_id = ? AND platform = ? AND account_id = ?", 1, app.platform, accountID).Count(&attempt.CommittedRows).Error; err != nil {
+					if err := f.database.Model(&model.MessageHub{}).Where("tenant_id = ? AND group_code = ? AND account_id = ?", 1, app.platform, accountID).Count(&attempt.CommittedRows).Error; err != nil {
 						faults.errors = append(faults.errors, "pre-ingress message count failed")
 					}
 					faults.attempts = append(faults.attempts, attempt)

@@ -156,8 +156,8 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 				t.Fatalf("%s ParsePayload: %v", c.channel, err)
 			}
 			evt := &model.WebhookEvent{
-				TenantID: tenant.DefaultTenantID,
-				Platform: string(c.channel), EventID: payload.EventID, EventType: c.eventType,
+				TenantID:  tenant.DefaultTenantID,
+				GroupCode: string(c.channel), EventID: payload.EventID, EventType: c.eventType,
 				AccountID: accountID, RawData: string(raw), Processed: false,
 			}
 			if err := db.Create(evt).Error; err != nil {
@@ -172,7 +172,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 
 			var unified int64
 			if err := db.Model(&model.MessageHub{}).
-				Where("platform = ? AND account_id = ?", model.Platform(c.platform), accountID).
+				Where("group_code = ? AND account_id = ?", model.Platform(c.platform), accountID).
 				Count(&unified).Error; err != nil {
 				t.Fatalf("count unified: %v", err)
 			}
@@ -181,7 +181,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			}
 			var hub int64
 			if err := db.Model(&model.MessageHub{}).
-				Where("platform = ? AND account_id = ? AND direction = ?", c.platform, accountID, "inbound").
+				Where("group_code = ? AND account_id = ? AND direction = ?", c.platform, accountID, "inbound").
 				Count(&hub).Error; err != nil {
 				t.Fatalf("count hub: %v", err)
 			}
@@ -189,7 +189,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 				t.Fatalf("%s 那一臂没产出 hub 行（triggerAI 的前置 hubMsg != nil 不成立）——下面的 1 次断言无效", c.platform)
 			}
 			var source model.MessageHub
-			if err := db.WithContext(ctx).Where("platform = ? AND account_id = ? AND direction = ?", c.platform, accountID, "inbound").Take(&source).Error; err != nil {
+			if err := db.WithContext(ctx).Where("group_code = ? AND account_id = ? AND direction = ?", c.platform, accountID, "inbound").Take(&source).Error; err != nil {
 				t.Fatal(err)
 			}
 			batchKRequireReplyBatch(t, ctx, db, c.platform, accountID, source.MsgID)
@@ -257,7 +257,7 @@ func newBatchKIngressOwnershipFixture(t *testing.T, channel batchKIngressChannel
 	}
 	batchKEnforceReplyPolicy(t, ctx, database, string(channel.channel), accountID)
 	decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{
-		Namespace: defaultAccountNamespace(string(channel.channel)), Platform: string(channel.channel), AccountID: accountID,
+		Namespace: defaultAccountNamespace(string(channel.channel)), GroupCode: string(channel.channel), AccountID: accountID,
 	}, AccountMessageReply)
 	if err != nil || !decision.Enabled || decision.Account == nil {
 		t.Fatalf("归属夹具必须有真实回复账号，实际 %+v，错误 %v", decision, err)
@@ -339,7 +339,7 @@ func (fixture *batchKIngressOwnershipFixture) job(t *testing.T, id, conversation
 	if payload.EventID == "" {
 		payload.EventID = fixture.webhook.generateEventID(fixture.ctx, fixture.channel.channel, fixture.accountID, raw)
 	}
-	storedEvent := &model.WebhookEvent{TenantID: tenant.WriteTenantID(fixture.ctx), Platform: string(fixture.channel.channel),
+	storedEvent := &model.WebhookEvent{TenantID: tenant.WriteTenantID(fixture.ctx), GroupCode: string(fixture.channel.channel),
 		AccountID: fixture.accountID, EventID: payload.EventID, EventType: payload.EventType, RawData: string(raw)}
 	if err := fixture.database.Create(storedEvent).Error; err != nil {
 		t.Fatalf("持久化真实 webhook 事件失败，错误 %v", err)
@@ -350,8 +350,8 @@ func (fixture *batchKIngressOwnershipFixture) job(t *testing.T, id, conversation
 func (fixture *batchKIngressOwnershipFixture) source(t *testing.T, messageID string) model.MessageHub {
 	t.Helper()
 	var source model.MessageHub
-	if err := fixture.database.WithContext(fixture.ctx).Where("platform = ? AND account_id = ? AND msg_id = ?",
-		string(fixture.channel.channel), fixture.accountID, messageID).Take(&source).Error; err != nil ||
+	if err := fixture.database.WithContext(fixture.ctx).Where("group_code = ? AND account_id = ? AND msg_id = ?",
+		normalizeServiceGroupCode(string(fixture.channel.channel)), fixture.accountID, messageID).Take(&source).Error; err != nil ||
 		source.ID == 0 || source.TenantID != tenant.WriteTenantID(fixture.ctx) || source.Direction != "inbound" {
 		t.Fatalf("必须有当前租户的真实入站来源 %s，实际 %+v，错误 %v", messageID, source, err)
 	}
@@ -362,7 +362,7 @@ func (fixture *batchKIngressOwnershipFixture) requireState(t *testing.T, convers
 	t.Helper()
 	var sourceIDs []uint
 	if err := fixture.database.WithContext(fixture.ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND account_id = ? AND conversation_id = ?", string(fixture.channel.channel), fixture.accountID, conversation).
+		Where("group_code = ? AND account_id = ? AND conversation_id = ?", normalizeServiceGroupCode(string(fixture.channel.channel)), fixture.accountID, conversation).
 		Pluck("id", &sourceIDs).Error; err != nil || int64(len(sourceIDs)) != messages {
 		t.Fatalf("会话应有 %d 条真实消息，实际 %v，错误 %v", messages, sourceIDs, err)
 	}
@@ -373,7 +373,7 @@ func (fixture *batchKIngressOwnershipFixture) requireState(t *testing.T, convers
 	}
 	var scopeIDs []string
 	if err := fixture.database.WithContext(fixture.ctx).Model(&model.ReplyMessageScope{}).
-		Where("platform = ? AND account_id = ? AND conversation_id = ?", string(fixture.channel.channel), fixture.accountID, conversation).
+		Where("group_code = ? AND account_id = ? AND conversation_id = ?", normalizeServiceGroupCode(string(fixture.channel.channel)), fixture.accountID, conversation).
 		Pluck("scope_id", &scopeIDs).Error; err != nil {
 		t.Fatalf("读取真实批次作用域失败，错误 %v", err)
 	}
@@ -391,7 +391,7 @@ func (fixture *batchKIngressOwnershipFixture) requireClaim(t *testing.T, sources
 	call := fixture.trigger.last()
 	claim := requireDebounceClaim(t, call, len(sources))
 	if claim.identity.CanonicalAccountID != fixture.canonicalID || claim.identity.AccountID != fixture.accountID ||
-		claim.identity.Platform != string(fixture.channel.channel) || claim.identity.Namespace != defaultAccountNamespace(string(fixture.channel.channel)) {
+		claim.identity.GroupCode != normalizeServiceGroupCode(string(fixture.channel.channel)) || claim.identity.Namespace != defaultAccountNamespace(string(fixture.channel.channel)) {
 		t.Fatalf("触发必须保留 canonical 账号与命名空间，实际 %+v", claim.identity)
 	}
 	for index, source := range sources {
@@ -512,7 +512,7 @@ func TestBatchK_IngressOwnedCallbacksCannotRegisterExcludedSources(t *testing.T)
 				var receipts int64
 				if err := fixture.database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.ReplyMessageReceipt{}).
 					Where("hub_id IN (?)", fixture.database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.MessageHub{}).
-						Select("id").Where("platform = ? AND account_id = ? AND msg_id = ?", string(channel.channel), fixture.accountID, messageID)).Count(&receipts).Error; err != nil || receipts != 0 {
+						Select("id").Where("group_code = ? AND account_id = ? AND msg_id = ?", normalizeServiceGroupCode(string(channel.channel)), fixture.accountID, messageID)).Count(&receipts).Error; err != nil || receipts != 0 {
 					t.Fatalf("人工／撤权／媒体／异租户来源必须保持零收据，实际 %d，错误 %v", receipts, err)
 				}
 				if exclusion != "foreign_tenant" {

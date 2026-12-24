@@ -111,7 +111,7 @@ func (o *ChannelInboundOrchestrator) DeliverAndArchive(ctx context.Context, msg 
 	var identity *ChannelIdentity
 	if o.resolver != nil && msg.AccountRef != "" {
 		ref := strings.TrimSpace(msg.AccountRef)
-		acc, aerr := o.resolver.resolver.ResolveByAccountRef(ctx, msg.Channel, ref)
+		acc, aerr := o.resolver.resolver.ResolveByAccountRef(ctx, msg.GroupCode, ref)
 		if aerr != nil {
 			out.Status, out.Reason = "rejected", "账号身份解析失败"
 			return out, aerr
@@ -142,7 +142,7 @@ func (o *ChannelInboundOrchestrator) DeliverAndArchive(ctx context.Context, msg 
 	// 4) 持久化：失败显式返回，绝不报业务成功
 	hub := &model.MessageHub{
 		TenantID:       msg.TenantID,
-		Platform:       msg.Channel,
+		GroupCode:      msg.GroupCode,
 		MsgID:          msg.EventID,
 		Direction:      "inbound",
 		AccountID:      channelFirstNonEmpty(msg.AccountRef, msg.IdentifyCode),

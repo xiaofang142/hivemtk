@@ -113,7 +113,7 @@ func newProfileProcessingFixture(t *testing.T, group bool, judge customerProfile
 		for index := range messages {
 			sequence++
 			messages[index] = model.MessageHub{
-				TenantID: 7, Platform: "qq", AccountID: "41", SenderID: "profile-buyer",
+				TenantID: 7, GroupCode: "qq", AccountID: "41", SenderID: "profile-buyer",
 				ConversationID: "profile-chat", IsGroup: group, GroupID: groupID,
 				Direction: "inbound", MsgType: model.MsgTypeText, Content: "价格是多少？",
 				MsgID: fmt.Sprintf("profile-message-%d", sequence), SentAt: time.Unix(int64(sequence), 0),
@@ -248,7 +248,7 @@ func TestCustomerProfileProcess_DoesNotShareGroupNameAsMemberProfile(t *testing.
 		t.Fatal(err)
 	}
 	otherMessage := model.MessageHub{
-		TenantID: 7, Platform: "qq", AccountID: "41", SenderID: "other", ConversationID: "profile-chat",
+		TenantID: 7, GroupCode: "qq", AccountID: "41", SenderID: "other", ConversationID: "profile-chat",
 		IsGroup: true, GroupID: "profile-group", Direction: "inbound", MsgType: model.MsgTypeText,
 		Content: "在吗", SentAt: time.Now().Add(-time.Second), Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},
 	}

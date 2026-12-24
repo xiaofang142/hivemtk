@@ -12,7 +12,7 @@ func testLeadJudgeView() *agentcontext.AgentConversationContext {
 		SnapshotID: "snap-judge",
 		Scope: agentcontext.ConversationScope{
 			TenantID:         7,
-			Platform:         "douyin",
+			GroupCode:        "douyin",
 			ChannelAccountID: 11,
 			BusLLMSessionID:  "llmsess-canonical",
 			IsGroup:          true,

@@ -15,7 +15,7 @@ func s4Agents() []AgentInfo {
 }
 
 func s4Session() *model.CustomerSession {
-	return &model.CustomerSession{Platform: "email", OneID: "one_1"}
+	return &model.CustomerSession{GroupCode: "email", OneID: "one_1"}
 }
 
 func TestAssignWithOwner_OwnerOnlineRouted(t *testing.T) {

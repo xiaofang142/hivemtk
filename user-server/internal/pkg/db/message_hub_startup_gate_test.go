@@ -27,15 +27,15 @@ func TestMessageHubAccountIndex_StartupGate(t *testing.T) {
 		{name: "ready"},
 		{name: "missing_is_created", definition: "missing"},
 		{name: "create_failure_preserves_rows", definition: "missing", concurrent: true, wantPanic: true},
-		{name: "non_unique", definition: "CREATE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,account_id,msg_id,conversation_id,direction)", wantPanic: true},
-		{name: "partial", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,account_id,msg_id,conversation_id,direction) WHERE deleted_at IS NULL", wantPanic: true},
-		{name: "expression", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,lower(account_id),msg_id,conversation_id,direction)", wantPanic: true},
-		{name: "included_column", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,account_id,msg_id,conversation_id,direction) INCLUDE (group_id)", wantPanic: true},
-		{name: "legacy_without_tenant_is_upgraded", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (platform,account_id,msg_id,conversation_id,direction)"},
+		{name: "non_unique", definition: "CREATE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,group_code,account_id,msg_id,conversation_id,direction)", wantPanic: true},
+		{name: "partial", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,group_code,account_id,msg_id,conversation_id,direction) WHERE deleted_at IS NULL", wantPanic: true},
+		{name: "expression", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,group_code,lower(account_id),msg_id,conversation_id,direction)", wantPanic: true},
+		{name: "included_column", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,group_code,account_id,msg_id,conversation_id,direction) INCLUDE (group_id)", wantPanic: true},
+		{name: "legacy_without_tenant_is_upgraded", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (group_code,account_id,msg_id,conversation_id,direction)"},
 		{name: "unknown_columns", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,id)", wantPanic: true},
-		{name: "deferred", definition: "ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv UNIQUE (tenant_id,platform,account_id,msg_id,conversation_id,direction) DEFERRABLE", wantPanic: true},
-		{name: "non_deferrable_constraint_backed_legacy", definition: "ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv UNIQUE (tenant_id,platform,msg_id,conversation_id,direction)", targetConstraint: true, wantPanic: true, wantFailureText: "constraint-backed"},
-		{name: "invalid_concurrent_index", concurrent: true, definition: "CREATE UNIQUE INDEX CONCURRENTLY uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,account_id,msg_id,conversation_id,direction)", wantPanic: true},
+		{name: "deferred", definition: "ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv UNIQUE (tenant_id,group_code,account_id,msg_id,conversation_id,direction) DEFERRABLE", wantPanic: true},
+		{name: "non_deferrable_constraint_backed_legacy", definition: "ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv UNIQUE (tenant_id,group_code,msg_id,conversation_id,direction)", targetConstraint: true, wantPanic: true, wantFailureText: "constraint-backed"},
+		{name: "invalid_concurrent_index", concurrent: true, definition: "CREATE UNIQUE INDEX CONCURRENTLY uni_message_hub_platform_msg_conv ON message_hub (tenant_id,group_code,account_id,msg_id,conversation_id,direction)", wantPanic: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			database := testutil.NewTestDB(t, &model.MessageHub{})
@@ -55,7 +55,7 @@ func TestMessageHubAccountIndex_StartupGate(t *testing.T) {
 				t.Fatal(err)
 			}
 			if scenario.concurrent {
-				duplicate := batchM5HubRow(first.Platform, first.MsgID, first.ConversationID)
+				duplicate := batchM5HubRow(first.GroupCode, first.MsgID, first.ConversationID)
 				if err := database.Create(duplicate).Error; err != nil {
 					t.Fatal(err)
 				}
@@ -107,7 +107,7 @@ func TestMessageHubAccountIndex_StartupGate(t *testing.T) {
 					t.Fatalf("compatible migration blocked startup: %v", startupFailure)
 				}
 				unique, partial, columns, exists := batchM5IndexShape(t, database, batchM5HubIndexName)
-				if !exists || !unique || partial || columns != "tenant_id,platform,account_id,msg_id,conversation_id,direction" {
+				if !exists || !unique || partial || columns != "tenant_id,group_code,account_id,msg_id,conversation_id,direction" {
 					t.Fatalf("migration returned without canonical identity: %v %v %v %s", exists, unique, partial, columns)
 				}
 				if batchM5ConstraintPresent(t, database, batchM5LegacyConst) {
@@ -159,7 +159,7 @@ func TestMessageHubAccountIndex_TenantModeMigrationUsesSystemScope(t *testing.T)
 	}
 	systemDatabase := database.WithContext(tenant.WithSystemScope(context.Background()))
 	unique, partial, columns, exists := batchM5IndexShape(t, systemDatabase, batchM5HubIndexName)
-	if !exists || !unique || partial || columns != "tenant_id,platform,account_id,msg_id,conversation_id,direction" {
+	if !exists || !unique || partial || columns != "tenant_id,group_code,account_id,msg_id,conversation_id,direction" {
 		t.Fatalf("tenant mode migration did not preserve canonical identity: exists=%v unique=%v partial=%v columns=%s", exists, unique, partial, columns)
 	}
 }
@@ -191,7 +191,7 @@ func TestMessageHubAccountIndex_AutoMigrateRejectsIncompatibleIndex(t *testing.T
 	t.Cleanup(func() { testutil.ResetSchema(t, database, &model.MessageHub{}) })
 	for _, statement := range []string{
 		"DROP INDEX uni_message_hub_platform_msg_conv",
-		"CREATE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,account_id,msg_id,conversation_id,direction)",
+		"CREATE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,group_code,account_id,msg_id,conversation_id,direction)",
 	} {
 		if err := database.Exec(statement).Error; err != nil {
 			t.Fatal(err)
@@ -220,7 +220,7 @@ func TestMessageHubAccountIndex_DeploymentSchemaSnapshot(t *testing.T) {
 		return identity
 	}
 	accountIdentity := readSnapshot()
-	if !strings.Contains(accountIdentity, "|tenant_id,platform,account_id,msg_id,conversation_id,direction|") {
+	if !strings.Contains(accountIdentity, "|tenant_id,group_code,account_id,msg_id,conversation_id,direction|") {
 		t.Fatalf("snapshot did not recognize six-column identity: %s", accountIdentity)
 	}
 	accountFields := strings.Split(accountIdentity, "|")
@@ -229,20 +229,20 @@ func TestMessageHubAccountIndex_DeploymentSchemaSnapshot(t *testing.T) {
 	}
 	for _, statement := range []string{
 		"DROP INDEX uni_message_hub_platform_msg_conv",
-		"CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,msg_id,conversation_id,direction)",
+		"CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,group_code,msg_id,conversation_id,direction)",
 	} {
 		if err := database.Exec(statement).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	legacyIdentity := readSnapshot()
-	if legacyIdentity == accountIdentity || !strings.Contains(legacyIdentity, "|tenant_id,platform,msg_id,conversation_id,direction|") {
+	if legacyIdentity == accountIdentity || !strings.Contains(legacyIdentity, "|tenant_id,group_code,msg_id,conversation_id,direction|") {
 		t.Fatalf("snapshot did not distinguish legacy schema: %s", legacyIdentity)
 	}
 	if err := database.Exec("DROP INDEX uni_message_hub_platform_msg_conv").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Exec("ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv UNIQUE (tenant_id,platform,msg_id,conversation_id,direction)").Error; err != nil {
+	if err := database.Exec("ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv UNIQUE (tenant_id,group_code,msg_id,conversation_id,direction)").Error; err != nil {
 		t.Fatal(err)
 	}
 	constraintIdentity := readSnapshot()
@@ -253,12 +253,12 @@ func TestMessageHubAccountIndex_DeploymentSchemaSnapshot(t *testing.T) {
 	if err := database.Exec("ALTER TABLE message_hub DROP CONSTRAINT uni_message_hub_platform_msg_conv").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Exec("CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,msg_id,conversation_id,direction)").Error; err != nil {
+	if err := database.Exec("CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,group_code,msg_id,conversation_id,direction)").Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
 		"DROP INDEX uni_message_hub_platform_msg_conv",
-		"CREATE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,msg_id,conversation_id,direction)",
+		"CREATE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,group_code,msg_id,conversation_id,direction)",
 	} {
 		if err := database.Exec(statement).Error; err != nil {
 			t.Fatal(err)

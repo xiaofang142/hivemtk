@@ -17,7 +17,7 @@ func TestBridgeLeadTasks_RecoveryAndExecutionFence(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	repo := NewBridgeLeadTaskRepository(database)
 	for i, eligible := range []bool{true, true, false} {
-		hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "lead-queue-account", ConversationID: "lead-queue-conv",
+		hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "lead-queue-account", ConversationID: "lead-queue-conv",
 			MsgID: string(rune('a' + i)), Direction: "inbound", Status: "received", MsgType: "text", Content: "合成采购消息", BridgeLeadEligible: eligible}
 		if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 			t.Fatal(err)
@@ -78,9 +78,9 @@ func TestBridgeLeadTasks_TenantAndHubScope(t *testing.T) {
 	repo := NewBridgeLeadTaskRepository(database)
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	hubs := []model.MessageHub{
-		{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "a", ConversationID: "c", MsgID: "one", Direction: "inbound", MsgType: "text", BridgeLeadEligible: true},
-		{TenantID: 19, Platform: "douyin", AccountID: "a", ConversationID: "c", MsgID: "two", Direction: "inbound", MsgType: "text", BridgeLeadEligible: true},
-		{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "", ConversationID: "c", MsgID: "bad", Direction: "inbound", MsgType: "text", BridgeLeadEligible: true},
+		{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "a", ConversationID: "c", MsgID: "one", Direction: "inbound", MsgType: "text", BridgeLeadEligible: true},
+		{TenantID: 19, GroupCode: "douyin", AccountID: "a", ConversationID: "c", MsgID: "two", Direction: "inbound", MsgType: "text", BridgeLeadEligible: true},
+		{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "", ConversationID: "c", MsgID: "bad", Direction: "inbound", MsgType: "text", BridgeLeadEligible: true},
 	}
 	for i := range hubs {
 		if err := database.Create(&hubs[i]).Error; err != nil {
@@ -110,7 +110,7 @@ func TestBridgeLeadTasks_ConcurrentInstancesDoNotDoubleClaim(t *testing.T) {
 	defer cancel()
 	repo := NewBridgeLeadTaskRepository(database)
 	for i := range 6 {
-		hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "concurrent-account", ConversationID: "concurrent-conv", MsgID: fmt.Sprintf("concurrent-%d", i), Direction: "inbound", BridgeLeadEligible: true}
+		hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "concurrent-account", ConversationID: "concurrent-conv", MsgID: fmt.Sprintf("concurrent-%d", i), Direction: "inbound", BridgeLeadEligible: true}
 		if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 			t.Fatal(err)
 		}

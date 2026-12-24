@@ -23,7 +23,7 @@ func TestSendOutbound_BridgeChannel_ExtraMetadata_P1_4(t *testing.T) {
 	account := seedCanonicalOutboundAccount(t, db, 1, platform, "acct-p14-real")
 	hub := &model.MessageHub{
 		MsgID:          "mh:in-p14-1",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "inbound",
 		MsgType:        "text",
@@ -100,7 +100,7 @@ func TestSendOutbound_PlaceholderAccount_Undeliverable_P1_4(t *testing.T) {
 	)
 	hub := &model.MessageHub{
 		MsgID:          "mh:in-p14-undel",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      "douyin-unknown",
 		Direction:      "inbound",
 		MsgType:        "text",
@@ -150,7 +150,7 @@ func TestSendOutbound_NoCtxResult_StillFillsStableFields_P1_4(t *testing.T) {
 	account := seedCanonicalOutboundAccount(t, db, 1, platform, "acct-p14-noctx")
 	hub := &model.MessageHub{
 		MsgID:          "mh:in-p14-noctx",
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      account,
 		Direction:      "inbound",
 		MsgType:        "text",

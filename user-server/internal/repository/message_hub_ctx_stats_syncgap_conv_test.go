@@ -50,7 +50,7 @@ func setupHubFullTestDB(t *testing.T) *gorm.DB {
 
 func newHubWithConv(platform, accountID, customer, msgID, direction, status string, sentAt time.Time) *model.MessageHub {
 	return &model.MessageHub{
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      accountID,
 		MsgID:          msgID,
 		ConversationID: "conv:" + customer,
@@ -80,7 +80,7 @@ func newConv(platform, accountID, customer, status string, now time.Time) *model
 	ct := now.Add(-5 * time.Minute)
 	cm := "hi from " + customer
 	return &model.InboxConversation{
-		Platform:           platform,
+		GroupCode:          platform,
 		AccountID:          accountID,
 		CustomerID:         customer,
 		CustomerName:       "客户-" + customer,
@@ -425,7 +425,7 @@ func TestMessageHubRepository_NormalizePollutedTraceConversationIDs(t *testing.T
 		TraceID:        "t1",
 		ConversationID: "conv:np2 昨天 09:15",
 		AccountID:      "acc_np2",
-		Channel:        "wechat",
+		GroupCode:      "wechat",
 		Node:           "bridge",
 		Direction:      "inbound",
 		MsgID:          "m_np2",
@@ -489,8 +489,8 @@ func TestMessageHubRepository_GetHubStats(t *testing.T) {
 	if stats.Unread != 3 {
 		t.Errorf("期望 unread=3, 得 %d", stats.Unread)
 	}
-	if stats.ByPlatform["wechat"] != 5 {
-		t.Errorf("ByPlatform.wechat 期望 5, 得 %d", stats.ByPlatform["wechat"])
+	if stats.ByPlatform["wechat_official"] != 5 {
+		t.Errorf("ByPlatform.wechat_official 期望 5, 得 %d", stats.ByPlatform["wechat_official"])
 	}
 	if stats.Recent24h != 5 {
 		t.Errorf("Recent24h 期望 5 (全部在 24h 内), 得 %d", stats.Recent24h)
@@ -552,8 +552,8 @@ func TestMessageHubRepository_GetHubStatsWindowAppliesToEveryField(t *testing.T)
 		t.Errorf("不带窗口期望 total=6 inbound=4 outbound=2 unread=3, 得 total=%d inbound=%d outbound=%d unread=%d",
 			all.Total, all.Inbound, all.Outbound, all.Unread)
 	}
-	if all.ByPlatform["wechat"] != 4 || all.ByPlatform["douyin"] != 2 {
-		t.Errorf("不带窗口期望 by_platform wechat=4 douyin=2, 得 %+v", all.ByPlatform)
+	if all.ByPlatform["wechat_official"] != 4 || all.ByPlatform["sagex"] != 2 {
+		t.Errorf("不带窗口期望 by_platform wechat_official=4 sagex=2, 得 %+v", all.ByPlatform)
 	}
 
 	start := now.Add(-5 * time.Minute)
@@ -578,8 +578,8 @@ func TestMessageHubRepository_GetHubStatsWindowAppliesToEveryField(t *testing.T)
 		t.Errorf("各方向之和必须等于同窗口的总数，实得 inbound=%d outbound=%d total=%d",
 			win.Inbound, win.Outbound, win.Total)
 	}
-	if win.ByPlatform["wechat"] != 1 || win.ByPlatform["douyin"] != 2 {
-		t.Errorf("窗口内期望 by_platform wechat=1 douyin=2, 得 %+v", win.ByPlatform)
+	if win.ByPlatform["wechat_official"] != 1 || win.ByPlatform["sagex"] != 2 {
+		t.Errorf("窗口内期望 by_platform wechat_official=1 sagex=2, 得 %+v", win.ByPlatform)
 	}
 	if win.ByAccount["acc_win"] != 3 {
 		t.Errorf("窗口内期望 by_account acc_win=3, 得 %+v", win.ByAccount)
@@ -756,7 +756,7 @@ func TestInboxConversationRepository_UpsertFromMessage_NewConversation(t *testin
 	now := time.Now()
 
 	in := UpsertFromMessageInput{
-		Platform:           "wechat",
+		GroupCode:          "wechat",
 		AccountID:          "acc_up",
 		CustomerID:         "c_up_new",
 		CustomerName:       "新客户",
@@ -799,7 +799,7 @@ func TestInboxConversationRepository_UpsertFromMessage_UpdateExisting(t *testing
 	}
 
 	in := UpsertFromMessageInput{
-		Platform:           "wechat",
+		GroupCode:          "wechat",
 		AccountID:          "acc_ue",
 		CustomerID:         "c_upd",
 		ConversationID:     "conv:c_upd",
@@ -839,7 +839,7 @@ func TestInboxConversationRepository_UpsertFromMessage_UpdateExisting(t *testing
 func TestInboxConversationRepository_UpsertFromMessageTx_NilTx(t *testing.T) {
 	db := setupHubFullTestDB(t)
 	r := NewInboxConversationRepositoryWithDB(db)
-	err := r.UpsertFromMessageTx(context.Background(), nil, UpsertFromMessageInput{Platform: "x"})
+	err := r.UpsertFromMessageTx(context.Background(), nil, UpsertFromMessageInput{GroupCode: "x"})
 	if err != nil {
 		t.Errorf("nil tx 应返回 nil, 得 %v", err)
 	}

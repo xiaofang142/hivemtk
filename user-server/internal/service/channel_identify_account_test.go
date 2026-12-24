@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -17,8 +18,8 @@ func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 	if err := database.WithContext(ctx).Create(&ch).Error; err != nil {
 		t.Fatalf("seed channel: %v", err)
 	}
-	accA := model.ChannelAccount{TenantID: 1, ChannelID: ch.ID, Name: "a", IdentifyCode: "code-a", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
-	accB := model.ChannelAccount{TenantID: 1, ChannelID: ch.ID, Name: "b", IdentifyCode: "code-b", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	accA := model.ChannelAccount{TenantID: 1, Name: "a", IdentifyCode: "code-a", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	accB := model.ChannelAccount{TenantID: 1, Name: "b", IdentifyCode: "code-b", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	for _, a := range []*model.ChannelAccount{&accA, &accB} {
 		if err := database.WithContext(ctx).Create(a).Error; err != nil {
 			t.Fatalf("seed account: %v", err)
@@ -54,21 +55,21 @@ func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 	}
 }
 
-func TestChannelIdentifyAccount_RotateWrongChannelRejected(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+func TestChannelIdentifyAccount_RotateWrongAccountRejected(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.ChannelAccount{})
 	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
-	ch := model.Channel{TenantID: 1, Name: "QQ", Code: "qq", Type: "dm", Enabled: true}
-	if err := database.WithContext(ctx).Create(&ch).Error; err != nil {
-		t.Fatalf("seed channel: %v", err)
-	}
-	acc := model.ChannelAccount{TenantID: 1, ChannelID: ch.ID, Name: "a", IdentifyCode: "code-a", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	acc := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "a", IdentifyCode: "code-a", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.WithContext(ctx).Create(&acc).Error; err != nil {
 		t.Fatalf("seed account: %v", err)
 	}
 	svc := NewChannelIdentifyServiceWithRepos(
 		repository.NewChannelAccountRepositoryWithDB(database),
 	)
-	if _, err := svc.CreateOrRotateForAccount(ctx, 1, ch.ID+999, acc.ID); err != ErrIdentifyAccountRequired {
-		t.Fatalf("跨渠道账号应被拒绝, got err=%v", err)
+	if _, err := svc.CreateOrRotateForAccount(ctx, 1, 999, acc.ID+999); !errors.Is(err, ErrIdentifyAccountRequired) {
+		t.Fatalf("不存在的账号必须被拒绝, got err=%v", err)
+	}
+	view, err := svc.CreateOrRotateForAccount(ctx, 1, 999, acc.ID)
+	if err != nil || view == nil || view.AccountID != acc.ID {
+		t.Fatalf("账号级轮转不应被旧渠道参数阻断: view=%+v err=%v", view, err)
 	}
 }

@@ -25,7 +25,7 @@ func (f *fakeRouteSource) ListEnabled(_ context.Context, tenantID uint, channel,
 func routeEvent(typ string, extra map[string]any) *model.MessageEvent {
 	e := &model.MessageEvent{
 		EventID:   "e-1",
-		Channel:   model.ChannelTelegram,
+		GroupCode: model.ChannelTelegram,
 		EventType: typ,
 		SenderID:  "u-1",
 		Extra:     map[string]any{"tenant_id": "1", "account_id": "acc-1"},

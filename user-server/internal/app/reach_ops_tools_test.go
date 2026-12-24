@@ -50,8 +50,8 @@ func TestReachBatchTool_EmptyItems(t *testing.T) {
 func seedPipeline(t *testing.T, svc *service.ReachPipelineService) uint {
 	t.Helper()
 	p, err := svc.CreatePipeline(context.Background(), &service.CreatePipelineRequest{
-		Name:    "test-pipeline",
-		Channel: "sms",
+		Name:      "test-pipeline",
+		GroupCode: "sms",
 	})
 	if err != nil {
 		t.Fatalf("seed pipeline failed: %v", err)

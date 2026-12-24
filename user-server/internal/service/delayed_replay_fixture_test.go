@@ -32,7 +32,7 @@ func installDelayedBridgeAuthorization(t *testing.T, task *model.DelayedOutbound
 	priorEdition := edition.Current()
 	edition.SetCurrent(edition.TypeCustom)
 	t.Cleanup(func() { edition.SetCurrent(priorEdition) })
-	binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceBridge, task.Platform, task.AccountID, "message.text.send", capregistry.ModeBridge)
+	binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceBridge, task.GroupCode, task.AccountID, "message.text.send", capregistry.ModeBridge)
 	binding.Key.TenantID, evidence.TenantID = task.TenantID, task.TenantID
 	ingress := NewInboxIngressService(func(ctx context.Context, platform, accountID, msgType string, now time.Time) error {
 		ctx = capregistry.WithCellEvidence(capregistry.WithSubmissionBinding(ctx, binding), evidence)
@@ -56,18 +56,18 @@ func seedDelayedAIOutbound(t *testing.T, database *gorm.DB, ctx context.Context,
 		t.Fatal(err)
 	}
 	source := &model.MessageHub{
-		TenantID: tenantID, Platform: string(channel), AccountID: accountID, ConversationID: conversationID,
+		TenantID: tenantID, GroupCode: normalizeServiceGroupCode(string(channel)), AccountID: accountID, ConversationID: conversationID,
 		MsgID: "in-" + conversationID, Direction: "inbound", Status: "received", MsgType: model.MsgTypeText,
 		SenderID: "sender-" + conversationID, Content: "合成咨询", SentAt: time.Now().Add(-time.Minute),
 		Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel, "ingress_entry": "gateway"},
 	}
-	source.Extra["turn_id"] = tracing.BusinessTurnID(tenantID, source.Platform, accountID, conversationID, source.MsgID)
+	source.Extra["turn_id"] = tracing.BusinessTurnID(tenantID, source.GroupCode, accountID, conversationID, source.MsgID)
 	messages := repository.NewMessageHubRepositoryWithDB(database)
 	if err := messages.Create(ctx, source); err != nil {
 		t.Fatal(err)
 	}
 	identity := repository.ReplyMessageBatchIdentity{
-		CanonicalAccountID: uint(account), Platform: source.Platform, Namespace: AccountNamespaceChannel,
+		CanonicalAccountID: uint(account), GroupCode: source.GroupCode, Namespace: AccountNamespaceChannel,
 		AccountID: accountID, ConversationID: conversationID,
 	}
 	batches := repository.NewReplyMessageBatchRepositoryWithDB(database)
@@ -124,7 +124,7 @@ func seedRetiredQuietHoursReply(t *testing.T, database *gorm.DB, ctx context.Con
 func assertDelayedBridgeClaim(t *testing.T, database *gorm.DB, ctx context.Context, original *model.MessageHub, wantClaim bool) {
 	t.Helper()
 	messages := repository.NewMessageHubRepositoryWithDB(database)
-	rows, err := messages.ClaimPendingOutbound(ctx, original.Platform, original.AccountID, 2, time.Minute)
+	rows, err := messages.ClaimPendingOutbound(ctx, original.GroupCode, original.AccountID, 2, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

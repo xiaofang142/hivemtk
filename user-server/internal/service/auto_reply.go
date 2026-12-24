@@ -22,7 +22,7 @@ func NewAutoReplyServiceWithCtx(ctxSvc *ConversationContextService) *AutoReplySe
 }
 
 func (s *AutoReplyService) Enabled(ctx context.Context, platform, accountID string, scopes ...AccountMessageScope) bool {
-	if s == nil || len(scopes) != 1 || scopes[0].Platform != platform || scopes[0].AccountID != accountID {
+	if s == nil || len(scopes) != 1 || scopes[0].GroupCode != platform || scopes[0].AccountID != accountID {
 		return false
 	}
 	gate := s.gate

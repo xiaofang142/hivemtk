@@ -92,7 +92,7 @@ func f4TGWaitMediaURL(t *testing.T, db *gorm.DB, msgID string, want bool) model.
 	var err error
 	for {
 		hub = model.MessageHub{}
-		err = db.Where("platform = ? AND msg_id = ?", "telegram", msgID).First(&hub).Error
+		err = db.Where("group_code = ? AND msg_id = ?", "telegram", msgID).First(&hub).Error
 		if err == nil && (hub.MediaURL != "") == want {
 			break
 		}
@@ -680,7 +680,7 @@ func TestM01_TelegramSameUpdateIDAcrossAccounts(t *testing.T) {
 		deadline := time.Now().Add(15 * time.Second)
 		for {
 			hub = model.MessageHub{}
-			err := db.Where("platform = ? AND account_id = ? AND msg_id = ?", "telegram", tc.account, hubMsgID).
+			err := db.Where("group_code = ? AND account_id = ? AND msg_id = ?", "telegram", tc.account, hubMsgID).
 				First(&hub).Error
 			if err == nil && hub.MediaURL != "" {
 				break
@@ -724,7 +724,7 @@ func TestM01_TelegramBackfillScopedToAccount(t *testing.T) {
 		{account: "1", conv: "oc_a", id: 2},
 	} {
 		row := model.MessageHub{
-			ID: seed.id, Platform: "telegram", MsgID: sharedMsgID,
+			ID: seed.id, GroupCode: "telegram", MsgID: sharedMsgID,
 			AccountID: seed.account, Direction: "inbound", Status: "pending",
 			MsgType: model.MsgTypeImage, SenderID: "u_" + seed.account,
 			ConversationID: seed.conv, SentAt: time.Now(),
@@ -735,7 +735,7 @@ func TestM01_TelegramBackfillScopedToAccount(t *testing.T) {
 	}
 	// 反向闸：夹具必须真的造出"同 msg_id 两账号两行"，否则本用例是空跑。
 	var cnt int64
-	if err := db.Model(&model.MessageHub{}).Where("platform = ? AND msg_id = ?", "telegram", sharedMsgID).
+	if err := db.Model(&model.MessageHub{}).Where("group_code = ? AND msg_id = ?", "telegram", sharedMsgID).
 		Count(&cnt).Error; err != nil {
 		t.Fatalf("count seeded rows: %v", err)
 	}
@@ -753,7 +753,7 @@ func TestM01_TelegramBackfillScopedToAccount(t *testing.T) {
 		{"2", "oc_b", ""}, // 串号就会看到这里非空
 	} {
 		var hub model.MessageHub
-		if err := db.Where("platform = ? AND account_id = ? AND msg_id = ? AND conversation_id = ?",
+		if err := db.Where("group_code = ? AND account_id = ? AND msg_id = ? AND conversation_id = ?",
 			"telegram", tc.account, sharedMsgID, tc.conv).
 			First(&hub).Error; err != nil {
 			t.Fatalf("read back account %s: %v", tc.account, err)

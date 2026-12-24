@@ -74,7 +74,7 @@ func TestOutboundSendFailed_MarksTerminalState(t *testing.T) {
 	svc := &WebhookService{messageHubRepo: repo}
 	ctx := context.Background()
 
-	row := &model.MessageHub{MsgID: "wamid.T4AUTH", Platform: "whatsapp", AccountID: "a", Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
+	row := &model.MessageHub{MsgID: "wamid.T4AUTH", GroupCode: "whatsapp", AccountID: "a", Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
 	if err := db.Create(row).Error; err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestOutboundSendFailed_MarksTerminalState(t *testing.T) {
 		t.Fatalf("extra should record category, got %v", got.Extra)
 	}
 
-	row2 := &model.MessageHub{MsgID: "wamid.T4NET", Platform: "whatsapp", AccountID: "a", Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
+	row2 := &model.MessageHub{MsgID: "wamid.T4NET", GroupCode: "whatsapp", AccountID: "a", Direction: "outbound", MsgType: "text", ConversationID: "c", Content: "x", SentAt: time.Now()}
 	if err := db.Create(row2).Error; err != nil {
 		t.Fatalf("create2: %v", err)
 	}

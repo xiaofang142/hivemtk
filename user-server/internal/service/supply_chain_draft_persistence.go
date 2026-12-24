@@ -63,7 +63,7 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 	if !supplyChainSemanticStatusKnown(status) || !supplyChainPrincipalTypeKnown(principalType) ||
 		draft.TaskID == "" || len(draft.TaskID) > 64 || draft.Ordinal == 0 || draft.ModelVersion == "" || len(draft.ModelVersion) > 128 ||
 		draft.SystemMessageID == 0 || draft.SourceAccountID == "" || draft.SourceAccountID == "default" ||
-		draft.ConversationID == "" || draft.Platform == "" || draft.SenderID == "" ||
+		draft.ConversationID == "" || draft.GroupCode == "" || draft.SenderID == "" ||
 		(draft.Role != model.SupplyChainRoleBuyer && draft.Role != model.SupplyChainRoleSeller) {
 		return nil, ErrSupplyChainDraftPersistenceDenied
 	}
@@ -75,7 +75,7 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 		return nil, ErrSupplyChainDraftPersistenceDenied
 	}
 	source, err := service.authorizer.ReauthorizeSupplyChainSource(ctx, tenantID, draft.SourceAccountID, draft.SystemMessageID)
-	if err != nil || !validSupplyChainEvidenceSource(source, tenantID, draft.SystemMessageID, draft.SourceAccountID, draft.ConversationID, draft.Platform, draft.SenderID) {
+	if err != nil || !validSupplyChainEvidenceSource(source, tenantID, draft.SystemMessageID, draft.SourceAccountID, draft.ConversationID, draft.GroupCode, draft.SenderID) {
 		return nil, errors.Join(ErrSupplyChainDraftPersistenceDenied, err)
 	}
 	authorizedSources := map[uint64]*model.MessageHub{uint64(source.ID): source}
@@ -112,7 +112,7 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 		AccountGroupID: draft.AccountGroupID, AccountGroupVersion: draft.AccountGroupVersion,
 		Status: status, StatusReason: statusReason, PrincipalType: principalType,
 		Role: draft.Role, CustomerID: draft.SenderID, SourceAccountID: draft.SourceAccountID,
-		ConversationID: draft.ConversationID, SystemMessageID: draft.SystemMessageID, Platform: draft.Platform, SenderID: draft.SenderID,
+		ConversationID: draft.ConversationID, SystemMessageID: draft.SystemMessageID, GroupCode: draft.GroupCode, SenderID: draft.SenderID,
 		OccurredAt: supplyChainSourceOccurredAt(source),
 		Title:      draft.Title, ProductServiceType: draft.ProductServiceType, Description: draft.Description,
 		Specifications:   make(map[string]string, len(draft.Specifications)),
@@ -148,7 +148,7 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 				accountID = draft.SourceAccountID
 			}
 			evidenceSource, err = service.authorizer.ReauthorizeSupplyChainSource(ctx, tenantID, accountID, messageID)
-			if err != nil || !validSupplyChainEvidenceSource(evidenceSource, tenantID, messageID, evidence.SourceAccountID, evidence.ConversationID, evidence.Platform, evidence.SenderID) {
+			if err != nil || !validSupplyChainEvidenceSource(evidenceSource, tenantID, messageID, evidence.SourceAccountID, evidence.ConversationID, evidence.GroupCode, evidence.SenderID) {
 				return nil, errors.Join(ErrSupplyChainDraftPersistenceDenied, err)
 			}
 			authorizedSources[messageID] = evidenceSource
@@ -171,7 +171,7 @@ func (service supplyChainDraftPersistenceService) PersistNormalizedDraft(ctx con
 			SystemMessageID: uint64(evidenceSource.ID),
 			SourceAccountID: evidenceSource.AccountID,
 			ConversationID:  evidenceSource.ConversationID,
-			Platform:        evidenceSource.Platform,
+			GroupCode:       evidenceSource.GroupCode,
 			MessageRef:      fmt.Sprintf("hub:%d", evidenceSource.ID),
 			OccurredAt:      occurredAt,
 			ContentHash:     hex.EncodeToString(contentDigest[:]),
@@ -201,7 +201,7 @@ func validSupplyChainEvidenceSource(source *model.MessageHub, tenantID uint, mes
 	if conversationID := strings.TrimSpace(conversationID); conversationID != "" && source.ConversationID != conversationID {
 		return false
 	}
-	if platform := strings.TrimSpace(platform); platform != "" && source.Platform != platform {
+	if platform := strings.TrimSpace(platform); platform != "" && source.GroupCode != platform {
 		return false
 	}
 	if senderID := strings.TrimSpace(senderID); senderID != "" && source.SenderID != senderID {
@@ -236,7 +236,7 @@ func supplyChainEvidenceMatchesSource(evidence SupplyChainNormalizedFieldEvidenc
 	if strings.TrimSpace(evidence.ConversationID) != "" && evidence.ConversationID != source.ConversationID {
 		return false
 	}
-	if strings.TrimSpace(evidence.Platform) != "" && evidence.Platform != source.Platform {
+	if strings.TrimSpace(evidence.GroupCode) != "" && evidence.GroupCode != source.GroupCode {
 		return false
 	}
 	if strings.TrimSpace(evidence.SenderID) != "" && evidence.SenderID != source.SenderID {

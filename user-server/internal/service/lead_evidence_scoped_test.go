@@ -34,8 +34,8 @@ func (store evidenceHitStore) ListByJudgement(context.Context, string) ([]model.
 
 func TestLeadEvidenceScoped_FrozenHitsFollowParent(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	parent := &model.LeadMiningJudgement{TenantID: 7, JudgementID: "qa", Platform: "qq", AccountID: "41", ChannelAccountID: 41}
-	snapshot := LeadJudgeContext{JudgementID: "qa", Platform: "qq", AccountID: "41", ChannelAccountID: 41,
+	parent := &model.LeadMiningJudgement{TenantID: 7, JudgementID: "qa", GroupCode: "qq", AccountID: "41", ChannelAccountID: 41}
+	snapshot := LeadJudgeContext{JudgementID: "qa", GroupCode: "qq", AccountID: "41", ChannelAccountID: 41,
 		Hits: []model.LeadMiningHit{{Type: "keyword", Complete: true, EvidenceMessageIDs: model.JSONStrings{"source"}}, {Type: "semantic", Degraded: true}}}
 	encoded, err := json.Marshal(snapshot)
 	require.NoError(t, err)
@@ -67,7 +67,7 @@ func TestLeadEvidenceScoped_FrozenHitsFollowParent(t *testing.T) {
 func TestLeadEvidenceScoped_RejectsUnrelatedEvidence(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	admin := CustomerDataScope{AllAccounts: true}
-	parent := &model.LeadMiningJudgement{TenantID: 7, JudgementID: "qa", Platform: "qq", AccountID: "41", ChannelAccountID: 41}
+	parent := &model.LeadMiningJudgement{TenantID: 7, JudgementID: "qa", GroupCode: "qq", AccountID: "41", ChannelAccountID: 41}
 	evidence := LeadEvidenceService{hits: evidenceHitStore{}, judgements: evidenceJudgementStore{parent: parent}}
 	for _, wrong := range []string{
 		`{"JudgementID":"other","Platform":"qq","AccountID":"41","ChannelAccountID":41,"Hits":[{}]}`,

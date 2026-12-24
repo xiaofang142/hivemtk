@@ -20,7 +20,7 @@ func setupAfterSaleRepo(t *testing.T) (*AfterSaleRepository, context.Context) {
 
 func newTestAfterSale() *model.AfterSale {
 	return &model.AfterSale{
-		Platform:      "taobao",
+		GroupCode:     "taobao",
 		OrderID:       "TB-20260831-001",
 		CustomerPhone: "13800138000",
 		CustomerName:  "张三",
@@ -40,11 +40,11 @@ func TestAfterSale_Create(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotZero(t, as.ID, "Create 后 ID 应被自动填充")
 
-	list, err := repo.ListByOrder(ctx, as.Platform, as.OrderID)
+	list, err := repo.ListByOrder(ctx, as.GroupCode, as.OrderID)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	got := list[0]
-	assert.Equal(t, as.Platform, got.Platform)
+	assert.Equal(t, as.GroupCode, got.GroupCode)
 	assert.Equal(t, as.OrderID, got.OrderID)
 	assert.Equal(t, as.CustomerPhone, got.CustomerPhone)
 	assert.Equal(t, as.Amount, got.Amount)
@@ -61,7 +61,7 @@ func TestAfterSale_Update(t *testing.T) {
 	as.ExternalID = "EXT-8888"
 	require.NoError(t, repo.Update(ctx, as))
 
-	list, err := repo.ListByOrder(ctx, as.Platform, as.OrderID)
+	list, err := repo.ListByOrder(ctx, as.GroupCode, as.OrderID)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	assert.Equal(t, "processing", list[0].Status)
@@ -85,7 +85,7 @@ func TestAfterSale_ListByOrder_Match(t *testing.T) {
 	a1 := newTestAfterSale()
 	a2 := newTestAfterSale()
 	a3 := newTestAfterSale()
-	a3.Platform = "jd"
+	a3.GroupCode = "jd"
 	a3.OrderID = "JD-123"
 	require.NoError(t, repo.Create(ctx, a1))
 	require.NoError(t, repo.Create(ctx, a2))

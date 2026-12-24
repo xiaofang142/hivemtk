@@ -30,7 +30,7 @@ func pendingSeed(t *testing.T, db *gorm.DB, tenantID uint, tag string, status mo
 	row := &model.CustomerSession{
 		TenantID:  tenantID,
 		SessionID: "sess_pool_" + tag,
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		AccountID: "acct_pool_" + tag,
 		UserID:    "u_pool_" + tag,
 		Status:    status,

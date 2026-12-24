@@ -16,7 +16,7 @@ func reactTestView() *agentcontext.AgentConversationContext {
 		SnapshotID: "snap-1",
 		Scope: agentcontext.ConversationScope{
 			TenantID:         7,
-			Platform:         "telegram",
+			GroupCode:        "telegram",
 			ChannelAccountID: 9,
 			BusLLMSessionID:  "llmsess-react-1",
 			ConversationID:   "conv-1",
@@ -72,7 +72,7 @@ func TestLeadReactObservationBudgetKeepsLatestAndRecordsOmitted(t *testing.T) {
 
 func TestBuildLeadReactToolInvocationRequiresIdempotencyForHighWrite(t *testing.T) {
 	read := buildLeadReactToolInvocation(LeadReactTask{
-		TenantID: 7, Platform: "telegram", SourceRef: "acc-1", ScopeValid: true,
+		TenantID: 7, GroupCode: "telegram", SourceRef: "acc-1", ScopeValid: true,
 		ConversationID: "conv-1", CurrentMessage: "帮我查客户", ContextView: reactTestView(),
 	}, "search_customer", "张", "step-1")
 	if read.RiskClass != model.ToolRiskRead || read.ToolIdempotencyKey == "" {
@@ -80,7 +80,7 @@ func TestBuildLeadReactToolInvocationRequiresIdempotencyForHighWrite(t *testing.
 	}
 
 	write := buildLeadReactToolInvocation(LeadReactTask{
-		TenantID: 7, Platform: "telegram", SourceRef: "acc-1", ScopeValid: true,
+		TenantID: 7, GroupCode: "telegram", SourceRef: "acc-1", ScopeValid: true,
 		ConversationID: "conv-1", CurrentMessage: "发私信", ContextView: reactTestView(),
 	}, "send_private_message", "张", "step-2")
 	if write.RiskClass != model.ToolRiskHighWrite || write.ToolIdempotencyKey == "" || write.Status != model.ToolInvocationPlanned {
@@ -117,7 +117,7 @@ func (f *fakeLeadReactLedger) Settle(_ context.Context, entry *model.ToolInvocat
 func TestRunLeadReactLoopUsesLedgerAndContextDispatch(t *testing.T) {
 	ledger := &fakeLeadReactLedger{}
 	task := LeadReactTask{
-		TenantID: 7, Platform: "telegram", SourceRef: "acc-1", ScopeValid: true,
+		TenantID: 7, GroupCode: "telegram", SourceRef: "acc-1", ScopeValid: true,
 		CanonicalAccountID: 9, ChannelID: 9, AccountIDs: []string{"9"},
 		ConversationID: "conv-1", CurrentMessage: "查客户",
 		ContextView: reactTestView(), Ledger: ledger,

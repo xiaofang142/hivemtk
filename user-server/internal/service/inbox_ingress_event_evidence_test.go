@@ -14,7 +14,7 @@ import (
 
 func evidenceEvent(kind, account string) *model.MessageEvent {
 	return &model.MessageEvent{
-		EventID: "evidence-event", EventType: kind, Channel: model.ChannelTelegram,
+		EventID: "evidence-event", EventType: kind, GroupCode: model.ChannelTelegram,
 		SenderID: "evidence-customer", ConversationID: "evidence-conversation",
 		Extra: map[string]any{"account_id": account, "interaction_id": "evidence-interaction", "tenant_id": "18"},
 	}

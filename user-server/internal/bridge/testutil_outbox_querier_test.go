@@ -29,7 +29,7 @@ func (f *fakeOutboxQuerier) FetchOutboundSince(_ context.Context, channel, accou
 	f.lastSinceID = sinceID
 	out := make([]model.MessageHub, 0, len(f.rows))
 	for _, r := range f.rows {
-		if r.Platform != channel || r.AccountID != accountID {
+		if r.GroupCode != channel || r.AccountID != accountID {
 			continue
 		}
 		if uint64(r.ID) <= sinceID {
@@ -48,7 +48,7 @@ func b3Rows() []model.MessageHub {
 	mk := func(id uint, conv, content string) model.MessageHub {
 		return model.MessageHub{
 			ID:             id,
-			Platform:       "douyin",
+			GroupCode:      "douyin",
 			AccountID:      "1",
 			ConversationID: conv,
 			Direction:      "outbound",

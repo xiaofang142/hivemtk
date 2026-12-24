@@ -13,7 +13,7 @@
 CREATE TABLE IF NOT EXISTS channel_route_rules (
     id          BIGSERIAL PRIMARY KEY,
     tenant_id   BIGINT       NOT NULL DEFAULT 1,
-    channel     VARCHAR(32)  NOT NULL DEFAULT '',
+    group_code  VARCHAR(64)  NOT NULL DEFAULT '',
     account_id  VARCHAR(64)  NOT NULL DEFAULT '',
     event_type  VARCHAR(64)  NOT NULL DEFAULT '',
     match       TEXT         NOT NULL DEFAULT '',
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS channel_route_rules (
 
 -- 引擎的关键查询：某租户某渠道某账号的启用规则，按优先级升序。
 CREATE INDEX IF NOT EXISTS idx_channel_route_lookup
-    ON channel_route_rules (tenant_id, channel, account_id, priority, enabled);
+    ON channel_route_rules (tenant_id, group_code, account_id, priority, enabled);
 
 CREATE INDEX IF NOT EXISTS idx_channel_route_rules_tenant
     ON channel_route_rules (tenant_id, id);

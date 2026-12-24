@@ -54,10 +54,10 @@ func TestListAccounts_BridgeChannelJudgesOnlineByLastSyncNotStickyColumn(t *test
 	// 被改回 offline，扩展崩溃与断网都留不下这一笔，按列数会读出一屏假在线。
 	// 「offline + 刚心跳」仍离线：显式离线优先于心跳。
 	rows := []model.BridgeAccount{
-		{UserID: 1, Channel: "douyin", AccountID: "dy-live", AccountName: "在线号", Status: "online", LastSyncAt: &now},
-		{UserID: 1, Channel: "douyin", AccountID: "dy-stale", AccountName: "粘住列", Status: "online", LastSyncAt: &stale},
-		{UserID: 1, Channel: "douyin", AccountID: "dy-off", AccountName: "显式离线", Status: "offline", LastSyncAt: &now},
-		{UserID: 1, Channel: "kuaishou", AccountID: "ks-1", AccountName: "别的渠道", Status: "online", LastSyncAt: &now},
+		{UserID: 1, GroupCode: "douyin", AccountID: "dy-live", AccountName: "在线号", Status: "online", LastSyncAt: &now},
+		{UserID: 1, GroupCode: "douyin", AccountID: "dy-stale", AccountName: "粘住列", Status: "online", LastSyncAt: &stale},
+		{UserID: 1, GroupCode: "douyin", AccountID: "dy-off", AccountName: "显式离线", Status: "offline", LastSyncAt: &now},
+		{UserID: 1, GroupCode: "kuaishou", AccountID: "ks-1", AccountName: "别的渠道", Status: "online", LastSyncAt: &now},
 	}
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatalf("夹具写入失败: %v", err)
@@ -93,7 +93,7 @@ func TestListAccounts_ChannelAliasReadsSameTable(t *testing.T) {
 	db := newReachAccountDB(t)
 	now := time.Now()
 	if err := db.Create(&model.BridgeAccount{
-		Channel: "xiaohongshu", AccountID: "xhs-1", AccountName: "小红书", Status: "online", LastSyncAt: &now,
+		GroupCode: "xiaohongshu", AccountID: "xhs-1", AccountName: "小红书", Status: "online", LastSyncAt: &now,
 	}).Error; err != nil {
 		t.Fatalf("夹具写入失败: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestListAccounts_EmptyChannelCoversEveryAccountBearingChannel(t *testing.T)
 	if err := db.Create(&model.WechatAccount{AppID: "wx-appid", Status: "active"}).Error; err != nil {
 		t.Fatalf("夹具失败: %v", err)
 	}
-	if err := db.Create(&model.BridgeAccount{Channel: "douyin", AccountID: "dy-1", Status: "online", LastSyncAt: &now}).Error; err != nil {
+	if err := db.Create(&model.BridgeAccount{GroupCode: "douyin", AccountID: "dy-1", Status: "online", LastSyncAt: &now}).Error; err != nil {
 		t.Fatalf("夹具失败: %v", err)
 	}
 
@@ -287,7 +287,7 @@ func TestAccountHealth_BridgeQuotaIsNotTracked(t *testing.T) {
 	db := newReachAccountDB(t)
 	now := time.Now()
 	if err := db.Create(&model.BridgeAccount{
-		Channel: "douyin", AccountID: "dy-1", AccountName: "抖音号", Status: "online", LastSyncAt: &now,
+		GroupCode: "douyin", AccountID: "dy-1", AccountName: "抖音号", Status: "online", LastSyncAt: &now,
 	}).Error; err != nil {
 		t.Fatalf("夹具失败: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestAccountHealth_BridgeStaleRowReadsOffline(t *testing.T) {
 	db := newReachAccountDB(t)
 	stale := time.Now().Add(-bridge.OnlineGraceWindow - time.Minute)
 	if err := db.Create(&model.BridgeAccount{
-		Channel: "tiktok", AccountID: "tt-1", Status: "online", LastSyncAt: &stale,
+		GroupCode: "tiktok", AccountID: "tt-1", Status: "online", LastSyncAt: &stale,
 	}).Error; err != nil {
 		t.Fatalf("夹具失败: %v", err)
 	}

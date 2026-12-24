@@ -44,7 +44,7 @@ func f4WxSetup(t *testing.T) (*WechatController, uint, *gorm.DB) {
 func f4WxLoadHub(t *testing.T, database *gorm.DB, msgID string) (model.MessageHub, bool) {
 	t.Helper()
 	var hub model.MessageHub
-	err := database.Where("platform = ? AND msg_id = ?", "wechat", msgID).First(&hub).Error
+	err := database.Where("group_code = ? AND msg_id = ?", "wechat_official", msgID).First(&hub).Error
 	if err == gorm.ErrRecordNotFound {
 		return model.MessageHub{}, false
 	}
@@ -170,7 +170,7 @@ func TestM01_WechatEventPushDoesNotEnterInbox(t *testing.T) {
 
 	var count int64
 	if err := database.Model(&model.MessageHub{}).
-		Where("platform = ? AND conversation_id = ?", "wechat", fmt.Sprintf("wechat:%d:%s", accID, msg.FromUserName)).
+		Where("group_code = ? AND conversation_id = ?", "wechat_official", fmt.Sprintf("wechat:%d:%s", accID, msg.FromUserName)).
 		Count(&count).Error; err != nil {
 		t.Fatalf("count hub: %v", err)
 	}

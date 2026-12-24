@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"sort"
 	"strings"
 	"time"
@@ -223,7 +224,7 @@ func authorizeSubmission(ctx context.Context, source, platform, resourceID, acti
 	if !ok {
 		return &SubmissionDeniedError{ReasonCode: "capability_mapping_missing"}
 	}
-	if binding.Source != source || binding.Platform != platform || binding.ResourceID != resourceID {
+	if binding.Source != source || !CapabilityProductMatches(platform, binding.Platform) || binding.ResourceID != resourceID {
 		return &SubmissionDeniedError{ReasonCode: "request_binding_mismatch"}
 	}
 	key := binding.Key
@@ -233,7 +234,7 @@ func authorizeSubmission(ctx context.Context, source, platform, resourceID, acti
 	if !validCellKey(key) {
 		return &SubmissionDeniedError{ReasonCode: "capability_mapping_incomplete"}
 	}
-	if key.Product != platform {
+	if key.Product != binding.Platform {
 		return &SubmissionDeniedError{ReasonCode: "product_binding_mismatch"}
 	}
 	if key.Action != action || key.Carrier != carrier {
@@ -255,6 +256,28 @@ func authorizeSubmission(ctx context.Context, source, platform, resourceID, acti
 		return &SubmissionDeniedError{ReasonCode: reason}
 	}
 	return nil
+}
+
+func CapabilityProductMatches(requested, stored string) bool {
+	req := strings.ToLower(strings.TrimSpace(requested))
+	store := strings.ToLower(strings.TrimSpace(stored))
+	if req == "" || store == "" {
+		return false
+	}
+	if req == store {
+		return true
+	}
+	if channelgroup.KnownGroupCode(req) {
+		if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(store); ok && mapped == req {
+			return true
+		}
+	}
+	if channelgroup.KnownGroupCode(store) {
+		if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(req); ok && mapped == store {
+			return true
+		}
+	}
+	return false
 }
 
 func bridgeActionForMessageType(msgType string) (string, bool) {
@@ -283,9 +306,17 @@ func CellCacheKey(key CellKey, version string) string {
 }
 
 // CellDefinitions returns action-level declarations for runtime and merchant workflows.
+var groupBridgeCells = []CellDefinition{
+	{Product: "sagex", Region: "CN", Action: "message.text.send", Carrier: ModeBridge, ExecutionMode: ModeBridge, ContractVersion: "bridge-v1", RequiredScopes: []string{"message.text.send"}, DocumentationVersion: "design-cell-v1", Experimental: true},
+	{Product: "sagex", Region: "CN", Action: "message.image.send", Carrier: ModeBridge, ExecutionMode: ModeBridge, ContractVersion: "bridge-v1", RequiredScopes: []string{"message.image.send"}, DocumentationVersion: "design-cell-v1", Experimental: true},
+}
+
 func CellDefinitions() []CellDefinition {
-	out := make([]CellDefinition, 0, len(merchantWorkflowCells))
+	out := make([]CellDefinition, 0, len(merchantWorkflowCells)+len(groupBridgeCells))
 	for _, cell := range merchantWorkflowCells {
+		out = append(out, cloneCellDefinition(cell))
+	}
+	for _, cell := range groupBridgeCells {
 		out = append(out, cloneCellDefinition(cell))
 	}
 	for _, entry := range All() {

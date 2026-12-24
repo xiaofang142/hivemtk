@@ -23,7 +23,7 @@ func TestTraceObservationScope_AllQueriesRequireConfirmedTenant(t *testing.T) {
 		completed := started.Add(time.Duration(tenantID) * time.Millisecond)
 		row := model.MessageTrace{
 			TenantID: tenantID, TraceID: "shared-scope-trace", TurnID: "shared-scope-turn",
-			Channel: "douyin", AccountID: "shared-account", ConversationID: "shared-conversation",
+			GroupCode: "douyin", AccountID: "shared-account", ConversationID: "shared-conversation",
 			MsgID: "shared-inbound", Direction: "inbound", Node: tracing.NodeIngest,
 			Status: tracing.StatusOk, DurationMs: int64(tenantID), DurationMeasured: true,
 			TimingVersion: 1, StartedAt: &started, CompletedAt: &completed,

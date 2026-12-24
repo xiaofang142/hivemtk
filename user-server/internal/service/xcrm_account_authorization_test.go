@@ -60,8 +60,8 @@ func TestXCRM03ReopeningAndRevokingGrantsPreservesOnlyRemainingAccess(t *testing
 	for _, record := range []any{
 		&model.SystemUser{ID: 3, TenantID: 7, Username: "xcrm03-staff", Role: "staff", DataScope: model.DataScopeSelf},
 		&model.Channel{ID: 10, TenantID: 7, Code: "whatsapp", Name: "业务渠道"},
-		&model.ChannelAccount{ID: 11, TenantID: 7, ChannelID: 10, IdentifyCode: "code-a", DataScope: "{}", Status: 1},
-		&model.ChannelAccount{ID: 12, TenantID: 7, ChannelID: 10, IdentifyCode: "code-b", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 11, TenantID: 7, GroupCode: "whatsapp", IdentifyCode: "code-a", DataScope: "{}", Status: 1},
+		&model.ChannelAccount{ID: 12, TenantID: 7, GroupCode: "whatsapp", IdentifyCode: "code-b", DataScope: "{}", Status: 1},
 	} {
 		if err := database.WithContext(ctx).Create(record).Error; err != nil {
 			t.Fatal(err)
@@ -115,7 +115,7 @@ func TestXCRM03ReopeningAndRevokingGrantsPreservesOnlyRemainingAccess(t *testing
 		}
 	}
 	check(2, true, false)
-	grant := &model.BusinessAccountAuthorization{UserID: 3, Channel: "whatsapp", AccountID: "11", Scope: "read"}
+	grant := &model.BusinessAccountAuthorization{UserID: 3, GroupCode: "whatsapp", AccountID: "11", Scope: "read"}
 	if err := business.Upsert(ctx, grant); err != nil {
 		t.Fatal(err)
 	}
@@ -136,10 +136,10 @@ func TestXCRM03ReopeningAndRevokingGrantsPreservesOnlyRemainingAccess(t *testing
 		t.Fatal(err)
 	}
 	check(1, false, false)
-	if err := business.Upsert(ctx, &model.BusinessAccountAuthorization{UserID: 3, Channel: "whatsapp", AccountID: "11", Scope: "invalid"}); !errors.Is(err, ErrAccountAuthorizationInvalid) {
+	if err := business.Upsert(ctx, &model.BusinessAccountAuthorization{UserID: 3, GroupCode: "whatsapp", AccountID: "11", Scope: "invalid"}); !errors.Is(err, ErrAccountAuthorizationInvalid) {
 		t.Fatalf("非法业务范围不得被视为写权限，实际 %v", err)
 	}
-	if err := business.Upsert(ctx, &model.BusinessAccountAuthorization{UserID: 3, Channel: "whatsapp", AccountID: "99", Scope: "write"}); err == nil {
+	if err := business.Upsert(ctx, &model.BusinessAccountAuthorization{UserID: 3, GroupCode: "whatsapp", AccountID: "99", Scope: "write"}); err == nil {
 		t.Fatal("不能授权租户外账号")
 	}
 }

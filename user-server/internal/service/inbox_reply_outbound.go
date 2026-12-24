@@ -9,6 +9,7 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 
@@ -39,7 +40,7 @@ type InboxReplyDelivery struct {
 }
 
 type InboxReplyRequest struct {
-	Platform               model.Platform
+	GroupCode              string
 	AccountID              string
 	SessionID              string
 	Content                string
@@ -125,8 +126,8 @@ func (s *InboxReplyOutboundService) Reply(ctx context.Context, req *InboxReplyRe
 	if s == nil || s.localSend == nil || s.dispatch == nil {
 		return nil, nil, errors.New("回复服务未初始化")
 	}
-	ch, external := mapInboxPlatformToChannel(req.Platform)
-	localChannel := req.Platform == model.PlatformWeb || req.Platform == model.PlatformWebEmbed
+	ch, external := mapInboxPlatformToChannel(req.GroupCode)
+	localChannel := normalizeServiceGroupCode(req.GroupCode) == channelgroup.CodeWeb
 	if !external && !localChannel {
 		return &InboxReplyDelivery{Status: InboxReplyNoRoute, Error: "平台无对应出站发送器"}, nil, nil
 	}
@@ -194,7 +195,7 @@ func (s *InboxReplyOutboundService) Reply(ctx context.Context, req *InboxReplyRe
 		if msg.DeliveredAt != nil {
 			status = InboxReplyDelivered
 		}
-		return &InboxReplyDelivery{Status: status, Channel: string(req.Platform)}, msg, nil
+		return &InboxReplyDelivery{Status: status, Channel: string(req.GroupCode)}, msg, nil
 	}
 	sent, platformMsgID, err := s.dispatch(ctx, ch, req.AccountID, eventID, req.Content, req.Hub)
 	if errors.Is(err, ErrOutboundDelayed) {
@@ -226,14 +227,14 @@ func (s *InboxReplyOutboundService) Reply(ctx context.Context, req *InboxReplyRe
 }
 
 func (s *CustomerSessionService) ReplyAsAgent(ctx context.Context, session *model.CustomerSession, req *InboxReplyRequest, outbound *InboxReplyOutboundService) (*InboxReplyDelivery, *model.SessionMessage, error) {
-	if session == nil || req == nil || outbound == nil || req.SessionID != session.SessionID || req.Platform != session.Platform || req.AccountID != session.AccountID {
+	if session == nil || req == nil || outbound == nil || req.SessionID != session.SessionID || req.GroupCode != session.GroupCode || req.AccountID != session.AccountID {
 		return &InboxReplyDelivery{Status: InboxReplyFailed, Error: "回复会话身份不匹配"}, nil, nil
 	}
 	if tenantID := tenant.WriteTenantID(ctx); tenantID == 0 || tenantID != session.TenantID || tenant.IsSystemScope(ctx) {
 		return &InboxReplyDelivery{Status: InboxReplyFailed, Error: "回复租户上下文不可用"}, nil, nil
 	}
-	channel, external := mapInboxPlatformToChannel(session.Platform)
-	localChannel := session.Platform == model.PlatformWeb || session.Platform == model.PlatformWebEmbed
+	channel, external := mapInboxPlatformToChannel(session.GroupCode)
+	localChannel := normalizeServiceGroupCode(session.GroupCode) == channelgroup.CodeWeb
 	if !external && !localChannel {
 		return &InboxReplyDelivery{Status: InboxReplyNoRoute, Error: "平台无对应出站发送器"}, nil, nil
 	}
@@ -275,7 +276,7 @@ func validateInboxReplyTarget(req *InboxReplyRequest, tenantID uint, channel Web
 	if strings.TrimSpace(req.AccountID) == "" || strings.TrimSpace(hub.AccountID) != strings.TrimSpace(req.AccountID) {
 		return errors.New("回复目标渠道账号不匹配")
 	}
-	if strings.TrimSpace(hub.Platform) != string(channel) || req.Platform != model.Platform(hub.Platform) {
+	if normalizeServiceGroupCode(hub.GroupCode) != normalizeServiceGroupCode(string(channel)) || normalizeServiceGroupCode(req.GroupCode) != normalizeServiceGroupCode(string(channel)) {
 		return errors.New("回复目标平台不匹配")
 	}
 	if strings.TrimSpace(hub.ConversationID) == "" || strings.TrimSpace(hub.SenderID) == "" || hub.IsGroup {
@@ -315,12 +316,12 @@ func findExistingInboxReply(ctx context.Context, req *InboxReplyRequest, channel
 	if message.SessionID != req.SessionID || message.SenderType != "agent" || message.Content != req.Content {
 		return &InboxReplyDelivery{Status: InboxReplyFailed, Channel: string(channel), Error: "请求标识已用于另一条回复"}, nil, true, nil
 	}
-	if req.Platform == model.PlatformWeb || req.Platform == model.PlatformWebEmbed {
+	if normalizeServiceGroupCode(req.GroupCode) == channelgroup.CodeWeb {
 		status := InboxReplyLocal
 		if message.DeliveredAt != nil {
 			status = InboxReplyDelivered
 		}
-		return &InboxReplyDelivery{Status: status, Channel: string(req.Platform)}, message, true, nil
+		return &InboxReplyDelivery{Status: status, Channel: string(req.GroupCode)}, message, true, nil
 	}
 	delayed, delayedErr := repository.NewDelayedOutboundRepositoryDefault().FindByCorrelationID(ctx, tenantID, correlationID)
 	if delayedErr != nil {
@@ -374,23 +375,13 @@ func findExistingInboxReply(ctx context.Context, req *InboxReplyRequest, channel
 	}
 }
 
-func mapInboxPlatformToChannel(p model.Platform) (WebhookChannel, bool) {
-	switch p {
-	case model.PlatformDouyin:
-		return ChannelDouyin, true
-	case model.PlatformKuaishou:
-		return ChannelKuaishou, true
-	case model.PlatformXiaohongshu:
-		return ChannelXiaohongshu, true
-	case model.PlatformXianyu:
-		return ChannelXianyu, true
-	case model.PlatformTiktok:
-		return ChannelTiktok, true
-	case model.PlatformWeChat:
-		return ChannelWechat, true
-	case model.PlatformWeb, model.PlatformWebEmbed:
-		return "", false
-	default:
+func mapInboxPlatformToChannel(groupCode string) (WebhookChannel, bool) {
+	normalized := normalizeServiceGroupCode(groupCode)
+	if normalized == "" || normalized == channelgroup.CodeWeb {
 		return "", false
 	}
+	if channelgroup.KnownGroupCode(normalized) {
+		return WebhookChannel(normalized), true
+	}
+	return "", false
 }

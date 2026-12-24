@@ -56,8 +56,8 @@ func TestNotifyRouteReadiness_LegacyChannelChecksOwnerIdentity(t *testing.T) {
 
 func TestSelectLeadNotifyRoutes_UsesConfiguredTypesWhenLegacyFieldDefaultsToInApp(t *testing.T) {
 	routes := []model.LeadMiningNotifyRoute{
-		{RouteID: "fs", Scope: "account", Channel: "抖音", ChannelAccountID: 41, Enabled: true, NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"lark", "feishu", "in_app"}},
-		{RouteID: "tg", Scope: "account", Channel: "douyin_web", ChannelAccountID: 41, Enabled: true, NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"tg", "in_app"}, Priority: 1},
+		{RouteID: "fs", Scope: "account", GroupCode: "抖音", ChannelAccountID: 41, Enabled: true, NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"lark", "feishu", "in_app"}},
+		{RouteID: "tg", Scope: "account", GroupCode: "douyin_web", ChannelAccountID: 41, Enabled: true, NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"tg", "in_app"}, Priority: 1},
 	}
 	selected := selectLeadNotifyRoutes(routes, 41, "douyin")
 	if len(selected) != 2 || selected[0].RouteID != "fs" || selected[1].RouteID != "tg" {
@@ -80,7 +80,7 @@ func TestNotifyRouteReadiness_ReportsScopeMismatch(t *testing.T) {
 	}
 
 	channelScope := &model.LeadMiningNotifyRoute{
-		Scope: "channel", Channel: "", NotifyTypes: model.JSONStrings{model.LeadNotifyChannelInApp},
+		Scope: "channel", GroupCode: "", NotifyTypes: model.JSONStrings{model.LeadNotifyChannelInApp},
 	}
 	if len(notifyRouteReadiness(channelScope, nil, nil)) == 0 {
 		t.Fatal("scope=channel 未填 channel 必须报缺口")

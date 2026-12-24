@@ -333,7 +333,7 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 			var sendErr error
 			switch tc.Channel {
 			case "dingtalk":
-				hub := &model.MessageHub{Platform: "dingtalk", ConversationID: "cs-golden-dt", Extra: model.JSONMap{}}
+				hub := &model.MessageHub{GroupCode: "dingtalk", ConversationID: "cs-golden-dt", Extra: model.JSONMap{}}
 				if tc.Sample != "missing_webhook" {
 					hub.Extra["session_webhook"] = "https://goldendt.example.com/goldendt"
 					hub.Extra["session_webhook_expired_at"] = time.Now().Add(time.Hour).Unix()
@@ -363,7 +363,7 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 						Buttons: []model.CardButton{{Text: "查看详情", URL: "https://example.com/tg"}},
 					}}
 				}
-				hub := &model.MessageHub{Platform: "telegram", ConversationID: "555001", SenderID: "555001"}
+				hub := &model.MessageHub{GroupCode: "telegram", ConversationID: "555001", SenderID: "555001"}
 				releaseReplyClaimForTest(t, "evt-golden-tg-"+tc.Sample)
 				sent, sendErr = svc.sendOutbound(ctx, ChannelTelegram, "102",
 					&ParsedPayload{EventID: "evt-golden-tg-" + tc.Sample, Sender: "555001", Content: "在吗"},
@@ -376,7 +376,7 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 				// ed8eeb76 引入 Extra 口径时本夹具没跟上，golden 一直红）。
 				// msgID 每样例唯一：msg_seq 按 msg_id 独立从 1 起，样例间不递增。
 				hub := &model.MessageHub{
-					Platform: "qq", ConversationID: "cs-golden-qq", SenderID: "cust-golden-qq",
+					GroupCode: "qq", ConversationID: "cs-golden-qq", SenderID: "cust-golden-qq",
 					MsgID: "qq-in-golden-" + tc.Sample,
 					Extra: model.JSONMap{"channel_msg_id": "qq-in-golden-" + tc.Sample},
 				}
@@ -402,7 +402,7 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 					&ParsedPayload{EventID: "evt-golden-wx-" + tc.Sample, Sender: "openid-golden", Content: "在吗"},
 					"golden 公众号回复正文", nil, cards)
 			case "wecom":
-				source := &model.MessageHub{TenantID: 1, Platform: "wecom", AccountID: "104", Direction: "inbound", MsgID: "evt-golden-wecom-" + tc.Sample, SenderID: "staff", ConversationID: "wecom-104-staff", Extra: model.JSONMap{"wecom_member_id": "staff"}}
+				source := &model.MessageHub{TenantID: 1, GroupCode: "wecom", AccountID: "104", Direction: "inbound", MsgID: "evt-golden-wecom-" + tc.Sample, SenderID: "staff", ConversationID: "wecom-104-staff", Extra: model.JSONMap{"wecom_member_id": "staff"}}
 				releaseReplyClaimForTest(t, source.MsgID)
 				sent, sendErr = svc.sendOutbound(ctx, ChannelWeCom, "104",
 					&ParsedPayload{EventID: source.MsgID, Sender: source.SenderID, ChatID: source.ConversationID, Content: "在吗"},
@@ -412,7 +412,7 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 				if tc.Sample == "account_missing" {
 					accountID = "999999"
 				}
-				hub := &model.MessageHub{Platform: "whatsapp", ConversationID: "cs-golden-wa"}
+				hub := &model.MessageHub{GroupCode: "whatsapp", ConversationID: "cs-golden-wa"}
 				releaseReplyClaimForTest(t, "evt-golden-wa-"+tc.Sample)
 				sent, sendErr = svc.sendOutbound(ctx, ChannelWhatsapp, accountID,
 					&ParsedPayload{EventID: "evt-golden-wa-" + tc.Sample, Sender: "8613800000000", Content: "在吗"},
@@ -430,8 +430,8 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 				if tc.Sample == "duplicate_occupied" {
 					// 预置同键出站行（同会话同文案已 delivered）→ CreateMessageHubIdempotent 占位冲突。
 					dup := &model.MessageHub{
-						MsgID:    ContentHashMsgID("douyin", hub.ConversationID, content),
-						Platform: "douyin", AccountID: accountID, Direction: "outbound",
+						MsgID:     ContentHashMsgID("douyin", hub.ConversationID, content),
+						GroupCode: "douyin", AccountID: accountID, Direction: "outbound",
 						Status: "delivered", MsgType: "text", SenderID: accountID,
 						ReceiverID: hub.SenderID, Content: content,
 						ConversationID: hub.ConversationID, IsAIReply: true, SentAt: time.Now(),

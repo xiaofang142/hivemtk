@@ -10,7 +10,7 @@ import (
 //
 // 与 service.CreateSessionRequest 字段对齐，工具层无需 import service 包。
 type CreateSessionInput struct {
-	Platform  string
+	GroupCode string
 	AccountID string
 	UserID    string
 	UserName  string

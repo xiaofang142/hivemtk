@@ -197,7 +197,7 @@ func TestFAReach03_CancelWithQuotaRefundCAS(t *testing.T) {
 	_, repo, _ := faRefundSetup(t, false)
 	ctx := context.Background()
 	rec := &model.ReachDeferredOutbound{
-		Channel: "wecom", AccountID: "acc-1", RecipientID: "cust-1",
+		GroupCode: "wecom", AccountID: "acc-1", RecipientID: "cust-1",
 		Status: model.DeferredReachStatusPending, SendAt: time.Now().Add(time.Hour),
 		RequestJSON: model.JSONMap{"metadata": map[string]any{"action_intent_id": "intent-refund"}},
 	}

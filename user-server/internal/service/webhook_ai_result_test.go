@@ -47,7 +47,7 @@ func TestWebhookAIResult_MissingLockScopeMustNotSend(t *testing.T) {
 			account := seedCanonicalOutboundAccount(t, ws.eventRepo.GetDB(), c01TenantA, "douyin", "missing-scope-account")
 			hub := bridgeInboundHub("douyin", account, "missing-scope-conversation", "missing-scope-customer")
 			hub.TenantID = c01TenantA
-			ctx = localBridgeSubmitContext(t, ctx, hub.Platform, hub.AccountID, "text")
+			ctx = localBridgeSubmitContext(t, ctx, hub.GroupCode, hub.AccountID, "text")
 			eventID := "missing-lock-scope-" + missing
 			releaseReplyClaimForTest(t, eventID)
 			ws.deliverAIResult(ctx, webhookReplyRequest{channel: ChannelDouyin, accountID: hub.AccountID, hub: hub,
@@ -92,7 +92,7 @@ func TestWebhookAIResult_PresendLockMustBeConfirmed(t *testing.T) {
 			hub := bridgeInboundHub("douyin", account, "presend-conversation", "presend-customer")
 			hub.TenantID = c01TenantA
 			useLegacyBridgeFixture(t)
-			ctx = localBridgeSubmitContext(t, ctx, hub.Platform, hub.AccountID, "text")
+			ctx = localBridgeSubmitContext(t, ctx, hub.GroupCode, hub.AccountID, "text")
 			eventID := fmt.Sprintf("presend-confirm-%d", index)
 			releaseReplyClaimForTest(t, eventID)
 			ws.deliverAIResult(ctx, webhookReplyRequest{
@@ -148,10 +148,10 @@ func TestWebhookAIResult_SafeExitBoundaries(t *testing.T) {
 			hub := bridgeInboundHub("douyin", account, conv, "result-boundary-customer")
 			hub.TenantID = c01TenantA
 			useLegacyBridgeFixture(t)
-			ctx = localBridgeSubmitContext(t, ctx, hub.Platform, hub.AccountID, "text")
+			ctx = localBridgeSubmitContext(t, ctx, hub.GroupCode, hub.AccountID, "text")
 			if tc.duplicate {
 				if err := database.Create(&model.MessageHub{
-					TenantID: c01TenantA, Platform: "douyin", AccountID: account, ConversationID: conv,
+					TenantID: c01TenantA, GroupCode: "douyin", AccountID: account, ConversationID: conv,
 					Direction: "outbound", Status: "delivered", MsgType: "text", Content: tc.result.Reply,
 					MsgID: ContentHashMsgID("douyin", conv, tc.result.Reply), SentAt: time.Now(),
 				}).Error; err != nil {
@@ -163,7 +163,7 @@ func TestWebhookAIResult_SafeExitBoundaries(t *testing.T) {
 			ws.deliverAIResult(ctx, webhookReplyRequest{
 				channel: ChannelDouyin, accountID: account, hub: hub,
 				payload:  &ParsedPayload{EventID: eventID, ChatID: conv, Sender: hub.SenderID, Content: "合成客户问题"},
-				incoming: &IncomingContext{Platform: "douyin", MessageID: eventID},
+				incoming: &IncomingContext{GroupCode: "douyin", MessageID: eventID},
 			}, tc.result, func(_ context.Context, incoming *IncomingContext, _ *AgentContext) (*HandleResult, error) {
 				calls++
 				if !incoming.NoFastpath || incoming.MessageID != eventID {
@@ -229,7 +229,7 @@ func TestWebhookAIResult_RecreatedAnswerUsesSafeExit(t *testing.T) {
 			hub.TenantID = fixtureTenant
 			p := &ParsedPayload{EventID: eventID, Sender: sender, Content: question, ChatID: conv}
 			original := &model.MessageHub{
-				TenantID: fixtureTenant, Platform: "douyin", AccountID: accountID,
+				TenantID: fixtureTenant, GroupCode: "douyin", AccountID: accountID,
 				ConversationID: conv, Direction: "outbound", Status: "delivered", MsgType: "text",
 				MsgID: ContentHashMsgID("douyin", conv, firstReply), Content: firstReply, SentAt: time.Now(),
 			}
@@ -269,7 +269,7 @@ func TestWebhookAIResult_RecreatedAnswerUsesSafeExit(t *testing.T) {
 				}
 			})
 			incoming := &IncomingContext{
-				Platform: "douyin", AccountID: accountID, SenderID: sender, OneID: sender,
+				GroupCode: "douyin", AccountID: accountID, SenderID: sender, OneID: sender,
 				Content: question, MessageID: eventID,
 			}
 			session, err := orch.findOrCreateSession(ctx, incoming)

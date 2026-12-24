@@ -247,8 +247,8 @@ func TestSignal_BridgeIngest_History(t *testing.T) {
 	if ev2 == nil {
 		t.Fatal("HistoryToEvent 返回 nil")
 	}
-	if ev2.Channel != "xiaohongshu" || ev2.SessionID != ev.SessionID {
-		t.Errorf("会话元数据未取自 parent: channel=%q session=%q", ev2.Channel, ev2.SessionID)
+	if ev2.GroupCode != "sagex" || ev2.Extra["source_channel"] != "xiaohongshu" || ev2.SessionID != ev.SessionID {
+		t.Errorf("会话元数据未取自 parent: channel=%q session=%q", ev2.GroupCode, ev2.SessionID)
 	}
 	if ev2.EventID != "h1" || ev2.Content != "在吗" {
 		t.Errorf("轮次字段未取自 item: %q %q", ev2.EventID, ev2.Content)

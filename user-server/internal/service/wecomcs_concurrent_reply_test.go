@@ -171,7 +171,7 @@ func TestWeComCSConcurrentLastReply(t *testing.T) {
 	releaseReplyClaimForTest(t, first.MsgID, second.MsgID)
 	releaseReplyClaimForTest(t, tracing.BusinessTurnID(first.TenantID, model.ChannelWeComCS, accountID, buyer, first.MsgID), tracing.BusinessTurnID(second.TenantID, model.ChannelWeComCS, accountID, buyer, second.MsgID))
 	for index := range 4 {
-		row := &model.MessageHub{Platform: model.ChannelWeComCS, AccountID: accountID, ConversationID: buyer, ReceiverID: buyer, MsgID: fmt.Sprint(index), MsgType: "text", Direction: "outbound", SentAt: time.Now(), Status: OutboundStatusSent}
+		row := &model.MessageHub{GroupCode: model.ChannelWeComCS, AccountID: accountID, ConversationID: buyer, ReceiverID: buyer, MsgID: fmt.Sprint(index), MsgType: "text", Direction: "outbound", SentAt: time.Now(), Status: OutboundStatusSent}
 		if err := database.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}

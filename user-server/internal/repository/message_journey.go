@@ -73,17 +73,17 @@ func (r *messageJourneyRepo) Sources(ctx context.Context, since time.Time) ([]mo
 		Select(`CASE
 			WHEN extra LIKE '%"ctx.sagex":true%' OR extra LIKE '%"sagex":true%' THEN 'sagex'
 			WHEN extra LIKE '%"bridge":true%' THEN 'bridge'
-			WHEN platform IN ('web_embed','web') THEN 'web_embed'
+			WHEN group_code = 'web' THEN 'web_embed'
 			ELSE 'webhook' END AS bus,
-		platform,
+		group_code AS platform,
 		COALESCE(SUM(CASE WHEN direction='inbound' THEN 1 ELSE 0 END),0) AS inbound,
 		COALESCE(SUM(CASE WHEN direction='outbound' THEN 1 ELSE 0 END),0) AS outbound,
 		COALESCE(SUM(CASE WHEN direction='inbound' AND (
 			extra LIKE '%"analysis_eligible":true%' OR bridge_lead_eligible) THEN 1 ELSE 0 END),0) AS eligible,
 		COALESCE(MAX(EXTRACT(EPOCH FROM created_at))::bigint,0) AS last_seen_at`).
 		Where("created_at >= ?", since).
-		Group("bus, platform").
-		Order("bus asc, platform asc").
+		Group("bus, group_code").
+		Order("bus asc, group_code asc").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err

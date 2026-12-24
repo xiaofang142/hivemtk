@@ -75,7 +75,7 @@ func TestSupplyChainQueryDataProviderNormalizesAccountFilterAliasesWithinTenant(
 		t.Fatal(err)
 	}
 	if err := database.WithContext(ctx).Create(&model.ChannelAccount{
-		ID: 501, TenantID: 71, ChannelID: 50, Name: "别名账号", IdentifyCode: "crm-alias-501", DataScope: "{}", Status: 1,
+		ID: 501, TenantID: 71, Name: "别名账号", IdentifyCode: "crm-alias-501", DataScope: "{}", Status: 1,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

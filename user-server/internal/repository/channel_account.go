@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -65,48 +66,74 @@ func NewChatChannelRepositoryForAccounts(accounts ChannelAccountRepository) *Cha
 	return NewChatChannelRepositoryWithDB(accountStore.db)
 }
 
+func hiddenDomesticGroupCodes() []string {
+	seen := make(map[string]struct{})
+	codes := make([]string, 0)
+	for _, legacyCode := range edition.DomesticChannelCodes() {
+		groupCode := channelgroup.LegacyChannelGroupCode(legacyCode)
+		if _, ok := seen[groupCode]; ok {
+			continue
+		}
+		seen[groupCode] = struct{}{}
+		codes = append(codes, groupCode)
+	}
+	return codes
+}
+
 func applyChannelEditionGate(ctx context.Context, q *gorm.DB) *gorm.DB {
 	if edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
 		return q
 	}
-	sub := q.Session(&gorm.Session{NewDB: true, Context: tenant.WithSystemScope(ctx)}).
-		Model(&model.Channel{}).
-		Select("id").
-		Where("code NOT IN ?", edition.DomesticChannelCodes())
-	return q.Where("(channel_id = 0 OR channel_id IN (?))", sub)
+	return q.Where("(group_code = '' OR group_code NOT IN ?)", hiddenDomesticGroupCodes())
+}
+
+func channelGroupCodeByID(ctx context.Context, database *gorm.DB, tenantID, channelID uint) (string, error) {
+	if channelID == 0 || database == nil {
+		return "", nil
+	}
+	if !database.WithContext(tenant.WithSystemScope(ctx)).Migrator().HasTable(&model.Channel{}) {
+		return "", nil
+	}
+	var channel model.Channel
+	err := database.WithContext(tenant.WithSystemScope(ctx)).
+		Where("id = ? AND tenant_id IN ?", channelID, []uint{0, tenantID}).
+		Order("tenant_id DESC").Limit(1).Find(&channel).Error
+	if err != nil {
+		return "", err
+	}
+	if channel.ID == 0 {
+		return "", nil
+	}
+	return channelgroup.LegacyChannelGroupCode(channel.Code), nil
 }
 
 func (r *channelAccountRepo) validateGroupForAccount(ctx context.Context, groupCode string) error {
+	groupCode = strings.ToLower(strings.TrimSpace(groupCode))
 	if groupCode == "" {
 		return ErrChannelAccountChannelUnavailable
+	}
+	if !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
+		for _, hidden := range hiddenDomesticGroupCodes() {
+			if groupCode == hidden {
+				return ErrChannelAccountChannelUnavailable
+			}
+		}
 	}
 	if !dbFromCtx(ctx).Migrator().HasTable(&model.ChannelGroup{}) {
 		return nil
 	}
-	var count int64
-	if err := dbFromCtx(ctx).WithContext(tenant.WithSystemScope(ctx)).Model(&model.ChannelGroup{}).
-		Where("code = ? AND enabled = ?", groupCode, true).Count(&count).Error; err != nil {
+	var group model.ChannelGroup
+	if err := dbFromCtx(ctx).WithContext(tenant.WithSystemScope(ctx)).
+		Where("code = ?", groupCode).Limit(1).Find(&group).Error; err != nil {
 		return err
 	}
-	if count == 0 {
+	if group.ID == 0 {
+		if channelgroup.KnownGroupCode(groupCode) {
+			return nil
+		}
 		return ErrChannelAccountChannelUnavailable
 	}
-	return nil
-}
-
-func (r *channelAccountRepo) validateChannelForAccount(ctx context.Context, channelID uint) error {
-	if channelID == 0 {
-		return ErrChannelAccountChannelUnavailable
-	}
-	q := dbFromCtx(ctx).WithContext(tenant.WithSystemScope(ctx)).Model(&model.Channel{}).Where("id = ?", channelID)
-	if !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		q = q.Where("code NOT IN ?", edition.DomesticChannelCodes())
-	}
-	var count int64
-	if err := q.Count(&count).Error; err != nil {
-		return err
-	}
-	if count == 0 {
+	if !group.Enabled {
 		return ErrChannelAccountChannelUnavailable
 	}
 	return nil
@@ -149,16 +176,11 @@ func (r *channelAccountRepo) Create(ctx context.Context, acc *model.ChannelAccou
 	if acc == nil {
 		return errors.New("渠道账号为空")
 	}
-	if acc.ChannelID != 0 {
-		if err := r.validateChannelForAccount(ctx, acc.ChannelID); err != nil {
-			return err
-		}
-	} else if acc.GroupCode != "" {
-		if err := r.validateGroupForAccount(ctx, acc.GroupCode); err != nil {
-			return err
-		}
-	} else {
+	if strings.TrimSpace(acc.GroupCode) == "" {
 		return ErrChannelAccountChannelUnavailable
+	}
+	if err := r.validateGroupForAccount(ctx, acc.GroupCode); err != nil {
+		return err
 	}
 	return dbFromCtx(ctx).Create(acc).Error
 }
@@ -186,7 +208,11 @@ func (r *channelAccountRepo) List(ctx context.Context, opts ChannelAccountListOp
 	q := applyChannelEditionGate(ctx, dbFromCtx(ctx).Model(&model.ChannelAccount{}).
 		Where("tenant_id = ?", opts.TenantID))
 	if opts.ChannelID > 0 {
-		q = q.Where("channel_id = ?", opts.ChannelID)
+		groupCode, err := channelGroupCodeByID(ctx, r.db, opts.TenantID, opts.ChannelID)
+		if err != nil {
+			return nil, err
+		}
+		q = q.Where("group_code = ?", groupCode)
 	}
 	if opts.GroupCode != "" {
 		q = q.Where("group_code = ?", opts.GroupCode)
@@ -304,20 +330,23 @@ func (r *channelAccountRepo) Update(ctx context.Context, tenantID, id uint, upda
 	if len(updates) == 0 {
 		return nil
 	}
-	validatedChannel := false
 	if rawChannelID, ok := updates["channel_id"]; ok {
 		channelID, valid := accountChannelID(rawChannelID)
 		if !valid && !accountChannelIsZero(rawChannelID) {
 			return ErrChannelAccountChannelUnavailable
 		}
+		delete(updates, "channel_id")
 		if valid {
-			if err := r.validateChannelForAccount(ctx, channelID); err != nil {
+			groupCode, err := channelGroupCodeByID(ctx, r.db, tenantID, channelID)
+			if err != nil {
 				return err
 			}
-			validatedChannel = true
+			if groupCode != "" {
+				updates["group_code"] = groupCode
+			}
 		}
 	}
-	if rawGroupCode, ok := updates["group_code"]; ok && !validatedChannel {
+	if rawGroupCode, ok := updates["group_code"]; ok {
 		groupCode, _ := rawGroupCode.(string)
 		if strings.TrimSpace(groupCode) == "" {
 			return ErrChannelAccountChannelUnavailable
@@ -342,14 +371,28 @@ func (r *channelAccountRepo) DeleteByChannel(ctx context.Context, tenantID, chan
 	if !r.Available() {
 		return ErrChannelStoreUnavailable
 	}
+	groupCode, err := channelGroupCodeByID(ctx, r.db, tenantID, channelID)
+	if err != nil {
+		return err
+	}
+	if groupCode == "" {
+		return nil
+	}
 	return applyChannelEditionGate(ctx, dbFromCtx(ctx).Model(&model.ChannelAccount{}).
-		Where("tenant_id = ? AND channel_id = ?", tenantID, channelID)).Delete(&model.ChannelAccount{}).Error
+		Where("tenant_id = ? AND group_code = ?", tenantID, groupCode)).Delete(&model.ChannelAccount{}).Error
 }
 
 func (r *channelAccountRepo) SetIdentifyCodeByChannel(ctx context.Context, tenantID, channelID uint, code string) error {
 	if !r.Available() {
 		return ErrChannelStoreUnavailable
 	}
+	groupCode, err := channelGroupCodeByID(ctx, r.db, tenantID, channelID)
+	if err != nil {
+		return err
+	}
+	if groupCode == "" {
+		return nil
+	}
 	return applyChannelEditionGate(ctx, dbFromCtx(ctx).Model(&model.ChannelAccount{}).
-		Where("tenant_id = ? AND channel_id = ?", tenantID, channelID)).Update("identify_code", code).Error
+		Where("tenant_id = ? AND group_code = ?", tenantID, groupCode)).Update("identify_code", code).Error
 }

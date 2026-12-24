@@ -13,8 +13,7 @@ type MessageHub struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID        uint   `gorm:"primaryKey;autoIncrement" json:"id"`
-	Platform  string `gorm:"type:varchar(30);not null;index;uniqueIndex:uni_message_hub_platform_msg_conv,priority:1" json:"platform"`
-	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index;uniqueIndex:uni_message_hub_platform_msg_conv,priority:1" json:"group_code"`
 	MsgID     string `gorm:"type:varchar(100);uniqueIndex:uni_message_hub_platform_msg_conv,priority:3" json:"msg_id"`
 	// Direction 参与唯一索引（D-2 方案③，2026-10-23）：ContentHashMsgID 不含方向，
 	// 同会话内"客户发 X（inbound）+ AI 回复恰好也是 X（outbound）"两行三元组相同会撞
@@ -246,7 +245,6 @@ type ReachPipeline struct {
 	ID           uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	Name         string    `gorm:"type:varchar(100);not null" json:"name"`
 	Description  string    `gorm:"type:varchar(500)" json:"description"`
-	Channel      string    `gorm:"type:varchar(30);not null;index" json:"channel"`
 	GroupCode    string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	Steps        JSONArray `gorm:"type:text;not null" json:"steps"`
 	RetryPolicy  JSONMap   `gorm:"type:text" json:"retry_policy"`
@@ -268,7 +266,6 @@ type ReachJob struct {
 
 	ID           uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	PipelineID   uint       `gorm:"index;not null" json:"pipeline_id"`
-	Channel      string     `gorm:"type:varchar(30);index" json:"channel"`
 	GroupCode    string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	CustomerID   string     `gorm:"type:varchar(128);index" json:"customer_id"`
 	AccountID    string     `gorm:"type:varchar(100);index" json:"account_id"`
@@ -489,8 +486,7 @@ type InboxConversation struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID           uint   `gorm:"primaryKey;autoIncrement" json:"id"`
-	Platform     string `gorm:"type:varchar(30);not null;uniqueIndex:uk_inbox_conv_channel;index" json:"platform"`
-	GroupCode    string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
+	GroupCode    string `gorm:"type:varchar(64);not null;default:'';index;uniqueIndex:uk_inbox_conv_channel" json:"group_code"`
 	AccountID    string `gorm:"type:varchar(100);not null;uniqueIndex:uk_inbox_conv_channel;index" json:"account_id"`
 	CustomerID   string `gorm:"type:varchar(128);not null;uniqueIndex:uk_inbox_conv_channel;index" json:"customer_id"`
 	CustomerName string `gorm:"type:varchar(200)" json:"customer_name"`

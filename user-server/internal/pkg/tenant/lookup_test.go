@@ -25,7 +25,7 @@ func TestSingleTenantByKey_ThreeStates(t *testing.T) {
 	// SystemScope 会跳过 Create 填列，两行都落到列默认值 1，跨租户同键根本建不出来。
 	insert := func(tid uint, channel, accountID string) {
 		if err := db.WithContext(tenant.WithTenantID(context.Background(), tid)).Create(&model.BridgeAccount{
-			Channel:   channel,
+			GroupCode: channel,
 			AccountID: accountID,
 			UserID:    1,
 		}).Error; err != nil {
@@ -39,17 +39,17 @@ func TestSingleTenantByKey_ThreeStates(t *testing.T) {
 	insert(11, "douyin", "shared-key")
 	insert(22, "douyin", "shared-key")
 
-	tid, err := tenant.SingleTenantByKey(sys, db, "bridge_accounts", "channel = ? AND account_id = ?", "douyin", "only-one")
+	tid, err := tenant.SingleTenantByKey(sys, db, "bridge_accounts", "group_code = ? AND account_id = ?", "sagex", "only-one")
 	if err != nil || tid != 11 {
 		t.Errorf("单一归属应得 11，实际 tid=%d err=%v", tid, err)
 	}
 
-	tid, err = tenant.SingleTenantByKey(sys, db, "bridge_accounts", "channel = ? AND account_id = ?", "douyin", "no-such-account")
+	tid, err = tenant.SingleTenantByKey(sys, db, "bridge_accounts", "group_code = ? AND account_id = ?", "sagex", "no-such-account")
 	if err != nil || tid != 0 {
 		t.Errorf("查无此行应得「无归属」(0,nil)，实际 tid=%d err=%v", tid, err)
 	}
 
-	tid, err = tenant.SingleTenantByKey(sys, db, "bridge_accounts", "channel = ? AND account_id = ?", "douyin", "shared-key")
+	tid, err = tenant.SingleTenantByKey(sys, db, "bridge_accounts", "group_code = ? AND account_id = ?", "sagex", "shared-key")
 	if !errors.Is(err, tenant.ErrAmbiguousTenantKey) || tid != 0 {
 		t.Errorf("跨租户同键必须判歧义，实际 tid=%d err=%v", tid, err)
 	}
@@ -67,7 +67,7 @@ func TestSingleTenantByKey_SeesAcrossCallerTenant(t *testing.T) {
 	sys := tenant.WithSystemScope(context.Background())
 	for _, tid := range []uint{11, 22} {
 		if err := db.WithContext(tenant.WithTenantID(context.Background(), tid)).Create(&model.BridgeAccount{
-			Channel: "douyin", AccountID: "both", UserID: 1,
+			GroupCode: "douyin", AccountID: "both", UserID: 1,
 		}).Error; err != nil {
 			t.Fatalf("写入夹具失败 tenant=%d: %v", tid, err)
 		}
@@ -79,7 +79,7 @@ func TestSingleTenantByKey_SeesAcrossCallerTenant(t *testing.T) {
 	// 这一步不成立时后面的"歧义"断言就是在测一个从未存在过的状态。
 	var span []uint
 	if err := db.WithContext(sys).Model(&model.BridgeAccount{}).
-		Where("channel = ? AND account_id = ?", "douyin", "both").
+		Where("group_code = ? AND account_id = ?", "sagex", "both").
 		Distinct("tenant_id").Pluck("tenant_id", &span).Error; err != nil {
 		t.Fatalf("夹具跨租户自证失败: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestSingleTenantByKey_SeesAcrossCallerTenant(t *testing.T) {
 
 	var own []uint
 	if err := db.WithContext(callerCtx).Model(&model.BridgeAccount{}).
-		Where("channel = ? AND account_id = ?", "douyin", "both").
+		Where("group_code = ? AND account_id = ?", "sagex", "both").
 		Pluck("tenant_id", &own).Error; err != nil {
 		t.Fatalf("本租户可见性检查失败: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestSingleTenantByKey_SeesAcrossCallerTenant(t *testing.T) {
 		t.Fatalf("负控制不成立：租户 11 的普通查询应只看到自己那行，实际 %v（隔离 callback 没挂上，本用例判据为空谈）", own)
 	}
 
-	tid, err := tenant.SingleTenantByKey(callerCtx, db, "bridge_accounts", "channel = ? AND account_id = ?", "douyin", "both")
+	tid, err := tenant.SingleTenantByKey(callerCtx, db, "bridge_accounts", "group_code = ? AND account_id = ?", "sagex", "both")
 	if !errors.Is(err, tenant.ErrAmbiguousTenantKey) || tid != 0 {
 		t.Errorf("调用方租户为 11 时仍须发现 22 的同键冲突，实际 tid=%d err=%v", tid, err)
 	}
@@ -111,13 +111,13 @@ func TestSingleTenantByKey_PlatformPoolIsNotAnOwner(t *testing.T) {
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 
 	// 只有系统作用域的 Exec 能写出 tenant_id=0 的行（on 模式 Create 会按 ctx 填列）。
-	sql := `INSERT INTO bridge_accounts (tenant_id, channel, account_id, user_id) VALUES (0, 'douyin', 'pool-row', 1)`
+	sql := `INSERT INTO bridge_accounts (tenant_id, group_code, account_id, user_id) VALUES (0, 'sagex', 'pool-row', 1)`
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Exec(sql).Error; err != nil {
 		t.Fatalf("写入公共池夹具失败: %v", err)
 	}
 
 	tid, err := tenant.SingleTenantByKey(context.Background(), db, "bridge_accounts",
-		"channel = ? AND account_id = ?", "douyin", "pool-row")
+		"group_code = ? AND account_id = ?", "sagex", "pool-row")
 	if err != nil || tid != 0 {
 		t.Errorf("公共池行应判「无归属」(0,nil)，实际 tid=%d err=%v", tid, err)
 	}

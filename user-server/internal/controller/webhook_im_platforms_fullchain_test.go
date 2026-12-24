@@ -30,6 +30,7 @@ import (
 	"hivemtk-user/internal/channelbot/wecombot"
 	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -112,7 +113,7 @@ func (e *imPlatformEnv) waitHub(t *testing.T, channel, content string) *model.Me
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
 		var hub model.MessageHub
-		err := e.db.Where("platform = ? AND content = ?", channel, content).First(&hub).Error
+		err := e.db.Where("group_code = ? AND content = ?", channelgroup.LegacyChannelGroupCode(channel), content).First(&hub).Error
 		if err == nil {
 			return &hub
 		}
@@ -125,7 +126,7 @@ func (e *imPlatformEnv) waitHub(t *testing.T, channel, content string) *model.Me
 func (e *imPlatformEnv) countHub(t *testing.T, channel, content string) int64 {
 	t.Helper()
 	var n int64
-	if err := e.db.Model(&model.MessageHub{}).Where("platform = ? AND content = ?", channel, content).Count(&n).Error; err != nil {
+	if err := e.db.Model(&model.MessageHub{}).Where("group_code = ? AND content = ?", channelgroup.LegacyChannelGroupCode(channel), content).Count(&n).Error; err != nil {
 		t.Fatalf("count hub: %v", err)
 	}
 	return n

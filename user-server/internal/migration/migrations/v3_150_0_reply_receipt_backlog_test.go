@@ -17,9 +17,9 @@ func TestReplyReceiptBacklogMigrationSkipsStaleAndSageXOnly(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	now := time.Now()
 	rows := []model.MessageHub{
-		{TenantID: 7, ID: 701, Direction: "inbound", Platform: "personal_wx", AccountID: "10", ConversationID: "g", IsGroup: true, CreatedAt: now.Add(-time.Minute), Extra: model.JSONMap{"sagex": true, "ctx.sagex": true}},
-		{TenantID: 7, ID: 702, Direction: "inbound", Platform: "xiaohongshu", AccountID: "13", ConversationID: "c", IsGroup: true, CreatedAt: now.Add(-10 * time.Minute), Extra: model.JSONMap{"ctx.sagex": true}},
-		{TenantID: 7, ID: 703, Direction: "inbound", Platform: "xiaohongshu", AccountID: "13", ConversationID: "c2", IsGroup: true, CreatedAt: now.Add(-time.Minute), Extra: model.JSONMap{"ctx.sagex": true}},
+		{TenantID: 7, ID: 701, Direction: "inbound", GroupCode: "personal_wx", AccountID: "10", ConversationID: "g", IsGroup: true, CreatedAt: now.Add(-time.Minute), Extra: model.JSONMap{"sagex": true, "ctx.sagex": true}},
+		{TenantID: 7, ID: 702, Direction: "inbound", GroupCode: "xiaohongshu", AccountID: "13", ConversationID: "c", IsGroup: true, CreatedAt: now.Add(-10 * time.Minute), Extra: model.JSONMap{"ctx.sagex": true}},
+		{TenantID: 7, ID: 703, Direction: "inbound", GroupCode: "xiaohongshu", AccountID: "13", ConversationID: "c2", IsGroup: true, CreatedAt: now.Add(-time.Minute), Extra: model.JSONMap{"ctx.sagex": true}},
 	}
 	require.NoError(t, database.WithContext(tenant.WithSystemScope(ctx)).Create(&rows).Error)
 	receipts := []model.ReplyMessageReceipt{

@@ -20,7 +20,7 @@ const (
 
 type AccountMessageScope struct {
 	Namespace          string
-	Platform           string
+	GroupCode          string
 	AccountID          string
 	CanonicalAccountID uint
 	ConversationID     string
@@ -47,11 +47,11 @@ func (g *AccountMessageGate) Decide(ctx context.Context, scope AccountMessageSco
 	var out AccountMessageDecision
 	tid, ok := tenant.FromContext(ctx)
 	scope.Namespace = strings.ToLower(strings.TrimSpace(scope.Namespace))
-	scope.Platform = strings.ToLower(strings.TrimSpace(scope.Platform))
+	scope.GroupCode = strings.ToLower(strings.TrimSpace(scope.GroupCode))
 	scope.AccountID = strings.TrimSpace(scope.AccountID)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || g == nil || g.resolve == nil ||
 		(scope.Namespace != AccountNamespaceChannel && scope.Namespace != AccountNamespacePlatform) ||
-		scope.Platform == "" || scope.AccountID == "" {
+		scope.GroupCode == "" || scope.AccountID == "" {
 		return out, ErrChannelIdentityUnresolved
 	}
 	account, err := g.resolve(ctx, scope)
@@ -114,10 +114,10 @@ func accountMessageDecision(account *model.ChannelAccount, scope AccountMessageS
 func resolveMessagePolicyAccount(ctx context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
 	tid, _ := tenant.FromContext(ctx)
 	if scope.Namespace == AccountNamespacePlatform {
-		return repository.NewPlatformChannelAccountRepository().Resolve(ctx, scope.Platform, scope.AccountID)
+		return repository.NewPlatformChannelAccountRepository().Resolve(ctx, scope.GroupCode, scope.AccountID)
 	}
 	resolver := NewChannelResolver()
-	resolved, err := resolver.ResolveByAccountRef(ctx, scope.Platform, scope.AccountID)
+	resolved, err := resolver.ResolveByAccountRef(ctx, scope.GroupCode, scope.AccountID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func resolveMessagePolicyAccount(ctx context.Context, scope AccountMessageScope)
 	if err != nil || account == nil {
 		return nil, err
 	}
-	matches, err := resolver.AccountPlatformMatches(ctx, tid, account, scope.Platform)
+	matches, err := resolver.AccountPlatformMatches(ctx, tid, account, scope.GroupCode)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func resolveMessagePolicyAccount(ctx context.Context, scope AccountMessageScope)
 
 func messagePolicyScope(platform, accountID string, isGroup bool, extra map[string]any) AccountMessageScope {
 	namespace, _ := extra["account_namespace"].(string)
-	return AccountMessageScope{Namespace: namespace, Platform: platform, AccountID: accountID, IsGroup: isGroup}
+	return AccountMessageScope{Namespace: namespace, GroupCode: platform, AccountID: accountID, IsGroup: isGroup}
 }
 
 type accountReplyContextKey struct{}
@@ -156,7 +156,7 @@ func (s *WebhookService) accountReplyContext(ctx context.Context, scope AccountM
 		gate = NewAccountMessageGate()
 	}
 	scope.Namespace = strings.ToLower(strings.TrimSpace(scope.Namespace))
-	scope.Platform = strings.ToLower(strings.TrimSpace(scope.Platform))
+	scope.GroupCode = strings.ToLower(strings.TrimSpace(scope.GroupCode))
 	scope.AccountID = strings.TrimSpace(scope.AccountID)
 	decision, err := gate.Decide(ctx, scope, AccountMessageReply)
 	if err != nil {
@@ -184,7 +184,7 @@ func (s *WebhookService) accountReplyContextForEntry(ctx context.Context, scope 
 
 func accountReplyScopesMatch(left, right AccountMessageScope) bool {
 	return strings.EqualFold(strings.TrimSpace(left.Namespace), strings.TrimSpace(right.Namespace)) &&
-		strings.EqualFold(strings.TrimSpace(left.Platform), strings.TrimSpace(right.Platform)) &&
+		normalizeServiceGroupCode(left.GroupCode) == normalizeServiceGroupCode(right.GroupCode) &&
 		strings.TrimSpace(left.AccountID) == strings.TrimSpace(right.AccountID) &&
 		left.IsGroup == right.IsGroup &&
 		(left.CanonicalAccountID == 0 || right.CanonicalAccountID == 0 || left.CanonicalAccountID == right.CanonicalAccountID)
@@ -208,7 +208,7 @@ func webhookMessagePolicyScope(channel WebhookChannel, accountID string, p *Pars
 			}
 			scope.Namespace = hubNamespace
 		}
-		if (hub.Platform != "" && hub.Platform != string(channel)) || (hub.AccountID != "" && hub.AccountID != accountID) {
+		if (hub.GroupCode != "" && normalizeServiceGroupCode(hub.GroupCode) != normalizeServiceGroupCode(string(channel))) || (hub.AccountID != "" && hub.AccountID != accountID) {
 			scope.Namespace = ""
 		}
 	}

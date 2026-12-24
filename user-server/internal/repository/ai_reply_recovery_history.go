@@ -59,7 +59,7 @@ func (r *AIReplyRecoveryRepository) HasTerminalReplySource(ctx context.Context, 
 	if err != nil || source == nil || source.TenantID != tenantID {
 		return false, ErrReplyMessageBatchIdentity
 	}
-	terminal, traceError := r.HasTerminalAIResult(ctx, source.Platform, source.AccountID, source.ConversationID, source.MsgID)
+	terminal, traceError := r.HasTerminalAIResult(ctx, source.GroupCode, source.AccountID, source.ConversationID, source.MsgID)
 	if terminal || traceError != nil && !errors.Is(traceError, ErrReplyRecoveryTerminalResultInvalid) {
 		return terminal, traceError
 	}
@@ -69,7 +69,7 @@ func (r *AIReplyRecoveryRepository) HasTerminalReplySource(ctx context.Context, 
 	}
 	var dispositions int64
 	if err := r.database.WithContext(ctx).Model(&model.ConversationMessageDisposition{}).
-		Scopes(groupCodeScope(source.Platform)).Where("tenant_id = ? AND channel_account_id = ? AND conversation_id = ? AND message_id = ? AND status IN ?", tenantID, scope.CanonicalAccountID, source.ConversationID, source.MsgID,
+		Scopes(groupCodeScope(source.GroupCode)).Where("tenant_id = ? AND channel_account_id = ? AND conversation_id = ? AND message_id = ? AND status IN ?", tenantID, scope.CanonicalAccountID, source.ConversationID, source.MsgID,
 		[]string{model.ConversationDispositionSkipped, model.ConversationDispositionReplied, model.ConversationDispositionMerged}).Count(&dispositions).Error; err != nil {
 		return false, err
 	}
@@ -107,7 +107,7 @@ func latestReplyRecoverySource(tx *gorm.DB, tenantID uint, platform, accountID, 
 func replyRecoverySourceScope(tx *gorm.DB, tenantID uint, source *model.MessageHub) (*model.ReplyMessageScope, error) {
 	namespace, _ := source.Extra["account_namespace"].(string)
 	var scopes []model.ReplyMessageScope
-	query := tx.Scopes(groupCodeScope(source.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND is_group = ?", tenantID, source.AccountID, replyMessageBatchConversation(*source), source.IsGroup)
+	query := tx.Scopes(groupCodeScope(source.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND is_group = ?", tenantID, source.AccountID, replyMessageBatchConversation(*source), source.IsGroup)
 	if namespace != "" {
 		query = query.Where("namespace = ?", namespace)
 	}
@@ -155,7 +155,7 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 		}
 		var current model.AIReplyRecovery
 		if claimed != nil {
-			if claimed.TenantID != tenantID || claimed.ClaimToken == "" || claimed.Platform != source.Platform || claimed.AccountID != source.AccountID || claimed.ConversationID != source.ConversationID {
+			if claimed.TenantID != tenantID || claimed.ClaimToken == "" || claimed.GroupCode != source.GroupCode || claimed.AccountID != source.AccountID || claimed.ConversationID != source.ConversationID {
 				return ErrReplyRecoverySourceChanged
 			}
 			if err := tx.Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND revision = ? AND lease_until > ?",
@@ -167,13 +167,13 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 				return err
 			}
 		} else {
-			row := model.AIReplyRecovery{TenantID: tenantID, Platform: source.Platform, AccountID: source.AccountID,
+			row := model.AIReplyRecovery{TenantID: tenantID, GroupCode: source.GroupCode, AccountID: source.AccountID,
 				ConversationID: source.ConversationID, OriginKey: source.MsgID, Reason: replyRecoveryHistoryReason,
 				Status: model.AIReplyRecoveryPending, NextAttemptAt: now}
-			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "conversation_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
+			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "group_code"}, {Name: "account_id"}, {Name: "conversation_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
 				return err
 			}
-			if err := tx.Scopes(groupCodeScope(source.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", tenantID, source.AccountID, source.ConversationID).
+			if err := tx.Scopes(groupCodeScope(source.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", tenantID, source.AccountID, source.ConversationID).
 				Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current).Error; err != nil {
 				return err
 			}
@@ -181,7 +181,7 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 				return ErrReplyRecoverySourceChanged
 			}
 		}
-		latest, err := latestReplyRecoverySource(tx, tenantID, source.Platform, source.AccountID, source.ConversationID)
+		latest, err := latestReplyRecoverySource(tx, tenantID, source.GroupCode, source.AccountID, source.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -194,13 +194,13 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 			return ErrReplyMessageBatchIdentity
 		}
 		store := NewAIReplyRecoveryRepository(tx)
-		terminal, err := store.HasTerminalAIResult(ctx, source.Platform, source.AccountID, source.ConversationID, source.MsgID)
+		terminal, err := store.HasTerminalAIResult(ctx, source.GroupCode, source.AccountID, source.ConversationID, source.MsgID)
 		if err != nil && !errors.Is(err, ErrReplyRecoveryTerminalResultInvalid) {
 			return err
 		}
 		var dispositions int64
 		if err := tx.Model(&model.ConversationMessageDisposition{}).
-			Scopes(groupCodeScope(source.Platform)).Where("tenant_id = ? AND channel_account_id = ? AND conversation_id = ? AND message_id = ? AND status IN ?", tenantID, scope.CanonicalAccountID, source.ConversationID, source.MsgID,
+			Scopes(groupCodeScope(source.GroupCode)).Where("tenant_id = ? AND channel_account_id = ? AND conversation_id = ? AND message_id = ? AND status IN ?", tenantID, scope.CanonicalAccountID, source.ConversationID, source.MsgID,
 			[]string{model.ConversationDispositionSkipped, model.ConversationDispositionReplied, model.ConversationDispositionMerged}).Count(&dispositions).Error; err != nil {
 			return err
 		}
@@ -218,12 +218,12 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 			return ErrReplyRecoverySourceChanged
 		}
 		var latestTrace model.MessageTrace
-		traceResult := tx.Select("id").Scopes(groupCodeScope(source.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND node = ?", tenantID, source.AccountID, source.ConversationID, source.MsgID, "ai_result").Order("id DESC").Limit(1).Find(&latestTrace)
+		traceResult := tx.Select("id").Scopes(groupCodeScope(source.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ? AND node = ?", tenantID, source.AccountID, source.ConversationID, source.MsgID, "ai_result").Order("id DESC").Limit(1).Find(&latestTrace)
 		if traceResult.Error != nil {
 			return traceResult.Error
 		}
 		checkpoint, err := json.Marshal(map[string]any{"hub_id": strconv.FormatUint(uint64(source.ID), 10), "scope_id": scope.ScopeID,
-			"platform": source.Platform, "account_id": source.AccountID, "conversation_id": source.ConversationID,
+			"group_code": source.GroupCode, "account_id": source.AccountID, "conversation_id": source.ConversationID,
 			"message_id": source.MsgID, "boundary": boundary, "latest_trace_id": latestTrace.ID, "recovery_revision": current.Revision})
 		if err != nil {
 			return err
@@ -256,7 +256,7 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 		if updated.RowsAffected != 1 {
 			return ErrReplyRecoverySourceChanged
 		}
-		latest, err = latestReplyRecoverySource(tx, tenantID, source.Platform, source.AccountID, source.ConversationID)
+		latest, err = latestReplyRecoverySource(tx, tenantID, source.GroupCode, source.AccountID, source.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -270,7 +270,7 @@ func (r *AIReplyRecoveryRepository) IsolateHistoryReplySource(ctx context.Contex
 
 func (r *AIReplyRecoveryRepository) wakeReviewedReplyRecovery(ctx context.Context, tx *gorm.DB, tenantID uint, task *model.AIReplyRecovery, next time.Time, maximumAttempts int) (bool, error) {
 	var row model.AIReplyRecovery
-	result := tx.Scopes(groupCodeScope(task.Platform)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND status = ?", tenantID, task.AccountID, task.ConversationID, model.AIReplyRecoveryReview).Take(&row)
+	result := tx.Scopes(groupCodeScope(task.GroupCode)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND status = ?", tenantID, task.AccountID, task.ConversationID, model.AIReplyRecoveryReview).Take(&row)
 	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
 		return false, nil
 	}
@@ -284,7 +284,7 @@ func (r *AIReplyRecoveryRepository) wakeReviewedReplyRecovery(ctx context.Contex
 	if boundary == nil || boundary.Phase != "frozen" {
 		return true, ErrReplyRecoveryHistoryBoundary
 	}
-	source, err := latestReplyRecoverySource(tx, tenantID, task.Platform, task.AccountID, task.ConversationID)
+	source, err := latestReplyRecoverySource(tx, tenantID, task.GroupCode, task.AccountID, task.ConversationID)
 	if err != nil {
 		return true, err
 	}
@@ -299,7 +299,7 @@ func (r *AIReplyRecoveryRepository) wakeReviewedReplyRecovery(ctx context.Contex
 	if scope.ActiveBatchID != "" {
 		return true, ErrReplyMessageBatchBusy
 	}
-	latest, err := latestReplyRecoverySource(tx, tenantID, task.Platform, task.AccountID, task.ConversationID)
+	latest, err := latestReplyRecoverySource(tx, tenantID, task.GroupCode, task.AccountID, task.ConversationID)
 	if err != nil {
 		return true, err
 	}
@@ -314,7 +314,7 @@ func (r *AIReplyRecoveryRepository) wakeReviewedReplyRecovery(ctx context.Contex
 	if err := dbutil.EnsureAffected(updated); err != nil {
 		return true, err
 	}
-	latest, err = latestReplyRecoverySource(tx, tenantID, task.Platform, task.AccountID, task.ConversationID)
+	latest, err = latestReplyRecoverySource(tx, tenantID, task.GroupCode, task.AccountID, task.ConversationID)
 	if err != nil {
 		return true, err
 	}

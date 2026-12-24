@@ -6,7 +6,7 @@ type LeadAnalysisScope struct {
 	ScopeID             string    `gorm:"primaryKey;type:varchar(64)" json:"scope_id"`
 	TenantID            uint      `gorm:"not null;index:idx_lead_scope_tenant" json:"tenant_id"`
 	CanonicalAccountID  uint      `gorm:"not null" json:"canonical_account_id"`
-	Platform            string    `gorm:"type:varchar(32);not null" json:"platform"`
+	GroupCode           string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	Module              string    `gorm:"type:varchar(16);not null" json:"module"`
 	IsGroup             bool      `gorm:"not null" json:"is_group"`
 	ConversationID      string    `gorm:"type:varchar(512);not null" json:"conversation_id"`

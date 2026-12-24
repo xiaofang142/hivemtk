@@ -204,7 +204,7 @@ func TestParseEvent_Group(t *testing.T) {
 	if in == nil {
 		t.Fatal("expected inbound")
 	}
-	if in.Platform != "qq" || !in.IsGroup || in.GroupID != "G0ABC" {
+	if in.GroupCode != "qq" || !in.IsGroup || in.GroupID != "G0ABC" {
 		t.Errorf("group fields mismatch: %+v", in)
 	}
 	if in.SenderID != "M1" || in.ConversationID != "G0ABC" {
@@ -299,8 +299,8 @@ func TestIngress_EventIDAndChannel(t *testing.T) {
 	if h.event.EventID != "qq_evt_evt-001" {
 		t.Errorf("EventID = %q, want qq_evt_evt-001", h.event.EventID)
 	}
-	if h.event.Channel != "qq" || h.event.SessionID != "qq:G0ABC" {
-		t.Errorf("channel/session mismatch: %s %s", h.event.Channel, h.event.SessionID)
+	if h.event.GroupCode != "qq" || h.event.SessionID != "qq:G0ABC" {
+		t.Errorf("channel/session mismatch: %s %s", h.event.GroupCode, h.event.SessionID)
 	}
 }
 

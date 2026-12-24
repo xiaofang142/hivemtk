@@ -92,7 +92,7 @@ func customerOriginTestWechatCustomer(id, senderID, accountID, conversationID, s
 
 func customerOriginTestInbound(platform, accountID, conversationID, msgID, senderID string, sentAt time.Time) *model.MessageHub {
 	return &model.MessageHub{
-		Platform: platform, AccountID: accountID, ConversationID: conversationID, MsgID: msgID,
+		GroupCode: platform, AccountID: accountID, ConversationID: conversationID, MsgID: msgID,
 		Direction: "inbound", SenderID: senderID, SenderName: "同名甲", SentAt: sentAt,
 	}
 }

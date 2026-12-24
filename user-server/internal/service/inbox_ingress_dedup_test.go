@@ -14,7 +14,7 @@ func requireBatchMergeSources(t *testing.T, fixture *replyIngressFixture, events
 	t.Helper()
 	messageIDsByBatch := make(map[string]map[string]bool)
 	for _, event := range events {
-		source, err := fixture.svc.hubRepo.GetByEventIDInScope(fixture.ctx, event.Channel, resolveAccountID(event), event.ConversationID, event.EventID)
+		source, err := fixture.svc.hubRepo.GetByEventIDInScope(fixture.ctx, event.GroupCode, resolveAccountID(event), event.ConversationID, event.EventID)
 		if err != nil || source == nil || source.Direction != "inbound" || source.TenantID != tenant.WriteTenantID(fixture.ctx) || source.Content != event.Content {
 			t.Fatalf("合并触发必须保留原入站 %s，实际 %+v，错误 %v", event.EventID, source, err)
 		}
@@ -24,7 +24,7 @@ func requireBatchMergeSources(t *testing.T, fixture *replyIngressFixture, events
 		}
 		var scope model.ReplyMessageScope
 		if err := fixture.database.WithContext(fixture.ctx).Where("tenant_id = ? AND scope_id = ?", source.TenantID, receipt.ScopeID).Take(&scope).Error; err != nil ||
-			scope.CanonicalAccountID == 0 || scope.Platform != event.Channel || scope.Namespace != event.Extra["account_namespace"] ||
+			scope.CanonicalAccountID == 0 || normalizeServiceGroupCode(scope.GroupCode) != normalizeServiceGroupCode(event.GroupCode) || scope.Namespace != event.Extra["account_namespace"] ||
 			scope.AccountID != resolveAccountID(event) || scope.ConversationID != event.ConversationID || scope.IsGroup != event.IsGroup {
 			t.Fatalf("合并批次必须隔离原租户、渠道、账号和会话，实际 %+v，错误 %v", scope, err)
 		}
@@ -55,17 +55,17 @@ func requireBatchMergeSources(t *testing.T, fixture *replyIngressFixture, events
 func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 	fixture := newAuthorizedReplyIngressFixture(t, model.ChannelXHS, "xhs-acct-1")
 	ctx, svc, trigger := fixture.ctx, fixture.svc, fixture.trigger
-	decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: model.ChannelXHS, AccountID: "xhs-acct-1"}, AccountMessageReply)
+	decision, err := NewAccountMessageGate().Decide(ctx, AccountMessageScope{Namespace: AccountNamespaceChannel, GroupCode: model.ChannelXHS, AccountID: "xhs-acct-1"}, AccountMessageReply)
 	if err != nil || decision.Account == nil || !decision.Enabled {
 		t.Fatalf("批次夹具账号必须可解析，错误 %v", err)
 	}
 	for _, name := range []string{"xhs-acct-A", "xhs-acct-B"} {
-		account := model.ChannelAccount{TenantID: tenant.WriteTenantID(ctx), ChannelID: decision.Account.ChannelID, Name: name, IdentifyCode: "cid_" + name, DataScope: "{}", Status: 1,
+		account := model.ChannelAccount{TenantID: tenant.WriteTenantID(ctx), GroupCode: model.ChannelXHS, Name: name, IdentifyCode: "cid_" + name, DataScope: "{}", Status: 1,
 			AutoReplyAgentID: &decision.AgentID, PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1}
 		if err := fixture.database.WithContext(ctx).Create(&account).Error; err != nil {
 			t.Fatal(err)
 		}
-		policy := model.AgentQualityPolicy{TenantID: account.TenantID, Platform: model.ChannelXHS, AccountID: account.ID, Module: "reply", AgentID: decision.AgentID, Version: 1, Mode: "enforce", IsCurrent: true}
+		policy := model.AgentQualityPolicy{TenantID: account.TenantID, GroupCode: model.ChannelXHS, AccountID: account.ID, Module: "reply", AgentID: decision.AgentID, Version: 1, Mode: "enforce", IsCurrent: true}
 		if err := fixture.database.WithContext(ctx).Create(&policy).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +84,7 @@ func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 
 	makeEvent := func(channel, accountID, convID, content string, seq int) *model.MessageEvent {
 		return &model.MessageEvent{
-			Channel:        channel,
+			GroupCode:      channel,
 			SenderID:       "customer-" + convID,
 			SenderType:     "customer",
 			Content:        content,
@@ -192,7 +192,7 @@ func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 
 		events := []*model.MessageEvent{
 			{
-				Channel:        model.ChannelXHS,
+				GroupCode:      model.ChannelXHS,
 				SenderID:       "customer-accountA",
 				SenderType:     "customer",
 				Timestamp:      time.Now(),
@@ -203,7 +203,7 @@ func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 				Extra:          map[string]interface{}{"account_id": "xhs-acct-A"},
 			},
 			{
-				Channel:        model.ChannelXHS,
+				GroupCode:      model.ChannelXHS,
 				SenderID:       "customer-accountB",
 				SenderType:     "customer",
 				Timestamp:      time.Now(),
@@ -235,7 +235,7 @@ func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 
 		events := []*model.MessageEvent{
 			{
-				Channel:        model.ChannelXHS,
+				GroupCode:      model.ChannelXHS,
 				SenderID:       "customer-1",
 				Content:        "客户消息",
 				EventID:        "evt-customer-0",
@@ -246,7 +246,7 @@ func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 				Extra:          map[string]interface{}{"account_id": "xhs-acct-1"},
 			},
 			{
-				Channel:        model.ChannelXHS,
+				GroupCode:      model.ChannelXHS,
 				SenderID:       "visitor-1",
 				Content:        "访客咨询消息",
 				EventID:        "evt-self-1",
@@ -280,7 +280,7 @@ func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 
 		events := []*model.MessageEvent{
 			{
-				Channel:        model.ChannelXHS,
+				GroupCode:      model.ChannelXHS,
 				SenderID:       "system-1",
 				Content:        "系统通知",
 				EventID:        "evt-system-0",
@@ -343,7 +343,7 @@ func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 				t.Fatalf("未知方向及自发消息不得入队，实际 %+v", receipt)
 			}
 			event := events[index]
-			source, err := svc.hubRepo.GetByEventIDInScope(ctx, event.Channel, resolveAccountID(event), event.ConversationID, event.EventID)
+			source, err := svc.hubRepo.GetByEventIDInScope(ctx, event.GroupCode, resolveAccountID(event), event.ConversationID, event.EventID)
 			if err != nil || source == nil || source.Content != event.Content {
 				t.Fatalf("非候选消息必须保留原来源，实际 %+v，错误 %v", source, err)
 			}

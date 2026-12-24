@@ -47,7 +47,7 @@ func newLeadSubjectServiceFixture(t *testing.T, groupThreshold, privateThreshold
 			"account": {Scope: "account", ScopeID: 91, Enabled: true, Keywords: model.JSONStrings{"采购"}},
 		}}),
 		messageGate: &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
-			return &model.ChannelAccount{ID: 91, TenantID: 7, ChannelID: 3, Status: 1,
+			return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1,
 				GroupLeadEnabled: true, GroupLeadMessageThreshold: groupThreshold, PrivateLeadEnabled: true,
 				PrivateLeadMessageThreshold: privateThreshold, LeadMiningAgentID: uintPtr(9)}, nil
 		}},
@@ -62,7 +62,7 @@ func newLeadSubjectServiceFixture(t *testing.T, groupThreshold, privateThreshold
 
 func (f *leadSubjectServiceFixture) setPolicy(t *testing.T, cutover time.Time, maxHubID uint) {
 	t.Helper()
-	policy := model.AgentQualityPolicy{TenantID: 7, Platform: "qq", AccountID: 91, Module: "lead", AgentID: 9, Version: 1,
+	policy := model.AgentQualityPolicy{TenantID: 7, GroupCode: "qq", AccountID: 91, Module: "lead", AgentID: 9, Version: 1,
 		Mode: "enforce", IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 180,
 		CutoverAt: &cutover, MaxHubID: maxHubID, ChangedBy: 1, CreatedAt: cutover}
 	require.NoError(t, f.db.WithContext(f.ctx).Create(&policy).Error)
@@ -74,7 +74,7 @@ func (f *leadSubjectServiceFixture) hub(t *testing.T, id uint, sender, groupID s
 	if isGroup {
 		conversation = groupID
 	}
-	hub := &model.MessageHub{ID: id, TenantID: 7, Platform: "qq", AccountID: "41", MsgID: fmt.Sprintf("subject-service-%d", id),
+	hub := &model.MessageHub{ID: id, TenantID: 7, GroupCode: "qq", AccountID: "41", MsgID: fmt.Sprintf("subject-service-%d", id),
 		Direction: "inbound", MsgType: "text", Content: content, SenderID: sender, SenderName: sender,
 		IsGroup: isGroup, GroupID: groupID, ConversationID: conversation, Visibility: model.VisibilityPublic,
 		SentAt: at, CreatedAt: at,
@@ -107,10 +107,10 @@ func TestLeadSubjectStream_ServicePartitionRoutingAndHistoryNoWrites(t *testing.
 	require.NoError(t, f.db.WithContext(f.ctx).Where("tenant_id = ? AND partition = ?", 7, "history").Take(&historyCycle).Error)
 	require.Equal(t, "completed", historyCycle.Status)
 	require.Contains(t, historyCycle.PolicyJSON, `"quality"`)
-	historyScopeID := repository.LeadSubjectStreamScopeID(repository.LeadSubjectStreamTuple{TenantID: 7, Platform: "qq", CanonicalAccountID: 91,
+	historyScopeID := repository.LeadSubjectStreamScopeID(repository.LeadSubjectStreamTuple{TenantID: 7, GroupCode: normalizeServiceGroupCode("qq"), CanonicalAccountID: 91,
 		Module: "lead", IsGroup: true, ConversationID: "group", SenderID: "甲", Partition: "history"})
 	require.Equal(t, historyScopeID, historyCycle.ScopeID)
-	legacyKey := legacyLeadConversationScope(t, 7, "qq", 91, true, "group", "lead")
+	legacyKey := legacyLeadConversationScope(t, 7, normalizeServiceGroupCode("qq"), 91, true, "group", "lead")
 	var historyScope model.LeadAnalysisScope
 	require.NoError(t, f.db.WithContext(f.ctx).Where("scope_id = ?", historyCycle.ScopeID).Take(&historyScope).Error)
 	require.Equal(t, legacyKey, historyScope.ConversationScopeID)
@@ -132,10 +132,10 @@ func TestLeadSubjectStream_ServicePartitionRoutingAndHistoryNoWrites(t *testing.
 	require.Equal(t, "group-b", freshScopes[1].ConversationID)
 	require.NotEqual(t, historyCycle.ScopeID, freshScopes[0].ScopeID)
 	require.NotEqual(t, freshScopes[0].ScopeID, freshScopes[1].ScopeID)
-	require.Equal(t, repository.LeadSubjectStreamScopeID(repository.LeadSubjectStreamTuple{TenantID: 7, Platform: "qq",
+	require.Equal(t, repository.LeadSubjectStreamScopeID(repository.LeadSubjectStreamTuple{TenantID: 7, GroupCode: normalizeServiceGroupCode("qq"),
 		CanonicalAccountID: 91, Module: "lead", IsGroup: true, ConversationID: "group", SenderID: "甲", Partition: "fresh"}), freshScopes[0].ScopeID)
-	require.Equal(t, legacyLeadConversationScope(t, 7, "qq", 91, true, "group", "lead"), freshScopes[0].ConversationScopeID)
-	require.Equal(t, legacyLeadConversationScope(t, 7, "qq", 91, true, "group-b", "lead"), freshScopes[1].ConversationScopeID)
+	require.Equal(t, legacyLeadConversationScope(t, 7, normalizeServiceGroupCode("qq"), 91, true, "group", "lead"), freshScopes[0].ConversationScopeID)
+	require.Equal(t, legacyLeadConversationScope(t, 7, normalizeServiceGroupCode("qq"), 91, true, "group-b", "lead"), freshScopes[1].ConversationScopeID)
 	for _, scope := range freshScopes {
 		var cycle model.LeadAnalysisCycle
 		require.NoError(t, f.db.WithContext(f.ctx).Where("tenant_id = ? AND scope_id = ?", 7, scope.ScopeID).Take(&cycle).Error)
@@ -188,14 +188,14 @@ func TestLeadSubjectStream_History852DoesNotBlockFreshAtDeadline(t *testing.T) {
 	historyBase := base.Add(-10 * time.Minute)
 	hubs := make([]model.MessageHub, 0, 852)
 	for index := 1; index <= 852; index++ {
-		hubs = append(hubs, model.MessageHub{ID: uint(index), TenantID: 7, Platform: "qq", AccountID: "41",
+		hubs = append(hubs, model.MessageHub{ID: uint(index), TenantID: 7, GroupCode: "qq", AccountID: "41",
 			MsgID: fmt.Sprintf("history-852-%d", index), Direction: "inbound", MsgType: "text", Content: fmt.Sprintf("历史消息%d", index),
 			SenderID: sender, SenderName: sender, IsGroup: true, GroupID: "group", ConversationID: "group",
 			Visibility: model.VisibilityPublic, SentAt: historyBase, CreatedAt: historyBase,
 			Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform, "analysis_eligible": true, "analysis_account_id": "91"}})
 	}
 	require.NoError(t, f.db.WithContext(f.ctx).CreateInBatches(&hubs, 200).Error)
-	historyIdentity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform,
+	historyIdentity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: AccountNamespacePlatform,
 		AccountID: "41", IsGroup: true, ConversationID: "group", Module: "lead", SubjectStream: true, SenderID: sender,
 		Partition: "history", PolicyVersion: 1, BatchThreshold: 3}
 	policyJSON := `{"agent_id":9,"quality":{"version":1}}`

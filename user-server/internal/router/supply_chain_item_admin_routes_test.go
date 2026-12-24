@@ -44,10 +44,10 @@ func TestSupplyChainManualItemAuthorizerRequiresCurrentWriteScope(t *testing.T) 
 	create(reader)
 	create(admin)
 	create(&model.Channel{TenantID: tenantID, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
-	create(&model.ChannelAccount{TenantID: tenantID, ID: 74101, ChannelID: 1, Name: "账号", IdentifyCode: "sc-code-741", DataScope: "{}", Status: 1})
+	create(&model.ChannelAccount{TenantID: tenantID, ID: 74101, Name: "账号", IdentifyCode: "sc-code-741", DataScope: "{}", Status: 1})
 	create(&model.Customer{TenantID: tenantID, ID: "sc-customer-741", UnifiedID: "sc:customer:741", Name: "客户", SourceAccountID: "74101", Industry: "广告"})
-	create(&model.BusinessAccountAuthorization{TenantID: tenantID, UserID: writer.ID, Channel: "wecom", AccountID: "74101", Scope: "write"})
-	create(&model.BusinessAccountAuthorization{TenantID: tenantID, UserID: reader.ID, Channel: "wecom", AccountID: "74101", Scope: "read"})
+	create(&model.BusinessAccountAuthorization{TenantID: tenantID, UserID: writer.ID, GroupCode: "wecom", AccountID: "74101", Scope: "write"})
+	create(&model.BusinessAccountAuthorization{TenantID: tenantID, UserID: reader.ID, GroupCode: "wecom", AccountID: "74101", Scope: "read"})
 	authorizer := &supplyChainManualItemAuthorizer{
 		permission: service.NewCustomerPermissionService(),
 		database:   database,
@@ -108,7 +108,7 @@ func TestSupplyChainManualItemAuthorizerRejectsMergedDeletedAndAcceptsCanonicalI
 	writer := &model.SystemUser{TenantID: tenantID, Username: "sc-writer-742", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Enabled: true, Status: 1}
 	create(writer)
 	create(&model.Channel{TenantID: tenantID, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
-	create(&model.ChannelAccount{TenantID: tenantID, ID: 74201, ChannelID: 1, Name: "账号", IdentifyCode: "sc-code-742", DataScope: "{}", Status: 1})
+	create(&model.ChannelAccount{TenantID: tenantID, ID: 74201, Name: "账号", IdentifyCode: "sc-code-742", DataScope: "{}", Status: 1})
 	create(&model.Customer{TenantID: tenantID, ID: "sc-primary-742", UnifiedID: "sc:primary:742", Name: "合并主客户", SourceAccountID: "74201", Industry: "广告"})
 	create(&model.Customer{TenantID: tenantID, ID: "sc-secondary-742", UnifiedID: "sc:secondary:742", Name: "合并副客户", SourceAccountID: "74201", Industry: "广告", MergedIntoID: "sc-primary-742"})
 	if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, "sc-secondary-742").Delete(&model.Customer{}).Error; err != nil {
@@ -119,7 +119,7 @@ func TestSupplyChainManualItemAuthorizerRejectsMergedDeletedAndAcceptsCanonicalI
 		t.Fatal(err)
 	}
 	create(&model.SupplyChainItem{ID: "sc-item-merged-742", TenantID: tenantID, CustomerID: "sc-secondary-742", Role: model.SupplyChainRoleBuyer, SourceAccountID: "74201", Status: "active", CurrentRevision: 1})
-	create(&model.BusinessAccountAuthorization{TenantID: tenantID, UserID: writer.ID, Channel: "wecom", AccountID: "74201", Scope: "write"})
+	create(&model.BusinessAccountAuthorization{TenantID: tenantID, UserID: writer.ID, GroupCode: "wecom", AccountID: "74201", Scope: "write"})
 	authorizer := &supplyChainManualItemAuthorizer{
 		permission: service.NewCustomerPermissionService(),
 		database:   database,

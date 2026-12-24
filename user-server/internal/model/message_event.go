@@ -103,7 +103,7 @@ type MessageEvent struct {
 	BusLLMSessionID string `json:"llm_session_id,omitempty"`
 	// EventType 事件类型（specs/024 D2）；空串在 NormalizeEvent 归一为 message.received。
 	EventType  string `json:"event_type,omitempty"`
-	Channel    string `json:"channel"`
+	GroupCode  string `json:"group_code"`
 	SenderID   string `json:"sender_id"`
 	SenderName string `json:"sender_name,omitempty"`
 	// SenderAvatar 发送者头像 URL（M-2 客户头像链路，2026-11-11）：与 SenderName 同语义 ——

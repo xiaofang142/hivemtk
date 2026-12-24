@@ -22,7 +22,7 @@ func ackDispKey(tenantID, accountID uint, platform, conversationID, messageID st
 func ackDispositionTestHub(status string) model.MessageHub {
 	return model.MessageHub{
 		TenantID:       7,
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		MsgID:          "douyin-out-ack-1",
 		Direction:      "outbound",
 		Status:         status,
@@ -38,7 +38,7 @@ func ackDispositionTestHub(status string) model.MessageHub {
 
 func ackDispositionTestProcessing() *model.ConversationMessageDisposition {
 	return &model.ConversationMessageDisposition{
-		TenantID: 7, Platform: "douyin", ChannelAccountID: 42,
+		TenantID: 7, GroupCode: "douyin", ChannelAccountID: 42,
 		ConversationID: "conv-1", MessageID: "hub:101", MessageCursor: "hub:101",
 		BusLLMSessionIDBlind: "blind-1", Status: model.ConversationDispositionProcessing,
 		Version: 1, Reason: "delivery_accepted",
@@ -67,7 +67,7 @@ func (s *ackDispositionStoreFake) Save(_ context.Context, item *model.Conversati
 	if item == nil {
 		return errors.New("nil disposition")
 	}
-	key := ackDispKey(item.TenantID, item.ChannelAccountID, item.Platform, item.ConversationID, item.MessageID)
+	key := ackDispKey(item.TenantID, item.ChannelAccountID, item.GroupCode, item.ConversationID, item.MessageID)
 	if existing := s.items[key]; existing != nil && item.Version != existing.Version {
 		return ErrConversationDispositionVersionConflict
 	}
@@ -96,7 +96,7 @@ func (f *ackHubLookupFake) GetByMsgIDsInScopeWithConv(_ context.Context, platfor
 		if _, ok := wanted[row.MsgID]; !ok {
 			continue
 		}
-		if row.Platform != platform || row.AccountID != accountID {
+		if row.GroupCode != platform || row.AccountID != accountID {
 			continue
 		}
 		if conversationID != "" && row.ConversationID != conversationID {

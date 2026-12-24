@@ -73,7 +73,7 @@ func TestCS04_TakeoverDuringAIGeneration_PreSendLockCheck(t *testing.T) {
 	go func() {
 		defer close(done)
 		ws.runAIGeneration(ctx, ChannelDouyin, c01AccountA1, p, hubMsg, &IncomingContext{
-			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+			GroupCode: string(c01Channel), AccountID: c01AccountA1,
 			SenderID: sender1, OneID: sender1, Content: c01Question, MessageID: evt1,
 		}, replyAgent)
 	}()
@@ -143,7 +143,7 @@ func TestCS04_TakeoverDuringAIGeneration_PreSendLockCheck(t *testing.T) {
 	p2 := &ParsedPayload{EventID: evt2, Sender: sender2, Content: c01Question}
 	releaseReplyClaimForTest(t, evt2)
 	ws.runAIGeneration(ctx, ChannelDouyin, c01AccountA1, p2, hubMsg2, &IncomingContext{
-		Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
+		GroupCode: string(c01Channel), AccountID: c01AccountA1,
 		SenderID: sender2, Content: c01Question, MessageID: evt2,
 	}, replyAgent)
 

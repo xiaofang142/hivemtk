@@ -66,7 +66,26 @@ func (r *capabilityEvidenceRepository) FindCapabilityBinding(ctx context.Context
 		return row, err
 	}
 	err = r.read(q.Where("source = ? AND product = ? AND resource_id = ?", source.Kind, source.Product, source.ResourceID), lock, &row)
-	return row, err
+	if err != nil || row.ID != 0 {
+		return row, err
+	}
+	q, err = r.scope(ctx, tenantID)
+	if err != nil {
+		return row, err
+	}
+	var candidates []model.CapabilitySourceBinding
+	if err = r.read(q.Where("source = ? AND resource_id = ?", source.Kind, source.ResourceID).Order("id ASC"), lock, &candidates); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return row, nil
+		}
+		return row, err
+	}
+	for i := range candidates {
+		if capregistry.CapabilityProductMatches(source.Product, candidates[i].Product) {
+			return candidates[i], nil
+		}
+	}
+	return row, nil
 }
 
 func (r *capabilityEvidenceRepository) FindCapabilityConnection(ctx context.Context, key capregistry.CellKey) (model.MerchantConnection, error) {

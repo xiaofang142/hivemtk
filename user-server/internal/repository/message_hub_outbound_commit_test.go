@@ -16,7 +16,7 @@ func TestOutboundCommitting_ExpiredBecomesUnknownWithoutRedispatch(t *testing.T)
 	repo := NewMessageHubRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	stale := time.Now().Add(-time.Minute)
-	row := model.MessageHub{TenantID: 1, Platform: "douyin", AccountID: "42", MsgID: "commit-expired", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "committing", ClaimedAt: &stale, PushAttempts: 1, UpdatedAt: stale}
+	row := model.MessageHub{TenantID: 1, GroupCode: "douyin", AccountID: "42", MsgID: "commit-expired", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "committing", ClaimedAt: &stale, PushAttempts: 1, UpdatedAt: stale}
 	seedHumanReplySource(t, database, &row)
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
@@ -45,12 +45,12 @@ func TestOutboundCommit_OneWinnerAndFullScopeFence(t *testing.T) {
 	repo := NewMessageHubRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	claimed := time.Now().UTC().Truncate(time.Microsecond)
-	row := model.MessageHub{TenantID: 1, Platform: "douyin", AccountID: "42", MsgID: "commit-once", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "inflight", ClaimedAt: &claimed, PushAttempts: 2}
+	row := model.MessageHub{TenantID: 1, GroupCode: "douyin", AccountID: "42", MsgID: "commit-once", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "inflight", ClaimedAt: &claimed, PushAttempts: 2}
 	seedHumanReplySource(t, database, &row)
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	claim := model.OutboundClaim{TenantID: 1, Platform: row.Platform, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 2}
+	claim := model.OutboundClaim{TenantID: 1, Platform: row.GroupCode, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 2}
 	for _, mutate := range []func(*model.OutboundClaim){
 		func(c *model.OutboundClaim) { c.TenantID = 2 },
 		func(c *model.OutboundClaim) { c.Platform = "telegram" },
@@ -95,12 +95,12 @@ func TestOutboundAckClaim_RejectsStaleCancelledAndUncommittedSuccess(t *testing.
 	repo := NewMessageHubRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	claimed := time.Now().UTC().Truncate(time.Microsecond)
-	row := model.MessageHub{TenantID: 1, Platform: "douyin", AccountID: "42", MsgID: "ack-claim", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "inflight", ClaimedAt: &claimed, PushAttempts: 2}
+	row := model.MessageHub{TenantID: 1, GroupCode: "douyin", AccountID: "42", MsgID: "ack-claim", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "inflight", ClaimedAt: &claimed, PushAttempts: 2}
 	seedHumanReplySource(t, database, &row)
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	claim := model.OutboundClaim{TenantID: 1, Platform: row.Platform, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 2}
+	claim := model.OutboundClaim{TenantID: 1, Platform: row.GroupCode, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 2}
 	for _, state := range []string{"inflight", "pending", "cancelled", "unknown"} {
 		if err := database.Model(&row).Update("status", state).Error; err != nil {
 			t.Fatal(err)
@@ -130,7 +130,7 @@ func TestOutboundClaim_LegacyAckCannotBypassCommit(t *testing.T) {
 	database := newDeliveryBarrierTestDB(t)
 	repo := NewMessageHubRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 1)
-	row := model.MessageHub{TenantID: 1, Platform: "douyin", AccountID: "42", MsgID: "legacy-bypass", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "pending"}
+	row := model.MessageHub{TenantID: 1, GroupCode: "douyin", AccountID: "42", MsgID: "legacy-bypass", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "pending"}
 	seedHumanReplySource(t, database, &row)
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
@@ -152,12 +152,12 @@ func TestOutboundClaim_ReclaimedLeaseRejectsDelayedPermitAndAck(t *testing.T) {
 	repo := NewMessageHubRepositoryWithDB(database)
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	claimed := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
-	row := model.MessageHub{TenantID: 1, Platform: "douyin", AccountID: "42", MsgID: "reclaimed-lease", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "inflight", ClaimedAt: &claimed, PushAttempts: 1}
+	row := model.MessageHub{TenantID: 1, GroupCode: "douyin", AccountID: "42", MsgID: "reclaimed-lease", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "inflight", ClaimedAt: &claimed, PushAttempts: 1}
 	seedHumanReplySource(t, database, &row)
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	old := model.OutboundClaim{TenantID: 1, Platform: row.Platform, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 1}
+	old := model.OutboundClaim{TenantID: 1, Platform: row.GroupCode, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 1}
 	if n, _, _, err := repo.ReclaimOutboundSweep(ctx, 30*time.Second, time.Hour); err != nil || n != 1 {
 		t.Fatalf("未提交的过期租约应回收一次：n=%d err=%v", n, err)
 	}

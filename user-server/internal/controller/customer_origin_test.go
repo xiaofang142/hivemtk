@@ -89,12 +89,12 @@ func TestCustomerOriginControllerAdminEndpointsAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	older := &model.MessageHub{
-		TenantID: 18, Platform: "wechat", AccountID: "acc-101", ConversationID: "conv-ctrl", MsgID: "msg-old",
+		TenantID: 18, GroupCode: "wechat", AccountID: "acc-101", ConversationID: "conv-ctrl", MsgID: "msg-old",
 		Direction: "inbound", MsgType: "text", SenderID: "wx-ctrl", SenderName: "控制器客户", SentAt: base.Add(time.Hour),
 		OccurredAt: &base, Content: "旧消息",
 	}
 	newer := &model.MessageHub{
-		TenantID: 18, Platform: "wechat", AccountID: "acc-101", ConversationID: "conv-ctrl", MsgID: "msg-new",
+		TenantID: 18, GroupCode: "wechat", AccountID: "acc-101", ConversationID: "conv-ctrl", MsgID: "msg-new",
 		Direction: "inbound", MsgType: "text", SenderID: "wx-ctrl", SenderName: "控制器客户", SentAt: base.Add(2 * time.Hour), Content: "新消息",
 	}
 	if err := database.WithContext(ctx).Create(&[]*model.MessageHub{newer, older}).Error; err != nil {

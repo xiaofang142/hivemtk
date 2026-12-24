@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
 
 func TestResolveExplicitOutboundAccountSupportsGroupOnlyAccounts(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
-	context := context.Background()
+	context := edition.WithContext(context.Background(), edition.TypeCustom)
 	groups := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true},
 		{TenantID: 0, Code: "custom", Name: "Custom", Enabled: true},
@@ -28,14 +29,14 @@ func TestResolveExplicitOutboundAccountSupportsGroupOnlyAccounts(t *testing.T) {
 	}
 	accountRepo := repository.NewChannelAccountRepositoryWithDB(database)
 	account := model.ChannelAccount{
-		TenantID: 7, GroupCode: "sagex", ChannelID: 0, Name: "sagex account", Status: 1,
+		TenantID: 7, GroupCode: "sagex", Name: "sagex account", Status: 1,
 		IdentifyCode: "cid_group_outbound", DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := accountRepo.Create(context, &account); err != nil {
 		t.Fatalf("create group account: %v", err)
 	}
 	disabled := model.ChannelAccount{
-		TenantID: 7, GroupCode: "custom", ChannelID: 0, Name: "custom account", Status: 1,
+		TenantID: 7, GroupCode: "custom", Name: "custom account", Status: 1,
 		IdentifyCode: "cid_group_outbound_disabled", DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := database.WithContext(context).Create(&disabled).Error; err != nil {

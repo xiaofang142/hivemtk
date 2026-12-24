@@ -313,7 +313,7 @@ func (s *WebhookService) dispatchDouyin(ctx context.Context, channel WebhookChan
 	}
 
 	hub := &model.MessageHub{
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      accountID,
 		MsgID:          msgID,
 		Direction:      direction,
@@ -360,7 +360,7 @@ func (s *WebhookService) dispatchDouyin(ctx context.Context, channel WebhookChan
 	}
 	event := &model.MessageEvent{
 		EventID:        msgID,
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       sender,
 		SenderName:     senderName,
 		SenderType:     senderType,
@@ -421,7 +421,7 @@ func (s *WebhookService) dispatchDouyinGeneric(ctx context.Context, channel Webh
 	}
 
 	hub := &model.MessageHub{
-		Platform:       platform,
+		GroupCode:      platform,
 		AccountID:      accountID,
 		MsgID:          keyPrefix + "_" + accountID + "_generic_" + ContentHashMsgID(platform, p.Sender, content),
 		Direction:      "inbound",
@@ -440,7 +440,7 @@ func (s *WebhookService) dispatchDouyinGeneric(ctx context.Context, channel Webh
 
 	event := &model.MessageEvent{
 		EventID:        hub.MsgID,
-		Channel:        platform,
+		GroupCode:      platform,
 		SenderID:       p.Sender,
 		SenderName:     p.Sender,
 		SenderType:     "customer",

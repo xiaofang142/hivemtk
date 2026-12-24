@@ -62,7 +62,7 @@ func TestProactiveReachDryRun_NoSideEffects(t *testing.T) {
 			if gate.calls() != 0 {
 				t.Errorf("预检不得执行外发审批钩子: %d", gate.calls())
 			}
-			input := ComplianceInput{Channel: tt.channel, RecipientID: tt.recipient, Region: "US"}
+			input := ComplianceInput{GroupCode: tt.channel, RecipientID: tt.recipient, Region: "US"}
 			if dec := policy.Decide(ctx, input); !dec.Allowed {
 				t.Errorf("预检不得消耗发送额度: %+v", dec)
 			}

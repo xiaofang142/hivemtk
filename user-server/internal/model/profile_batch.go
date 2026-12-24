@@ -22,7 +22,6 @@ type ProfileBatch struct {
 	LeaseUntil     *time.Time `gorm:"index:idx_profile_batch_due,priority:4"`
 	NextAttemptAt  time.Time  `gorm:"not null;index:idx_profile_batch_due,priority:3"`
 	SubjectKey     string     `gorm:"type:varchar(64);not null;default:'';index:idx_profile_batch_active_subject,priority:2"`
-	Platform       string     `gorm:"type:varchar(30);not null;default:'';index:idx_profile_batch_group,priority:2"`
 	GroupCode      string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountRef     string     `gorm:"type:varchar(100);not null;default:'';index:idx_profile_batch_group,priority:3"`
 	IsGroup        bool       `gorm:"not null;default:false;index:idx_profile_batch_group,priority:4"`

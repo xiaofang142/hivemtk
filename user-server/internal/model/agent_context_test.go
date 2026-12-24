@@ -56,7 +56,7 @@ func TestAgentContextModelTableNames(t *testing.T) {
 
 func TestConversationMembershipSchema(t *testing.T) {
 	modelSchema := parseAgentContextModel(t, &ConversationMembership{})
-	for _, name := range []string{"tenant_id", "platform", "channel_account_id", "group_id", "member_id", "evidence_source", "evidence_ref"} {
+	for _, name := range []string{"tenant_id", "group_code", "channel_account_id", "group_id", "member_id", "evidence_source", "evidence_ref"} {
 		field := requireAgentContextField(t, modelSchema, name)
 		if !field.NotNull {
 			t.Fatalf("字段 %q 必须非空", name)
@@ -84,13 +84,13 @@ func TestConversationMessageDispositionSchema(t *testing.T) {
 	if version.DefaultValue != "1" {
 		t.Fatalf("version 默认值错误：got %q, want 1", version.DefaultValue)
 	}
-	for _, name := range []string{"tenant_id", "platform", "channel_account_id", "conversation_id", "message_id", "message_cursor", "bus_llm_session_id_blind"} {
+	for _, name := range []string{"tenant_id", "group_code", "channel_account_id", "conversation_id", "message_id", "message_cursor", "bus_llm_session_id_blind"} {
 		field := requireAgentContextField(t, modelSchema, name)
 		if !field.NotNull {
 			t.Fatalf("字段 %q 必须非空", name)
 		}
 	}
-	for _, name := range []string{"tenant_id", "platform", "channel_account_id", "conversation_id", "message_id"} {
+	for _, name := range []string{"tenant_id", "group_code", "channel_account_id", "conversation_id", "message_id"} {
 		requireAgentContextIndex(t, modelSchema, name, "uni_agent_conv_disposition")
 	}
 	late := requireAgentContextField(t, modelSchema, "late")
@@ -101,13 +101,13 @@ func TestConversationMessageDispositionSchema(t *testing.T) {
 
 func TestMessageTombstoneSchema(t *testing.T) {
 	modelSchema := parseAgentContextModel(t, &MessageTombstone{})
-	for _, name := range []string{"tenant_id", "platform", "channel_account_id", "conversation_id", "message_id", "tombstone_type", "effective_at", "source_cursor"} {
+	for _, name := range []string{"tenant_id", "group_code", "channel_account_id", "conversation_id", "message_id", "tombstone_type", "effective_at", "source_cursor"} {
 		field := requireAgentContextField(t, modelSchema, name)
 		if !field.NotNull {
 			t.Fatalf("字段 %q 必须非空", name)
 		}
 	}
-	for _, name := range []string{"tenant_id", "platform", "channel_account_id", "message_id", "tombstone_type"} {
+	for _, name := range []string{"tenant_id", "group_code", "channel_account_id", "message_id", "tombstone_type"} {
 		requireAgentContextIndex(t, modelSchema, name, "uni_agent_msg_tombstone")
 	}
 }

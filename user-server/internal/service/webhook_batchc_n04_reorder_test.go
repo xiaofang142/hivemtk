@@ -43,7 +43,7 @@ func TestDispatchWhatsApp_OutOfOrderArrivalsAreNotHeld(t *testing.T) {
 	}
 
 	var hubs []model.MessageHub
-	if err := db.Where("platform = ? AND direction = ? AND sender_id = ?", "whatsapp", "inbound", "+8613900000002").
+	if err := db.Where("group_code = ? AND direction = ? AND sender_id = ?", "whatsapp", "inbound", "+8613900000002").
 		Order("id ASC").Find(&hubs).Error; err != nil {
 		t.Fatalf("query hubs: %v", err)
 	}

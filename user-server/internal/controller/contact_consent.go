@@ -26,6 +26,7 @@ func NewContactConsentController(svc *service.ContactConsentService) *ContactCon
 type consentRecordRequest struct {
 	Decision         string     `json:"decision" binding:"required"` // grant / revoke
 	Purpose          string     `json:"purpose"`
+	GroupCode        string     `json:"group_code"`
 	ChannelScope     string     `json:"channel_scope"`
 	StatementVersion string     `json:"statement_version"`
 	Source           string     `json:"source"`
@@ -55,10 +56,14 @@ func (ctrl *ContactConsentController) Record(ctx *gin.Context) {
 		return
 	}
 	actor := ginContextUserID(ctx)
+	recordGroup := req.GroupCode
+	if recordGroup == "" {
+		recordGroup = req.ChannelScope
+	}
 	err := ctrl.svc.Record(ctx.Request.Context(), service.ConsentRecordInput{
 		OneID:            ctx.Param("customer_id"),
 		Purpose:          req.Purpose,
-		ChannelScope:     req.ChannelScope,
+		GroupCode:        recordGroup,
 		Decision:         req.Decision,
 		StatementVersion: req.StatementVersion,
 		Source:           req.Source,

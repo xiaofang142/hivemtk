@@ -22,13 +22,13 @@ func leadCycleFixture(t *testing.T) (*gorm.DB, context.Context, LeadAnalysisIden
 	t.Helper()
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.LeadAnalysisScope{}, &model.LeadAnalysisReceipt{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisEffect{}, &model.LeadMiningJudgement{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	identity := LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", AccountID: "41", Namespace: "platform", ConversationID: "group", IsGroup: true, Module: "lead"}
+	identity := LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", AccountID: "41", Namespace: "platform", ConversationID: "group", IsGroup: true, Module: "lead"}
 	return database, ctx, identity, NewLeadAnalysisCycleRepositoryWithDB(database)
 }
 
 func leadCycleMessage(t *testing.T, database *gorm.DB, ctx context.Context, id int64) {
 	t.Helper()
-	hub := &model.MessageHub{ID: uint(id), TenantID: 7, Platform: "qq", AccountID: "41", MsgID: fmt.Sprintf("message-%d", id),
+	hub := &model.MessageHub{ID: uint(id), TenantID: 7, GroupCode: "qq", AccountID: "41", MsgID: fmt.Sprintf("message-%d", id),
 		Direction: "inbound", MsgType: "text", Content: "same content", IsGroup: true, GroupID: "group", ConversationID: "group",
 		SenderID: "speaker", Visibility: model.VisibilityPublic,
 		Extra: model.JSONMap{"account_namespace": "platform", "analysis_eligible": true, "analysis_account_id": "91"}}
@@ -402,7 +402,7 @@ func TestLeadAnalysisCycle_RecoveryPaginationDoesNotStarveLaterScopes(t *testing
 	require.NoError(t, err)
 	require.EqualValues(t, 5, rows[0].ID)
 	tenant8 := tenant.WithTenantID(ctx, 8)
-	require.NoError(t, database.WithContext(tenant8).Create(&model.MessageHub{TenantID: 8, Platform: "qq", AccountID: "41", MsgID: "tenant8", SenderID: "tenant8", Direction: "inbound", Content: "pending", Extra: model.JSONMap{"analysis_eligible": true}}).Error)
+	require.NoError(t, database.WithContext(tenant8).Create(&model.MessageHub{TenantID: 8, GroupCode: "qq", AccountID: "41", MsgID: "tenant8", SenderID: "tenant8", Direction: "inbound", Content: "pending", Extra: model.JSONMap{"analysis_eligible": true}}).Error)
 	system := tenant.WithSystemScope(context.Background())
 	ids, err := paged.RecoveryTenants(system, 0, 1)
 	require.NoError(t, err)

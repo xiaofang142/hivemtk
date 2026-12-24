@@ -7,7 +7,7 @@ import (
 )
 
 type envelopeSnapshot struct {
-	Channel          string
+	GroupCode        string
 	AccountID        any
 	AccountNamespace any
 	SenderType       string
@@ -18,7 +18,7 @@ type envelopeSnapshot struct {
 
 func snapshotOf(ev *model.MessageEvent) envelopeSnapshot {
 	s := envelopeSnapshot{
-		Channel:         ev.Channel,
+		GroupCode:       ev.GroupCode,
 		MsgType:         ev.MsgType,
 		SenderType:      ev.SenderType,
 		HasOccurredAt:   !ev.OccurredAt.IsZero(),
@@ -66,6 +66,7 @@ func TestContract_FieldSetConsistency(t *testing.T) {
 		"bridge": true, "transport": true, "content_hash": true,
 		"llm_session_id": true, "is_group": true, "group_id": true,
 		"group_name": true, "history": true, "ingress_entry": true,
+		"source_channel": true,
 	}
 	for k := range ev.Extra {
 		switch k {

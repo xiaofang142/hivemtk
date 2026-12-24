@@ -24,7 +24,7 @@ func TestInboxSummaryGroupUsesOnlyBusinessDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	for index, sentAt := range []time.Time{start.Add(-time.Microsecond), start, start.Add(time.Hour), start.AddDate(0, 0, 1)} {
-		message := model.MessageHub{TenantID: 1, Platform: conversation.Platform, AccountID: conversation.AccountID, MsgID: fmt.Sprint(index), ConversationID: conversation.ConversationID, Direction: "inbound", MsgType: "text", SenderID: "member", Content: fmt.Sprint(index), SentAt: sentAt}
+		message := model.MessageHub{TenantID: 1, GroupCode: conversation.GroupCode, AccountID: conversation.AccountID, MsgID: fmt.Sprint(index), ConversationID: conversation.ConversationID, Direction: "inbound", MsgType: "text", SenderID: "member", Content: fmt.Sprint(index), SentAt: sentAt}
 		if err := db.Create(&message).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -33,7 +33,7 @@ func TestInboxSummaryGroupUsesOnlyBusinessDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	conversation.IsGroup = true
-	conversation.GroupKey = conversation.Platform + "|" + conversation.AccountID + "|" + conversation.ConversationID
+	conversation.GroupKey = conversation.GroupCode + "|" + conversation.AccountID + "|" + conversation.ConversationID
 	ctx := tenant.WithTenantID(t.Context(), 1)
 	rows, total, err := inbox.inboxSummaryThread(ctx, conversation, InboxScope{Role: "customer_service", Username: conversation.AssignedTo})
 	if err != nil || total != 2 || len(rows) != 2 || rows[0]["content"] != "2" || rows[1]["content"] != "1" {
@@ -54,7 +54,7 @@ func TestInboxSummaryGroupUsesOnlyBusinessDay(t *testing.T) {
 	}
 	var messages []model.MessageHub
 	for index := 0; index < 205; index++ {
-		messages = append(messages, model.MessageHub{TenantID: 1, Platform: conversation.Platform, AccountID: conversation.AccountID, MsgID: fmt.Sprintf("today-%d", index), ConversationID: conversation.ConversationID, Direction: "inbound", MsgType: "text", Content: fmt.Sprintf("today-%d", index), SentAt: start.Add(time.Duration(index) * time.Second)})
+		messages = append(messages, model.MessageHub{TenantID: 1, GroupCode: conversation.GroupCode, AccountID: conversation.AccountID, MsgID: fmt.Sprintf("today-%d", index), ConversationID: conversation.ConversationID, Direction: "inbound", MsgType: "text", Content: fmt.Sprintf("today-%d", index), SentAt: start.Add(time.Duration(index) * time.Second)})
 	}
 	for index := 0; index < 4; index++ {
 		outside := messages[0]
@@ -65,7 +65,7 @@ func TestInboxSummaryGroupUsesOnlyBusinessDay(t *testing.T) {
 		case 1:
 			outside.AccountID = "another-account"
 		case 2:
-			outside.Platform = "telegram"
+			outside.GroupCode = "telegram"
 		case 3:
 			outside.ConversationID = "another-group"
 		}

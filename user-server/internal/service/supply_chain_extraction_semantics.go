@@ -42,7 +42,7 @@ const (
 type SupplyChainSemanticMessage struct {
 	ID             uint64
 	TenantID       uint
-	Platform       string
+	GroupCode      string
 	AccountID      string
 	ConversationID string
 	SenderID       string
@@ -141,9 +141,9 @@ func validateSupplyChainSemanticSources(sources []SupplyChainSemanticMessage) (m
 		if source.ID == 0 || source.TenantID == 0 || source.Direction != "inbound" || source.Content == "" || source.OccurredAt.IsZero() {
 			return nil, supplyChainSemanticInvalid("来源消息身份无效")
 		}
-		if strings.TrimSpace(source.Platform) == "" || strings.TrimSpace(source.AccountID) == "" ||
+		if strings.TrimSpace(source.GroupCode) == "" || strings.TrimSpace(source.AccountID) == "" ||
 			strings.TrimSpace(source.ConversationID) == "" || strings.TrimSpace(source.SenderID) == "" ||
-			!supplyChainSemanticTextValid(source.Platform) || !supplyChainSemanticTextValid(source.AccountID) ||
+			!supplyChainSemanticTextValid(source.GroupCode) || !supplyChainSemanticTextValid(source.AccountID) ||
 			!supplyChainSemanticTextValid(source.ConversationID) || !supplyChainSemanticTextValid(source.SenderID) {
 			return nil, supplyChainSemanticInvalid("来源消息身份无效")
 		}

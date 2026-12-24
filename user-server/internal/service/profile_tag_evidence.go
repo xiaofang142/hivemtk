@@ -336,7 +336,7 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 			validatedMessages[message.ID] = message
 		}
 	}
-	vocabularyVersion, err := s.evidenceRepo.VocabularyVersionAt(ctx, policy.AccountID, hub.Platform, hub.CreatedAt)
+	vocabularyVersion, err := s.evidenceRepo.VocabularyVersionAt(ctx, policy.AccountID, hub.GroupCode, hub.CreatedAt)
 	if err != nil {
 		return false, time.Time{}, err
 	}
@@ -374,7 +374,7 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 				}
 			}
 			evidence = append(evidence, &model.ProfileTagEvidence{
-				CustomerID: customer.ID, Tag: tag.Name, Platform: hub.Platform,
+				CustomerID: customer.ID, Tag: tag.Name, GroupCode: hub.GroupCode,
 				AssignmentID: assignmentID,
 				AccountID:    policy.AccountID, AgentID: policy.AgentID, ConversationID: profileEvidenceConversation(hub),
 				TriggerHubID: hub.ID, EvidenceHubID: evidenceHubID, PolicyVersion: policy.Version,
@@ -426,7 +426,7 @@ func profileEvidenceCustomerCandidate(tenantID uint, hub *model.MessageHub) *mod
 	if name == "" {
 		name = strings.TrimSpace(hub.SenderID)
 	}
-	unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, hub.SenderID)
+	unifiedID := leadMiningUnifiedIDFor(hub.GroupCode, hub.AccountID, hub.SenderID)
 	if name == "" || unifiedID == "" {
 		return nil
 	}
@@ -434,13 +434,13 @@ func profileEvidenceCustomerCandidate(tenantID uint, hub *model.MessageHub) *mod
 		TenantID:             tenantID,
 		Name:                 name,
 		UnifiedID:            unifiedID,
-		SourceChannel:        hub.Platform,
+		SourceChannel:        hub.GroupCode,
 		SourceAccountID:      hub.AccountID,
 		SourceConversationID: hub.ConversationID,
 		SourceMessageID:      hub.MsgID,
 	}
-	if !isWebVisitorPlatform(hub.Platform) {
-		applyLeadMiningIdentity(candidate, hub.Platform, hub.SenderID)
+	if !isWebVisitorPlatform(hub.GroupCode) {
+		applyLeadMiningIdentity(candidate, hub.GroupCode, hub.SenderID)
 	}
 	return candidate
 }
@@ -508,7 +508,7 @@ func buildProfileEvidenceTranscript(messages []model.MessageHub, trigger *model.
 	}
 	candidates := make([]model.MessageHub, 0, len(messages))
 	for _, message := range messages {
-		if message.TenantID != trigger.TenantID || message.Platform != trigger.Platform || message.AccountID != trigger.AccountID || message.SenderID != trigger.SenderID || message.Direction != "inbound" || message.IsAIReply || message.RecalledAt != nil || strings.TrimSpace(message.Content) == "" {
+		if message.TenantID != trigger.TenantID || message.GroupCode != trigger.GroupCode || message.AccountID != trigger.AccountID || message.SenderID != trigger.SenderID || message.Direction != "inbound" || message.IsAIReply || message.RecalledAt != nil || strings.TrimSpace(message.Content) == "" {
 			continue
 		}
 		if message.CreatedAt.After(trigger.CreatedAt) || (message.CreatedAt.Equal(trigger.CreatedAt) && message.ID > trigger.ID) || naturalProfileEvidenceMessageAfter(&message, trigger) {
@@ -743,7 +743,7 @@ func profileTagSuggestionFor(hub *model.MessageHub, policy *model.ProfileEvidenc
 	key := fmt.Sprintf("%d:%d:%s:%s", hub.TenantID, hub.ID, item.Name, string(ids))
 	hash := sha256.Sum256([]byte(key))
 	return &model.ProfileTagSuggestion{
-		RequestID: hex.EncodeToString(hash[:]), Platform: hub.Platform, AccountID: policy.AccountID,
+		RequestID: hex.EncodeToString(hash[:]), GroupCode: hub.GroupCode, AccountID: policy.AccountID,
 		AgentID: policy.AgentID, ConversationID: profileEvidenceConversation(hub), TriggerHubID: hub.ID,
 		Name: item.Name, Category: item.Category, Confidence: item.Confidence,
 		EvidenceHubIDs: model.JSONInts(item.EvidenceHubIDs), PolicyVersion: policy.Version, Status: "pending",
@@ -761,7 +761,7 @@ func (s *CustomerProfileService) recordEnforcedProfileReceipt(ctx context.Contex
 	if s.evidenceRepo == nil || s.gate == nil {
 		return "", true, nil
 	}
-	scope := messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)
+	scope := messagePolicyScope(hub.GroupCode, hub.AccountID, hub.IsGroup, hub.Extra)
 	decision, err := s.gate.Decide(ctx, scope, AccountMessageProfile)
 	if err != nil {
 		return "", false, err
@@ -769,7 +769,7 @@ func (s *CustomerProfileService) recordEnforcedProfileReceipt(ctx context.Contex
 	if decision.Account == nil || decision.AgentID == 0 || !decision.Enabled {
 		return "", false, nil
 	}
-	policy, err := s.evidenceRepo.CurrentPolicy(ctx, hub.Platform, decision.Account.ID, decision.AgentID)
+	policy, err := s.evidenceRepo.CurrentPolicy(ctx, hub.GroupCode, decision.Account.ID, decision.AgentID)
 	if err != nil || policy == nil {
 		return "", err == nil, err
 	}
@@ -813,7 +813,7 @@ func profileTagReceiptFor(policy *model.ProfileEvidencePolicy, hub *model.Messag
 	}
 	now := time.Now()
 	return &model.ProfileTagReceipt{
-		HubID: hub.ID, AccountID: policy.AccountID, Platform: hub.Platform, IsGroup: hub.IsGroup,
+		HubID: hub.ID, AccountID: policy.AccountID, GroupCode: hub.GroupCode, IsGroup: hub.IsGroup,
 		AgentID: policy.AgentID, PolicyVersion: policy.Version, Mode: policy.Mode,
 		Eligibility: eligibility, Reason: "", InitialPartition: partition, Partition: partition,
 		ReceivedAt: hub.CreatedAt, EffectStatus: effectStatus, CreatedAt: now,
@@ -837,7 +837,7 @@ func (s *CustomerProfileService) processProfileEvidencePolicy(ctx context.Contex
 	if receipt != nil && agentID == 0 {
 		agentID = receipt.AgentID
 	}
-	policy, err := s.evidenceRepo.CurrentPolicy(ctx, hub.Platform, accountID, agentID)
+	policy, err := s.evidenceRepo.CurrentPolicy(ctx, hub.GroupCode, accountID, agentID)
 	if err != nil || policy == nil {
 		if err != nil {
 			return false, time.Time{}, true, err

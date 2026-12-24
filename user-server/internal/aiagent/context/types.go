@@ -64,7 +64,7 @@ const (
 
 type ConversationScope struct {
 	TenantID         uint
-	Platform         string
+	GroupCode        string
 	ChannelAccountID uint
 	BusSessionID     string
 	BusLLMSessionID  string

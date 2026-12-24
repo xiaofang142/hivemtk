@@ -29,7 +29,7 @@ func (s *WebhookService) upsertInboxFromHub(ctx context.Context, hub *model.Mess
 
 	seq := hub.ClientSeq
 	in := repository.UpsertFromMessageInput{
-		Platform:           hub.Platform,
+		GroupCode:          hub.GroupCode,
 		AccountID:          hub.AccountID,
 		CustomerID:         hub.SenderID,
 		CustomerName:       customerName,
@@ -43,6 +43,6 @@ func (s *WebhookService) upsertInboxFromHub(ctx context.Context, hub *model.Mess
 	}
 	if err := s.inboxConvRepo.UpsertFromMessage(ctx, in); err != nil {
 		logger.Warnf("[Webhook] upsert inbox conversation 失败 platform=%s account=%s customer=%s: %v",
-			hub.Platform, hub.AccountID, hub.SenderID, err)
+			hub.GroupCode, hub.AccountID, hub.SenderID, err)
 	}
 }

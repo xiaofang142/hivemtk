@@ -20,6 +20,7 @@ import (
 	"hivemtk-user/internal/channelbot/wecombot"
 	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
@@ -163,7 +164,7 @@ func TestWebhookRoute_AdaptedChannelsNotCaughtByGate(t *testing.T) {
 				t.Fatalf("渠道 %s 错误签名必须拒绝，实际 %d %s", ch, invalid.Code, invalid.Body.String())
 			}
 			var rejectedEvents int64
-			if err := accountDB.Model(&model.WebhookEvent{}).Where("platform = ? AND account_id = ?", ch, strconv.FormatUint(uint64(identity.ID), 10)).Count(&rejectedEvents).Error; err != nil || rejectedEvents != 0 {
+			if err := accountDB.Model(&model.WebhookEvent{}).Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(ch), strconv.FormatUint(uint64(identity.ID), 10)).Count(&rejectedEvents).Error; err != nil || rejectedEvents != 0 {
 				t.Fatalf("渠道 %s 无效回调不得留下事件，实际 %d，错误 %v", ch, rejectedEvents, err)
 			}
 			parts := []string{"d03-callback", timestamp, nonce, ciphertext}
@@ -195,7 +196,7 @@ func TestWebhookRoute_AdaptedChannelsNotCaughtByGate(t *testing.T) {
 				t.Fatalf("渠道 %s 的有效加密回调必须实际受理，实际 %d %s", ch, rec.Code, rec.Body.String())
 			}
 			var event model.WebhookEvent
-			if err := accountDB.Where("platform = ? AND account_id = ?", ch, strconv.FormatUint(uint64(identity.ID), 10)).Take(&event).Error; err != nil || event.EventID == "" {
+			if err := accountDB.Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(ch), strconv.FormatUint(uint64(identity.ID), 10)).Take(&event).Error; err != nil || event.EventID == "" {
 				t.Fatalf("渠道 %s 受理后必须留下事件，错误 %v", ch, err)
 			}
 			waitWebhookEventProcessed(t, database, event.EventID)
@@ -217,7 +218,7 @@ func TestWebhookRoute_RejectsCrossAccountPayload(t *testing.T) {
 			identity := seedWebhookIdentifyAccount(t, database, channel, 41)
 			accountDB := database.WithContext(tenant.WithTenantID(context.Background(), identity.TenantID))
 			otherIdentity := &model.ChannelAccount{
-				ID: 42, TenantID: identity.TenantID, ChannelID: identity.ChannelID, Name: channel + " 另一回调账号",
+				ID: 42, TenantID: identity.TenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channel), Name: channel + " 另一回调账号",
 				DataScope: "{}", IdentifyCode: "cid_d03_other_" + channel, Status: 1,
 			}
 			if err := accountDB.Create(otherIdentity).Error; err != nil {

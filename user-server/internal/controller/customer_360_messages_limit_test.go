@@ -32,7 +32,7 @@ func TestCustomer360Controller_GetCustomerMessages_LimitApplied(t *testing.T) {
 		UserID:    "user-limit",
 		UserName:  "Limit User",
 		AccountID: "acct-limit",
-		Platform:  model.PlatformDouyin,
+		GroupCode: model.PlatformDouyin,
 		Status:    model.SessionStatusResolved,
 	}
 	if err := db.Create(sess).Error; err != nil {

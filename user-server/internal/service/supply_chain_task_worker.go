@@ -627,7 +627,7 @@ func (worker *SupplyChainExtractionWorker) prepareSupplyChainExtractionContext(c
 		contentHash := sha256.Sum256([]byte(message.Content))
 		snapshot.Messages = append(snapshot.Messages, model.SupplyChainContextMessage{
 			ID: uint64(message.ID), Ref: fmt.Sprintf("hub:%d", message.ID), ContentHash: hex.EncodeToString(contentHash[:]),
-			Platform: message.Platform, AccountID: message.AccountID, ConversationID: message.ConversationID,
+			GroupCode: message.GroupCode, AccountID: message.AccountID, ConversationID: message.ConversationID,
 			SenderID: message.SenderID, Direction: message.Direction, OccurredAt: occurredAt,
 		})
 	}
@@ -640,7 +640,7 @@ func (worker *SupplyChainExtractionWorker) prepareSupplyChainExtractionContext(c
 func supplyChainTaskWorkerSourceValid(source *model.MessageHub, tenantID uint, task *model.SupplyChainTask) bool {
 	if source == nil || task == nil || tenantID == 0 || source.TenantID != tenantID || source.ID == 0 ||
 		uint64(source.ID) != task.SystemMessageID || source.AccountID != task.ChannelAccountID || source.Direction != "inbound" ||
-		source.RecalledAt != nil || strings.TrimSpace(source.Platform) == "" || strings.TrimSpace(source.ConversationID) == "" ||
+		source.RecalledAt != nil || strings.TrimSpace(source.GroupCode) == "" || strings.TrimSpace(source.ConversationID) == "" ||
 		strings.TrimSpace(source.SenderID) == "" || strings.TrimSpace(source.Content) == "" ||
 		supplyChainSourceOccurredAt(source).IsZero() {
 		return false
@@ -651,7 +651,7 @@ func supplyChainTaskWorkerSourceValid(source *model.MessageHub, tenantID uint, t
 func supplyChainTaskWorkerContextSourceValid(source *model.MessageHub, tenantID uint, task *model.SupplyChainTask, contextMessages []model.MessageHub) bool {
 	if source == nil || task == nil || tenantID == 0 || source.TenantID != tenantID || source.ID == 0 ||
 		source.AccountID != task.ChannelAccountID || source.Direction != "inbound" || source.RecalledAt != nil ||
-		strings.TrimSpace(source.Platform) == "" || strings.TrimSpace(source.ConversationID) == "" ||
+		strings.TrimSpace(source.GroupCode) == "" || strings.TrimSpace(source.ConversationID) == "" ||
 		strings.TrimSpace(source.SenderID) == "" || strings.TrimSpace(source.Content) == "" ||
 		supplyChainSourceOccurredAt(source).IsZero() {
 		return false
@@ -661,7 +661,7 @@ func supplyChainTaskWorkerContextSourceValid(source *model.MessageHub, tenantID 
 	occurredAt := supplyChainSourceOccurredAt(source)
 	for _, contextMessage := range contextMessages {
 		if contextMessage.ID != source.ID || contextMessage.TenantID != tenantID ||
-			contextMessage.AccountID != source.AccountID || contextMessage.Platform != source.Platform ||
+			contextMessage.AccountID != source.AccountID || contextMessage.GroupCode != source.GroupCode ||
 			contextMessage.ConversationID != source.ConversationID || contextMessage.SenderID != source.SenderID ||
 			contextMessage.Direction != source.Direction || strings.TrimSpace(contextMessage.Content) == "" ||
 			supplyChainSourceOccurredAt(&contextMessage).IsZero() ||
@@ -867,7 +867,7 @@ func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, sour
 	if source == nil || !supplyChainSemanticStatusKnown(draft.Status) || !supplyChainPrincipalTypeKnown(draft.PrincipalType) ||
 		draft.TaskID == "" || draft.Ordinal == 0 ||
 		draft.ModelVersion == "" || draft.SystemMessageID != uint64(source.ID) || draft.SourceAccountID != source.AccountID ||
-		draft.ConversationID != source.ConversationID || draft.Platform != source.Platform || draft.SenderID != source.SenderID ||
+		draft.ConversationID != source.ConversationID || draft.GroupCode != source.GroupCode || draft.SenderID != source.SenderID ||
 		(draft.Role != model.SupplyChainRoleBuyer && draft.Role != model.SupplyChainRoleSeller) || len(draft.Evidence) == 0 || len(contextMessages) == 0 {
 		return false
 	}
@@ -881,7 +881,7 @@ func validateSupplyChainTaskDraftEvidence(draft SupplyChainNormalizedDraft, sour
 	for index := range contextMessages {
 		contextMessage := &contextMessages[index]
 		semanticSources = append(semanticSources, SupplyChainSemanticMessage{
-			ID: uint64(contextMessage.ID), TenantID: contextMessage.TenantID, Platform: contextMessage.Platform,
+			ID: uint64(contextMessage.ID), TenantID: contextMessage.TenantID, GroupCode: contextMessage.GroupCode,
 			AccountID: contextMessage.AccountID, ConversationID: contextMessage.ConversationID, SenderID: contextMessage.SenderID,
 			Direction: contextMessage.Direction, Content: contextMessage.Content, OccurredAt: supplyChainSourceOccurredAt(contextMessage),
 		})

@@ -137,12 +137,12 @@ type fakeDispositionStore struct {
 }
 
 func (f *fakeDispositionStore) key(ref ConversationDispositionRef) string {
-	return ref.Platform + "|" + strconv.FormatUint(uint64(ref.ChannelAccountID), 10) + "|" + ref.ConversationID + "|" + ref.MessageID
+	return ref.GroupCode + "|" + strconv.FormatUint(uint64(ref.ChannelAccountID), 10) + "|" + ref.ConversationID + "|" + ref.MessageID
 }
 
 func (f *fakeDispositionStore) Get(_ context.Context, tenantID uint, platform string, accountID uint, conversationID, messageID string) (*model.ConversationMessageDisposition, error) {
 	f.lastTenant = tenantID
-	item, ok := f.items[f.key(ConversationDispositionRef{Platform: platform, ChannelAccountID: accountID, ConversationID: conversationID, MessageID: messageID})]
+	item, ok := f.items[f.key(ConversationDispositionRef{GroupCode: platform, ChannelAccountID: accountID, ConversationID: conversationID, MessageID: messageID})]
 	if !ok || item.TenantID != tenantID {
 		return nil, nil
 	}
@@ -158,22 +158,22 @@ func (f *fakeDispositionStore) Save(_ context.Context, item *model.ConversationM
 	if item.ID == 0 {
 		item.ID = uint(len(f.items) + 1)
 		item.Version = 1
-		f.items[f.key(ConversationDispositionRef{Platform: item.Platform, ChannelAccountID: item.ChannelAccountID, ConversationID: item.ConversationID, MessageID: item.MessageID})] = *item
+		f.items[f.key(ConversationDispositionRef{GroupCode: item.GroupCode, ChannelAccountID: item.ChannelAccountID, ConversationID: item.ConversationID, MessageID: item.MessageID})] = *item
 		return nil
 	}
-	existing, ok := f.items[f.key(ConversationDispositionRef{Platform: item.Platform, ChannelAccountID: item.ChannelAccountID, ConversationID: item.ConversationID, MessageID: item.MessageID})]
+	existing, ok := f.items[f.key(ConversationDispositionRef{GroupCode: item.GroupCode, ChannelAccountID: item.ChannelAccountID, ConversationID: item.ConversationID, MessageID: item.MessageID})]
 	if !ok || existing.TenantID != item.TenantID {
 		return ErrConversationDispositionVersionConflict
 	}
 	item.Version = existing.Version + 1
-	f.items[f.key(ConversationDispositionRef{Platform: item.Platform, ChannelAccountID: item.ChannelAccountID, ConversationID: item.ConversationID, MessageID: item.MessageID})] = *item
+	f.items[f.key(ConversationDispositionRef{GroupCode: item.GroupCode, ChannelAccountID: item.ChannelAccountID, ConversationID: item.ConversationID, MessageID: item.MessageID})] = *item
 	return nil
 }
 
 func (f *fakeDispositionStore) List(_ context.Context, tenantID uint, platform string, accountID uint, conversationID string) ([]model.ConversationMessageDisposition, error) {
 	items := make([]model.ConversationMessageDisposition, 0)
 	for _, item := range f.items {
-		if item.TenantID == tenantID && item.Platform == platform && item.ChannelAccountID == accountID && item.ConversationID == conversationID {
+		if item.TenantID == tenantID && item.GroupCode == platform && item.ChannelAccountID == accountID && item.ConversationID == conversationID {
 			items = append(items, item)
 		}
 	}
@@ -184,9 +184,9 @@ func TestConversationDispositionServicePersistsTransitions(t *testing.T) {
 	store := &fakeDispositionStore{items: map[string]model.ConversationMessageDisposition{}}
 	svc := NewConversationDispositionService(store)
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	ref := ConversationDispositionRef{Platform: "telegram", ChannelAccountID: 3, ConversationID: "dm-1", MessageID: "hub:1"}
+	ref := ConversationDispositionRef{GroupCode: "telegram", ChannelAccountID: 3, ConversationID: "dm-1", MessageID: "hub:1"}
 	item, err := svc.Ensure(ctx, model.ConversationMessageDisposition{
-		Platform: ref.Platform, ChannelAccountID: ref.ChannelAccountID, ConversationID: ref.ConversationID,
+		GroupCode: ref.GroupCode, ChannelAccountID: ref.ChannelAccountID, ConversationID: ref.ConversationID,
 		MessageID: ref.MessageID, MessageCursor: "hub:1", BusLLMSessionIDBlind: "blind-1",
 	})
 	if err != nil {
@@ -195,7 +195,7 @@ func TestConversationDispositionServicePersistsTransitions(t *testing.T) {
 	if item.Status != model.ConversationDispositionPending || item.Version != 1 || item.TenantID != 7 {
 		t.Fatalf("首次入站状态错误：%+v", item)
 	}
-	if _, err := svc.Ensure(ctx, model.ConversationMessageDisposition{Platform: ref.Platform, ChannelAccountID: ref.ChannelAccountID, ConversationID: ref.ConversationID, MessageID: ref.MessageID, MessageCursor: "hub:1", BusLLMSessionIDBlind: "blind-1"}); err != nil {
+	if _, err := svc.Ensure(ctx, model.ConversationMessageDisposition{GroupCode: ref.GroupCode, ChannelAccountID: ref.ChannelAccountID, ConversationID: ref.ConversationID, MessageID: ref.MessageID, MessageCursor: "hub:1", BusLLMSessionIDBlind: "blind-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if store.saveCalls != 1 {
@@ -212,7 +212,7 @@ func TestConversationDispositionServicePersistsTransitions(t *testing.T) {
 	if replied.Status != model.ConversationDispositionReplied || replied.Version != 3 {
 		t.Fatalf("送达转换未持久化：%+v", replied)
 	}
-	watermark, err := svc.ReplyWatermark(ctx, ConversationDispositionScope{Platform: ref.Platform, ChannelAccountID: ref.ChannelAccountID, ConversationID: ref.ConversationID})
+	watermark, err := svc.ReplyWatermark(ctx, ConversationDispositionScope{GroupCode: ref.GroupCode, ChannelAccountID: ref.ChannelAccountID, ConversationID: ref.ConversationID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestConversationDispositionServiceRejectsCASConflict(t *testing.T) {
 	svc := NewConversationDispositionService(store)
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	_, err := svc.Ensure(ctx, model.ConversationMessageDisposition{
-		Platform: "telegram", ChannelAccountID: 3, ConversationID: "dm-1", MessageID: "hub:1",
+		GroupCode: "telegram", ChannelAccountID: 3, ConversationID: "dm-1", MessageID: "hub:1",
 		MessageCursor: "hub:1", BusLLMSessionIDBlind: "blind-1",
 	})
 	if !errors.Is(err, ErrConversationDispositionVersionConflict) {

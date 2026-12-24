@@ -42,7 +42,7 @@ func historyRecoveryFixture(t *testing.T, conversation string, age time.Duration
 	if err := f.database.Where("conversation_id = ? AND direction = ?", conversation, "inbound").Take(&source).Error; err != nil {
 		t.Fatal(err)
 	}
-	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: 1, Platform: source.Platform, Namespace: "channel", AccountID: source.AccountID, ConversationID: conversation}
+	identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: 1, GroupCode: source.GroupCode, Namespace: "channel", AccountID: source.AccountID, ConversationID: conversation}
 	if err := repository.NewReplyMessageBatchRepositoryWithDB(f.database).Register(f.ctx, identity, int64(source.ID)); err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +61,10 @@ func TestAIReplyRecovery_HistoryUnknownIsReviewBeforeWindowOrSkip(t *testing.T) 
 		t.Run(reason, func(t *testing.T) {
 			f, source := historyRecoveryFixture(t, "history-unknown", time.Hour)
 			seedHistoryBoundary(t, f, source.TenantID, fmt.Sprintf(`{"version":1,"phase":"frozen","max_hub_id":"%d"}`, source.ID))
-			if err := f.database.Create(&model.MessageHub{TenantID: source.TenantID, Platform: source.Platform, AccountID: source.AccountID, ConversationID: source.ConversationID, MsgID: "follow-only", Direction: "outbound", MsgType: "follow_user", SentAt: time.Now()}).Error; err != nil {
+			if err := f.database.Create(&model.MessageHub{TenantID: source.TenantID, GroupCode: source.GroupCode, AccountID: source.AccountID, ConversationID: source.ConversationID, MsgID: "follow-only", Direction: "outbound", MsgType: "follow_user", SentAt: time.Now()}).Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := f.store.Enqueue(f.ctx, &model.AIReplyRecovery{Platform: source.Platform, AccountID: source.AccountID, ConversationID: source.ConversationID, OriginKey: "different-origin", Reason: reason, NextAttemptAt: time.Now()}); err != nil {
+			if err := f.store.Enqueue(f.ctx, &model.AIReplyRecovery{GroupCode: source.GroupCode, AccountID: source.AccountID, ConversationID: source.ConversationID, OriginKey: "different-origin", Reason: reason, NextAttemptAt: time.Now()}); err != nil {
 				t.Fatal(err)
 			}
 			for attempt := 0; attempt < 2; attempt++ {
@@ -177,7 +177,7 @@ func TestAIReplyRecovery_HistoryTerminalPrecedesIsolation(t *testing.T) {
 		t.Run(outcome, func(t *testing.T) {
 			f, source := historyRecoveryFixture(t, "history-terminal-"+outcome, time.Hour)
 			seedHistoryBoundary(t, f, source.TenantID, fmt.Sprintf(`{"version":1,"phase":"frozen","max_hub_id":"%d"}`, source.ID))
-			if err := f.database.Create(&model.MessageTrace{TenantID: source.TenantID, Channel: source.Platform, AccountID: source.AccountID,
+			if err := f.database.Create(&model.MessageTrace{TenantID: source.TenantID, GroupCode: source.GroupCode, AccountID: source.AccountID,
 				ConversationID: source.ConversationID, MsgID: source.MsgID, Node: "ai_result", Status: "skipped",
 				Output: fmt.Sprintf(`{"outcome":%q,"send_accepted":false,"enqueued":false}`, outcome)}).Error; err != nil {
 				t.Fatal(err)
@@ -207,7 +207,7 @@ func TestAIReplyRecovery_HistoryLatestUnknownSupersedesHandoff(t *testing.T) {
 			f, source := historyRecoveryFixture(t, "history-latest-unknown", time.Hour)
 			seedHistoryBoundary(t, f, source.TenantID, fmt.Sprintf(`{"version":1,"phase":"frozen","max_hub_id":"%d"}`, source.ID))
 			for _, result := range []string{`{"outcome":"handoff","send_accepted":false,"enqueued":false}`, output} {
-				if err := f.database.Create(&model.MessageTrace{TenantID: source.TenantID, Channel: source.Platform, AccountID: source.AccountID,
+				if err := f.database.Create(&model.MessageTrace{TenantID: source.TenantID, GroupCode: source.GroupCode, AccountID: source.AccountID,
 					ConversationID: source.ConversationID, MsgID: source.MsgID, Node: "ai_result", Status: "skipped", Output: result}).Error; err != nil {
 					t.Fatal(err)
 				}

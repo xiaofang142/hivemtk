@@ -24,7 +24,7 @@ func seedOfflineSendRetry(t *testing.T, database *gorm.DB, accountID, conversati
 	t.Helper()
 	database = database.WithContext(tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID))
 	original := &model.MessageHub{
-		TenantID: tenant.DefaultTenantID, Platform: "tg", AccountID: accountID, ConversationID: conversationID,
+		TenantID: tenant.DefaultTenantID, GroupCode: "tg", AccountID: accountID, ConversationID: conversationID,
 		Direction: "outbound", Status: "pending", MsgType: "text", MsgID: "retry-" + conversationID,
 		ReceiverID: "sender-" + conversationID, Content: "合成待重试回复", CreatedAt: time.Now().Add(-30 * time.Second),
 	}
@@ -33,7 +33,7 @@ func seedOfflineSendRetry(t *testing.T, database *gorm.DB, accountID, conversati
 		t.Fatal(err)
 	}
 	retry := &model.DelayedOutboundReply{
-		TenantID: original.TenantID, Platform: original.Platform, AccountID: accountID, ConversationID: conversationID,
+		TenantID: original.TenantID, GroupCode: original.GroupCode, AccountID: accountID, ConversationID: conversationID,
 		SenderID: original.ReceiverID, Origin: "human", CorrelationID: original.Extra["correlation_id"].(string),
 		HubExtra: original.Extra, Content: original.Content, Kind: model.DelayedKindSendRetry,
 		CreatedAt: original.CreatedAt, SendAt: time.Now().Add(-time.Second), Status: model.DelayedStatusPending, Attempts: attempts,
@@ -47,7 +47,7 @@ func seedOfflineSendRetry(t *testing.T, database *gorm.DB, accountID, conversati
 func seedPendingDelayedAt(t *testing.T, database *gorm.DB, accountID, convID string, sendAt time.Time, attempts int) uint {
 	t.Helper()
 	rec := &model.DelayedOutboundReply{
-		Platform:       "tg",
+		GroupCode:      "tg",
 		AccountID:      accountID,
 		ConversationID: convID,
 		SenderID:       "sender-" + convID,
@@ -83,7 +83,7 @@ func readDelayedStatus(t *testing.T, database *gorm.DB, id uint) (string, int) {
 func seedBridgeAccount(t *testing.T, database *gorm.DB, channel, accountID, status string, lastSyncAt *time.Time) {
 	t.Helper()
 	acc := &model.BridgeAccount{
-		Channel:    channel,
+		GroupCode:  channel,
 		AccountID:  accountID,
 		Status:     status,
 		LastSyncAt: lastSyncAt,
@@ -123,7 +123,7 @@ func TestListBridgeAccounts_ReadsRealColumns(t *testing.T) {
 		t.Error("last_sync_at 为空的账号被判为可达：IS NOT NULL 那一子句失效（窗口判定对无时间戳的行无从起算）")
 	}
 	online := byAcc["acc-online"]
-	if online.Channel != "douyin" || online.Status != "online" {
+	if online.Channel != "sagex" || online.Status != "online" {
 		t.Errorf("acc-online 快照错：channel=%q status=%q", online.Channel, online.Status)
 	}
 	if !online.Reachable {
@@ -133,8 +133,8 @@ func TestListBridgeAccounts_ReadsRealColumns(t *testing.T) {
 		t.Error("acc-off（status=offline）被判为可达 ⇒ grace 窗口开过了显式离线的账号")
 	}
 	off := byAcc["acc-off"]
-	if off.Channel != "xiaohongshu" {
-		t.Errorf("acc-off channel=%q want xiaohongshu", off.Channel)
+	if off.Channel != "sagex" {
+		t.Errorf("acc-off channel=%q want sagex", off.Channel)
 	}
 	if off.LastSyncAt == nil {
 		t.Fatal("acc-off last_sync_at 为空 ⇒ 报告里的离线时刻无从计算")

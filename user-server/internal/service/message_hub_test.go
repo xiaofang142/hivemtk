@@ -38,7 +38,7 @@ func newReq() PushMessageRequest {
 	newReqCounter++
 	return PushMessageRequest{
 
-		Platform:       "wecom",
+		GroupCode:      "wecom",
 		AccountID:      "acc-001",
 		MsgID:          fmt.Sprintf("msg-%d-%d", time.Now().UnixNano(), newReqCounter),
 		Direction:      "inbound",
@@ -122,7 +122,7 @@ func TestListMsgTypes(t *testing.T) {
 func TestNormalize_InvalidPlatform(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	req := newReq()
-	req.Platform = "unknown_platform"
+	req.GroupCode = "unknown_platform"
 	_, err := svc.Normalize(context.Background(), &req)
 	if err == nil {
 		t.Fatal("expected error for invalid platform")
@@ -252,7 +252,7 @@ func TestNormalize_AllPlatforms(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	for _, p := range ListPlatforms() {
 		req := newReq()
-		req.Platform = p
+		req.GroupCode = p
 		req.MsgID = fmt.Sprintf("msg-%s-%d", p, time.Now().UnixNano())
 		_, err := svc.Normalize(context.Background(), &req)
 		if err != nil {
@@ -444,19 +444,19 @@ func TestList_DefaultPage(t *testing.T) {
 func TestList_FilterPlatform(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	r1 := newReq()
-	r1.Platform = "wecom"
+	r1.GroupCode = "wecom"
 	r1.MsgID = "w1"
 	_, _ = svc.Push(context.Background(), &r1)
 	r2 := newReq()
-	r2.Platform = "douyin"
+	r2.GroupCode = "douyin"
 	r2.MsgID = "d1"
 	_, _ = svc.Push(context.Background(), &r2)
-	list, total, _ := svc.List(context.Background(), ListQuery{Platform: "douyin"})
+	list, total, _ := svc.List(context.Background(), ListQuery{GroupCode: "douyin"})
 	if total != 1 {
 		t.Errorf("expected total=1, got %d", total)
 	}
-	if len(list) == 1 && list[0].Platform != "douyin" {
-		t.Errorf("expected douyin, got %s", list[0].Platform)
+	if len(list) == 1 && list[0].GroupCode != normalizeServiceGroupCode("douyin") {
+		t.Errorf("expected douyin, got %s", list[0].GroupCode)
 	}
 }
 
@@ -747,7 +747,7 @@ func TestStats_ByPlatform(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	for _, p := range []string{"wecom", "wecom", "douyin", "douyin", "douyin"} {
 		r := newReq()
-		r.Platform = p
+		r.GroupCode = p
 		r.MsgID = fmt.Sprintf("p-%s-%d", p, time.Now().UnixNano())
 		_, _ = svc.Push(context.Background(), &r)
 	}
@@ -755,8 +755,8 @@ func TestStats_ByPlatform(t *testing.T) {
 	if stats.ByPlatform["wecom"] != 2 {
 		t.Errorf("expected wecom=2, got %d", stats.ByPlatform["wecom"])
 	}
-	if stats.ByPlatform["douyin"] != 3 {
-		t.Errorf("expected douyin=3, got %d", stats.ByPlatform["douyin"])
+	if stats.ByPlatform[normalizeServiceGroupCode("douyin")] != 3 {
+		t.Errorf("expected sagex=3, got %d", stats.ByPlatform[normalizeServiceGroupCode("douyin")])
 	}
 }
 
@@ -883,7 +883,7 @@ func TestSize_Empty(t *testing.T) {
 func TestConvertFromChannel_Basic(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	raw := &RawChannelMessage{
-		Platform:       "wecom",
+		GroupCode:      "wecom",
 		AccountID:      "acc-c1",
 		MsgID:          "raw-1",
 		From:           "user-x",
@@ -906,7 +906,7 @@ func TestConvertFromChannel_Basic(t *testing.T) {
 
 func TestConvertFromChannel_DefaultMsgType(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
-	raw := &RawChannelMessage{Platform: "wecom", AccountID: "a", MsgID: "m", Content: "c"}
+	raw := &RawChannelMessage{GroupCode: "wecom", AccountID: "a", MsgID: "m", Content: "c"}
 	req := svc.ConvertFromChannel(context.Background(), raw)
 	if req.MsgType != "text" {
 		t.Errorf("expected default text, got %s", req.MsgType)
@@ -916,7 +916,7 @@ func TestConvertFromChannel_DefaultMsgType(t *testing.T) {
 func TestConvertFromChannel_PreservesExtra(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	raw := &RawChannelMessage{
-		Platform: "wecom", AccountID: "a", MsgID: "m", Content: "c",
+		GroupCode: "wecom", AccountID: "a", MsgID: "m", Content: "c",
 		Extra: map[string]any{"k1": "v1", "n": 42},
 	}
 	req := svc.ConvertFromChannel(context.Background(), raw)
@@ -931,9 +931,9 @@ func TestConvertFromChannel_PreservesExtra(t *testing.T) {
 func TestConvertFromChannel_AllPlatforms(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	for _, p := range ListPlatforms() {
-		raw := &RawChannelMessage{Platform: p, AccountID: "a", MsgID: "m-" + p, Content: "c"}
+		raw := &RawChannelMessage{GroupCode: p, AccountID: "a", MsgID: "m-" + p, Content: "c"}
 		req := svc.ConvertFromChannel(context.Background(), raw)
-		if req.Platform != p {
+		if req.GroupCode != p {
 			t.Errorf("platform %s not preserved", p)
 		}
 	}
@@ -1013,15 +1013,15 @@ func TestSubscriber_ReceivesAll(t *testing.T) {
 
 func TestSubscriber_Filtered(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
-	sub := &testSub{filter: func(m *model.MessageHub) bool { return m.Platform == "wecom" }}
+	sub := &testSub{filter: func(m *model.MessageHub) bool { return m.GroupCode == "wecom" }}
 	svc.Subscribe(context.Background(), sub)
 	r1 := newReq()
 	r1.MsgID = "f-1"
-	r1.Platform = "wecom"
+	r1.GroupCode = "wecom"
 	_, _ = svc.Push(context.Background(), &r1)
 	r2 := newReq()
 	r2.MsgID = "f-2"
-	r2.Platform = "douyin"
+	r2.GroupCode = "douyin"
 	_, _ = svc.Push(context.Background(), &r2)
 	time.Sleep(100 * time.Millisecond)
 	if sub.Count() != 1 {
@@ -1177,7 +1177,7 @@ func TestEndToEnd_IdempotentPush(t *testing.T) {
 func TestEndToEnd_FromChannel(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	raw := &RawChannelMessage{
-		Platform: "wecom", AccountID: "agent-1", MsgID: "ch-msg-1",
+		GroupCode: "wecom", AccountID: "agent-1", MsgID: "ch-msg-1",
 		From: "customer-1", FromName: "Customer", Content: "我想要咨询",
 		MsgType: "text", ConversationID: "conv-ch-1",
 	}
@@ -1206,7 +1206,7 @@ func TestPush_AllRequiredFieldsEmpty(t *testing.T) {
 func TestNormalize_ChinesePlatformName(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	req := newReq()
-	req.Platform = "微信"
+	req.GroupCode = "微信"
 	_, err := svc.Normalize(context.Background(), &req)
 	if err == nil {
 		t.Error("expected error for chinese platform name")
@@ -1216,7 +1216,7 @@ func TestNormalize_ChinesePlatformName(t *testing.T) {
 func TestNormalize_UppercasePlatform(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
 	req := newReq()
-	req.Platform = "WECOM"
+	req.GroupCode = "WECOM"
 	_, err := svc.Normalize(context.Background(), &req)
 	if err == nil {
 		t.Error("expected error for uppercase platform (case sensitive)")
@@ -1267,7 +1267,7 @@ func TestConsume_WithDBFallback(t *testing.T) {
 	svc, db := newMessageHubTestService(t)
 	db.Create(&model.MessageHub{
 		MsgID:     "db-1",
-		Platform:  "wecom",
+		GroupCode: "wecom",
 		AccountID: "db-acc",
 		Direction: "inbound",
 		MsgType:   "text",
@@ -1360,7 +1360,7 @@ func TestPush_StatusLandsAndUnstatedKeepsColumnDefault(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := newReq()
-			req.Platform = "douyin"
+			req.GroupCode = "douyin"
 			req.Direction = "outbound"
 			req.AccountID = "settlement-acc"
 			req.MsgID = fmt.Sprintf("settle-%d", time.Now().UnixNano())
@@ -1370,8 +1370,8 @@ func TestPush_StatusLandsAndUnstatedKeepsColumnDefault(t *testing.T) {
 				t.Fatalf("push: %v", err)
 			}
 			var got model.MessageHub
-			if err := db.Where("platform = ? AND msg_id = ? AND conversation_id = ?",
-				pushed.Platform, pushed.MsgID, pushed.ConversationID).First(&got).Error; err != nil {
+			if err := db.Where("group_code = ? AND msg_id = ? AND conversation_id = ?",
+				pushed.GroupCode, pushed.MsgID, pushed.ConversationID).First(&got).Error; err != nil {
 				t.Fatalf("读回: %v", err)
 			}
 			if got.Status != tc.want {

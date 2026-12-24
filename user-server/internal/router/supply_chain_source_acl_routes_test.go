@@ -99,15 +99,15 @@ func newSupplyChainACLRoutesFixture(t *testing.T) *supplyChainACLRoutesFixture {
 	}
 	channel := model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true}
 	create(&channel)
-	buyerAccount := model.ChannelAccount{TenantID: tid, ID: 201, ChannelID: channel.ID, Name: "买方账号", IdentifyCode: "acl-acc-a-731", DataScope: "{}", Status: 1}
-	sellerAccount := model.ChannelAccount{TenantID: tid, ID: 202, ChannelID: channel.ID, Name: "卖方账号", IdentifyCode: "acl-acc-b-731", DataScope: "{}", Status: 1}
+	buyerAccount := model.ChannelAccount{TenantID: tid, ID: 201, Name: "买方账号", IdentifyCode: "acl-acc-a-731", DataScope: "{}", Status: 1}
+	sellerAccount := model.ChannelAccount{TenantID: tid, ID: 202, Name: "卖方账号", IdentifyCode: "acl-acc-b-731", DataScope: "{}", Status: 1}
 	create(&buyerAccount)
 	create(&sellerAccount)
 	grants := []*model.BusinessAccountAuthorization{
-		{TenantID: tid, UserID: bothID, Channel: "wecom", AccountID: "201", Scope: "read"},
-		{TenantID: tid, UserID: bothID, Channel: "wecom", AccountID: "202", Scope: "read"},
-		{TenantID: tid, UserID: buyerOnlyID, Channel: "wecom", AccountID: "201", Scope: "read"},
-		{TenantID: tid, UserID: sellerOnlyID, Channel: "wecom", AccountID: "202", Scope: "read"},
+		{TenantID: tid, UserID: bothID, GroupCode: "wecom", AccountID: "201", Scope: "read"},
+		{TenantID: tid, UserID: bothID, GroupCode: "wecom", AccountID: "202", Scope: "read"},
+		{TenantID: tid, UserID: buyerOnlyID, GroupCode: "wecom", AccountID: "201", Scope: "read"},
+		{TenantID: tid, UserID: sellerOnlyID, GroupCode: "wecom", AccountID: "202", Scope: "read"},
 	}
 	for _, grant := range grants {
 		create(grant)
@@ -126,12 +126,12 @@ func newSupplyChainACLRoutesFixture(t *testing.T) *supplyChainACLRoutesFixture {
 	create(&buyerCustomer)
 	create(&sellerCustomer)
 	buyerHub := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "201", ConversationID: "conv-buyer", MsgID: "msg-buyer-731",
+		TenantID: tid, GroupCode: "qq", AccountID: "201", ConversationID: "conv-buyer", MsgID: "msg-buyer-731",
 		Direction: "inbound", MsgType: "text", SenderID: "acl-member-buyer", SenderName: "买方成员",
 		Content: "需要上海投流", Visibility: "private", SentAt: occurred,
 	}
 	sellerHub := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "202", ConversationID: "conv-seller", MsgID: "msg-seller-731",
+		TenantID: tid, GroupCode: "qq", AccountID: "202", ConversationID: "conv-seller", MsgID: "msg-seller-731",
 		Direction: "inbound", MsgType: "text", SenderID: "acl-member-seller", SenderName: "卖方成员",
 		Content: "承接上海投流", Visibility: "private", SentAt: occurred,
 	}
@@ -200,7 +200,7 @@ func newSupplyChainACLRoutesFixture(t *testing.T) *supplyChainACLRoutesFixture {
 	})
 	const notificationID = "acl-notification-731"
 	create(&model.SupplyChainNotificationEvent{
-		ID: notificationID, TenantID: tid, PairID: pairID, ChannelAccountID: "201", Channel: "wecom",
+		ID: notificationID, TenantID: tid, PairID: pairID, ChannelAccountID: "201", GroupCode: "wecom",
 		GroupVersion: buyerGroupVer, ViewLevel: "safe_task", TemplateVersion: 1, Status: "pending",
 	})
 	bothRecipient := model.SupplyChainNotificationRecipient{TenantID: tid, NotificationID: notificationID, EmployeeUserID: bothID, ChannelIdentity: "wecom-both-731", IdentityVersion: 1}

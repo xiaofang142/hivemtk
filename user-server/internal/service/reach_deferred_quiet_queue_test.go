@@ -43,7 +43,7 @@ func setupDeferredQueue(t *testing.T) (*PersistentQuietHoursQueue, *repository.R
 
 func deferredTestReq() *ReachSendRequest {
 	return &ReachSendRequest{
-		Channel:     "wecom",
+		GroupCode:   "wecom",
 		AccountID:   "acc-1",
 		RecipientID: "cust-1",
 		CustomerID:  "cust-1",
@@ -84,7 +84,7 @@ func TestPersistentQuietQueue_DeferPersistsIntent(t *testing.T) {
 	if !deferredDBTimeEqual(rows[0].SendAt, sendAt) {
 		t.Errorf("send_at = %v, want %v", rows[0].SendAt, sendAt)
 	}
-	if rows[0].Channel != "wecom" || rows[0].RecipientID != "cust-1" {
+	if rows[0].GroupCode != "wecom" || rows[0].RecipientID != "cust-1" {
 		t.Errorf("列字段不符: %+v", rows[0])
 	}
 	// 快照可还原完整意图
@@ -207,7 +207,7 @@ func TestPersistentQuietQueue_ExpiredLeaseGoesUnknown(t *testing.T) {
 	now := time.Now()
 
 	rec := &model.ReachDeferredOutbound{
-		Channel: "wecom", RecipientID: "cust-x",
+		GroupCode: "wecom", RecipientID: "cust-x",
 		SendAt: now.Add(-time.Hour), Status: model.DeferredReachStatusSending,
 		ClaimToken: "expired",
 	}

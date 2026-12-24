@@ -159,7 +159,7 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 	req := &SalesRequest{
 		SessionID:   p.ChatID,
 		UserMessage: p.Content,
-		Platform:    string(channel),
+		GroupCode:   normalizeServiceGroupCode(string(channel)),
 		Config:      DefaultSalesEngineConfig(),
 		AccountID:   uint(accountNumber),
 	}
@@ -191,7 +191,7 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 
 func (s *WebhookService) loadAgentForChannel(ctx context.Context, channel WebhookChannel, accountID string, chatID ...string) (*AgentContext, error) {
 	if policy, ok := ctx.Value(accountReplyContextKey{}).(accountReplyPolicy); ok {
-		if policy.scope.Platform != string(channel) || policy.scope.AccountID != accountID ||
+		if normalizeServiceGroupCode(policy.scope.GroupCode) != normalizeServiceGroupCode(string(channel)) || policy.scope.AccountID != accountID ||
 			s.agentBindingSvc == nil || s.agentBindingSvc.agentSvc == nil || !policy.decision.Enabled || policy.decision.AgentID == 0 {
 			return nil, ErrChannelIdentityInvalid
 		}
@@ -301,7 +301,7 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 }
 
 func (s *WebhookService) authorizeGroupReply(ctx context.Context, channel WebhookChannel, accountID string, payload *ParsedPayload, hub *model.MessageHub) (context.Context, bool) {
-	if s == nil || s.replyAuthorization == nil || payload == nil || hub == nil || hub.Direction != "inbound" || hub.MsgID == "" || hub.ConversationID == "" || hub.AccountID != accountID || hub.Platform != string(channel) {
+	if s == nil || s.replyAuthorization == nil || payload == nil || hub == nil || hub.Direction != "inbound" || hub.MsgID == "" || hub.ConversationID == "" || hub.AccountID != accountID || normalizeServiceGroupCode(hub.GroupCode) != normalizeServiceGroupCode(string(channel)) {
 		return ctx, false
 	}
 	decision, err := s.replyAuthorization.AuthorizeGroupScope(ctx, webhookMessagePolicyScope(channel, accountID, payload, hub), hub.GroupID, payload.Content)
@@ -329,7 +329,7 @@ func (s *WebhookService) ensureReplyMessageBatch(ctx context.Context, source *mo
 	}
 	if source.ID == 0 {
 		metadata := cloneJSONMap(source.Extra)
-		probe := &model.MessageHub{TenantID: tenant.WriteTenantID(ctx), Platform: source.Platform, AccountID: source.AccountID, ConversationID: source.ConversationID, Extra: model.JSONMap{"source_message_id": source.MsgID}}
+		probe := &model.MessageHub{TenantID: tenant.WriteTenantID(ctx), GroupCode: source.GroupCode, AccountID: source.AccountID, ConversationID: source.ConversationID, Extra: model.JSONMap{"source_message_id": source.MsgID}}
 		stored, err := s.messageHubRepo.FindInboundReplySource(ctx, probe)
 		if err != nil || stored == nil {
 			return ctx, nil, errors.Join(repository.ErrReplyMessageBatchIdentity, err)
@@ -339,7 +339,7 @@ func (s *WebhookService) ensureReplyMessageBatch(ctx context.Context, source *mo
 			source.Extra[key] = value
 		}
 	}
-	if source.ID == 0 || source.TenantID != tenant.WriteTenantID(ctx) || source.Platform != policy.scope.Platform || source.AccountID != policy.scope.AccountID || source.IsGroup != policy.scope.IsGroup {
+	if source.ID == 0 || source.TenantID != tenant.WriteTenantID(ctx) || normalizeServiceGroupCode(source.GroupCode) != normalizeServiceGroupCode(policy.scope.GroupCode) || source.AccountID != policy.scope.AccountID || source.IsGroup != policy.scope.IsGroup {
 		return ctx, nil, repository.ErrReplyMessageBatchIdentity
 	}
 	conversationID := source.ConversationID
@@ -348,7 +348,7 @@ func (s *WebhookService) ensureReplyMessageBatch(ctx context.Context, source *mo
 	}
 	identity := repository.ReplyMessageBatchIdentity{
 		CanonicalAccountID: policy.decision.Account.ID,
-		Platform:           source.Platform,
+		GroupCode:          source.GroupCode,
 		Namespace:          policy.scope.Namespace,
 		AccountID:          source.AccountID,
 		ConversationID:     conversationID,
@@ -473,7 +473,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 
 	ctx, err := s.accountReplyContext(ctx, AccountMessageScope{
 		Namespace: meta.AccountNamespace,
-		Platform:  channel,
+		GroupCode: channel,
 		AccountID: accountID,
 		IsGroup:   meta.IsGroup,
 	})
@@ -610,7 +610,7 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 	}
 	return &model.MessageHub{
 		MsgID:           msgID,
-		Platform:        channel,
+		GroupCode:       normalizeServiceGroupCode(channel),
 		AccountID:       accountID,
 		ConversationID:  convID,
 		SenderID:        customerID,
@@ -637,12 +637,13 @@ func newIncomingContext(channel WebhookChannel, accountID string, p *ParsedPaylo
 		p = &ParsedPayload{}
 	}
 	in := &IncomingContext{
-		Platform:  model.Platform(channel),
-		AccountID: accountID,
-		SenderID:  p.Sender,
-		Content:   p.Content,
-		MessageID: p.EventID,
-		Direction: "inbound",
+		GroupCode:     normalizeServiceGroupCode(string(channel)),
+		SourceChannel: strings.ToLower(strings.TrimSpace(string(channel))),
+		AccountID:     accountID,
+		SenderID:      p.Sender,
+		Content:       p.Content,
+		MessageID:     p.EventID,
+		Direction:     "inbound",
 	}
 	if hubMsg == nil {
 		return in
@@ -744,7 +745,7 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 		ingress := s.ingressSvc
 		defer func() {
 			if ingress != nil {
-				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID, repository.MessageHubConversationScope{Platform: string(channel), AccountID: accountID})
+				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID, repository.MessageHubConversationScope{GroupCode: string(channel), AccountID: accountID})
 			}
 		}()
 	}

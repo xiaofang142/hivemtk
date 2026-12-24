@@ -67,10 +67,10 @@ func TestObservabilityDashboardRepo_SQLAgainstRealPG(t *testing.T) {
 
 	// —— 夹具：出站送达（delivered / failed / inflight）——
 	hub := []model.MessageHub{
-		{Platform: "douyin", MsgID: "hub-1", Direction: "outbound", AccountID: "acc", MsgType: "text", ConversationID: "c-1", Status: "delivered"},
-		{Platform: "douyin", MsgID: "hub-2", Direction: "outbound", AccountID: "acc", MsgType: "text", ConversationID: "c-2", Status: "failed"},
-		{Platform: "douyin", MsgID: "hub-3", Direction: "outbound", AccountID: "acc", MsgType: "text", ConversationID: "c-3", Status: "pending"},
-		{Platform: "wechat", MsgID: "hub-4", Direction: "inbound", AccountID: "acc", MsgType: "text", ConversationID: "c-4", Status: "delivered"},
+		{GroupCode: "sagex", MsgID: "hub-1", Direction: "outbound", AccountID: "acc", MsgType: "text", ConversationID: "c-1", Status: "delivered"},
+		{GroupCode: "sagex", MsgID: "hub-2", Direction: "outbound", AccountID: "acc", MsgType: "text", ConversationID: "c-2", Status: "failed"},
+		{GroupCode: "sagex", MsgID: "hub-3", Direction: "outbound", AccountID: "acc", MsgType: "text", ConversationID: "c-3", Status: "pending"},
+		{GroupCode: "wechat", MsgID: "hub-4", Direction: "inbound", AccountID: "acc", MsgType: "text", ConversationID: "c-4", Status: "delivered"},
 	}
 	if err := db.Create(&hub).Error; err != nil {
 		t.Fatalf("插 message_hub 夹具失败: %v", err)
@@ -81,24 +81,24 @@ func TestObservabilityDashboardRepo_SQLAgainstRealPG(t *testing.T) {
 	}
 	foundDouyin := false
 	for _, r := range deliveryRows {
-		if r.Channel == "douyin" {
+		if r.Channel == "sagex" {
 			foundDouyin = true
 			// inbound 行不计入 outbound 口径
 			if r.Delivered != 1 || r.Failed != 1 || r.Inflight != 1 {
-				t.Errorf("douyin 送达聚合期望 delivered=1 failed=1 inflight=1，实得 %+v", r)
+				t.Errorf("sagex 送达聚合期望 delivered=1 failed=1 inflight=1，实得 %+v", r)
 			}
 		}
 	}
 	if !foundDouyin {
-		t.Fatalf("Delivery 结果缺 douyin 分组：%+v", deliveryRows)
+		t.Fatalf("Delivery 结果缺 sagex 分组：%+v", deliveryRows)
 	}
 
 	// —— 夹具：漏斗（六个生命周期节点，agent_turn 必须被排除）——
 	traces := []model.MessageTrace{
-		{TraceID: "tr-1", Node: "ingest", Channel: "douyin", AccountID: "acc", ConversationID: "c-1"},
-		{TraceID: "tr-1", Node: "ai_dispatch", Channel: "douyin", AccountID: "acc", ConversationID: "c-1"},
-		{TraceID: "tr-2", Node: "ingest", Channel: "douyin", AccountID: "acc", ConversationID: "c-2"},
-		{TraceID: "tr-3", Node: "agent_turn", Channel: "douyin", AccountID: "acc", ConversationID: "c-3"},
+		{TraceID: "tr-1", Node: "ingest", GroupCode: "sagex", AccountID: "acc", ConversationID: "c-1"},
+		{TraceID: "tr-1", Node: "ai_dispatch", GroupCode: "sagex", AccountID: "acc", ConversationID: "c-1"},
+		{TraceID: "tr-2", Node: "ingest", GroupCode: "sagex", AccountID: "acc", ConversationID: "c-2"},
+		{TraceID: "tr-3", Node: "agent_turn", GroupCode: "sagex", AccountID: "acc", ConversationID: "c-3"},
 	}
 	if err := db.Create(&traces).Error; err != nil {
 		t.Fatalf("插 message_trace 夹具失败: %v", err)
@@ -124,8 +124,8 @@ func TestObservabilityDashboardRepo_SQLAgainstRealPG(t *testing.T) {
 	// —— 夹具：渠道账号在线数（grace 窗口内 last_sync_at 新鲜 + status != offline）——
 	now := time.Now()
 	accounts := []model.BridgeAccount{
-		{Channel: "douyin", AccountID: "a-1", AccountName: "a1", Status: "online", LastSyncAt: &now},
-		{Channel: "douyin", AccountID: "a-2", AccountName: "a2", Status: "offline", LastSyncAt: &now},
+		{GroupCode: "sagex", AccountID: "a-1", AccountName: "a1", Status: "online", LastSyncAt: &now},
+		{GroupCode: "sagex", AccountID: "a-2", AccountName: "a2", Status: "offline", LastSyncAt: &now},
 	}
 	if err := db.Create(&accounts).Error; err != nil {
 		t.Fatalf("插 bridge_accounts 夹具失败: %v", err)
@@ -134,17 +134,17 @@ func TestObservabilityDashboardRepo_SQLAgainstRealPG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ChannelAccounts SQL 真库失败: %v", err)
 	}
-	if len(acctRows) != 1 || acctRows[0].Channel != "douyin" {
-		t.Fatalf("ChannelAccounts 期望只有 douyin 一组，实得 %+v", acctRows)
+	if len(acctRows) != 1 || acctRows[0].Channel != "sagex" {
+		t.Fatalf("ChannelAccounts 期望只有 sagex 一组，实得 %+v", acctRows)
 	}
 	if acctRows[0].Accounts != 2 || acctRows[0].Online != 1 {
-		t.Errorf("douyin 账号聚合期望 accounts=2 online=1，实得 %+v", acctRows[0])
+		t.Errorf("sagex 账号聚合期望 accounts=2 online=1，实得 %+v", acctRows[0])
 	}
 
 	// —— 夹具：选择器健康计数（复用 B1-a 表）——
 	selectors := []model.BridgeSelectorHealth{
-		{Channel: "douyin", Field: "conversationList", Attempts: 10, Hits: 9, FirstSeenAt: now, LastReportAt: now},
-		{Channel: "douyin", Field: "messageList", Attempts: 2, Hits: 2, FirstSeenAt: now, LastReportAt: now},
+		{GroupCode: "sagex", Field: "conversationList", Attempts: 10, Hits: 9, FirstSeenAt: now, LastReportAt: now},
+		{GroupCode: "sagex", Field: "messageList", Attempts: 2, Hits: 2, FirstSeenAt: now, LastReportAt: now},
 	}
 	if err := db.Create(&selectors).Error; err != nil {
 		t.Fatalf("插 bridge_selector_health 夹具失败: %v", err)

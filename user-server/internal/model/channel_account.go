@@ -6,7 +6,6 @@ type ChannelAccount struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID               uint   `gorm:"primaryKey;autoIncrement" json:"id"`
-	ChannelID        uint   `gorm:"not null;default:0;index" json:"channel_id"`
 	GroupCode        string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	Name             string `gorm:"type:varchar(100);not null" json:"name"`
 	Remark           string `gorm:"type:varchar(500)" json:"remark"`

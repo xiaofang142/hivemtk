@@ -377,7 +377,7 @@ func TestCustomReportService_QueryReportData_Sessions(t *testing.T) {
 		Metrics:    []model.ReportMetric{{Field: "session_count", Label: "会话数"}},
 		ChartType:  "table",
 	}
-	if err := db.Create(&sysmodel.MessageHub{Platform: "wechat", MsgID: "report-session-message", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text", Content: "hello"}).Error; err != nil {
+	if err := db.Create(&sysmodel.MessageHub{GroupCode: "wechat", MsgID: "report-session-message", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text", Content: "hello"}).Error; err != nil {
 		t.Fatalf("seed message_hub: %v", err)
 	}
 	report, err := service.CreateReport(ctx, 123, createReq)
@@ -501,7 +501,7 @@ func TestCustomReportService_QueryReportData_Messages(t *testing.T) {
 		Metrics:    []model.ReportMetric{{Field: "message_count", Label: "消息数"}},
 		ChartType:  "area",
 	}
-	if err := db.Create(&sysmodel.MessageHub{Platform: "wechat", MsgID: "report-message", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text", Content: "hello"}).Error; err != nil {
+	if err := db.Create(&sysmodel.MessageHub{GroupCode: "wechat", MsgID: "report-message", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text", Content: "hello"}).Error; err != nil {
 		t.Fatalf("seed message_hub: %v", err)
 	}
 	report, err := service.CreateReport(ctx, 123, createReq)

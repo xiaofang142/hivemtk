@@ -42,7 +42,7 @@ func (r *DelayedOutboundRepository) ListUnknownForReconciliation(ctx context.Con
 		limit = 50
 	}
 	rows := make([]DelayedOutboundUnknownRow, 0)
-	err := query.Select("id, platform, account_id, conversation_id, correlation_id, kind, attempts, send_at, claimed_at").
+	err := query.Select("id, group_code AS platform, account_id, conversation_id, correlation_id, kind, attempts, send_at, claimed_at").
 		Order("send_at ASC, id ASC").Limit(clampBatchLimit(limit)).Offset(max(0, offset)).Find(&rows).Error
 	return rows, total, err
 }

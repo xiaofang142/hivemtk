@@ -369,14 +369,14 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	}
 	for _, isGroup := range []bool{false, true} {
 		decision, err := service.NewAccountMessageGate().Decide(tenant.WithTenantID(context.Background(), identity.TenantID), service.AccountMessageScope{
-			Namespace: service.AccountNamespacePlatform, Platform: "qq", AccountID: fmt.Sprint(acc.ID), CanonicalAccountID: identity.ID, IsGroup: isGroup,
+			Namespace: service.AccountNamespacePlatform, GroupCode: "qq", AccountID: fmt.Sprint(acc.ID), CanonicalAccountID: identity.ID, IsGroup: isGroup,
 		}, service.AccountMessageReply)
 		if err != nil || !decision.Enabled || decision.AgentID != agent.ID {
 			t.Fatalf("QQ reply policy fixture: group=%t decision=%+v err=%v", isGroup, decision, err)
 		}
 	}
 	binding := model.ChannelAgentBinding{
-		ChannelType: "qq", AccountID: fmt.Sprintf("%d", acc.ID), AgentID: agent.ID,
+		GroupCode: "qq", AccountID: fmt.Sprintf("%d", acc.ID), AgentID: agent.ID,
 		IsPrimary: boolPtr(true), Enabled: boolPtr(true),
 	}
 	if err := database.Create(&binding).Error; err != nil {
@@ -484,7 +484,7 @@ func TestQQFullchain_GroupAtMessage_SignToReply(t *testing.T) {
 	// 1) message_hub 落库（幂等键 = qq_evt_evt-m-full-1：协议层 qq_evt_ + 平台事件 id evt-m-full-1）
 	var hub model.MessageHub
 	waitCond(t, 10*time.Second, func() bool {
-		return env.db.Where("platform = ? AND msg_id = ?", "qq", "qq_evt_evt-m-full-1").First(&hub).Error == nil
+		return env.db.Where("group_code = ? AND msg_id = ?", "sagex", "qq_evt_evt-m-full-1").First(&hub).Error == nil
 	}, "message_hub should persist qq inbound message")
 	if !hub.IsGroup || hub.GroupID != "G0SIMGRP" || hub.SenderID != "M0USER1" {
 		t.Errorf("hub fields mismatch: %+v", hub)
@@ -492,7 +492,7 @@ func TestQQFullchain_GroupAtMessage_SignToReply(t *testing.T) {
 
 	// 2) inbox 会话建立
 	var convCount int64
-	env.db.Model(&model.InboxConversation{}).Where("platform = ?", "qq").Count(&convCount)
+	env.db.Model(&model.InboxConversation{}).Where("group_code = ?", "sagex").Count(&convCount)
 	if convCount != 1 {
 		t.Errorf("expected 1 qq inbox conversation, got %d", convCount)
 	}
@@ -500,13 +500,13 @@ func TestQQFullchain_GroupAtMessage_SignToReply(t *testing.T) {
 	// 3) AI 异步处理 → FAQ SkipLLM 回复 → 出站写入 outbound 行（SageX/伴生按 outbox 轮询取走）
 	waitCond(t, 30*time.Second, func() bool {
 		var n int64
-		env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "outbound").Count(&n)
+		env.db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "sagex", "outbound").Count(&n)
 		return n > 0
 	}, "outbound reply should enqueue for bridge poller")
 	// 4) 出站回复落 message_hub
 	var outHub model.MessageHub
 	waitCond(t, 10*time.Second, func() bool {
-		return env.db.Where("platform = ? AND direction = ?", "qq", "outbound").First(&outHub).Error == nil
+		return env.db.Where("group_code = ? AND direction = ?", "sagex", "outbound").First(&outHub).Error == nil
 	}, "outbound reply should persist to message_hub")
 }
 
@@ -526,12 +526,12 @@ func TestQQFullchain_C2CMessage_Reply(t *testing.T) {
 
 	waitCond(t, 30*time.Second, func() bool {
 		var n int64
-		env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "outbound").Count(&n)
+		env.db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "sagex", "outbound").Count(&n)
 		return n > 0
 	}, "c2c reply should enqueue for bridge poller")
 
 	var hub model.MessageHub
-	if err := env.db.Where("platform = ? AND msg_id = ?", "qq", "qq_evt_evt-m-c2c-1").First(&hub).Error; err != nil {
+	if err := env.db.Where("group_code = ? AND msg_id = ?", "sagex", "qq_evt_evt-m-c2c-1").First(&hub).Error; err != nil {
 		t.Fatalf("c2c hub row: %v", err)
 	}
 	if hub.IsGroup {
@@ -604,7 +604,7 @@ func TestQQFullchain_IdentifyCodeAcceptsWithoutProviderSignature(t *testing.T) {
 		waitWebhookEventProcessed(t, env.db, eventID)
 	}
 	var hubCount int64
-	if err := env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "inbound").Count(&hubCount).Error; err != nil {
+	if err := env.db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "sagex", "inbound").Count(&hubCount).Error; err != nil {
 		t.Fatal(err)
 	}
 	if hubCount != 3 {
@@ -636,13 +636,13 @@ func TestQQFullchain_ReplayIdempotent(t *testing.T) {
 
 	outboundCount := func() int64 {
 		var n int64
-		env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "outbound").Count(&n)
+		env.db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "sagex", "outbound").Count(&n)
 		return n
 	}
 	waitCond(t, 30*time.Second, func() bool { return outboundCount() > 0 }, "first push should reply")
 	time.Sleep(500 * time.Millisecond) // 给可能的重复回复留窗口
 	var hubCount int64
-	env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "inbound").Count(&hubCount)
+	env.db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "sagex", "inbound").Count(&hubCount)
 	if hubCount != 1 {
 		t.Errorf("replay must not duplicate inbound, got %d", hubCount)
 	}
@@ -749,7 +749,7 @@ func TestQQFullchain_AIDisabled_NoOutbound(t *testing.T) {
 
 	var hub model.MessageHub
 	waitCond(t, 10*time.Second, func() bool {
-		return env.db.Where("platform = ? AND msg_id = ?", "qq", "qq_evt_evt-m-noai-1").First(&hub).Error == nil
+		return env.db.Where("group_code = ? AND msg_id = ?", "sagex", "qq_evt_evt-m-noai-1").First(&hub).Error == nil
 	}, "message should persist even with AI disabled")
 
 	time.Sleep(1 * time.Second)
@@ -757,7 +757,7 @@ func TestQQFullchain_AIDisabled_NoOutbound(t *testing.T) {
 		t.Errorf("AI disabled should not produce outbound, got %d", env.platform.SentCount())
 	}
 	var outCount int64
-	env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "outbound").Count(&outCount)
+	env.db.Model(&model.MessageHub{}).Where("group_code = ? AND direction = ?", "sagex", "outbound").Count(&outCount)
 	if outCount != 0 {
 		t.Errorf("AI disabled should not persist outbound, got %d", outCount)
 	}

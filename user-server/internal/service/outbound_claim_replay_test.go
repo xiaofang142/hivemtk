@@ -27,7 +27,7 @@ func dingtalkRetryHub(t *testing.T, eventID string) (*model.MessageHub, *atomic.
 	}))
 	t.Cleanup(server.Close)
 	return &model.MessageHub{
-		Platform:       "dingtalk",
+		GroupCode:      "dingtalk",
 		ConversationID: "cs-claim-replay",
 		Extra: model.JSONMap{
 			"session_webhook":            server.URL,

@@ -48,7 +48,7 @@ func (m *EmployeeNotifySenderBindingMigration) Up(ctx context.Context) error {
 		}
 		for _, item := range columns {
 			statement := fmt.Sprintf(
-				"UPDATE employee_notify_preferences AS p SET %s = s.platform_account_id FROM tenant_notify_senders AS s WHERE s.tenant_id = p.tenant_id AND LOWER(TRIM(s.channel)) = ? AND s.platform_account_id > 0",
+				"UPDATE employee_notify_preferences AS p SET %s = s.platform_account_id FROM tenant_notify_senders AS s WHERE s.tenant_id = p.tenant_id AND LOWER(TRIM(s.group_code)) = ? AND s.platform_account_id > 0",
 				item.column,
 			)
 			if err := tx.Exec(statement, strings.ToLower(item.channel)).Error; err != nil {

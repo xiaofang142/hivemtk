@@ -24,7 +24,7 @@ import (
 // cs04HubRow 刀3 造行 helper：与包内 hubRow 同形但可带 Extra（handler_type 在 Extra 里）。
 func cs04HubRow(at time.Time, isAI bool, direction string, extra model.JSONMap) *model.MessageHub {
 	return &model.MessageHub{
-		Platform:       "douyin",
+		GroupCode:      "douyin",
 		MsgID:          "cs04-agg-" + at.Format("150405.000000000"),
 		AccountID:      "acc-cs04",
 		Direction:      direction,

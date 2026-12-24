@@ -34,7 +34,15 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	defer platform.Close()
 	service.SetWeComCSAccountClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
 	t.Cleanup(func() { service.SetWeComCSAccountClientFactoryForTest(nil) })
-	database := testutil.NewTestDB(t, &model.WeComCSAccount{}, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
+	database := testutil.NewTestDB(t, &model.WeComCSAccount{}, &model.Channel{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
+	for _, group := range []*model.ChannelGroup{
+		{Code: "wecom", Name: "企业微信", Enabled: true},
+		{Code: "wecomcs", Name: "微信客服", Enabled: true},
+	} {
+		if err := database.Create(group).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
 	router := gin.New()
@@ -89,7 +97,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	linkedPath := fmt.Sprintf("/channel-accounts/%d", linked.ID)
-	privatePolicy := fmt.Sprintf(`{"channel_id":%d,"name":"售后","private_reply_message_threshold":1}`, linked.ChannelID)
+	privatePolicy := fmt.Sprintf(`{"group_code":%q,"name":"售后","private_reply_message_threshold":1}`, linked.GroupCode)
 	move := fmt.Sprintf(`{"channel_id":%d,"name":"售后"}`, other.ID)
 	call(7, "POST", "/channel-accounts", privatePolicy, 400)
 	call(7, "POST", "/channels", `{"name":"重名","code":"wecomcs"}`, 400)
@@ -98,11 +106,11 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	call(7, "PUT", linkedPath+"/managed", move, 400)
 	call(7, "PUT", linkedPath+"/managed", `{"type":"group"}`, 400)
 	call(7, "DELETE", linkedPath, "", 400)
-	call(7, "DELETE", fmt.Sprintf("/channels/%d", linked.ChannelID), "", 400)
+	call(7, "DELETE", "/channels/0", "", 400)
 	call(7, "PUT", linkedPath, privatePolicy, 200)
 	call(7, "PUT", linkedPath+"/managed", `{"remark":"私聊"}`, 200)
 	var updated model.ChannelAccount
-	if err := database.First(&updated, linked.ID).Error; err != nil || updated.PrivateReplyMessageThreshold != 1 || updated.Remark != "私聊" || updated.Type != "dm" || updated.ChannelID != linked.ChannelID || updated.IdentifyCode != linked.IdentifyCode {
+	if err := database.First(&updated, linked.ID).Error; err != nil || updated.PrivateReplyMessageThreshold != 1 || updated.Remark != "私聊" || updated.Type != "dm" || updated.GroupCode != linked.GroupCode || updated.IdentifyCode != linked.IdentifyCode {
 		t.Fatalf("私聊策略更新后关联或识别码错误 %v", err)
 	}
 	suffix := fmt.Sprintf("/%d", account.ID)
@@ -119,18 +127,18 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	rotatePath := func(channelID, accountID uint) string {
 		return fmt.Sprintf("/identify-codes/%d/rotate-for-account?account_id=%d", channelID, accountID)
 	}
-	ordinary := model.ChannelAccount{TenantID: 7, ChannelID: other.ID, Name: "普通账号", Type: "dm", DataScope: "{}"}
+	ordinary := model.ChannelAccount{TenantID: 7, Name: "普通账号", Type: "dm", DataScope: "{}"}
 	if err := database.Create(&ordinary).Error; err != nil {
 		t.Fatal(err)
 	}
 	role = "member"
 	call(7, "POST", rotatePath(other.ID, ordinary.ID), "", 200)
-	call(7, "POST", rotatePath(linked.ChannelID, linked.ID), "", 403)
+	call(7, "POST", rotatePath(1, linked.ID), "", 403)
 	role = "admin"
 	if !strings.Contains(request(7, "GET", "", "", 200), account.Callback) {
 		t.Fatal("成员操作不应改变客服回调路径")
 	}
-	call(7, "POST", rotatePath(linked.ChannelID, linked.ID), "", 200)
+	call(7, "POST", rotatePath(1, linked.ID), "", 200)
 	if err := database.First(&updated, linked.ID).Error; err != nil || updated.IdentifyCode == "" || updated.IdentifyCode == linked.IdentifyCode {
 		t.Fatalf("管理员重置客服识别码失败 %v", err)
 	}
@@ -163,7 +171,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 		t.Fatalf("删除微信客服账号后未停用关联渠道账号 %v", err)
 	}
 	var mappings int64
-	if err := database.Model(&model.PlatformChannelAccount{}).Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", 7, model.ChannelWeComCS, account.ID).Count(&mappings).Error; err != nil || mappings != 0 {
+	if err := database.Model(&model.PlatformChannelAccount{}).Where("tenant_id = ? AND group_code = ? AND platform_account_id = ?", 7, model.ChannelWeComCS, account.ID).Count(&mappings).Error; err != nil || mappings != 0 {
 		t.Fatalf("删除微信客服账号后映射未清理 %d %v", mappings, err)
 	}
 	request(7, "DELETE", suffix, "", 404)

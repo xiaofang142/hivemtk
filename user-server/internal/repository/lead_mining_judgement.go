@@ -188,7 +188,7 @@ func (r *leadMiningJudgementRepo) ListRecentForReAct(ctx context.Context, platfo
 		q = q.Where(`(summary ILIKE ? ESCAPE '\' OR reason ILIKE ? ESCAPE '\')`, like, like)
 	}
 	var items []model.LeadMiningJudgement
-	if err := q.Select("judgement_id", "created_at", "platform", "account_id", "conversation_id", "group_id", "sender_id",
+	if err := q.Select("judgement_id", "created_at", "group_code", "account_id", "conversation_id", "group_id", "sender_id",
 		"matched", "lead_role", "intent_score", "clue_type", "summary", "reason", "degraded", "evidence_complete").
 		Order("created_at DESC, id DESC").Limit(limit).Find(&items).Error; err != nil {
 		return nil, err
@@ -279,8 +279,8 @@ func (r *leadMiningJudgementRepo) GetQualityStats(ctx context.Context, days int)
 
 	var byChannel []map[string]any
 	if err := db.Session(&gorm.Session{}).
-		Select("COALESCE(NULLIF(platform,''),'unknown') AS platform, COUNT(*) AS total, SUM(CASE WHEN matched THEN 1 ELSE 0 END) AS matched_total").
-		Group("COALESCE(NULLIF(platform,''),'unknown')").Order("total DESC").Limit(20).Scan(&byChannel).Error; err != nil {
+		Select("COALESCE(NULLIF(group_code,''),'unknown') AS platform, COUNT(*) AS total, SUM(CASE WHEN matched THEN 1 ELSE 0 END) AS matched_total").
+		Group("COALESCE(NULLIF(group_code,''),'unknown')").Order("total DESC").Limit(20).Scan(&byChannel).Error; err != nil {
 		return nil, err
 	}
 
@@ -347,8 +347,8 @@ func (r *leadMiningJudgementRepo) GetQualityStatsScoped(ctx context.Context, acc
 
 	var byChannel []map[string]any
 	if err := db.Session(&gorm.Session{}).
-		Select("COALESCE(NULLIF(platform,''),'unknown') AS platform, COUNT(*) AS total, SUM(CASE WHEN matched THEN 1 ELSE 0 END) AS matched_total").
-		Group("COALESCE(NULLIF(platform,''),'unknown')").Order("total DESC").Limit(20).Scan(&byChannel).Error; err != nil {
+		Select("COALESCE(NULLIF(group_code,''),'unknown') AS platform, COUNT(*) AS total, SUM(CASE WHEN matched THEN 1 ELSE 0 END) AS matched_total").
+		Group("COALESCE(NULLIF(group_code,''),'unknown')").Order("total DESC").Limit(20).Scan(&byChannel).Error; err != nil {
 		return nil, err
 	}
 

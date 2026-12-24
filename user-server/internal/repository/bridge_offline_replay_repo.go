@@ -55,9 +55,9 @@ func (r *BridgeOfflineReplayRepository) ListBridgeAccounts(ctx context.Context, 
 	}
 	var rows []BridgeChannelRow
 	err := r.db.WithContext(ctx).Table("bridge_accounts").
-		Select("channel, account_id, status, last_sync_at, updated_at, ("+bridgeOnlineSQLPredicate+") AS reachable",
+		Select("group_code AS channel, account_id, status, last_sync_at, updated_at, ("+bridgeOnlineSQLPredicate+") AS reachable",
 			bridgeStatusOffline, graceSeconds).
-		Order("channel ASC, account_id ASC").
+		Order("group_code ASC, account_id ASC").
 		Scan(&rows).Error
 	return rows, err
 }
@@ -158,15 +158,31 @@ func (r *BridgeOfflineReplayRepository) ListOrphanOutboundGroups(ctx context.Con
 		return nil, nil
 	}
 	secs := int64(ttl.Seconds())
+	normalizedPlatforms := make([]string, 0, len(platforms))
+	seenPlatforms := make(map[string]struct{}, len(platforms))
+	for _, platform := range platforms {
+		normalized := resolvedGroupCode(platform)
+		if normalized == "" {
+			continue
+		}
+		if _, exists := seenPlatforms[normalized]; exists {
+			continue
+		}
+		seenPlatforms[normalized] = struct{}{}
+		normalizedPlatforms = append(normalizedPlatforms, normalized)
+	}
+	if len(normalizedPlatforms) == 0 {
+		return nil, nil
+	}
 	var rows []OrphanOutboundGroup
 	err := r.db.WithContext(ctx).
 		Table("message_hub m").
-		Joins("LEFT JOIN bridge_accounts a ON a.channel = m.platform AND a.account_id = m.account_id").
-		Select("m.platform, m.account_id, count(*) AS orphan_rows").
-		Where("m.platform IN ?", platforms).
+		Joins("LEFT JOIN bridge_accounts a ON a.group_code = m.group_code AND a.account_id = m.account_id").
+		Select("m.group_code AS platform, m.account_id, count(*) AS orphan_rows").
+		Where("m.group_code IN ?", normalizedPlatforms).
 		Where(orphanOutboundAgePredicate, secs, secs).
-		Group("m.platform, m.account_id").
-		Order("orphan_rows DESC, m.platform ASC").
+		Group("m.group_code, m.account_id").
+		Order("orphan_rows DESC, m.group_code ASC").
 		Scan(&rows).Error
 	return rows, err
 }
@@ -206,7 +222,7 @@ func (r *BridgeOfflineReplayRepository) SettleOrphanOutbound(ctx context.Context
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var ids []uint
 		if err := tx.Table("message_hub m").
-			Joins("LEFT JOIN bridge_accounts a ON a.channel = m.platform AND a.account_id = m.account_id").
+			Joins("LEFT JOIN bridge_accounts a ON a.group_code = m.group_code AND a.account_id = m.account_id").
 			Where(orphanOutboundAgePredicate, secs, secs).
 			Where("("+strings.Join(pairConds, " OR ")+")", pairArgs...).
 			Order("m.id").

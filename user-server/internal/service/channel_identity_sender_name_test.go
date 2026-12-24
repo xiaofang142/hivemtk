@@ -39,8 +39,8 @@ func TestT03_SenderNameMark_Identity(t *testing.T) {
 	ctx := context.Background()
 	const mark = "示例公司微信"
 	base := []model.ChannelAccount{
-		{ID: 10, TenantID: 18, ChannelID: 20, Type: "dm", SelfIdentifyName: mark},
-		{ID: 11, TenantID: 18, ChannelID: 21, Type: "dm", SelfIdentifyName: "示例公司QQ"},
+		{ID: 10, TenantID: 18, Type: "dm", SelfIdentifyName: mark},
+		{ID: 11, TenantID: 18, Type: "dm", SelfIdentifyName: "示例公司QQ"},
 	}
 
 	cases := []struct {
@@ -60,7 +60,7 @@ func TestT03_SenderNameMark_Identity(t *testing.T) {
 		},
 		{
 			name: "存量账号无标记不猜", rows: []model.ChannelAccount{
-				{ID: 10, TenantID: 18, ChannelID: 20, Type: "dm", SelfIdentifyName: ""},
+				{ID: 10, TenantID: 18, Type: "dm", SelfIdentifyName: ""},
 			}, senderName: mark, wantSelf: false, wantRole: "unknown", wantEv: "unknown",
 		},
 		{
@@ -69,7 +69,7 @@ func TestT03_SenderNameMark_Identity(t *testing.T) {
 		},
 		{
 			name: "同租户两账号共用同一标记属歧义保持unknown", rows: []model.ChannelAccount{
-				base[0], {ID: 12, TenantID: 18, ChannelID: 20, Type: "dm", SelfIdentifyName: mark},
+				base[0], {ID: 12, TenantID: 18, Type: "dm", SelfIdentifyName: mark},
 			}, senderName: mark, wantSelf: false, wantRole: "unknown", wantEv: "unknown",
 		},
 		{

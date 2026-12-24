@@ -66,7 +66,7 @@ func TestMessageHubRecallMigration(t *testing.T) {
 		t.Fatalf("清空: %v", err)
 	}
 	if err := database.Create(&model.MessageHub{
-		Platform: "telegram", AccountID: "acc1", MsgID: "mh-mig-1",
+		GroupCode: "telegram", AccountID: "acc1", MsgID: "mh-mig-1",
 		ConversationID: "conv-mig-1", Direction: "outbound", Status: "sent",
 		MsgType: "text", Content: "x",
 	}).Error; err != nil {

@@ -98,7 +98,7 @@ func TestSessionPortAdapterThreadsRequestCtx(t *testing.T) {
 	session := &model.CustomerSession{
 		TenantID:  42,
 		SessionID: "sess-ctx",
-		Platform:  model.PlatformWebEmbed,
+		GroupCode: model.PlatformWebEmbed,
 		Status:    model.SessionStatusPending,
 	}
 	if err := database.WithContext(ctx).Create(session).Error; err != nil {

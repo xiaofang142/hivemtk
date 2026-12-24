@@ -36,7 +36,7 @@ func (s BusinessAccountScope) Allows(channel, accountID string) bool {
 		if strings.TrimSpace(a.AccountID) != accountID {
 			continue
 		}
-		if strings.TrimSpace(a.Channel) == "" || channel == "" || strings.EqualFold(strings.TrimSpace(a.Channel), channel) {
+		if strings.TrimSpace(a.GroupCode) == "" || channel == "" || strings.EqualFold(strings.TrimSpace(a.GroupCode), channel) {
 			return true
 		}
 	}

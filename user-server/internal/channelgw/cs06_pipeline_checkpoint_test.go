@@ -20,6 +20,7 @@ import (
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -85,13 +86,13 @@ func cg06WaitFor(t *testing.T, what string, cond func() bool) {
 	if err := db.GetDB().Model(&model.DelayedOutboundReply{}).Find(&delayed).Error; err == nil {
 		for _, r := range delayed {
 			t.Logf("[probe] delayed_outbound_reply: kind=%s status=%s platform=%s conv=%s content=%.40s send_at=%s",
-				r.Kind, r.Status, r.Platform, r.ConversationID, r.Content, r.SendAt.Format("15:04:05"))
+				r.Kind, r.Status, r.GroupCode, r.ConversationID, r.Content, r.SendAt.Format("15:04:05"))
 		}
 	}
 	var hubs []model.MessageHub
 	if err := db.GetDB().Where("direction = 'outbound'").Find(&hubs).Error; err == nil {
 		for _, r := range hubs {
-			t.Logf("[probe] message_hub outbound: status=%s platform=%s conv=%s content=%.40s", r.Status, r.Platform, r.ConversationID, r.Content)
+			t.Logf("[probe] message_hub outbound: status=%s platform=%s conv=%s content=%.40s", r.Status, r.GroupCode, r.ConversationID, r.Content)
 		}
 	}
 	var traces []model.MessageTrace
@@ -141,7 +142,7 @@ func (d *cg06AIDrain) Wait(t *testing.T) {
 		d.mu.Unlock()
 		allClear := true
 		for conv, scope := range scopes {
-			key := service.InboxAIProcessingKeyForConversation(scope.ctx, conv, repository.MessageHubConversationScope{Platform: scope.platform, AccountID: scope.accountID})
+			key := service.InboxAIProcessingKeyForConversation(scope.ctx, conv, repository.MessageHubConversationScope{GroupCode: scope.platform, AccountID: scope.accountID})
 			exists, err := cache.GetGlobalCache().Exists(scope.ctx, key)
 			if err != nil {
 				t.Fatalf("读取 AI 处理标记失败 conv=%s: %v", conv, err)
@@ -227,7 +228,7 @@ func cg06SeedCanonicalAccounts(t *testing.T, d *gorm.DB, tenantID uint, accountI
 			t.Fatalf("CS06 canonical 账号 ID 必须为正数，实际 %q", rawID)
 		}
 		account := &model.ChannelAccount{
-			TenantID: tenantID, ID: uint(id), ChannelID: channel.ID,
+			TenantID: tenantID, ID: uint(id), GroupCode: channelgroup.LegacyChannelGroupCode(cg06Channel),
 			Name: "cs06-account-" + rawID, IdentifyCode: fmt.Sprintf("cs06-identify-%d-%s", tenantID, rawID),
 			Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 		}
@@ -249,7 +250,7 @@ func cg06SeedAgentAndBinding(t *testing.T, db *gorm.DB, ctx context.Context, age
 		t.Fatalf("灌智能体行失败: %v", err)
 	}
 	binding := &model.ChannelAgentBinding{
-		ChannelType: "douyin", AccountID: accountID, AgentID: agentID,
+		GroupCode: "douyin", AccountID: accountID, AgentID: agentID,
 		IsPrimary: cg06BoolPtr(true), Enabled: cg06BoolPtr(true),
 	}
 	if err := db.WithContext(ctx).Create(binding).Error; err != nil {
@@ -393,7 +394,7 @@ func TestCS06_PipelineSampleA_KnowledgeHit_FullChainWithTraceReconciliation(t *t
 		t.Fatalf("douyin open_id 未建客户档案（身份格断裂）: %v", err)
 	}
 	var sess model.CustomerSession
-	if err := d.Where("platform = ? AND account_id = ?", cg06Channel, cg06AccountA1).First(&sess).Error; err != nil {
+	if err := d.Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(cg06Channel), cg06AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("客户会话未落库: %v", err)
 	}
 	if sess.OneID != cg06CustA {
@@ -618,7 +619,7 @@ func TestCS06_PipelineSampleB_LowConfidence_HandoffNoticeNotModelReply(t *testin
 	drain.Wait(t)
 
 	var sess model.CustomerSession
-	if err := d.Where("platform = ? AND account_id = ?", cg06Channel, cg06AccountA1).First(&sess).Error; err != nil {
+	if err := d.Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(cg06Channel), cg06AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("会话未落库: %v", err)
 	}
 	if sess.Status != model.SessionStatusWaiting {
@@ -854,13 +855,13 @@ func TestCS06_PipelineCrossTenantNegative_TenantBIsolated(t *testing.T) {
 
 	ctxA := tenant.WithTenantID(context.Background(), cg06TenantA)
 	ctxB := tenant.WithTenantID(context.Background(), cg06TenantB)
-	channelID := cg06SeedCanonicalAccounts(t, d, cg06TenantA, cg06AccountA1)
+	_ = cg06SeedCanonicalAccounts(t, d, cg06TenantA, cg06AccountA1)
 	bID, err := strconv.ParseUint(cg06AccountB1, 10, 32)
 	if err != nil || bID == 0 {
 		t.Fatalf("CS06 B canonical 账号 ID 非法: %q", cg06AccountB1)
 	}
 	accountB := &model.ChannelAccount{
-		TenantID: cg06TenantB, ID: uint(bID), ChannelID: channelID,
+		TenantID: cg06TenantB, ID: uint(bID), GroupCode: channelgroup.LegacyChannelGroupCode(cg06Channel),
 		Name: "cs06-account-b", IdentifyCode: "cs06-identify-602-b",
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
@@ -905,7 +906,7 @@ func TestCS06_PipelineCrossTenantNegative_TenantBIsolated(t *testing.T) {
 	}
 	requireBareBridgeOutboundUnclaimed(t, ctxA, p, ingress, cg06Channel, cg06AccountA1)
 	msgID := seedClaimableHumanReply(t, ctxA, ingress, model.MessageHub{
-		Platform: cg06Channel, AccountID: cg06AccountA1, ConversationID: cg06ConvA,
+		GroupCode: cg06Channel, AccountID: cg06AccountA1, ConversationID: cg06ConvA,
 		ReceiverID: cg06CustA, Content: cg06Answer,
 	})
 	for _, accountID := range []string{cg06AccountB1, cg06AccountA1} {

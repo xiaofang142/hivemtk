@@ -17,7 +17,7 @@ import (
 func trustedAnalysisEvent(id string) *model.MessageEvent {
 	now := time.Now()
 	return &model.MessageEvent{
-		EventID: id, Channel: "qq", ConversationID: "peer-7", SenderID: "peer-7",
+		EventID: id, GroupCode: "qq", ConversationID: "peer-7", SenderID: "peer-7",
 		SenderType: "customer", Content: "需要采购设备 " + id, MsgType: model.MsgTypeText,
 		Timestamp: now, OccurredAt: now,
 		Extra: map[string]any{"account_id": "41", "account_namespace": AccountNamespacePlatform,
@@ -29,7 +29,7 @@ func trustedAnalysisEvent(id string) *model.MessageEvent {
 func trustedAnalysisGate(enabled bool, calls *int) *AccountMessageGate {
 	return &AccountMessageGate{resolve: func(ctx context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
 		*calls++
-		if scope.Namespace != AccountNamespacePlatform || scope.Platform != "qq" || scope.AccountID != "41" {
+		if scope.Namespace != AccountNamespacePlatform || scope.GroupCode != "qq" || scope.AccountID != "41" {
 			return nil, ErrChannelIdentityInvalid
 		}
 		return &model.ChannelAccount{ID: 91, TenantID: tenant.WriteTenantID(ctx), Status: 1,
@@ -165,7 +165,7 @@ func TestIngressTrustedAnalysis_QualifiedArrivalPolicy(t *testing.T) {
 			}
 			if tc.anchor {
 				if err := database.WithContext(ctx).Create(&model.MessageHub{
-					TenantID: 701, Platform: event.Channel, AccountID: "41", ConversationID: event.ConversationID,
+					TenantID: 701, GroupCode: event.GroupCode, AccountID: "41", ConversationID: event.ConversationID,
 					MsgID: event.EventID + "-anchor", Direction: "inbound", Status: "received", Content: "后续已存消息", SentAt: time.Now(),
 				}).Error; err != nil {
 					t.Fatal(err)
@@ -298,7 +298,7 @@ func TestIngressTrustedAnalysis_PolicyReopenReceiptsOnlyNewArrivals(t *testing.T
 	svc := &InboxIngressService{hubRepo: repository.NewMessageHubRepositoryWithDB(database),
 		leadDiscoverySvc: &LeadDiscoveryService{gate: gate}}
 	receipts := repository.NewLeadAnalysisCycleRepositoryWithDB(database)
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform,
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: AccountNamespacePlatform,
 		AccountID: "41", ConversationID: "peer-7", Module: "lead"}
 	read := func(id string) model.MessageHub {
 		t.Helper()
@@ -365,7 +365,7 @@ func TestIngressTrustedAnalysis_GroupReceiptsUseCanonicalGroupIdentity(t *testin
 	svc := &InboxIngressService{hubRepo: repository.NewMessageHubRepositoryWithDB(database),
 		leadDiscoverySvc: &LeadDiscoveryService{gate: trustedAnalysisGate(true, &calls)}}
 	receipts := repository.NewLeadAnalysisCycleRepositoryWithDB(database)
-	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform,
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, GroupCode: "qq", Namespace: AccountNamespacePlatform,
 		AccountID: "41", IsGroup: true, ConversationID: "group-7", Module: "lead"}
 	for _, sender := range []string{"member-A", "member-B"} {
 		event := trustedAnalysisEvent("receipt-" + sender)
@@ -417,7 +417,7 @@ func TestIngressTrustedAnalysis_OutboundAnchorDoesNotMarkBackfill(t *testing.T) 
 	event.OccurredAt = time.Now().Add(-time.Minute)
 	event.Timestamp = event.OccurredAt
 	if err := database.WithContext(ctx).Create(&model.MessageHub{
-		TenantID: 701, Platform: event.Channel, AccountID: "41", ConversationID: event.ConversationID,
+		TenantID: 701, GroupCode: event.GroupCode, AccountID: "41", ConversationID: event.ConversationID,
 		MsgID: "outbound-placeholder-anchor", Direction: "outbound", Status: "sent", Content: "",
 		SentAt: time.Now(),
 	}).Error; err != nil {

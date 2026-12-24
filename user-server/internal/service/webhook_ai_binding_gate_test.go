@@ -45,7 +45,7 @@ func TestBridgeAITriggerBindingGate_AccountLevelBinding(t *testing.T) {
 	enabledTrue := true
 	primaryTrue := true
 	binding := &model.ChannelAgentBinding{
-		TenantID: 1, ChannelType: "douyin", AccountID: "acc_gate_001", ChatID: "",
+		TenantID: 1, GroupCode: "douyin", AccountID: "acc_gate_001", ChatID: "",
 		IsPrimary: &primaryTrue, Enabled: &enabledTrue, AgentID: agent.ID,
 	}
 	if err := db.Create(binding).Error; err != nil {

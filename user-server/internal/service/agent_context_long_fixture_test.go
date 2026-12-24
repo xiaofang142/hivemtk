@@ -34,7 +34,7 @@ func TestLongInputLongOutputFixtureQuality(t *testing.T) {
 	}
 
 	scope := agentcontext.ConversationScope{
-		TenantID: 7, Platform: "douyin", ChannelAccountID: 11, StablePeerID: "peer-long",
+		TenantID: 7, GroupCode: "douyin", ChannelAccountID: 11, StablePeerID: "peer-long",
 	}
 	current := agentcontext.ContextMessage{
 		MessageID: "hub:current", SenderID: "u1", Content: "最初提到的代码是什么？",

@@ -68,9 +68,9 @@ func newSupplyChainCustomerTagsRoutesFixture(t *testing.T) *supplyChainCustomerT
 	create(&model.SystemUser{TenantID: tid, ID: viewerID, Username: "tags-viewer-741", Password: "x", Role: "staff", DataScope: model.DataScopeSelf, Enabled: true, Status: 1})
 	create(&model.SystemUser{TenantID: tid, ID: outsiderID, Username: "tags-outsider-741", Password: "x", Role: "staff", DataScope: model.DataScopeSelf, Enabled: true, Status: 1})
 	create(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
-	create(&model.ChannelAccount{TenantID: tid, ID: 201, ChannelID: 1, Name: "账号甲", IdentifyCode: "tags-code-201", DataScope: "{}", Status: 1})
-	create(&model.ChannelAccount{TenantID: tid, ID: 202, ChannelID: 1, Name: "账号乙", IdentifyCode: "tags-code-202", DataScope: "{}", Status: 1})
-	create(&model.BusinessAccountAuthorization{TenantID: tid, UserID: viewerID, Channel: "wecom", AccountID: "201", Scope: "read"})
+	create(&model.ChannelAccount{TenantID: tid, ID: 201, Name: "账号甲", IdentifyCode: "tags-code-201", DataScope: "{}", Status: 1})
+	create(&model.ChannelAccount{TenantID: tid, ID: 202, Name: "账号乙", IdentifyCode: "tags-code-202", DataScope: "{}", Status: 1})
+	create(&model.BusinessAccountAuthorization{TenantID: tid, UserID: viewerID, GroupCode: "wecom", AccountID: "201", Scope: "read"})
 	occurred := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	buyerCustomer := model.Customer{
 		TenantID: tid, ID: "tags-customer-buyer", UnifiedID: "qq:author-buyer", Name: "标签买方",
@@ -105,12 +105,12 @@ func newSupplyChainCustomerTagsRoutesFixture(t *testing.T) *supplyChainCustomerT
 		t.Fatal(err)
 	}
 	buyerHub := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "201", ConversationID: "conv-buyer", MsgID: "msg-buyer",
+		TenantID: tid, GroupCode: "qq", AccountID: "201", ConversationID: "conv-buyer", MsgID: "msg-buyer",
 		Direction: "inbound", MsgType: "text", SenderID: "author-buyer", SenderName: "买方成员",
 		Content: "需要上海抖音投流，预算8000元每项目", SentAt: occurred,
 	}
 	sellerHub := model.MessageHub{
-		TenantID: tid, Platform: "qq", AccountID: "202", ConversationID: "conv-seller", MsgID: "msg-seller",
+		TenantID: tid, GroupCode: "qq", AccountID: "202", ConversationID: "conv-seller", MsgID: "msg-seller",
 		Direction: "inbound", MsgType: "text", SenderID: "author-seller", SenderName: "隐藏成员",
 		Content: "未授权来源原话", SentAt: occurred,
 	}

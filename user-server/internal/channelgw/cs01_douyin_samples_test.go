@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -94,7 +95,8 @@ func newChannelReplyPipeline(
 	}
 	agentID := uint(8)
 	if err := database.WithContext(ctx).Create(&model.ChannelAccount{
-		TenantID: channel.TenantID, ChannelID: channel.ID, Name: accountName, IdentifyCode: "cid_" + accountName, DataScope: "{}",
+		TenantID: channel.TenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channelCode),
+		Name: accountName, IdentifyCode: "cid_" + accountName, DataScope: "{}",
 		Status: 1, AutoReplyAgentID: &agentID, PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1,
 	}).Error; err != nil {
 		t.Fatalf("创建自动回复账号 %s 失败，错误 %v", accountName, err)
@@ -154,7 +156,7 @@ func TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation(t *testing.T) 
 	}
 	requireBareBridgeOutboundUnclaimed(t, ctx, p, ingress, cg01Channel, cg01AccountA1)
 	msgID := seedClaimableHumanReply(t, ctx, ingress, model.MessageHub{
-		Platform: cg01Channel, AccountID: cg01AccountA1, ConversationID: cg01ConvA,
+		GroupCode: cg01Channel, AccountID: cg01AccountA1, ConversationID: cg01ConvA,
 		ReceiverID: cg01CustA, Content: cg01Reply,
 	})
 

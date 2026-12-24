@@ -57,7 +57,7 @@ func (r *customerDoNotContactRepo) ExistsByOneIDAndChannels(ctx context.Context,
 		}
 		seen[normalized] = true
 		if normalized == "" {
-			conditions = append(conditions, "channel = ''")
+			conditions = append(conditions, "group_code = ''")
 			continue
 		}
 		condition, conditionArgs := groupCodeScopeSQL(normalized)
@@ -85,7 +85,7 @@ func (r *customerDoNotContactRepo) ExistsByOneIDAndChannels(ctx context.Context,
 func (r *customerDoNotContactRepo) DeleteByOneIDAndChannel(ctx context.Context, oneID, channel string) error {
 	q := r.db.WithContext(ctx).Where("one_id = ?", oneID)
 	if strings.TrimSpace(channel) == "" {
-		q = q.Where("channel = ''")
+		q = q.Where("group_code = ''")
 	} else {
 		q = q.Scopes(groupCodeScope(channel))
 	}

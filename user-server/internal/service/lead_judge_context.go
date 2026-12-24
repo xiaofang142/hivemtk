@@ -157,7 +157,7 @@ type LeadJudgeContext struct {
 	Conversation     *model.ConversationContext
 	ChannelAccountID uint
 	AccountID        string
-	Platform         string
+	GroupCode        string
 	IsGroup          bool
 	GroupID          string
 	// GroupRoleCounts 群成员发言角色计数（由 AggregateGroupContext 聚合得到）。

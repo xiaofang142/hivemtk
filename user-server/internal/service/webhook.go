@@ -728,7 +728,7 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 	}
 	evt := &model.WebhookEvent{
 		TenantID:  requestTenantID,
-		Platform:  string(req.Channel),
+		GroupCode: string(req.Channel),
 		EventID:   payload.EventID,
 		EventType: payload.EventType,
 		AccountID: req.AccountID,
@@ -929,7 +929,7 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 	ctx = job.tenantContext(ctx)
 	channel := job.channel
 	if channel == "" {
-		channel = WebhookChannel(job.event.Platform)
+		channel = WebhookChannel(job.event.GroupCode)
 	}
 	payload := job.payload
 	if payload == nil {

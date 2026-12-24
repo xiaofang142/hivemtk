@@ -145,7 +145,7 @@ func TestBridgeFollowService_RegisterFirstTouch_Idempotent(t *testing.T) {
 	ctx := context.Background()
 	ev := &model.MessageEvent{
 		EventID:        "evt-m6-1",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "conv-m6-1",
 		SenderType:     "system",
 		SenderName:     "新用户甲",
@@ -186,7 +186,7 @@ func TestMaybeRegisterNewUserUnfollowed_PolicyGate(t *testing.T) {
 	newEvent := func(signal string, channel string) *model.MessageEvent {
 		return &model.MessageEvent{
 			EventID:        "evt-gate",
-			Channel:        channel,
+			GroupCode:      channel,
 			ConversationID: "conv-gate",
 			SenderType:     "system",
 			SenderName:     "新用户乙",
@@ -280,7 +280,7 @@ func TestMaybeRegisterNewUserUnfollowed_PolicyGate(t *testing.T) {
 		var delivered []string
 		swapDeliverFollowAction(t, &delivered)
 		svc.maybeRegisterNewUserUnfollowed(ctx, &model.MessageEvent{
-			EventID: "evt-plain", Channel: "douyin", ConversationID: "conv-plain",
+			EventID: "evt-plain", GroupCode: "douyin", ConversationID: "conv-plain",
 			Extra: map[string]any{"account_id": "acc-3"},
 		})
 		time.Sleep(50 * time.Millisecond)

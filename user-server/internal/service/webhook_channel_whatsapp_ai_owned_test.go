@@ -64,7 +64,7 @@ func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 		t.Fatalf("WhatsApp 入站不应由中台 Ingress 触发 AI（渠道 dispatch 才是唯一归属），实际 %d 次", tr.called)
 	}
 	// 不触发 AI 的同时必须留下「AI 处理中」标记，否则并发入站会被 recheck 当孤儿补触发。
-	if exists, _ := ing.cache.Exists(ctx, inboxConversationKey(ctx, InboxAIProcessingKey, hub.ConversationID, repository.MessageHubConversationScope{Platform: hub.Platform, AccountID: hub.AccountID})); !exists {
+	if exists, _ := ing.cache.Exists(ctx, inboxConversationKey(ctx, InboxAIProcessingKey, hub.ConversationID, repository.MessageHubConversationScope{GroupCode: hub.GroupCode, AccountID: hub.AccountID})); !exists {
 		t.Fatal("渠道自管分支应设置 ai_processing 标记，实际未设置")
 	}
 
@@ -73,7 +73,7 @@ func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 	// 排他标记，同会话会被"AI 已在进行中"挡下，测不到标记本身的作用。
 	if _, err := ing.HandleIngressMessage(ctx, &model.MessageEvent{
 		EventID:        "wamid.OWN2",
-		Channel:        "whatsapp",
+		GroupCode:      "whatsapp",
 		ConversationID: "+8613800000010",
 		SenderID:       "+8613800000010",
 		SenderType:     "customer",

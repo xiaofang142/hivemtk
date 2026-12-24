@@ -21,7 +21,7 @@ func TestMaybeRegisterNewUserUnfollowed_ExcludesCurrentBatchHistory(t *testing.T
 	svc.SetBridgeFollowService(NewBridgeFollowService(followRepo))
 	history := &model.MessageEvent{
 		EventID:        "history-event",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "conversation-batch",
 		SenderID:       "customer-batch",
 		SenderType:     "customer",
@@ -47,7 +47,7 @@ func TestMaybeRegisterNewUserUnfollowed_ExcludesCurrentBatchHistory(t *testing.T
 	}
 	event := &model.MessageEvent{
 		EventID:        "live-event",
-		Channel:        "douyin",
+		GroupCode:      "douyin",
 		ConversationID: "conversation-batch",
 		SenderID:       "customer-batch",
 		SenderType:     "customer",
@@ -90,7 +90,7 @@ func TestMaybeRegisterNewUserUnfollowed_RejectsUntrustedFreshnessAndDirection(t 
 			name: "missing occurrence time",
 			event: &model.MessageEvent{
 				EventID:        "untrusted-time-event",
-				Channel:        "douyin",
+				GroupCode:      "douyin",
 				ConversationID: "conversation-untrusted-time",
 				SenderID:       "customer-untrusted-time",
 				SenderType:     "customer",
@@ -101,7 +101,7 @@ func TestMaybeRegisterNewUserUnfollowed_RejectsUntrustedFreshnessAndDirection(t 
 			name: "unknown observed direction",
 			event: &model.MessageEvent{
 				EventID:        "unknown-direction-event",
-				Channel:        "douyin",
+				GroupCode:      "douyin",
 				ConversationID: "conversation-unknown-direction",
 				SenderID:       "customer-unknown-direction",
 				SenderType:     "customer",
@@ -117,7 +117,7 @@ func TestMaybeRegisterNewUserUnfollowed_RejectsUntrustedFreshnessAndDirection(t 
 			name: "future occurrence time",
 			event: &model.MessageEvent{
 				EventID:        "future-event",
-				Channel:        "douyin",
+				GroupCode:      "douyin",
 				ConversationID: "conversation-future",
 				SenderID:       "customer-future",
 				SenderType:     "customer",
@@ -151,7 +151,7 @@ func TestMaybeRegisterNewUserUnfollowed_PreservesPriorInboundGuard(t *testing.T)
 	occurredAt := time.Now().Add(-time.Second)
 	if err := db.WithContext(ctx).Create(&model.MessageHub{
 		TenantID:       tenant.DefaultTenantID,
-		Platform:       "xiaohongshu",
+		GroupCode:      "xiaohongshu",
 		AccountID:      "account-prior",
 		MsgID:          "prior-event",
 		Direction:      "inbound",
@@ -169,7 +169,7 @@ func TestMaybeRegisterNewUserUnfollowed_PreservesPriorInboundGuard(t *testing.T)
 	svc.SetBridgeFollowService(NewBridgeFollowService(followRepo))
 	svc.maybeRegisterNewUserUnfollowed(ctx, &model.MessageEvent{
 		EventID:        "live-prior-event",
-		Channel:        "xiaohongshu",
+		GroupCode:      "xiaohongshu",
 		ConversationID: "conversation-prior",
 		SenderID:       "customer-prior",
 		SenderType:     "customer",

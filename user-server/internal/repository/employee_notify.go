@@ -102,7 +102,7 @@ func (r *EmployeeNotifyRepository) ListTenantSenders(ctx context.Context) ([]mod
 		return nil, err
 	}
 	var rows []model.TenantNotifySender
-	err = db.Where("tenant_id = ?", tid).Order("channel ASC").Find(&rows).Error
+	err = db.Where("tenant_id = ?", tid).Order("group_code ASC").Find(&rows).Error
 	return rows, err
 }
 
@@ -127,7 +127,7 @@ func (r *EmployeeNotifyRepository) GetTenantSender(ctx context.Context, channel 
 }
 
 func (r *EmployeeNotifyRepository) UpsertTenantSender(ctx context.Context, sender *model.TenantNotifySender) error {
-	if sender == nil || strings.TrimSpace(sender.Channel) == "" || sender.PlatformAccountID == 0 {
+	if sender == nil || strings.TrimSpace(sender.GroupCode) == "" || sender.PlatformAccountID == 0 {
 		return errors.New("tenant notify sender invalid")
 	}
 	db, err := r.dbFor(ctx)
@@ -139,10 +139,10 @@ func (r *EmployeeNotifyRepository) UpsertTenantSender(ctx context.Context, sende
 		return err
 	}
 	sender.TenantID = tid
-	sender.Channel = strings.ToLower(strings.TrimSpace(sender.Channel))
+	sender.GroupCode = strings.ToLower(strings.TrimSpace(sender.GroupCode))
 	sender.UpdatedAt = time.Now()
 	return db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "channel"}},
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "group_code"}},
 		DoUpdates: clause.AssignmentColumns([]string{"platform_account_id", "updated_by", "updated_at"}),
 	}).Create(sender).Error
 }

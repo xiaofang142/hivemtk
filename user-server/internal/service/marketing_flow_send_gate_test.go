@@ -147,7 +147,7 @@ func TestMarketingFlowSendGate_DailyLimitSendsNothing(t *testing.T) {
 	smsCalls, _ := installMarketingFlowGate(t, map[string]bool{}, nil)
 
 	// 与判定链同构的入参先烧掉当日配额（RecipientID 兜底进计数键）。
-	p.RecordSentInput(context.Background(), ComplianceInput{Channel: "sms", RecipientID: "13900002004"})
+	p.RecordSentInput(context.Background(), ComplianceInput{GroupCode: "sms", RecipientID: "13900002004"})
 
 	err := gatedMarketingFlowSms(context.Background(), "13900002004", "hi")
 	if !errors.Is(err, ErrReachComplianceDenied) || !strings.Contains(err.Error(), ComplianceReasonDailyLimit) {
