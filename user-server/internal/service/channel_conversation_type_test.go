@@ -46,7 +46,7 @@ func TestChannelIdentitySpeaker_RequiresMessageConversationType(t *testing.T) {
 }
 
 func TestChannelInbound_ConversationTypeComesFromMessage(t *testing.T) {
-	ctx := tenant.WithTenantID(customEditionTestCtx(), 18)
+	ctx := tenant.WithTenantID(defaultTestContext(), 18)
 	channels := newMemChannelRepo()
 	channel := &model.Channel{TenantID: 18, Code: "qq", Enabled: true}
 	if err := channels.Create(ctx, channel); err != nil {

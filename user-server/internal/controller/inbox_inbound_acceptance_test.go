@@ -29,7 +29,6 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
 	dbutil "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenancyidx"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
@@ -100,7 +99,6 @@ func TestInboxInboundAcceptanceProcess(t *testing.T) {
 	}
 	tenancyidx.RegisterTenantCallbacks(database)
 	tenant.SetMode(tenant.ModeOn)
-	edition.ResetForTest(edition.TypeCustom)
 	middleware.IsTestMode = false
 	middleware.SetMenuGrantProvider(service.NewMenuService().GrantProvider)
 	middleware.SetOwnerLookup(service.NewDataScopeService().LookupOwner)

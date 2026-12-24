@@ -40,7 +40,6 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/testutil/outboundfixture"
@@ -235,9 +234,6 @@ func c01SetupAIForTenant(t *testing.T, fixtureTenant uint, rag *fakeRAGSearcher,
 	Recognize(ctx context.Context, sessionID, customerID, text string) (*dto.RecognizeResult, error)
 }) (*WebhookService, *SmartCSOrchestrator, *gorm.DB) {
 	t.Helper()
-	previousEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	database := newDouyinReplyTestDB(t)
 	if accountID := seedCanonicalBridgeOutboundAccount(t, database, fixtureTenant, c01Channel, "cs01-a1"); accountID != c01AccountA1 {
 		t.Fatalf("CS01 canonical 账号 ID=%q，期望 %q", accountID, c01AccountA1)
@@ -491,9 +487,6 @@ func TestSmartCS01_SampleB_LowConfidence_TransferToHuman_NoAIOutbound(t *testing
 // 已知缺口（CS-02 领走，不在本测试内修）：降级文案行继承意图置信度（extra.confidence=0.92）、
 // handler_type=ai——应答质量指标把降级轮当成正常 AI 回答计数。
 func TestSmartCS01_ModelEmptyReply_FallbackNotMasqueradingAsKnowledgeHit(t *testing.T) {
-	previousEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	database := newDouyinReplyTestDB(t)
 	if accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, c01Channel, "cs01-empty"); accountID != c01AccountA1 {
 		t.Fatalf("CS01 empty canonical 账号 ID=%q，期望 %q", accountID, c01AccountA1)
@@ -559,7 +552,7 @@ func TestSmartCS01_ModelEmptyReply_FallbackNotMasqueradingAsKnowledgeHit(t *test
 func TestHandleIngressCS01_ReplayNegative_SameEventIDNoSecondInbound(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	database := inboundfixture.NewTestDB(t, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.AIAgent{}, &model.ChannelRouteRule{})
-	ctx := customEditionContext(tenant.WithTenantID(context.Background(), c01TenantA))
+	ctx := defaultTestContext(tenant.WithTenantID(context.Background(), c01TenantA))
 	accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, c01Channel, "cs01-replay")
 	if accountID != c01AccountA1 {
 		t.Fatalf("重放样本账号应为 %q，实际 %q", c01AccountA1, accountID)

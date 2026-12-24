@@ -21,7 +21,6 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
@@ -300,9 +299,6 @@ func cg06Setup(t *testing.T, intent service.IntentRecognizerInterface) (IngressP
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
-	previousEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	database := inboundfixture.NewTestDB(t,
 		&model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &model.DelayedOutboundReply{},

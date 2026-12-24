@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/service"
@@ -83,7 +82,7 @@ func newChannelReplyPipeline(
 	channelCode, accountName string,
 ) (context.Context, IngressPipeline, *cg01CountingTrigger, *service.InboxIngressService) {
 	t.Helper()
-	ctx := edition.WithContext(tenant.ContextWithDefault(context.Background()), edition.TypeCustom)
+	ctx := tenant.ContextWithDefault(context.Background())
 	database := inboundfixture.NewTestDB(t,
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.DelayedOutboundReply{},

@@ -6,13 +6,12 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
 
-// TestPlatformAccountLinkerSurvivesEditionGate 验证预设行已存在时不会重复 INSERT。
+// TestPlatformAccountLinkerSkipsExistingChannel 验证预设行已存在时不会重复 INSERT。
 //
 // 背景：channels 表里 wecom 行是预设播种的、物理存在，而 channels.code 是全局唯一
 // （global_uniq_channel_code）。若补建逻辑只看 GetByCode 的结果，就会尝试 INSERT
@@ -20,14 +19,10 @@ import (
 //
 // 注意版本：国内渠道在开源版被 fail-closed（Create 直接拒绝），所以这里用定制版 ——
 // 那是国内渠道真正可用的版本，也是本用例要覆盖的场景。
-func TestPlatformAccountLinkerSurvivesEditionGate(t *testing.T) {
+func TestPlatformAccountLinkerSkipsExistingChannel(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
-
-	previous := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(previous) })
 
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
 	// 预设行：tenant_id=0，物理存在
@@ -69,10 +64,6 @@ func TestPlatformAccountLinkerHealsDanglingMapping(t *testing.T) {
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
 
-	previous := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(previous) })
-
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
 	if err := system.Create(&model.Channel{TenantID: 0, Code: "feishu", Name: "飞书", Type: "group", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
@@ -108,9 +99,6 @@ func TestPlatformAccountLinkerIsIdempotent(t *testing.T) {
 	t.Cleanup(func() { db.SetTestDB(nil) })
 
 	// 飞书属国内渠道：开源版会被 fail-closed 拒绝，本用例要在定制版下跑。
-	previous := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(previous) })
 
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
 	if err := system.Create(&model.Channel{TenantID: 0, Code: "feishu", Name: "飞书", Type: "group", Enabled: true}).Error; err != nil {
@@ -153,15 +141,11 @@ func TestPlatformAccountLinkerRejectsBridgeChannel(t *testing.T) {
 	}
 }
 
-// TestChannelRepositoryFindByCodeAnyEdition 直查不过版本门，是防撞唯一键的基础能力。
-func TestChannelRepositoryFindByCodeAnyEdition(t *testing.T) {
+// TestChannelRepositoryFindByCodeSystemScope 直查不过版本门，是防撞唯一键的基础能力。
+func TestChannelRepositoryFindByCodeSystemScope(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{})
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
-
-	previous := edition.Current()
-	edition.SetCurrent(edition.TypeOpensource)
-	t.Cleanup(func() { edition.SetCurrent(previous) })
 
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
 	if err := system.Create(&model.Channel{TenantID: 0, Code: "qq", Name: "QQ", Type: "dm", Enabled: true}).Error; err != nil {
@@ -173,7 +157,7 @@ func TestChannelRepositoryFindByCodeAnyEdition(t *testing.T) {
 	if got, err := repo.GetByCode(ctx, "qq"); err != nil || got != nil {
 		t.Fatalf("开源版下 GetByCode 应把国内渠道过滤成 nil（实际 %+v, %v）", got, err)
 	}
-	got, err := repo.FindByCodeAnyEdition(ctx, "qq")
+	got, err := repo.FindByCodeSystemScope(ctx, "qq")
 	if err != nil {
 		t.Fatalf("直查失败: %v", err)
 	}

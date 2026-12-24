@@ -60,7 +60,7 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 
 			db := setupChannelFullDB(t)
 			testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
-			ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
+			ctx := defaultTestContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 			tag := fmt.Sprintf("tggate-%d", time.Now().UnixNano())
 			accountID := tgGateTestAccount(t, db, tag)
 			seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "telegram", accountID, true, false)

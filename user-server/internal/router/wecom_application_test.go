@@ -14,7 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/httpclient"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -50,7 +49,7 @@ func TestWeComApplicationManagement(t *testing.T) {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		ctx := edition.WithContext(tenant.WithTenantID(r.Context(), tenantID), edition.TypeCustom)
+		ctx := tenant.WithTenantID(r.Context(), tenantID)
 		response := httptest.NewRecorder()
 		engine.ServeHTTP(response, r.WithContext(ctx))
 		text := response.Body.String()

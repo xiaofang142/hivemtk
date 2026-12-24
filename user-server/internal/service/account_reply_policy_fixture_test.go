@@ -38,7 +38,7 @@ func seedCanonicalReplyPolicy(t *testing.T, db *gorm.DB, tenantID uint, accountI
 
 func seedPlatformReplyPolicy(t *testing.T, db *gorm.DB, tenantID uint, platform, accountID string, privateReply, groupReply bool) *AgentContext {
 	t.Helper()
-	ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenantID))
+	ctx := defaultTestContext(tenant.WithTenantID(context.Background(), tenantID))
 	channel := &model.Channel{TenantID: tenantID, Name: platform, Code: platform, Type: "dm", Enabled: true}
 	if err := db.WithContext(ctx).Create(channel).Error; err != nil {
 		t.Fatalf("seed platform channel: %v", err)

@@ -5,14 +5,13 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
 
 func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+	ctx := context.Background()
 	ch := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
 	if err := database.WithContext(ctx).Create(&ch).Error; err != nil {
 		t.Fatalf("seed channel: %v", err)
@@ -56,7 +55,7 @@ func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 
 func TestChannelIdentifyAccount_RotateWrongChannelRejected(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+	ctx := context.Background()
 	ch := model.Channel{TenantID: 1, Name: "QQ", Code: "qq", Type: "dm", Enabled: true}
 	if err := database.WithContext(ctx).Create(&ch).Error; err != nil {
 		t.Fatalf("seed channel: %v", err)

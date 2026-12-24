@@ -29,7 +29,7 @@ func (f *channelMasterFakeChannelRepo) GetByID(_ context.Context, tenantID, id u
 func (f *channelMasterFakeChannelRepo) GetByCode(_ context.Context, _ string) (*model.Channel, error) {
 	return nil, nil
 }
-func (f *channelMasterFakeChannelRepo) FindByCodeAnyEdition(_ context.Context, _ string) (*model.Channel, error) {
+func (f *channelMasterFakeChannelRepo) FindByCodeSystemScope(_ context.Context, _ string) (*model.Channel, error) {
 	return nil, nil
 }
 func (f *channelMasterFakeChannelRepo) GetByTenantAndCode(_ context.Context, _ uint, _ string) (*model.Channel, error) {

@@ -6,7 +6,6 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -20,7 +19,7 @@ func TestChannelCatalogDatabasePresetIsTenantScoped(t *testing.T) {
 	}
 	catalog := NewChannelCatalogService()
 	channels := NewChannelService()
-	ctx := edition.WithContext(tenant.OnlyTenant(context.Background(), 1), edition.TypeOpensource)
+	ctx := tenant.OnlyTenant(context.Background(), 1)
 	if err := catalog.SetChannelEnabledForTenant(ctx, 1, channelID, false); err != nil {
 		t.Fatalf("停用邮件渠道失败: %v", err)
 	}
@@ -59,7 +58,7 @@ func TestSetChannelEnabledForTenant_GlobalPreset(t *testing.T) {
 		VALUES (0, 'TikTok', 'tiktok', 'dm', true) RETURNING id`).Scan(&channelID).Error; err != nil {
 		t.Fatal(err)
 	}
-	ctx := edition.WithContext(tenant.OnlyTenant(context.Background(), 1), edition.TypeOpensource)
+	ctx := tenant.OnlyTenant(context.Background(), 1)
 	svc := NewChannelCatalogService()
 
 	if err := svc.SetChannelEnabledForTenant(ctx, 1, channelID, false); err != nil {

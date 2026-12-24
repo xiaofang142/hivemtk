@@ -16,7 +16,6 @@ import (
 
 	"hivemtk-user/internal/channelbot/wecombot"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 )
@@ -39,7 +38,7 @@ func TestWeComApplicationAccountToInbox(t *testing.T) {
 		body, _ := json.Marshal(input)
 		request := httptest.NewRequest(method, "/api/wecom/accounts"+suffix, bytes.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
-		ctx := edition.WithContext(tenant.WithTenantID(request.Context(), 7), edition.TypeCustom)
+		ctx := tenant.WithTenantID(request.Context(), 7)
 		response := httptest.NewRecorder()
 		e.g.ServeHTTP(response, request.WithContext(ctx))
 		if response.Code != status {

@@ -74,7 +74,7 @@ func TestBridgeObservation_EnqueueStartsAfterPersistence(t *testing.T) {
 	}
 	eventID := "observation-enqueue"
 	useLegacyBridgeFixture(t)
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.Platform, hub.AccountID, "text")
+	ctx = localBridgeSubmitContext(t, ctx, hub.Platform, hub.AccountID, "text")
 	releaseReplyClaimForTest(t, eventID)
 	var insertedID uint
 	var insertedAt time.Time
@@ -205,7 +205,7 @@ func TestBridgeObservation_RegenerationHasOwnAttempt(t *testing.T) {
 	})
 	eventID := "observation-rerun"
 	useLegacyBridgeFixture(t)
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.Platform, hub.AccountID, "text")
+	ctx = localBridgeSubmitContext(t, ctx, hub.Platform, hub.AccountID, "text")
 	releaseReplyClaimForTest(t, eventID)
 	ws.deliverAIResult(ctx, webhookReplyRequest{channel: ChannelDouyin, accountID: hub.AccountID, hub: hub,
 		payload:  &ParsedPayload{EventID: eventID, ChatID: hub.ConversationID, Sender: hub.SenderID},

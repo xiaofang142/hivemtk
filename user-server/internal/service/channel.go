@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/repository"
 )
 
@@ -108,10 +107,6 @@ func (s *channelService) EnsurePresets(ctx context.Context, tenantID uint) (int,
 		if code == "" {
 			continue
 		}
-		// 开源版过滤国内渠道：不播种、不暴露（减少传播风险）。
-		if edition.IsDomesticChannel(code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-			continue
-		}
 		existing, err := s.repo.GetByCode(ctx, code)
 		if err != nil {
 			return created, err
@@ -166,9 +161,6 @@ func (s *channelService) EnsureTenantPresets(ctx context.Context, tenantID uint)
 	created := 0
 	for _, p := range PresetChannelCodes {
 		code := strings.ToLower(strings.TrimSpace(p.Code))
-		if code == "" || (edition.IsDomesticChannel(code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels)) {
-			continue
-		}
 		val, err := s.presetRepo.Get(ctx, tenantID, code)
 		if err != nil {
 			return created, err
@@ -221,9 +213,6 @@ func (s *channelService) IsEnabledForTenant(ctx context.Context, tenantID uint, 
 	}
 	if err := s.ensureOnDemand(ctx, tenantID); err != nil {
 		return false, err
-	}
-	if edition.IsDomesticChannel(code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return false, nil
 	}
 	// 全局模板行必须存在且启用，否则即使 KV 配了也不能用（fail-closed）。
 	tpl, err := s.repo.GetByCode(ctx, code)
@@ -313,10 +302,6 @@ func (s *channelService) IsEnabled(ctx context.Context, code string) (bool, erro
 	if code == "" {
 		return false, nil
 	}
-	// 开源版：国内渠道一律视为未启用（fail-closed）。
-	if edition.IsDomesticChannel(code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return false, nil
-	}
 	ch, err := s.repo.GetByCode(ctx, code)
 	if err != nil {
 		return false, err
@@ -338,12 +323,6 @@ func (s *channelService) RequireEnabled(ctx context.Context, code string) error 
 func (s *channelService) SetEnabled(ctx context.Context, tenantID, id uint, enabled bool) error {
 	if s == nil || s.repo == nil || !s.repo.Available() || tenantID == 0 || id == 0 {
 		return repository.ErrChannelStoreUnavailable
-	}
-	// 版本类型控制：开源版下不允许启用/操作国内渠道（fail-closed）。
-	if ch, err := s.repo.GetByID(ctx, tenantID, id); err == nil && ch != nil {
-		if edition.IsDomesticChannel(ch.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-			return ErrChannelCodeDisabled
-		}
 	}
 	return s.repo.Update(ctx, tenantID, id, map[string]any{"enabled": enabled})
 }

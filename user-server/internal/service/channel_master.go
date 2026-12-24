@@ -7,7 +7,6 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/repository"
 )
 
@@ -76,9 +75,6 @@ func (s *channelMasterService) List(ctx context.Context, tenantID uint, q dto.Ch
 	}
 	out := make([]dto.ChannelOption, 0, len(rows))
 	for i := range rows {
-		if edition.IsDomesticChannel(rows[i].Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-			continue
-		}
 		opt := toChannelOption(&rows[i])
 		if opt.Enabled && usesTenantPresetState(&rows[i]) && s.presetRepo != nil && s.presetRepo.Available() {
 			value, err := s.presetRepo.Get(ctx, tenantID, opt.Code)
@@ -142,10 +138,6 @@ func (s *channelMasterService) Create(ctx context.Context, tenantID uint, in *dt
 	if IsWeComManagedChannel(in.Code) {
 		return nil, errWeComManagedIdentity
 	}
-	// 版本类型控制：开源版下禁止创建国内渠道（fail-closed）。
-	if edition.IsDomesticChannel(in.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return nil, ErrChannelCodeDisabled
-	}
 	enabled := true
 	if in.Enabled != nil {
 		enabled = *in.Enabled
@@ -175,13 +167,6 @@ func (s *channelMasterService) Update(ctx context.Context, tenantID, id uint, in
 	}
 	if IsWeComManagedChannel(ch.Code) || IsWeComManagedChannel(in.Code) {
 		return errWeComManagedIdentity
-	}
-	// 版本类型控制：开源版下禁止把渠道改为国内渠道或操作国内渠道。
-	if edition.IsDomesticChannel(in.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return ErrChannelCodeDisabled
-	}
-	if edition.IsDomesticChannel(ch.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return ErrChannelCodeDisabled
 	}
 	updates := map[string]any{"name": in.Name, "code": in.Code, "remark": in.Remark}
 	if in.Type != "" {

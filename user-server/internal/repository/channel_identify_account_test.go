@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -14,7 +13,7 @@ import (
 // 历史渠道级码已退出鉴权链；过期旧码一律失效（fail-closed）。
 func TestChannelIdentifyAccount_ValidCodesUnionAndGrace(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+	ctx := context.Background()
 	ch := model.Channel{TenantID: 1, Name: "微信", Code: "personal_wx", Type: "dm", Enabled: true}
 	if err := database.WithContext(ctx).Create(&ch).Error; err != nil {
 		t.Fatalf("seed channel: %v", err)
@@ -52,7 +51,7 @@ func TestChannelIdentifyAccount_ValidCodesUnionAndGrace(t *testing.T) {
 // 账号级在途旧码必须解析回同一账号，与 ValidCodes 的候选判定保持一致。
 func TestChannelIdentifyAccount_GetByIdentifyCodeGrace(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+	ctx := context.Background()
 	ch := model.Channel{TenantID: 1, Name: "QQ", Code: "qq", Type: "dm", Enabled: true}
 	if err := database.WithContext(ctx).Create(&ch).Error; err != nil {
 		t.Fatalf("seed channel: %v", err)

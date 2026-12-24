@@ -6,7 +6,6 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -32,7 +31,7 @@ func TestChannelMasterList_IncludesGlobalPresetsWithTenantState(t *testing.T) {
 		presetRepo: repository.NewChannelPresetStateRepositoryWithDB(database),
 	}
 	tenantCtx := tenant.WithTenantID(context.Background(), 18)
-	ctx := edition.WithContext(tenantCtx, edition.TypeOpensource)
+	ctx := tenantCtx
 	rows, err := svc.List(ctx, 18, dto.ChannelListQuery{})
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -79,7 +78,7 @@ func TestChannelMasterList_IncludesGlobalPresetsWithTenantState(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Code != "tiktok" {
 		t.Fatalf("停用筛选应匹配租户设置: %+v, %v", rows, err)
 	}
-	custom := edition.WithContext(tenantCtx, edition.TypeCustom)
+	custom := tenantCtx
 	rows, err = svc.List(custom, 18, dto.ChannelListQuery{})
 	if err != nil || len(rows) != 3 || rows[1].Code != "qq" {
 		t.Fatalf("定制版应合并本租户和预设: %+v, %v", rows, err)

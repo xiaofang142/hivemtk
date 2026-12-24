@@ -31,7 +31,6 @@ import (
 	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
@@ -48,7 +47,7 @@ type imPlatformEnv struct {
 
 func newIMPlatformEnv(t *testing.T) *imPlatformEnv {
 	t.Helper()
-	useWebhookCustomEdition(t)
+	useWebhookTestIdentity(t)
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
 	database := testutil.NewTestDB(t,
 		&model.Channel{},
@@ -316,7 +315,7 @@ func TestWeComCSFullChain(t *testing.T) {
 	e.g.POST("/api/wecom/cs-accounts", NewWeComCSAccountController(service.NewWeComCSAccountService()).Create)
 	request := httptest.NewRequest(http.MethodPost, "/api/wecom/cs-accounts", bytes.NewReader(payload))
 	request.Header.Set("Content-Type", "application/json")
-	ctx := edition.WithContext(tenant.WithTenantID(request.Context(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(request.Context(), 7)
 	response := httptest.NewRecorder()
 	e.g.ServeHTTP(response, request.WithContext(ctx))
 	var created struct {

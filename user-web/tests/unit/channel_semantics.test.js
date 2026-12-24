@@ -16,7 +16,7 @@ vi.mock('@/api/channelAccount', () => ({ default: {
 } }))
 vi.mock('@/api/channelCatalog', () => ({ default: {
   catalog: vi.fn(), setTenantEnabled: vi.fn(), managedAccounts: vi.fn(),
-  updateManagedAccount: vi.fn(), setAccountStatus: vi.fn(), getEdition: vi.fn(), setEdition: vi.fn()
+  updateManagedAccount: vi.fn(), setAccountStatus: vi.fn()
 } }))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
 
@@ -39,7 +39,6 @@ beforeEach(() => {
     accounts: []
   })
   channelCatalogApi.setTenantEnabled.mockResolvedValue({})
-  channelCatalogApi.getEdition.mockResolvedValue({ version_type: 'opensource', source: 'default' })
   channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ id: 1, channel_id: 2, name: '示例公司客服账号', type: 'group', status: 1, self_identify_name: '示例公司微信' }] })
 })
 

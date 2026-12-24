@@ -17,16 +17,12 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	replyGroupGrantCtl := controller.NewReplyGroupGrantController(service.NewReplyAuthorizationServiceDefault())
 	// T054：共享对话上下文只读口（两智能体交叉引用展示数据源）。
 	ctxCtl := controller.NewConversationContextController(service.NewConversationContextService())
-	editionCtl := controller.ChannelEditionController{}
 	scopeAdminCtl := controller.NewSupplyChainScopeAdminController(service.NewSupplyChainScopeAdminService(
 		repository.NewSupplyChainScopeAdminRepository(), repository.NewChannelAccountRepository(),
 	))
 
 	auth.GET("/channels", channelCtl.List)
 	auth.GET("/channels/options", channelCtl.Options)
-	auth.GET("/channels/edition", editionCtl.Get)
-	auth.PUT("/channels/edition", editionCtl.RejectWrite)
-	auth.DELETE("/channels/edition", editionCtl.RejectWrite)
 	auth.GET("/channels/catalog", opsCtl.Catalog)
 	auth.PUT("/channels/:id/tenant-enabled", opsCtl.SetTenantEnabled)
 	auth.GET("/channels/:id", channelCtl.Get)

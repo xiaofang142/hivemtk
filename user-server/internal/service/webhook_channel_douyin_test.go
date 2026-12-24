@@ -25,7 +25,7 @@ func newDouyinGenericTestService(t *testing.T, models ...any) (*WebhookService, 
 		&model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.DelayedOutboundReply{})
 	inboundfixture.NewTestDB(t, models...)
-	ctx := customEditionContext(tenant.WithTenantID(context.Background(), uint(501)))
+	ctx := defaultTestContext(tenant.WithTenantID(context.Background(), uint(501)))
 	ingress := NewInboxIngressService()
 	ingress.cache = newIsolatedCacheForTest(t)
 	ingress.SetInboxService(&InboxService{inboxRepo: repository.NewInboxConversationRepository(), hubRepo: ingress.hubRepo})

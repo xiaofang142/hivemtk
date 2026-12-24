@@ -29,7 +29,7 @@ func TestT03_GetByCode_SeesGlobalPresetUnderTenantScope(t *testing.T) {
 		t.Fatal("测试库不可达：本测试不 Skip（跳过等于没锁 409 回归）")
 	}
 
-	const code = "t03_global_preset_code" // 非国内码，避开 edition 闸
+	const code = "t03_global_preset_code"
 	sysCtx := tenant.WithSystemScope(context.Background())
 	// 用显式 SQL 播种 tenant_id=0 的全局行：GORM 结构体 Create 遇 default:1 标签会把
 	// 零值 TenantID 省略、落列默认值 1，造不出真正的全局预设行；系统作用域下 raw

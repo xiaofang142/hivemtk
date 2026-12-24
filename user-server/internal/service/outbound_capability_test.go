@@ -13,7 +13,6 @@ import (
 	"hivemtk-user/internal/aiagent/agent/portcontract"
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -74,9 +73,6 @@ func localBridgeSubmitContext(t *testing.T, ctx context.Context, product, accoun
 	if !ok {
 		tenantID = tenant.DefaultTenantID
 		ctx = tenant.WithTenantID(ctx, tenantID)
-	}
-	if _, explicitEdition := edition.FromContext(ctx); !explicitEdition {
-		ctx = edition.WithContext(ctx, edition.TypeCustom)
 	}
 	binding.Key.TenantID, evidence.TenantID = tenantID, tenantID
 	return capregistry.WithCellEvidence(capregistry.WithSubmissionBinding(ctx, binding), evidence)
@@ -178,9 +174,6 @@ func (tr *submitCountingTransport) RoundTrip(req *http.Request) (*http.Response,
 func TestBridgeSubmit_CapabilityDenialsHaveNoOutboxOrRetry(t *testing.T) {
 	// douyin_shop 属国内渠道：默认 opensource 版本门会把账号查询挡掉，
 	// 这里要验证的是能力裁决而不是版本可见性。
-	prevEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(prevEdition) })
 	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.Channel{}, &model.ChannelAccount{})
 	localAccountID := seedCanonicalOutboundAccount(t, db, 501, "douyin_shop", "local-account")
 	setupBridgeWhitelistForTest(t, "douyin_shop")
@@ -312,7 +305,6 @@ func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) 
 			binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceBridge, "douyin_shop", channelAccountID, "message.text.send", capregistry.ModeBridge)
 			binding.Platform, binding.Key.Product, evidence.Product = channel, channel, channel
 			ctx := localSubmitContext(binding, evidence)
-			ctx = edition.WithContext(ctx, edition.TypeCustom) // 国内渠道账号在开源版 edition gate 下不可读
 			expires := time.Now().Add(time.Hour)
 			conn := model.MerchantConnection{TenantID: 501, Provider: channel, ShopID: binding.Key.ShopID, Version: 1, CredentialVersion: 1, ConsentVersion: 1, CredentialContract: "local-contract", ExpiresAt: &expires}
 			if err := db.WithContext(ctx).Create(&conn).Error; err != nil {
@@ -368,9 +360,6 @@ func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) 
 
 // 上下文授权不可被复用来给另一个租户的入站消息入队；正常工厂与直接 sender 都拒绝。
 func TestWebhookBridgeSubmit_HubTenantMismatchHasNoPersistence(t *testing.T) {
-	prevEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(prevEdition) })
 	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.Channel{}, &model.ChannelAccount{})
 	localAccountID := seedCanonicalOutboundAccount(t, db, 502, "douyin_shop", "local-account")
 	setupBridgeOutboxForTest(t, "douyin_shop")

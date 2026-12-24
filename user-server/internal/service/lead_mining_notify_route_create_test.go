@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -20,7 +19,7 @@ func newNotifyRouteCreateFixture(t *testing.T) (context.Context, model.ChannelAc
 		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 		&model.LeadMiningNotifyRoute{}, &model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{},
 	)
-	ctx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), 1)
+	ctx := tenant.WithTenantID(context.Background(), 1)
 	sourceChannel := model.Channel{TenantID: 0, Code: "douyin", Name: "抖音", Enabled: true}
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&sourceChannel).Error; err != nil {
 		t.Fatalf("创建预设来源渠道失败：%v", err)

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/repository"
 )
 
@@ -133,13 +132,9 @@ func (m *memPresetState) Set(_ context.Context, tid uint, code, value string) er
 	return nil
 }
 
-func customEditionTestCtx() context.Context {
-	return edition.WithContext(context.Background(), edition.TypeCustom)
-}
-
 // 空库启动：全局模板只建一次；重复播种幂等；两租户启停互不影响。
 func TestChannelPreset_EmptyBootstrapAndTenantIsolation(t *testing.T) {
-	ctx := customEditionTestCtx()
+	ctx := context.Background()
 	chRepo := newMemChannelRepo()
 	state := newMemPresetState()
 	svc := NewChannelServiceWithDeps(chRepo, state)
@@ -207,7 +202,7 @@ func TestChannelPreset_EmptyBootstrapAndTenantIsolation(t *testing.T) {
 
 // 自定义渠道（不在预设常量）对租户可见、不影响预设，且受租户隔离。
 func TestChannelPreset_CustomChannelVisibleInOptions(t *testing.T) {
-	ctx := customEditionTestCtx()
+	ctx := context.Background()
 	chRepo := newMemChannelRepo()
 	state := newMemPresetState()
 	svc := NewChannelServiceWithDeps(chRepo, state)
@@ -253,7 +248,7 @@ func TestChannelPreset_CustomChannelVisibleInOptions(t *testing.T) {
 
 // 脏数据/仓储故障 fail-closed（不静默放行）
 func TestChannelPreset_DirtyStateFailClosed(t *testing.T) {
-	ctx := customEditionTestCtx()
+	ctx := context.Background()
 	chRepo := newMemChannelRepo()
 	state := newMemPresetState()
 	svc := NewChannelServiceWithDeps(chRepo, state)

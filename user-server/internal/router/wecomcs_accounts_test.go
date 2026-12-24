@@ -14,7 +14,6 @@ import (
 	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
@@ -48,7 +47,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		ctx := edition.WithContext(tenant.WithTenantID(r.Context(), tenantID), edition.TypeCustom)
+		ctx := tenant.WithTenantID(r.Context(), tenantID)
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, r.WithContext(ctx))
 		text := response.Body.String()

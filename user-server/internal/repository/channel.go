@@ -7,7 +7,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -25,15 +24,8 @@ type ChannelRepository interface {
 	Available() bool
 	Create(ctx context.Context, ch *model.Channel) error
 	GetByID(ctx context.Context, tenantID, id uint) (*model.Channel, error)
-	// GetByCode 跨租户预设码查找，显式走系统作用域；会按版本类型过滤国内渠道
-	// （开源版把 wecom/qq/feishu 等视为不存在），返回 nil。
 	GetByCode(ctx context.Context, code string) (*model.Channel, error)
-	// FindByCodeAnyEdition 按 code 直查，**不过版本门**。
-	//
-	// 只给「补建前确认行是否已存在」用：channels.code 是全局唯一
-	// （global_uniq_channel_code），被版本门隐藏的渠道行仍占着那个 code，
-	// 不做这一步就会在补建时撞唯一键。业务读取一律走 GetByCode。
-	FindByCodeAnyEdition(ctx context.Context, code string) (*model.Channel, error)
+	FindByCodeSystemScope(ctx context.Context, code string) (*model.Channel, error)
 	// GetByTenantAndCode 按租户+渠道 code 精确查找（渠道分发选号用；与跨租户的 GetByCode 区分）。
 	GetByTenantAndCode(ctx context.Context, tenantID uint, code string) (*model.Channel, error)
 	List(ctx context.Context, opts ChannelListOptions) ([]model.Channel, error)
@@ -94,9 +86,6 @@ func (r *channelRepo) GetByID(ctx context.Context, tenantID, id uint) (*model.Ch
 	if res.RowsAffected == 0 {
 		return nil, nil
 	}
-	if edition.IsDomesticChannel(ch.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return nil, nil
-	}
 	return &ch, nil
 }
 
@@ -114,9 +103,6 @@ func (r *channelRepo) GetGlobalByID(ctx context.Context, id uint) (*model.Channe
 	}
 	if err != nil {
 		return nil, err
-	}
-	if edition.IsDomesticChannel(ch.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return nil, nil
 	}
 	return &ch, nil
 }
@@ -137,10 +123,6 @@ func (r *channelRepo) GetByCode(ctx context.Context, code string) (*model.Channe
 	if err != nil {
 		return nil, err
 	}
-	// 版本类型控制：开源版下国内渠道视为不存在（fail-closed），避免旁路。
-	if edition.IsDomesticChannel(ch.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return nil, nil
-	}
 	return &ch, nil
 }
 
@@ -155,9 +137,6 @@ func (r *channelRepo) GetByTenantAndCode(ctx context.Context, tenantID uint, cod
 	}
 	if err != nil {
 		return nil, err
-	}
-	if edition.IsDomesticChannel(ch.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return nil, nil
 	}
 	return &ch, nil
 }
@@ -192,17 +171,6 @@ func (r *channelRepo) List(ctx context.Context, opts ChannelListOptions) ([]mode
 	if err := q.Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	// 版本类型控制：开源版下国内渠道不出现在任何列表（defense-in-depth）。
-	if !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		filtered := make([]model.Channel, 0, len(rows))
-		for i := range rows {
-			if edition.IsDomesticChannel(rows[i].Code) {
-				continue
-			}
-			filtered = append(filtered, rows[i])
-		}
-		rows = filtered
-	}
 	return rows, nil
 }
 
@@ -227,15 +195,8 @@ func (r *channelRepo) Delete(ctx context.Context, tenantID, id uint) error {
 		Delete(&model.Channel{}).Error
 }
 
-// FindByCodeAnyEdition 按 code 直查，不过版本门。
-//
-// channels.code 是全局唯一（global_uniq_channel_code）：国内渠道在开源版被
-// GetByCode 过滤成 nil，但行还在、code 仍被占。补建渠道行前必须先看这一眼，
-// 否则会撞唯一键，把「该渠道被当前版本隐藏」误报成「建渠道失败」。
-//
-// 不复制 GetByCode 的租户回落：预设模板行（tenant_id=0）与租户自有行都可能命中，
-// 这里只回答「这个 code 有没有行」，取第一条即可。
-func (r *channelRepo) FindByCodeAnyEdition(ctx context.Context, code string) (*model.Channel, error) {
+// FindByCodeSystemScope 按 code 直查，不过版本门。
+func (r *channelRepo) FindByCodeSystemScope(ctx context.Context, code string) (*model.Channel, error) {
 	if !r.Available() {
 		return nil, ErrChannelStoreUnavailable
 	}

@@ -9,7 +9,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/dbstate"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -113,12 +112,7 @@ func (r *ChannelResolver) resolveAccountChannel(ctx context.Context, acc *model.
 		return nil, nil, repository.ErrChannelStoreUnavailable
 	}
 	// 识别码已证明账号归属；渠道查询使用该租户的受限上下文。
-	// OnlyTenant 会剥离所有 value，需显式保留版本覆盖，否则定制版的
-	// 国内渠道会在仓储 edition gate 中被误判为不存在。
 	channelCtx := tenant.OnlyTenant(ctx, acc.TenantID)
-	if version, ok := edition.FromContext(ctx); ok {
-		channelCtx = edition.WithContext(channelCtx, version)
-	}
 	ch, err := r.channelRepo.GetByID(channelCtx, acc.TenantID, acc.ChannelID)
 	if err != nil {
 		return nil, nil, err
@@ -128,9 +122,6 @@ func (r *ChannelResolver) resolveAccountChannel(ctx context.Context, acc *model.
 		// 而渠道账号属于具体租户。只按 acc.TenantID 查会漏掉全局模板，
 		// 账号/识别码都配好却解析成"渠道身份主数据不一致"（2026-11-28 分支审计实测）。
 		globalCtx := tenant.WithSystemScope(channelCtx)
-		if version, ok := edition.FromContext(channelCtx); ok {
-			globalCtx = edition.WithContext(globalCtx, version)
-		}
 		ch, err = r.channelRepo.GetByID(globalCtx, repository.ChannelGlobalTenantID, acc.ChannelID)
 		if err != nil {
 			return nil, nil, err
@@ -160,9 +151,6 @@ func (r *ChannelResolver) ChannelForAccount(ctx context.Context, tenantID, chann
 		return nil, ErrChannelIdentityInvalid
 	}
 	channelCtx := tenant.OnlyTenant(ctx, tenantID)
-	if version, ok := edition.FromContext(ctx); ok {
-		channelCtx = edition.WithContext(channelCtx, version)
-	}
 	ch, err := r.channelRepo.GetByID(channelCtx, tenantID, channelID)
 	if err != nil {
 		return nil, err
@@ -171,9 +159,6 @@ func (r *ChannelResolver) ChannelForAccount(ctx context.Context, tenantID, chann
 		return ch, nil
 	}
 	globalCtx := tenant.WithSystemScope(channelCtx)
-	if version, ok := edition.FromContext(channelCtx); ok {
-		globalCtx = edition.WithContext(globalCtx, version)
-	}
 	ch, err = r.channelRepo.GetByID(globalCtx, repository.ChannelGlobalTenantID, channelID)
 	if err != nil {
 		return nil, err

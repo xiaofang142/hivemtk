@@ -14,9 +14,7 @@ import (
 // 单一判据：渠道与账号必须同时处于启用态，任何一侧关闭/缺失/查询失败都拒绝。
 // 全入口 worker 退出矩阵属整项余项（随 07/LEAD-03/09 集成后补），不形成互等。
 var (
-	// ErrChannelDisabled 渠道禁用（含 edition 过滤视同不存在）。
-	ErrChannelDisabled = errors.New("渠道已停用")
-	// ErrChannelAccountDisabled 账号停用。
+	ErrChannelDisabled        = errors.New("渠道已停用")
 	ErrChannelAccountDisabled = errors.New("渠道账号已停用")
 )
 

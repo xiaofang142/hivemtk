@@ -6,7 +6,6 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -17,7 +16,7 @@ func TestChannelAccountCreateProvisionWebDisplayChannel(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChatChannel{})
-	ctx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), 9175)
+	ctx := tenant.WithTenantID(context.Background(), 9175)
 	channelRepo := repository.NewChannelRepositoryWithDB(database)
 	web := model.Channel{TenantID: 9175, Code: "web", Name: "Web Widget", Type: "dm", Enabled: true}
 	other := model.Channel{TenantID: 9175, Code: "douyin", Name: "Douyin", Type: "dm", Enabled: true}

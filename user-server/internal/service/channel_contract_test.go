@@ -212,7 +212,7 @@ func TestChannelStatus_RequireRunnableBothSides(t *testing.T) {
 // ---------- CH-07 可信身份：ctx/渠道/账号冲突拒绝 ----------
 
 func TestChannelResolver_ResolveTrustedConflictRejects(t *testing.T) {
-	ctx := customEditionTestCtx()
+	ctx := defaultTestContext()
 	chRepo := newMemChannelRepo()
 	_ = chRepo.Create(ctx, &model.Channel{ID: 1, TenantID: 1, Code: "telegram", Enabled: true})
 	// 同渠道两账号：权威码解析命中后缺消歧信息时仓储会拒绝

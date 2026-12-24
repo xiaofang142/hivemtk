@@ -12,7 +12,6 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -299,18 +298,12 @@ func TestTelegramSender_Cards(t *testing.T) {
 // ── T105 qq ─────────────────────────────────────────────────────────────
 
 func qqAcceptFixture(t *testing.T, router *goldenRouter, calls *[]goldenCall) {
-	// QQ 是国内渠道：开源版的渠道版本门会把它当作不存在，出站解析直接失败。
-	// 本用例钉的是 QQ 官方被动回复序号契约，需要 custom 版本放行。
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(edition.TypeOpensource) })
-	// 只取一次句柄：NewTestDB 每次调用都会重置该用例的表，重复调用会让先写入的行消失。
 	database := senderTestDB(t)
 	if err := database.Create(&model.QQAccount{ID: 105, TenantID: 1, AppID: "qq-sa", AppSecret: "qq-sec-sa"}).Error; err != nil {
 		t.Fatalf("seed qq: %v", err)
 	}
 	// QQ 出站先经 channel_dispatch 用渠道账号解析发送凭据（explicit outbound account），
-	// 只有 qq_accounts 行没有 channel_accounts 行会在解析阶段就报 not found；
-	// 解析还会读 channels 行确认渠道未被版本门关闭，故一并种下。
+	// 只有 qq_accounts 行没有 channel_accounts 行会在解析阶段就报 not found。
 	if err := database.Create(&model.Channel{ID: 1, TenantID: 1, Name: "QQ", Code: "qq", Type: "dm", Enabled: true}).Error; err != nil {
 		t.Fatalf("seed qq channel: %v", err)
 	}
@@ -335,7 +328,7 @@ func qqAcceptSend(t *testing.T, svc *WebhookService, evtID, msgID string) (bool,
 	releaseReplyClaimForTest(t, evtID)
 	hub := &model.MessageHub{Platform: "qq", ConversationID: "cs-sa-qq", MsgID: msgID,
 		SenderID: "cust-sa-qq", Extra: model.JSONMap{"channel_msg_id": msgID}}
-	return svc.sendOutbound(edition.WithContext(outboundTestContext(), edition.TypeCustom), ChannelQQ, "105",
+	return svc.sendOutbound(outboundTestContext(), ChannelQQ, "105",
 		&ParsedPayload{EventID: evtID, Sender: "cust-sa-qq", Content: "在吗"},
 		"QQ 正文", hub, nil)
 }

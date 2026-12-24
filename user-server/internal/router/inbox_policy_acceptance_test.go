@@ -29,7 +29,6 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
 	dbutil "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
@@ -58,11 +57,10 @@ type routerAcceptancePage[T any] struct {
 
 func newRouterInboxAcceptance(t *testing.T) *routerInboxAcceptance {
 	t.Helper()
-	previousMode, previousEdition := tenant.CurrentMode(), edition.Current()
+	previousMode := tenant.CurrentMode()
 	previousTestMode, previousDB := middleware.IsTestMode, dbutil.GetDB()
 	t.Cleanup(func() {
 		tenant.SetMode(previousMode)
-		edition.ResetForTest(previousEdition)
 		middleware.IsTestMode = previousTestMode
 		dbutil.SetTestDB(previousDB)
 		middleware.SetMenuGrantProvider(nil)
@@ -77,7 +75,6 @@ func newRouterInboxAcceptance(t *testing.T) *routerInboxAcceptance {
 	t.Setenv("ALLOWED_WS_ORIGINS", "http://127.0.0.1:18211")
 	t.Setenv("FIELD_ENCRYPTION_KEY", "029-isolated-router-field-encryption-key")
 	tenant.SetMode(tenant.ModeOff)
-	edition.ResetForTest(edition.TypeCustom)
 	middleware.IsTestMode = false
 	database := testutil.NewTestDB(t,
 		&model.Tenant{}, &model.SystemUser{}, &model.TenantSubscriptionMirror{}, &model.TenantModule{},

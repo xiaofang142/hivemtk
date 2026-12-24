@@ -5,14 +5,13 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
 func TestChannelAccountManageRepositoryExcludesPlatformChannels(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+	ctx := context.Background()
 
 	channels := []model.Channel{
 		{TenantID: 1, Name: "Telegram", Code: model.LeadNotifyChannelTelegram, Type: "group", Enabled: true},
@@ -96,7 +95,7 @@ func TestChannelAccountQueriesIncludeGlobalChannelsInMultiTenantMode(t *testing.
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	systemCtx := tenant.WithSystemScope(context.Background())
 	tenantID := uint(18)
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), tenantID), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
 
 	channels := []model.Channel{
 		{TenantID: tenantID, Name: "企业微信", Code: model.LeadNotifyChannelWeCom, Type: "dm", Enabled: true},
@@ -147,13 +146,12 @@ func TestChannelAccountQueriesIncludeGlobalChannelsInMultiTenantMode(t *testing.
 		t.Fatalf("CountManaged 应只计算渠道账号，total=%d err=%v", total, err)
 	}
 
-	opensourceCtx := edition.WithContext(tenant.WithTenantID(context.Background(), tenantID), edition.TypeOpensource)
 	accountRepo := NewChannelAccountRepositoryWithDB(database)
-	visible, err := accountRepo.List(opensourceCtx, ChannelAccountListOptions{TenantID: tenantID})
+	visible, err := accountRepo.List(ctx, ChannelAccountListOptions{TenantID: tenantID})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(visible) != 3 || visible[0].ChannelID != channels[0].ID || visible[1].ChannelID != channels[1].ID || visible[2].ChannelID != channels[2].ID {
-		t.Fatalf("开源版应隐藏国内渠道并保留全局国外渠道，rows=%+v", visible)
+	if len(visible) != 5 {
+		t.Fatalf("expected all channel accounts visible, rows=%+v", visible)
 	}
 }

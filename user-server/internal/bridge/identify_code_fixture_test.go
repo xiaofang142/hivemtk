@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/service"
@@ -32,9 +31,6 @@ func seedCanonicalBridgeFixture(t *testing.T, db *gorm.DB, tenantID uint, channe
 
 func seedCanonicalBridgeFixtureWithID(t *testing.T, db *gorm.DB, tenantID uint, channel, accountName string, accountID uint) bridgeIdentifyFixture {
 	t.Helper()
-	previousEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	channel = NormalizeBridgeChannel(channel)
 	var ch model.Channel
 	err := db.WithContext(tenant.WithSystemScope(context.Background())).
@@ -68,7 +64,7 @@ func seedCanonicalBridgeFixtureWithID(t *testing.T, db *gorm.DB, tenantID uint, 
 func bindingCtxWithIdentifyCode(t *testing.T, rawQuery, identifyCode string) *gin.Context {
 	t.Helper()
 	c := bindingCtx(t, rawQuery, nil)
-	c.Request = c.Request.WithContext(edition.WithContext(c.Request.Context(), edition.TypeCustom))
+	c.Request = c.Request.WithContext(c.Request.Context())
 	if identifyCode != "" {
 		c.Request.Header.Set("X-Channel-Identify-Code", identifyCode)
 	}

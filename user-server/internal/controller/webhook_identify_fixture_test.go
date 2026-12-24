@@ -13,19 +13,14 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 
 	"gorm.io/gorm"
 )
 
-// 国内渠道属于定制版；显式装配，避免 HTTP 身份测试误撞默认开源版的 edition gate。
-func useWebhookCustomEdition(t *testing.T) {
+func useWebhookTestIdentity(t *testing.T) {
 	t.Helper()
-	previous := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(previous) })
 }
 
 // seedWebhookIdentifyAccount 创建真实权威身份；专用平台表的账号 ID 由调用方显式对齐。

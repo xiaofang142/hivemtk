@@ -12,7 +12,7 @@ import { settle } from './settle-helper'
 
 vi.mock('@/api/channelAccount', () => ({ default: { listChannels: vi.fn() } }))
 vi.mock('@/api/channelIdentifyCode', () => ({ default: { list: vi.fn() } }))
-vi.mock('@/api/channelCatalog', () => ({ default: { catalog: vi.fn(), getEdition: vi.fn() } }))
+vi.mock('@/api/channelCatalog', () => ({ default: { catalog: vi.fn() } }))
 vi.mock('@/stores/permission', () => ({ usePermissionStore: () => ({ isAdmin: true }) }))
 
 const channels = [{ id: 10, code: 'first', name: '渠道甲' }, { id: 20, code: 'second', name: '渠道乙' }]
@@ -27,7 +27,6 @@ beforeEach(() => {
   i18n.global.locale.value = 'zh'
   channelAccountApi.listChannels.mockResolvedValue({ list: channels })
   channelCatalogApi.catalog.mockResolvedValue({ channels, accounts })
-  channelCatalogApi.getEdition.mockResolvedValue({ effective: 'opensource', source: 'default' })
 })
 
 async function mountPage(view) {

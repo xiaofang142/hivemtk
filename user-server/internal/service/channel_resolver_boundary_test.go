@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -29,7 +28,7 @@ func TestChannelResolver_IdentifyCodePinsChannelRepositoryTenant(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	seedCtx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+	seedCtx := tenant.WithTenantID(context.Background(), 41)
 	channel := &model.Channel{TenantID: 41, Name: "scope-regression", Code: "douyin", Type: "dm", Enabled: true}
 	if err := db.WithContext(seedCtx).Create(channel).Error; err != nil {
 		t.Fatalf("创建渠道失败: %v", err)
@@ -55,7 +54,6 @@ func TestChannelResolver_IdentifyCodePinsChannelRepositoryTenant(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(time.Minute))
 			defer cancel()
-			ctx = edition.WithContext(ctx, edition.TypeCustom)
 			if tc.tenantID != 0 {
 				ctx = tenant.WithTenantID(ctx, tc.tenantID)
 			}
@@ -80,9 +78,7 @@ func TestChannelResolver_IdentifyCodePinsChannelRepositoryTenant(t *testing.T) {
 			if tid, ok := tenant.FromContext(channels.seen); !ok || tid != 41 || tenant.IsSystemScope(channels.seen) {
 				t.Fatalf("渠道读取未钉死账号租户: tenant=%d bound=%t system=%t", tid, ok, tenant.IsSystemScope(channels.seen))
 			}
-			if value, ok := edition.FromContext(channels.seen); !ok || value != edition.TypeCustom {
-				t.Fatalf("渠道读取丢失版本限制: edition=%q present=%t", value, ok)
-			}
+
 			wantDeadline, _ := ctx.Deadline()
 			if deadline, ok := channels.seen.Deadline(); !ok || !deadline.Equal(wantDeadline) {
 				t.Fatalf("渠道读取丢失截止时间: got=%v want=%v", deadline, wantDeadline)

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -53,7 +52,7 @@ func seedCanonicalPlatformReplyPolicy(t *testing.T, database *gorm.DB, tenantID 
 	if err != nil {
 		t.Fatalf("invalid canonical account ID %q: %v", canonicalAccountID, err)
 	}
-	ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenantID))
+	ctx := defaultTestContext(tenant.WithTenantID(context.Background(), tenantID))
 	mapping := &model.PlatformChannelAccount{
 		TenantID: tenantID, Platform: platform, PlatformAccountID: uint(platformID), ChannelAccountID: uint(canonicalID),
 	}
@@ -71,11 +70,9 @@ func seedCanonicalPlatformReplyPolicy(t *testing.T, database *gorm.DB, tenantID 
 	return ctx
 }
 
-func localBridgeSubmitContextCustomEdition(t *testing.T, ctx context.Context, product, account, msgType string) context.Context {
-	t.Helper()
-	return localBridgeSubmitContext(t, edition.WithContext(ctx, edition.TypeCustom), product, account, msgType)
-}
-
-func customEditionContext(ctx context.Context) context.Context {
-	return edition.WithContext(ctx, edition.TypeCustom)
+func defaultTestContext(ctx ...context.Context) context.Context {
+	if len(ctx) > 0 && ctx[0] != nil {
+		return ctx[0]
+	}
+	return context.Background()
 }

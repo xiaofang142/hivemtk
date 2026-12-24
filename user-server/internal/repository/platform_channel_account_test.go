@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/utils"
@@ -14,7 +13,7 @@ import (
 
 func TestPlatformChannelAccount_PersistentNamespaceIsolation(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.QQAccount{}, &model.FeishuAccount{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	for _, row := range []any{
 		&model.Channel{ID: 3, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true},
 		&model.Channel{ID: 4, TenantID: 7, Code: "feishu", Name: "Feishu", Enabled: true},
@@ -67,7 +66,7 @@ func TestPlatformChannelAccount_PersistentNamespaceIsolation(t *testing.T) {
 
 func TestPlatformChannelAccount_SynchronizeHealsDanglingMapping(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.QQAccount{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	if err := database.WithContext(ctx).Create(&model.Channel{ID: 3, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}

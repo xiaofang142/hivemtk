@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
 func TestValidateChannelAccountProvisioningRejectsPlatformAccountChannels(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{})
-	ctx := edition.WithContext(tenant.OnlyTenant(context.Background(), 1), edition.TypeCustom)
+	ctx := tenant.OnlyTenant(context.Background(), 1)
 	channels := NewChannelMasterService()
 	for _, scenario := range []struct {
 		code string

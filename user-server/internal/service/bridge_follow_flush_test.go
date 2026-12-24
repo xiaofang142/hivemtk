@@ -75,7 +75,7 @@ func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
 	SetGlobalForTest(config)
 	t.Cleanup(func() { SetGlobalForTest(previousConfig) })
 	svc := NewInboxIngressService()
-	ctx := customEditionContext(tenant.WithTenantID(context.Background(), 18))
+	ctx := defaultTestContext(tenant.WithTenantID(context.Background(), 18))
 	accountID := seedCanonicalOutboundAccount(t, database, 18, string(ChannelXiaohongshu), "follow-flush")
 	seedCanonicalAccountReplyPolicy(t, database, 18, accountID, 71)
 	if !FollowFlushBacklogEnabled(ctx) {

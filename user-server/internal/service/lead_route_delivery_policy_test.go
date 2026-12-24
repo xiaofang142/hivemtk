@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 
@@ -26,7 +25,7 @@ func douyinLeadFeishuRoute(target string) model.LeadMiningNotifyRoute {
 func newLeadRouteDeliveryFixture(t *testing.T, route model.LeadMiningNotifyRoute) (*durableLeadNotifyFixture, ArchiveClueInput) {
 	t.Helper()
 	fixture := newDurableLeadNotifyFixture(t)
-	fixture.ctx = edition.WithContext(fixture.ctx, edition.TypeCustom)
+	fixture.ctx = fixture.ctx
 	fixture.svc.clues = nil
 	database := fixture.db.WithContext(fixture.ctx)
 	channel := &model.Channel{TenantID: 11, Code: "douyin", Name: "抖音", Enabled: true}

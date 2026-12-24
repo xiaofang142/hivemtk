@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 
@@ -109,7 +108,7 @@ func TestSendOutbound_Bridge_ExplicitAccountValidUsesExactAccount(t *testing.T) 
 	fixture := newExplicitOutboundFixture(t, 41, "douyin")
 	other := fixture.addAccount(t, 41, fixture.channel.ID, "other-active", 1)
 	explicitID := strconv.FormatUint(uint64(fixture.account.ID), 10)
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 41)
 	sent, sendErr, count := fixture.send(t, ctx, "douyin", explicitID, explicitID, "conv-explicit-valid")
 	if !sent || sendErr != nil || count != 1 {
 		t.Fatalf("有效显式账号应精确出库: sent=%v outbox=%d err=%v", sent, count, sendErr)
@@ -126,7 +125,7 @@ func TestSendOutbound_Bridge_ExplicitAccountValidUsesExactAccount(t *testing.T) 
 func TestSendOutbound_Bridge_EmptyAccountAutoPicks(t *testing.T) {
 	fixture := newExplicitOutboundFixture(t, 41, "douyin")
 	activeID := strconv.FormatUint(uint64(fixture.account.ID), 10)
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 41)
 	sent, sendErr, count := fixture.send(t, ctx, "douyin", "", activeID, "conv-explicit-empty")
 	if !sent || sendErr != nil || count != 1 {
 		t.Fatalf("空账号应 auto-pick 后出库: sent=%v outbox=%d err=%v", sent, count, sendErr)
@@ -138,7 +137,7 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 		fixture := newExplicitOutboundFixture(t, 41, "douyin")
 		activeID := strconv.FormatUint(uint64(fixture.account.ID), 10)
 		missingID := strconv.FormatUint(uint64(fixture.account.ID+1000), 10)
-		ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+		ctx := tenant.WithTenantID(context.Background(), 41)
 		sent, sendErr, count := fixture.send(t, ctx, "douyin", missingID, activeID, "conv-explicit-missing")
 		requireExplicitOutboundRejected(t, sent, sendErr, count)
 	})
@@ -146,7 +145,7 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 		fixture := newExplicitOutboundFixture(t, 41, "douyin")
 		disabled := fixture.addAccount(t, 41, fixture.channel.ID, "disabled", 0)
 		activeID := strconv.FormatUint(uint64(fixture.account.ID), 10)
-		ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+		ctx := tenant.WithTenantID(context.Background(), 41)
 		sent, sendErr, count := fixture.send(t, ctx, "douyin", strconv.FormatUint(uint64(disabled.ID), 10), activeID, "conv-explicit-disabled")
 		requireExplicitOutboundRejected(t, sent, sendErr, count)
 	})
@@ -158,7 +157,7 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 		}
 		wrong := fixture.addAccount(t, 41, otherChannel.ID, "wrong-channel", 1)
 		activeID := strconv.FormatUint(uint64(fixture.account.ID), 10)
-		ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+		ctx := tenant.WithTenantID(context.Background(), 41)
 		sent, sendErr, count := fixture.send(t, ctx, "douyin", strconv.FormatUint(uint64(wrong.ID), 10), activeID, "conv-explicit-wrong-channel")
 		requireExplicitOutboundRejected(t, sent, sendErr, count)
 	})
@@ -170,7 +169,7 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 		}
 		crossTenant := fixture.addAccount(t, 42, otherChannel.ID, "cross-tenant", 1)
 		activeID := strconv.FormatUint(uint64(fixture.account.ID), 10)
-		ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+		ctx := tenant.WithTenantID(context.Background(), 41)
 		sent, sendErr, count := fixture.send(t, ctx, "douyin", strconv.FormatUint(uint64(crossTenant.ID), 10), activeID, "conv-explicit-cross-tenant")
 		requireExplicitOutboundRejected(t, sent, sendErr, count)
 	})
@@ -178,13 +177,6 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 		fixture := newExplicitOutboundFixture(t, 41, "douyin")
 		explicitID := strconv.FormatUint(uint64(fixture.account.ID), 10)
 		sent, sendErr, count := fixture.send(t, context.Background(), "douyin", explicitID, "", "conv-explicit-tenant-zero")
-		requireExplicitOutboundRejected(t, sent, sendErr, count)
-	})
-	t.Run("edition-denied", func(t *testing.T) {
-		fixture := newExplicitOutboundFixture(t, 41, "douyin")
-		explicitID := strconv.FormatUint(uint64(fixture.account.ID), 10)
-		ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeOpensource)
-		sent, sendErr, count := fixture.send(t, ctx, "douyin", explicitID, explicitID, "conv-explicit-edition-denied")
 		requireExplicitOutboundRejected(t, sent, sendErr, count)
 	})
 	t.Run("channel-repository-error-visible", func(t *testing.T) {
@@ -200,7 +192,7 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 			t.Fatalf("注册渠道查询故障失败: %v", err)
 		}
 		t.Cleanup(func() { _ = fixture.db.Callback().Query().Remove(callback) })
-		ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+		ctx := tenant.WithTenantID(context.Background(), 41)
 		sent, sendErr, count := fixture.send(t, ctx, "douyin", explicitID, explicitID, "conv-explicit-channel-repo-error")
 		requireExplicitOutboundRejected(t, sent, sendErr, count)
 		if !strings.Contains(sendErr.Error(), queryErr.Error()) {
@@ -220,7 +212,7 @@ func TestSendOutbound_Bridge_ExplicitAccountInvalidFailClosed(t *testing.T) {
 			t.Fatalf("注册账号查询故障失败: %v", err)
 		}
 		t.Cleanup(func() { _ = fixture.db.Callback().Query().Remove(callback) })
-		ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+		ctx := tenant.WithTenantID(context.Background(), 41)
 		sent, sendErr, count := fixture.send(t, ctx, "douyin", activeID, activeID, "conv-explicit-repo-error")
 		requireExplicitOutboundRejected(t, sent, sendErr, count)
 		if !strings.Contains(sendErr.Error(), queryErr.Error()) {
