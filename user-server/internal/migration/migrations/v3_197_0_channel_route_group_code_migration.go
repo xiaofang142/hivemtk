@@ -60,15 +60,16 @@ func (m *ChannelRouteGroupCodeMigration) Up(ctx context.Context) error {
 				return fmt.Errorf("index group_code on %s: %w", target.table, err)
 			}
 			var legacyCodes []string
-			if err := tx.Table(target.table).
-				Where("group_code = '' AND "+target.legacyColumn+" IS NOT NULL AND "+target.legacyColumn+" <> ''").
-				Distinct().Pluck(target.legacyColumn, &legacyCodes).Error; err != nil {
+			legacyColumnSQL := fmt.Sprintf("CAST(%s AS text)", quoteIdent(target.legacyColumn))
+			distinctSQL := fmt.Sprintf("SELECT DISTINCT %s FROM %s WHERE group_code = '' AND %s IS NOT NULL AND %s <> ''",
+				legacyColumnSQL, quoteIdent(target.table), legacyColumnSQL, legacyColumnSQL)
+			if err := tx.Raw(distinctSQL).Scan(&legacyCodes).Error; err != nil {
 				return fmt.Errorf("list legacy values for %s: %w", target.table, err)
 			}
 			for _, legacyCode := range legacyCodes {
 				groupCode := channelgroup.LegacyChannelGroupCode(legacyCode)
 				if err := tx.Table(target.table).
-					Where("group_code = '' AND "+target.legacyColumn+" = ?", legacyCode).
+					Where("group_code = '' AND "+legacyColumnSQL+" = ?", legacyCode).
 					Update("group_code", groupCode).Error; err != nil {
 					return fmt.Errorf("backfill group_code on %s for %s: %w", target.table, legacyCode, err)
 				}

@@ -77,3 +77,39 @@ func TestChannelRouteGroupCodeMigrationBackfillsCoreRouteTables(t *testing.T) {
 		t.Fatalf("v3.197.0 must be registered, exists=%t type=%T", ok, registered)
 	}
 }
+
+func TestChannelRouteGroupCodeMigrationBackfillsEnumChannelType(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.ChannelAgentBinding{})
+	ctx := context.Background()
+	t.Cleanup(func() {
+		_ = database.Exec(`DROP TYPE IF EXISTS channel_type_enum`).Error
+		testutil.ResetSchema(t, database, &model.ChannelAgentBinding{})
+	})
+	if err := database.Exec(`DROP TYPE IF EXISTS channel_type_enum`).Error; err != nil {
+		t.Fatalf("reset channel_type_enum: %v", err)
+	}
+	binding := model.ChannelAgentBinding{TenantID: 79, ChannelType: "feishu", AccountID: "enum-binding-1", AgentID: 3}
+	if err := database.WithContext(ctx).Create(&binding).Error; err != nil {
+		t.Fatalf("seed binding: %v", err)
+	}
+	if err := database.Exec(`UPDATE channel_agent_bindings SET group_code = '' WHERE id = ?`, binding.ID).Error; err != nil {
+		t.Fatalf("reset group_code: %v", err)
+	}
+	if err := database.Exec(`CREATE TYPE channel_type_enum AS ENUM ('feishu', 'wecom')`).Error; err != nil {
+		t.Fatalf("create channel_type_enum: %v", err)
+	}
+	if err := database.Exec(`ALTER TABLE channel_agent_bindings ALTER COLUMN channel_type TYPE channel_type_enum USING channel_type::text::channel_type_enum`).Error; err != nil {
+		t.Fatalf("convert channel_type to enum: %v", err)
+	}
+	instance := NewChannelRouteGroupCodeMigration(database)
+	if err := instance.Up(ctx); err != nil {
+		t.Fatalf("Up with enum channel_type: %v", err)
+	}
+	var groupCode string
+	if err := database.Raw(`SELECT group_code FROM channel_agent_bindings WHERE id = ?`, binding.ID).Scan(&groupCode).Error; err != nil {
+		t.Fatalf("read group_code: %v", err)
+	}
+	if groupCode != "feishu" {
+		t.Fatalf("group_code=%q want feishu", groupCode)
+	}
+}
