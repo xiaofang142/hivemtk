@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/repository"
 )
@@ -38,13 +39,12 @@ func NewLeadNotifySenderOptionsServiceWithRepository(repository repository.LeadN
 }
 
 func (s *leadNotifySenderOptionsService) List(ctx context.Context, channel string) ([]LeadNotifySenderOption, error) {
-	channel = strings.TrimSpace(channel)
-	switch channel {
-	case model.LeadNotifyChannelWeCom, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelTelegram:
-	default:
+	normalized := strings.ToLower(strings.TrimSpace(channel))
+	profile, ok := leadNotifyChannelProfileOf(normalized)
+	if !ok || isInternalLeadNotifyChannel(normalized) {
 		return nil, ErrInvalidLeadNotifySenderChannel
 	}
-	mappings, err := s.repository.ListMappings(ctx, channel)
+	mappings, err := s.repository.ListMappings(ctx, profile.code)
 	if err != nil {
 		return nil, err
 	}
@@ -52,45 +52,53 @@ func (s *leadNotifySenderOptionsService) List(ctx context.Context, channel strin
 	for i := range mappings {
 		channelAccountByPlatformID[mappings[i].PlatformAccountID] = mappings[i].ChannelAccountID
 	}
-	var options []LeadNotifySenderOption
-	switch channel {
-	case model.LeadNotifyChannelWeCom:
+	loader, ok := leadNotifySenderOptionLoaders[profile.code]
+	if !ok {
+		return nil, ErrInvalidLeadNotifySenderChannel
+	}
+	return loader(s, ctx, profile.code, channelAccountByPlatformID)
+}
+
+var leadNotifySenderOptionLoaders = map[string]func(s *leadNotifySenderOptionsService, ctx context.Context, channel string, channelAccountByPlatformID map[uint]uint) ([]LeadNotifySenderOption, error){
+	channelgroup.CodeWeCom: func(s *leadNotifySenderOptionsService, ctx context.Context, channel string, channelAccountByPlatformID map[uint]uint) ([]LeadNotifySenderOption, error) {
 		accounts, err := s.repository.ListWeCom(ctx)
 		if err != nil {
 			return nil, err
 		}
-		options = make([]LeadNotifySenderOption, 0, len(accounts))
+		options := make([]LeadNotifySenderOption, 0, len(accounts))
 		for i := range accounts {
 			options = append(options, newLeadNotifySenderOption(channel, accounts[i].ID,
 				fmt.Sprintf("%s / 应用 %d", strings.TrimSpace(accounts[i].CorpID), accounts[i].AgentID),
 				channelAccountByPlatformID[accounts[i].ID]))
 		}
-	case model.LeadNotifyChannelFeishu:
+		return options, nil
+	},
+	channelgroup.CodeFeishu: func(s *leadNotifySenderOptionsService, ctx context.Context, channel string, channelAccountByPlatformID map[uint]uint) ([]LeadNotifySenderOption, error) {
 		accounts, err := s.repository.ListFeishu(ctx)
 		if err != nil {
 			return nil, err
 		}
-		options = make([]LeadNotifySenderOption, 0, len(accounts))
+		options := make([]LeadNotifySenderOption, 0, len(accounts))
 		for i := range accounts {
 			options = append(options, newLeadNotifySenderOption(channel, accounts[i].ID,
 				notifySenderAccountName(accounts[i].AccountName, "飞书应用", accounts[i].ID),
 				channelAccountByPlatformID[accounts[i].ID]))
 		}
-	case model.LeadNotifyChannelTelegram:
+		return options, nil
+	},
+	channelgroup.CodeTelegram: func(s *leadNotifySenderOptionsService, ctx context.Context, channel string, channelAccountByPlatformID map[uint]uint) ([]LeadNotifySenderOption, error) {
 		accounts, err := s.repository.ListTelegram(ctx)
 		if err != nil {
 			return nil, err
 		}
-		options = make([]LeadNotifySenderOption, 0, len(accounts))
+		options := make([]LeadNotifySenderOption, 0, len(accounts))
 		for i := range accounts {
 			options = append(options, newLeadNotifySenderOption(channel, accounts[i].ID,
 				notifySenderAccountName(accounts[i].AccountName, "Telegram 应用", accounts[i].ID),
 				channelAccountByPlatformID[accounts[i].ID]))
 		}
-	default:
-		return nil, ErrInvalidLeadNotifySenderChannel
-	}
-	return options, nil
+		return options, nil
+	},
 }
 
 func newLeadNotifySenderOption(platform string, platformAccountID uint, name string, channelAccountID uint) LeadNotifySenderOption {

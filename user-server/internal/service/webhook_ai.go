@@ -12,6 +12,7 @@ import (
 
 	"hivemtk-user/internal/model"
 
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -48,55 +49,18 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 	if err != nil || accID == 0 {
 		return false
 	}
-	switch channel {
-	case ChannelWeComCS:
-		account := s.wecomCSAccount(ctx, accountID)
-		return account != nil && account.Status == 1 && account.AIAgentEnabled
-	case ChannelWeCom:
-		if s.wecomRepo == nil {
-			return false
-		}
-		acc, err := s.wecomRepo.GetByID(ctx, uint(accID))
-		return err == nil && acc != nil && acc.Status == 1 && acc.LoginState != WeComLoginBanned && acc.WebhookEnabled && acc.AIAgentEnabled
-	case ChannelFeishu:
-		if s.feishuRepo == nil {
-			return false
-		}
-		acc, err := s.feishuRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
-		}
-		return acc.AIAgentEnabled
-	case ChannelTelegram:
-		if s.telegramRepo == nil {
-			return false
-		}
-		acc, err := s.telegramRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
-		}
-		return acc.AIAgentEnabled && acc.Status == 1
-	case ChannelWhatsapp:
-		if s.waRepo == nil {
-			return false
-		}
-		acc, err := s.waRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
-		}
-		return acc.AIAgentEnabled
-	case ChannelQQ:
-		if s.qqRepo == nil {
-			return false
-		}
-		acc, err := s.qqRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
-		}
-		return acc.AIAgentEnabled && acc.Status == 1
-	default:
-		return true
+	normalizedChannel := strings.ToLower(strings.TrimSpace(string(channel)))
+	if gate, ok := webhookChannelAIGates[normalizedChannel]; ok {
+		return gate(s, ctx, accountID, accID)
 	}
+	groupCode := channelGroupCodeOrNormalized(string(channel))
+	if resolvedGroup, ok := s.resolveWebhookAccountGroupCode(ctx, channel, accountID); ok {
+		groupCode = resolvedGroup
+	}
+	if gate, ok := webhookGroupAIGates[groupCode]; ok {
+		return gate(s, ctx, accountID, accID)
+	}
+	return true
 }
 
 func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, channel WebhookChannel, accountID, namespace string) bool {
@@ -119,13 +83,7 @@ func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, c
 }
 
 func channelHasAIAgentSwitch(ch WebhookChannel) bool {
-	switch ch {
-	case ChannelWeCom, ChannelWeComCS, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ,
-		ChannelPersonalWX, ChannelDouyin, ChannelXiaohongshu:
-		return true
-	default:
-		return false
-	}
+	return channelHasGroupCapability(string(ch), groupCapabilityAIAgentSwitch)
 }
 
 func (s *WebhookService) publishAuthorizedCustomerMessage(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) (context.Context, bool) {
@@ -488,7 +446,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 
-	if channel == model.ChannelWeCom {
+	if channelGroupCodeOf(channel) == channelgroup.CodeWeCom {
 		valid := meta.AccountNamespace == AccountNamespacePlatform && validWeComMember(meta.WeComMemberID) && meta.WeComMemberID == customerID
 		if meta.IsGroup {
 			valid = valid && strings.TrimSpace(meta.GroupID) != "" && conversationID == "wecom-group-"+accountID+"-"+meta.GroupID
@@ -499,7 +457,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 			return
 		}
 	}
-	if channel == model.ChannelWeComCS || channel == model.ChannelWeCom {
+	if channelGroupCode := channelGroupCodeOf(channel); channelGroupCode == channelgroup.CodeWeComCS || channelGroupCode == channelgroup.CodeWeCom {
 		if meta.MessageID == "" {
 			meta.MessageID = eventID
 		}
@@ -528,7 +486,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 	if channel != "" && BridgeAITriggerBindingRequired(ctx) {
-		if _, ok := bridgeChannels[channel]; ok {
+		if webhookPeerIsBridgeIngress(channel) {
 			bound, berr := s.loadAgentForChannel(ctx, WebhookChannel(channel), accountID)
 			if berr != nil || bound == nil {
 				logger.Ctx(ctx).Info().Str("channel", channel).Str("account_id", accountID).
@@ -546,7 +504,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 
-	if channel == string(ChannelTelegram) && meta.IsGroup {
+	if channelGroupCodeOf(channel) == channelgroup.CodeTelegram && meta.IsGroup {
 		if accID, cerr := strconv.ParseUint(accountID, 10, 64); cerr == nil && accID > 0 &&
 			s.tgGate.MemberUnverified(ctx, uint(accID), conversationID, customerID) {
 			logger.Ctx(ctx).Info().
@@ -594,7 +552,7 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 		direction = "inbound"
 	}
 	extra := model.JSONMap{"sender_name": meta.SenderName}
-	if channel == model.ChannelWeCom && meta.WeComMemberID != "" {
+	if channelGroupCodeOf(channel) == channelgroup.CodeWeCom && meta.WeComMemberID != "" {
 		extra["wecom_member_id"] = meta.WeComMemberID
 	}
 	if meta.AccountNamespace != "" {

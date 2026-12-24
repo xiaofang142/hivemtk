@@ -91,7 +91,7 @@ func (p *channelAutoReplyPolicy) Decide(event *model.MessageEvent) ChannelAutoRe
 		}
 	}
 	channel := strings.ToLower(strings.TrimSpace(event.Channel))
-	if channel == model.ChannelWeComCS && event.MsgType != model.MsgTypeText {
+	if channelHasGroupCapability(channel, groupCapabilityAutoReplyTextOnly) && event.MsgType != model.MsgTypeText {
 		return ChannelAutoReplyDecision{Allowed: false, Reason: "non_text_message", Source: "channel:" + channel}
 	}
 	if _, denied := p.deniedChannels[channel]; denied {

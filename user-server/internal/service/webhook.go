@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -571,14 +572,15 @@ var ErrWebhookInboundNotWired = errors.New("webhook inbound channel not wired")
 //
 // 不在表内的渠道一律按不支持处理（含未来新增的渠道常量）：宁可明确拒绝，
 func webhookInboundCapable(channel WebhookChannel) bool {
-	switch channel {
-	case ChannelWeCom, ChannelWhatsapp, ChannelTelegram, ChannelQQ,
-		ChannelFeishu, ChannelDouyin, ChannelTiktok,
-		ChannelWeComCS, ChannelOneBot, ChannelSlack, ChannelWeCombBot, ChannelCustom:
+	if _, ok := webhookInboundAdapters[channel]; ok {
 		return true
-	default:
+	}
+	groupCode := channelGroupCodeOf(string(channel))
+	if groupCode == "" {
 		return false
 	}
+	_, ok := webhookInboundGroupAdapters[groupCode]
+	return ok
 }
 
 // webhookInboundRejectHints 已声明枚举、但通用 webhook 路由不处理的渠道 → 拒绝理由（含正确入口）。
@@ -696,23 +698,11 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 	if err != nil {
 		return &ReceiveResult{Accepted: false, Reason: "parse error: " + err.Error()}, nil
 	}
-	if req.Channel == ChannelWeCom {
-		payload, err = s.verifiedWeComPayload(ctx, req)
+	if verify, ok := webhookGroupIngressVerifiers[channelGroupCodeOrNormalized(string(req.Channel))]; ok {
+		payload, err = verify(s, ctx, req, payload)
 		if err != nil {
-			return &ReceiveResult{VerifyFail: true, Reason: "invalid wecom callback"}, nil
+			return &ReceiveResult{VerifyFail: true, Reason: err.Error()}, nil
 		}
-	}
-	if req.Channel == ChannelWeComCS {
-		account := s.wecomCSAccount(ctx, req.AccountID)
-		if account == nil || !VerifyWeComCS(account.Token, req.Body, req.Query) {
-			return &ReceiveResult{VerifyFail: true, Reason: "invalid wecomcs callback"}, nil
-		}
-		ciphertext := ParseWeComCSEnvelope(req.Body).Encrypt
-		notice, err := decryptWeComCSNotice(account, ciphertext)
-		if err != nil {
-			return &ReceiveResult{VerifyFail: true, Reason: "invalid wecomcs callback"}, nil
-		}
-		payload = &ParsedPayload{EventID: s.generateEventID(ctx, req.Channel, req.AccountID, []byte(ciphertext)), EventType: notice.Event}
 	}
 	if payload.EventID == "" {
 		// 优先官方文档明示的重复投递判定键（update_id / event_id / MsgId / wamid 集合），
@@ -912,38 +902,17 @@ type ParsedPayload struct {
 }
 
 func (s *WebhookService) ParsePayload(ctx context.Context, channel WebhookChannel, body []byte) (*ParsedPayload, error) {
-	switch channel {
-	case ChannelSlack:
-		return parseSlackPayload(body)
-	case ChannelOneBot:
-		return parseOneBotPayload(body)
-	case ChannelCustom:
-		// 固定契约优先；旧的自有系统报文（event_id/content/sender 顶层键）
-		// 仍走通用别名解析，避免升级后存量对接方全部解析失败。
-		if p, err := parseCustomPayload(body); err == nil {
-			return p, nil
-		}
-	case ChannelWeCombBot:
-		// 回调体是密文，通用字段只能从外层信封取；真正解析在 dispatch 解密后。
-		return &ParsedPayload{Extra: map[string]any{}}, nil
+	groupCode := channelGroupCodeOf(string(channel))
+	if parser, ok := webhookGroupPayloadParsers[groupCode]; ok {
+		return parser(channel, body)
 	}
-	raw, err := webhookEnvelopeMap(channel, body)
-	if err != nil {
-		return nil, err
-	}
-	p := &ParsedPayload{Extra: raw}
-	p.EventID = getString(raw, "event_id", "EventID", "msg_id", "MsgId")
-	p.EventType = getString(raw, "event_type", "EventType", "event", "Event", "type", "Type", "msg_type", "MsgType")
-	p.Sender = getString(raw, "from_user", "FromUserName", "sender", "sender_id", "from")
-	p.Content = getString(raw, "content", "text", "Text", "Content", "message")
-	p.ChatID = getString(raw, "chat_id", "ChatID", "conversation_id", "to_user", "ToUserName")
-	return p, nil
+	return parseGenericWebhookPayload(channel, body)
 }
 
 // webhookEnvelopeMap 按渠道把回调外壳解成 map。除企微外一律 JSON（现状不变）；
 // 直接返回 "parse error"，加密回调在**验签之前**就 400，整个渠道的 XML 形态进不来。
 func webhookEnvelopeMap(channel WebhookChannel, body []byte) (map[string]any, error) {
-	if channel == ChannelWeCom || channel == ChannelWeComCS {
+	if channelHasGroupCapability(string(channel), groupCapabilityWebhookXMLEnvelope) {
 		if m := wecomEnvelopeMap(body); m != nil {
 			return m, nil
 		}
@@ -997,27 +966,27 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 		return
 	}
 
+	groupCode := s.webhookGroupCode(ctx, channel, job.account)
 	identityVerified := establishWebhookAccountNamespace(channel, payload, hubMsg)
 	triggerAI := identityVerified && s.shouldTriggerAI(ctx, channel, job.account)
-	switch channel {
-	case ChannelFeishu, ChannelDouyin, ChannelTiktok:
+	if s.webhookCapability(ctx, channel, job.account, groupCapabilityPublishCustomerOnly) {
 		if triggerAI {
 			s.publishAuthorizedCustomerMessage(ctx, channel, job.account, payload, hubMsg)
 		}
 		s.markProcessed(ctx, job.event)
 		return
 	}
-	if channel == ChannelTelegram && tgExtra != nil && tgExtra.GateHandled {
+	if groupCode == channelgroup.CodeTelegram && tgExtra != nil && tgExtra.GateHandled {
 		if tgExtra.GateMuted {
 			logger.Infof("[Webhook] TG 群门控互锁：发言人未通过验证，不触发 AI event=%s chat=%s sender=%s",
 				job.event.EventID, payload.ChatID, payload.Sender)
 		}
 		triggerAI = false // /start 网关验证已消费 / 门控群未验证成员发言
 	}
-	if triggerAI && channel != ChannelQQ && channel != ChannelWeCom {
+	if triggerAI && !s.webhookCapability(ctx, channel, job.account, groupCapabilityOwnsInboundAITrigger) {
 		// Telegram 群消息：先把 @mention/商机 元信息塞进 ctx → 让 sendOutbound 能 @mention 原发言人
 		aiCtx := ctx
-		if channel == ChannelTelegram && hubMsg.IsGroup && tgExtra != nil {
+		if groupCode == channelgroup.CodeTelegram && hubMsg.IsGroup && tgExtra != nil {
 			aiCtx = TelegramReplyMetaToContext(ctx, &TelegramReplyMeta{
 				FromUsername:  tgExtra.FromUsername,
 				FromName:      tgExtra.FromName,
@@ -1027,7 +996,7 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 			})
 		}
 
-		if channel != ChannelTelegram || !hubMsg.IsGroup {
+		if groupCode != channelgroup.CodeTelegram || !hubMsg.IsGroup {
 			s.triggerSalesEngine(aiCtx, channel, job.account, payload, hubMsg)
 		} else {
 			mentioned := tgExtra != nil && tgExtra.Mentioned

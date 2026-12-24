@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -160,21 +159,6 @@ func (s *LeadNotifyService) SetNoticeEventRepository(store repository.LeadNotice
 
 var _ CustomerOwnerNotifier = (*LeadNotifyService)(nil)
 
-func normalizeLeadNotifyChannel(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "inapp":
-		return model.LeadNotifyChannelInApp
-	case "tg":
-		return model.LeadNotifyChannelTelegram
-	case "lark":
-		return model.LeadNotifyChannelFeishu
-	case "wecom_cs", "wechat_work", "work_weixin", "qywx":
-		return model.LeadNotifyChannelWeCom
-	default:
-		return strings.ToLower(strings.TrimSpace(raw))
-	}
-}
-
 func uniqueLeadNotifyStrings(values []string) []string {
 	seen := map[string]struct{}{}
 	out := make([]string, 0, len(values))
@@ -319,8 +303,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 			}
 			if !useOwnerChannels {
 				for _, notifyType := range leadNotifyTypesForRoute(route) {
-					switch notifyType {
-					case model.LeadNotifyChannelInApp:
+					if isInternalLeadNotifyChannel(notifyType) {
 						item := &model.LeadNotifyOutbox{
 							TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
 							Channel: notifyType, Recipient: ownerID, RouteID: route.RouteID, RouteScope: route.Scope,
@@ -329,7 +312,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 						}
 						applyLeadNotifyEventIdentity(item, tid, in)
 						staged = append(staged, item)
-					case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
+					} else if isExternalLeadNotifyChannel(notifyType) {
 						sendAccountID, targetErr := resolveLeadNotifySender(ctx, tid, notifyType, route.Target)
 						if targetErr != nil {
 							if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", "no_target", targetErr.Error()); err != nil {
@@ -357,7 +340,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 							applyLeadNotifyEventIdentity(item, tid, in)
 							staged = append(staged, item)
 						}
-					default:
+					} else {
 						if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", "failed", "不支持的通知类型"); err != nil {
 							return err
 						}
@@ -368,8 +351,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 			}
 			ownerRouteID := leadNotifyOwnerRouteID(accountID)
 			for _, notifyType := range channels {
-				switch notifyType {
-				case model.LeadNotifyChannelInApp:
+				if isInternalLeadNotifyChannel(notifyType) {
 					item := &model.LeadNotifyOutbox{
 						TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
 						Channel: notifyType, Recipient: ownerID, RouteID: ownerRouteID, RouteScope: "owner",
@@ -378,7 +360,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					}
 					applyLeadNotifyEventIdentity(item, tid, in)
 					staged = append(staged, item)
-				case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
+				} else if isExternalLeadNotifyChannel(notifyType) {
 					sendAccountID, senderErr := s.resolveEmployeeNotifySenderAccountID(ctx, pref, notifyType)
 					if senderErr != nil || sendAccountID == 0 {
 						reason := "未设置租户通知发送应用"
@@ -1024,8 +1006,7 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 	accountRoute := strings.EqualFold(strings.TrimSpace(item.RouteScope), "account")
 	employeeRoute := strings.EqualFold(strings.TrimSpace(item.RouteScope), "employee")
 	ownerRoute := strings.EqualFold(strings.TrimSpace(item.RouteScope), "owner")
-	switch channel {
-	case model.LeadNotifyChannelInApp:
+	if isInternalLeadNotifyChannel(channel) {
 		if s.users == nil {
 			return fmt.Errorf("%w: user store unavailable", errLeadNotifyAuthorization)
 		}
@@ -1058,7 +1039,11 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 			return fmt.Errorf("%w: account ownership revoked", errLeadNotifyAuthorization)
 		}
 		return nil
-	case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
+	}
+	if !isExternalLeadNotifyChannel(channel) {
+		return fmt.Errorf("%w: unsupported channel", errLeadNotifyAuthorization)
+	}
+	{
 		_, identity, hasIdentity := strings.Cut(strings.TrimSpace(item.Recipient), ":")
 		targetAccountID, err := parseLeadNotifyTargetAccountID(item.Recipient)
 		if err != nil || !hasIdentity || (item.AccountID != 0 && item.AccountID != targetAccountID) {
@@ -1132,8 +1117,6 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 			return fmt.Errorf("%w: current account owner identity changed", errLeadNotifyAuthorization)
 		}
 		return nil
-	default:
-		return fmt.Errorf("%w: unsupported channel", errLeadNotifyAuthorization)
 	}
 }
 
@@ -1152,32 +1135,12 @@ func validateLeadNotifyExternalCredential(ctx context.Context, tid uint, channel
 	if tid == 0 || credentialID == 0 || tenant.WriteTenantID(ctx) != tid {
 		return fmt.Errorf("%w: invalid external credential", errLeadNotifyAuthorization)
 	}
-	credentialContext := leadNotifyOnlyTenant(ctx, tid)
-	var tenantID uint
-	var credentialReady bool
-	var err error
-	switch channel {
-	case model.LeadNotifyChannelFeishu:
-		var acc *model.FeishuAccount
-		acc, err = repository.NewFeishuAccountRepository().GetByID(credentialContext, credentialID)
-		if err == nil && acc != nil && acc.ID == credentialID {
-			tenantID, credentialReady = acc.TenantID, leadNotifyFeishuCredentialReady(acc)
-		}
-	case model.LeadNotifyChannelWeCom:
-		var acc *model.WeComAccount
-		acc, err = repository.NewWeComAccountRepository().GetByID(credentialContext, credentialID)
-		if err == nil && acc != nil && acc.ID == credentialID {
-			tenantID, credentialReady = acc.TenantID, leadNotifyWeComCredentialReady(acc)
-		}
-	case model.LeadNotifyChannelTelegram:
-		var acc *model.TelegramAccount
-		acc, err = repository.NewTelegramAccountRepository().GetByID(credentialContext, credentialID)
-		if err == nil && acc != nil && acc.ID == credentialID {
-			tenantID, credentialReady = acc.TenantID, leadNotifyTelegramCredentialReady(acc)
-		}
-	default:
+	profile, ok := leadNotifyChannelProfileOf(channel)
+	if !ok {
 		return fmt.Errorf("%w: unsupported external channel", errLeadNotifyAuthorization)
 	}
+	credentialContext := leadNotifyOnlyTenant(ctx, tid)
+	tenantID, credentialReady, err := profile.credential(credentialContext, tid, credentialID)
 	if err != nil || tenantID != tid || !credentialReady {
 		return fmt.Errorf("%w: external credential disabled/cross-tenant", errLeadNotifyAuthorization)
 	}
@@ -1241,26 +1204,7 @@ func (s *LeadNotifyService) fallbackAccountRoute(ctx context.Context, tid, accou
 }
 
 func leadNotifyUserIdentity(user *model.SystemUser, channel string) string {
-	switch channel {
-	case model.LeadNotifyChannelInApp:
-		return strconv.FormatUint(uint64(user.ID), 10)
-	case model.LeadNotifyChannelWeCom:
-		identity := strings.TrimSpace(user.WeComUserID)
-		if !strings.EqualFold(identity, "@all") && !strings.ContainsAny(identity, "|:") {
-			return identity
-		}
-	case model.LeadNotifyChannelFeishu:
-		identity := strings.TrimSpace(user.FeishuOpenID)
-		if !strings.Contains(identity, ":") && !strings.HasPrefix(identity, "oc_") {
-			return identity
-		}
-	case model.LeadNotifyChannelTelegram:
-		identity := strings.TrimSpace(user.TelegramChatID)
-		if chatID, err := strconv.ParseInt(identity, 10, 64); err == nil && chatID != 0 {
-			return identity
-		}
-	}
-	return ""
+	return leadNotifyOwnerIdentity(user, channel)
 }
 
 func (s *LeadNotifyService) leadNotifyOwnerIdentities(ctx context.Context, ownerIDs []string, channel string) []string {
@@ -1392,89 +1336,13 @@ func (defaultLeadNotifySender) Send(ctx context.Context, item *model.LeadNotifyO
 	if item == nil {
 		return errors.New("nil notification intent")
 	}
-	switch normalizeLeadNotifyChannel(item.Channel) {
-	case model.LeadNotifyChannelInApp:
-		uid, err := strconv.ParseUint(strings.TrimSpace(item.Recipient), 10, 64)
-		if err != nil || uid == 0 {
-			return errors.New("站内通知收件人非法")
-		}
-		metadata, err := json.Marshal(struct {
-			SchemaVersion string `json:"schema_version"`
-			OutboxID      uint64 `json:"outbox_id"`
-			ClueID        string `json:"clue_id"`
-			EventID       string `json:"event_id"`
-		}{
-			SchemaVersion: "hivemtk.lead_notify.v1",
-			OutboxID:      item.ID,
-			ClueID:        item.ClueID,
-			EventID:       item.EventID,
-		})
-		if err != nil {
-			return fmt.Errorf("站内通知关联信息编码失败: %w", err)
-		}
-		if !NotifyBusiness(ctx, &model.Notification{
-			UserID: uint(uid), Type: model.NotificationTypeLeadDiscovered,
-			Title: item.Title, Content: item.Content, Link: item.Link,
-			Source: model.NotificationSourceLocal, Level: model.NotificationLevelInfo,
-			Metadata: string(metadata),
-		}) {
-			return errors.New("站内通知写入失败")
-		}
-		return nil
-	case model.LeadNotifyChannelTelegram:
-		parts := strings.SplitN(strings.TrimSpace(item.Recipient), ":", 2)
-		if len(parts) != 2 {
-			return errors.New("telegram target 格式非法")
-		}
-		accountID, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 10, 64)
-		if err != nil || accountID == 0 {
-			return errors.New("telegram accountID 非法")
-		}
-		chatID, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
-		if err != nil || chatID == 0 {
-			return errors.New("telegram chatID 非法")
-		}
-		return NewTelegramIntegrationService(repository.NewTelegramAccountRepository()).SendMessage(ctx, uint(accountID), chatID, item.Content)
-	case model.LeadNotifyChannelFeishu:
-		parts := strings.SplitN(strings.TrimSpace(item.Recipient), ":", 3)
-		if len(parts) < 2 {
-			return errors.New("feishu target 格式非法")
-		}
-		accountID, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 10, 64)
-		if err != nil || accountID == 0 {
-			return errors.New("feishu accountID 非法")
-		}
-		receiveID := strings.TrimSpace(parts[1])
-		receiveIDType := "open_id"
-		if len(parts) == 3 && strings.TrimSpace(parts[2]) != "" {
-			receiveIDType = strings.TrimSpace(parts[2])
-		} else if strings.HasPrefix(receiveID, "oc_") {
-			receiveIDType = "chat_id"
-		}
-		return NewFeishuIntegrationService(repository.NewFeishuAccountRepository(), repository.NewFeishuMessageRepository()).SendMessage(ctx, uint(accountID), receiveID, item.Content, receiveIDType, "")
-	case model.LeadNotifyChannelWeCom:
-		raw := strings.TrimSpace(item.Recipient)
-		parts := strings.SplitN(raw, ":", 2)
-		accountID, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 10, 64)
-		if err != nil || accountID == 0 {
-			return errors.New("wecom accountID 非法")
-		}
-		if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
-			return errors.New("wecom 通知缺少内部成员 userid（target 应为 accountID:userid）")
-		}
-		toUser := strings.TrimSpace(parts[1])
-		acc, aerr := repository.NewWeComAccountRepository().GetByID(ctx, uint(accountID))
-		if aerr != nil || acc == nil {
-			return fmt.Errorf("wecom 账号 %d 不存在: %w", accountID, aerr)
-		}
-		_, err = NewWeComService().SendAppMessage(ctx, acc, &WeComSendMessageRequest{
-			ToUser:  toUser,
-			MsgType: "text",
-			Content: item.Content,
-		})
-		return err
-
-	default:
+	channel := normalizeLeadNotifyChannel(item.Channel)
+	if isInternalLeadNotifyChannel(channel) {
+		return sendLeadNotifyInApp(ctx, item)
+	}
+	profile, ok := leadNotifyChannelProfileOf(channel)
+	if !ok {
 		return fmt.Errorf("不支持的通知通道: %s", item.Channel)
 	}
+	return profile.send(ctx, item)
 }

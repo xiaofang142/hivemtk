@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils"
@@ -534,7 +535,7 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 		event.Extra["event_id_untrusted"] = true
 		event.EventID = uuid.NewString()
 	}
-	if (event.Channel == model.ChannelWeCom || event.Channel == model.ChannelWeComListener) && !event.IsGroup {
+	if channelHasGroupCapability(event.Channel, groupCapabilityMemberSessionLock) && !event.IsGroup {
 		event.SessionID = inboxAISessionID(event.Channel, resolveAccountID(event), event.SenderID)
 	} else if event.SessionID == "" {
 		event.SessionID = event.Channel + ":" + event.SenderID
@@ -567,7 +568,7 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 			event.ConversationID = event.Channel + ":" + accountID
 		}
 	}
-	if event.Channel != model.ChannelWeComCS && event.Channel != model.ChannelWeCom && event.Channel != model.ChannelWeComListener && (event.MsgType == "" || event.MsgType == model.MsgTypeText) {
+	if !channelHasGroupCapability(event.Channel, groupCapabilityMemberMsgTypeAuthoritative) && (event.MsgType == "" || event.MsgType == model.MsgTypeText) {
 		if normalized := PlaceholderMsgType(event.Content); normalized != "" {
 			event.MsgType = normalized
 			if event.Extra == nil {
@@ -723,7 +724,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		}
 		return result, fmt.Errorf("持久化消息失败: %w", err)
 	}
-	if (event.Channel == model.ChannelWeCom || event.Channel == model.ChannelWeComListener) && !weComApplicationReplyEligible(event) {
+	if channelHasGroupCapability(event.Channel, groupCapabilityWeComApplicationEligible) && !weComApplicationReplyEligible(event) {
 		result.Accepted = true
 		result.Reason = "wecom_member_text_required"
 		s.recordAITriggerDecision(ctx, event, "skipped", result.Reason)
@@ -882,7 +883,7 @@ func (s *InboxIngressService) triggerAIWithAttempt(ctx context.Context, event *m
 }
 
 func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model.MessageEvent, attemptID string) aiTriggerOutcome {
-	if event.Channel == model.ChannelWeCom || event.Channel == model.ChannelWeComListener {
+	if channelHasGroupCapability(event.Channel, groupCapabilityWeComApplicationEligible) {
 		if !weComApplicationReplyEligible(event) {
 			return aiTriggerPolicyDenied
 		}
@@ -1027,7 +1028,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		WithNaturalOrder(event.ClientSeq, event.ConversationKey, event.ReplyToEventID, event.ReplyToSeq),
 	)
 	if event.Extra != nil {
-		if member, ok := event.Extra["wecom_member_id"].(string); ok && event.Channel == model.ChannelWeCom {
+		if member, ok := event.Extra["wecom_member_id"].(string); ok && channelGroupCodeOf(event.Channel) == channelgroup.CodeWeCom {
 			opts = append(opts, WithWeComMemberID(member))
 		}
 		if v, ok := event.Extra["account_namespace"].(string); ok && v != "" {
@@ -1310,7 +1311,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		return
 	}
 
-	if last.Platform == model.ChannelWeCom || last.Platform == model.ChannelWeComListener {
+	if channelHasGroupCapability(last.Platform, groupCapabilityMemberSessionLock) {
 		sessionID = inboxAISessionID(last.Platform, last.AccountID, last.SenderID)
 		if locked, _ := s.IsSessionHumanLocked(ctx, sessionID, last.Content); locked {
 			return
@@ -1551,7 +1552,7 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 
 	s.maybeRegisterNewUserUnfollowed(ctx, event)
 
-	if (event.Channel == model.ChannelWeCom || event.Channel == model.ChannelWeComListener) && !weComApplicationReplyEligible(event) {
+	if channelHasGroupCapability(event.Channel, groupCapabilityWeComApplicationEligible) && !weComApplicationReplyEligible(event) {
 		result.QueuedForAI = false
 		result.Reason = "wecom_member_text_required"
 		s.recordAITriggerDecision(ctx, event, "skipped", result.Reason)

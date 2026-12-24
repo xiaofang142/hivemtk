@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -25,44 +26,48 @@ import (
 
 // channelDisplayName 把渠道代码翻成中文名。
 // 与前端渠道常量表同源（src/constants/channel*），新增渠道在此补一行即可。
+var channelDisplayNames = map[string]string{
+	"personal_wx":    "微信",
+	"weixin":         "微信",
+	"wx":             "微信",
+	"wecom":          "企业微信自建应用",
+	"wecom_listener": "企业微信",
+	"wecomcs":        "企业微信客服",
+	"qq":             "QQ",
+	"douyin":         "抖音",
+	"douyin_web":     "抖音",
+	"xiaohongshu":    "小红书",
+	"xhs":            "小红书",
+	"kuaishou":       "快手",
+	"xianyu":         "闲鱼",
+	"telegram":       "Telegram",
+	"tg":             "Telegram",
+	"whatsapp":       "WhatsApp",
+	"feishu":         "飞书",
+	"lark":           "飞书",
+	"dingtalk":       "钉钉",
+	"email":          "邮件",
+	"mail":           "邮件",
+	"sms":            "短信",
+	"tiktok":         "TikTok",
+	"web":            "网页客服",
+	"web_embed":      "网页客服",
+}
+
 func channelDisplayName(code string) string {
-	switch strings.ToLower(strings.TrimSpace(code)) {
-	case "personal_wx", "weixin", "wx":
-		return "微信"
-	case "wecom":
-		return "企业微信自建应用"
-	case "wecom_listener":
-		return "企业微信"
-	case "wecomcs":
-		return "企业微信客服"
-	case "qq":
-		return "QQ"
-	case "douyin", "douyin_web":
-		return "抖音"
-	case "xiaohongshu", "xhs":
-		return "小红书"
-	case "kuaishou":
-		return "快手"
-	case "xianyu":
-		return "闲鱼"
-	case "telegram", "tg":
-		return "Telegram"
-	case "whatsapp":
-		return "WhatsApp"
-	case "feishu", "lark":
-		return "飞书"
-	case "dingtalk":
-		return "钉钉"
-	case "email", "mail":
-		return "邮件"
-	case "sms":
-		return "短信"
-	case "tiktok":
-		return "TikTok"
-	case "web", "web_embed":
-		return "网页客服"
-	case "":
+	normalized := strings.ToLower(strings.TrimSpace(code))
+	if normalized == "" {
 		return "未知渠道"
+	}
+	if name, ok := channelDisplayNames[normalized]; ok {
+		return name
+	}
+	if groupCode := channelGroupCodeOf(normalized); groupCode != "" {
+		for _, seed := range channelgroup.InitialSeeds() {
+			if seed.Code == groupCode {
+				return seed.Name
+			}
+		}
 	}
 	return code
 }
