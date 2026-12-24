@@ -37,7 +37,7 @@ func newReplyIngressFixtureWithDB(t *testing.T, openDB func(testing.TB, ...any) 
 	ctx := edition.WithContext(tenant.ContextWithDefault(context.Background()), edition.TypeCustom)
 	models = append(models,
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
-		&model.DelayedOutboundReply{})
+		&model.DelayedOutboundReply{}, &model.TenantConfigParam{})
 	if platform == "telegram" {
 		models = append(models, &model.TelegramAccount{})
 	}

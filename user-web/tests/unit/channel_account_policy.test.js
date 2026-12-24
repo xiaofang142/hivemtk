@@ -15,6 +15,7 @@ vi.mock('@/api/channelAccount', () => ({ default: {
 vi.mock('@/api/channelCatalog', () => ({ default: {
   catalog: vi.fn(), managedAccounts: vi.fn()
 } }))
+vi.mock('@/api/channelGroup', () => ({ listChannelGroupOptions: vi.fn().mockResolvedValue({ list: [{ group_code: 'sagex', name: 'SageX' }, { group_code: 'telegram', name: 'Telegram' }, { group_code: 'wecom', name: 'WeCom' }, { group_code: 'wecomcs', name: 'WeComCS' }, { group_code: 'custom', name: 'Custom' }] }) }))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([{ id: 41, name: '客服回复', agent_type: 'customer_service' }]) }))
 vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn().mockResolvedValue({ list: [] }) }))
@@ -26,7 +27,7 @@ vi.mock('@/api/supplyChain', () => ({
 }))
 
 
-const account = { id: 1, channel_id: 2, name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
+const account = { id: 1, channel_id: 2, group_code: 'sagex', name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
 const defaults = {
   group_reply_enabled: false,
   group_reply_message_threshold: 1,
@@ -203,7 +204,7 @@ describe('渠道账号消息策略', () => {
       await wrapper.get('.el-input:has(input[placeholder="账号名称/识别码"]) .el-input__clear').trigger('click')
       await settle(wrapper)
       expect(keywordInput.element.value).toBe('')
-      expect(channelCatalogApi.managedAccounts).toHaveBeenLastCalledWith({ channel_id: undefined, keyword: '' })
+      expect(channelCatalogApi.managedAccounts).toHaveBeenLastCalledWith({ group_code: undefined, keyword: '' })
       expect(wrapper.get('.el-table').text()).toContain('售后账号')
     } finally { wrapper.unmount() }
   })
@@ -260,27 +261,14 @@ describe('渠道账号消息策略', () => {
 })
 
 describe('渠道账号平台隔离', () => {
-  it('渠道账号筛选和新增表单都排除旧平台渠道但保留企业微信监听渠道', async () => {
-    const ChannelSelect = (await import('@/components/ChannelSelect.vue')).default
-    const channels = [
-      { id: 2, code: 'qq', name: 'QQ', label: 'QQ', enabled: true },
-      { id: 3, code: 'telegram', name: 'Telegram', label: 'Telegram', enabled: true },
-      { id: 4, code: 'wecom', name: '企业微信自建应用', label: '企业微信自建应用', enabled: true },
-      { id: 5, code: 'wecomcs', name: '企业微信客服', label: '企业微信客服', enabled: true },
-      { id: 6, code: 'wecom_listener', name: '企业微信', label: '企业微信', enabled: true }
-    ]
-    channelCatalogApi.catalog.mockResolvedValue({ channels, accounts: [] })
-    channelAccountApi.listChannels.mockResolvedValue({ list: channels })
+  it('渠道账号筛选和新增表单改用表驱动分组下拉，不再使用品牌渠道下拉', async () => {
     const wrapper = mountPage()
     try {
       await settle(wrapper)
-      const selects = wrapper.findAllComponents(ChannelSelect)
-      expect(selects.length).toBeGreaterThanOrEqual(1)
-      expect(selects[0].props('excludePlatform')).toBe(true)
-      expect(selects[0].vm.options.map((option) => option.code)).toEqual(['qq', 'wecom_listener'])
+      expect(wrapper.find('[data-testid="account-filter-group"]').exists()).toBe(true)
+      expect(wrapper.findComponent({ name: 'ChannelSelect' }).exists()).toBe(false)
       await clickButton(wrapper, '新增账号')
-      expect(wrapper.findAllComponents(ChannelSelect)[1].props('excludePlatform')).toBe(true)
-      expect(wrapper.findAllComponents(ChannelSelect)[1].vm.options.map((option) => option.code)).toEqual(['qq', 'wecom_listener'])
+      expect(wrapper.find('[data-testid="account-form-group"]').exists()).toBe(true)
     } finally { wrapper.unmount() }
   })
 

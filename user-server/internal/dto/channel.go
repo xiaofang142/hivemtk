@@ -12,10 +12,42 @@ type ChannelOption struct {
 	Remark  string `json:"remark"`
 }
 
+// ChannelGroupOption 分组下拉项。
+type ChannelGroupOption struct {
+	ID           uint           `json:"id"`
+	GroupCode    string         `json:"group_code"`
+	Name         string         `json:"name"`
+	Direction    string         `json:"direction"`
+	OutboundPath string         `json:"outbound_path"`
+	MineMode     string         `json:"mine_mode"`
+	Transports   []string       `json:"transports"`
+	Capabilities map[string]any `json:"capabilities"`
+	Experimental bool           `json:"experimental"`
+	Enabled      bool           `json:"enabled"`
+	SortOrder    int            `json:"sort_order"`
+	Remark       string         `json:"remark,omitempty"`
+}
+
+// ChannelGroupSave 分组新增/编辑入参。
+type ChannelGroupSave struct {
+	GroupCode    string         `json:"group_code" binding:"required"`
+	Name         string         `json:"name" binding:"required"`
+	Direction    string         `json:"direction"`
+	OutboundPath string         `json:"outbound_path"`
+	MineMode     string         `json:"mine_mode"`
+	Transports   []string       `json:"transports"`
+	Capabilities map[string]any `json:"capabilities"`
+	Experimental *bool          `json:"experimental"`
+	Enabled      *bool          `json:"enabled"`
+	SortOrder    *int           `json:"sort_order"`
+	Remark       string         `json:"remark"`
+}
+
 // ChannelAccountOption 渠道账号下拉项（FR-029 唯一出参形态）。
 type ChannelAccountOption struct {
 	ID               uint     `json:"id"`
 	ChannelID        uint     `json:"channel_id"`
+	GroupCode        string   `json:"group_code"`
 	Name             string   `json:"name"`
 	IdentifyCode     string   `json:"identify_code"`
 	Type             string   `json:"type"`
@@ -45,6 +77,7 @@ type ChannelAccountOption struct {
 type ChannelAccountDetail struct {
 	ID                             uint     `json:"id"`
 	ChannelID                      uint     `json:"channel_id"`
+	GroupCode                      string   `json:"group_code"`
 	Name                           string   `json:"name"`
 	Remark                         string   `json:"remark"`
 	SelfIdentifyName               string   `json:"self_identify_name"`
@@ -79,6 +112,7 @@ type ChannelAccountDetail struct {
 type ChannelIdentifyCodeView struct {
 	ID          uint       `json:"id"`
 	ChannelID   uint       `json:"channel_id"`
+	GroupCode   string     `json:"group_code"`
 	AccountID   uint       `json:"account_id"`
 	AccountName string     `json:"account_name,omitempty"`
 	Code        string     `json:"code"`
@@ -97,7 +131,8 @@ type ChannelSave struct {
 
 // ChannelAccountSave 渠道账号新增/编辑入参（两类智能体绑定收口在此）。
 type ChannelAccountSave struct {
-	ChannelID                      uint     `json:"channel_id" binding:"required"`
+	ChannelID                      uint     `json:"channel_id"`
+	GroupCode                      string   `json:"group_code"`
 	Name                           string   `json:"name" binding:"required"`
 	Remark                         string   `json:"remark"`
 	SelfIdentifyName               string   `json:"self_identify_name"`
@@ -133,6 +168,7 @@ type ChannelListQuery struct {
 // ChannelAccountListQuery 渠道账号列表/下拉查询条件。
 type ChannelAccountListQuery struct {
 	ChannelID uint
+	GroupCode string
 	Status    *int
 	Keyword   string
 	IDs       []uint

@@ -35,6 +35,7 @@ type ChannelAccountRepository interface {
 type ChannelAccountListOptions struct {
 	TenantID  uint
 	ChannelID uint
+	GroupCode string
 	Status    *int
 	Keyword   string
 	IDs       []uint
@@ -72,7 +73,25 @@ func applyChannelEditionGate(ctx context.Context, q *gorm.DB) *gorm.DB {
 		Model(&model.Channel{}).
 		Select("id").
 		Where("code NOT IN ?", edition.DomesticChannelCodes())
-	return q.Where("channel_id IN (?)", sub)
+	return q.Where("(channel_id = 0 OR channel_id IN (?))", sub)
+}
+
+func (r *channelAccountRepo) validateGroupForAccount(ctx context.Context, groupCode string) error {
+	if groupCode == "" {
+		return ErrChannelAccountChannelUnavailable
+	}
+	if !dbFromCtx(ctx).Migrator().HasTable(&model.ChannelGroup{}) {
+		return nil
+	}
+	var count int64
+	if err := dbFromCtx(ctx).WithContext(tenant.WithSystemScope(ctx)).Model(&model.ChannelGroup{}).
+		Where("code = ? AND enabled = ?", groupCode, true).Count(&count).Error; err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrChannelAccountChannelUnavailable
+	}
+	return nil
 }
 
 func (r *channelAccountRepo) validateChannelForAccount(ctx context.Context, channelID uint) error {
@@ -91,6 +110,21 @@ func (r *channelAccountRepo) validateChannelForAccount(ctx context.Context, chan
 		return ErrChannelAccountChannelUnavailable
 	}
 	return nil
+}
+
+func accountChannelIsZero(value any) bool {
+	switch id := value.(type) {
+	case uint:
+		return id == 0
+	case uint64:
+		return id == 0
+	case int:
+		return id == 0
+	case int64:
+		return id == 0
+	default:
+		return false
+	}
 }
 
 func accountChannelID(value any) (uint, bool) {
@@ -115,8 +149,16 @@ func (r *channelAccountRepo) Create(ctx context.Context, acc *model.ChannelAccou
 	if acc == nil {
 		return errors.New("渠道账号为空")
 	}
-	if err := r.validateChannelForAccount(ctx, acc.ChannelID); err != nil {
-		return err
+	if acc.ChannelID != 0 {
+		if err := r.validateChannelForAccount(ctx, acc.ChannelID); err != nil {
+			return err
+		}
+	} else if acc.GroupCode != "" {
+		if err := r.validateGroupForAccount(ctx, acc.GroupCode); err != nil {
+			return err
+		}
+	} else {
+		return ErrChannelAccountChannelUnavailable
 	}
 	return dbFromCtx(ctx).Create(acc).Error
 }
@@ -145,6 +187,9 @@ func (r *channelAccountRepo) List(ctx context.Context, opts ChannelAccountListOp
 		Where("tenant_id = ?", opts.TenantID))
 	if opts.ChannelID > 0 {
 		q = q.Where("channel_id = ?", opts.ChannelID)
+	}
+	if opts.GroupCode != "" {
+		q = q.Where("group_code = ?", opts.GroupCode)
 	}
 	if opts.Status != nil {
 		q = q.Where("status = ?", *opts.Status)
@@ -259,12 +304,25 @@ func (r *channelAccountRepo) Update(ctx context.Context, tenantID, id uint, upda
 	if len(updates) == 0 {
 		return nil
 	}
+	validatedChannel := false
 	if rawChannelID, ok := updates["channel_id"]; ok {
 		channelID, valid := accountChannelID(rawChannelID)
-		if !valid {
+		if !valid && !accountChannelIsZero(rawChannelID) {
 			return ErrChannelAccountChannelUnavailable
 		}
-		if err := r.validateChannelForAccount(ctx, channelID); err != nil {
+		if valid {
+			if err := r.validateChannelForAccount(ctx, channelID); err != nil {
+				return err
+			}
+			validatedChannel = true
+		}
+	}
+	if rawGroupCode, ok := updates["group_code"]; ok && !validatedChannel {
+		groupCode, _ := rawGroupCode.(string)
+		if strings.TrimSpace(groupCode) == "" {
+			return ErrChannelAccountChannelUnavailable
+		}
+		if err := r.validateGroupForAccount(ctx, strings.TrimSpace(groupCode)); err != nil {
 			return err
 		}
 	}

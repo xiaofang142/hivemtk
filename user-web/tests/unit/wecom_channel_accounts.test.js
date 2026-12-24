@@ -20,6 +20,7 @@ vi.mock('@/api/channelAccount', () => ({ default: {
   updateAccount: vi.fn(), createAccount: vi.fn(), deleteAccount: vi.fn(), conversationContext: vi.fn()
 } }))
 vi.mock('@/api/channelCatalog', () => ({ default: { catalog: vi.fn(), managedAccounts: vi.fn(), setAccountStatus: vi.fn() } }))
+vi.mock('@/api/channelGroup', () => ({ listChannelGroupOptions: vi.fn().mockResolvedValue({ list: [{ group_code: 'sagex', name: 'SageX' }, { group_code: 'telegram', name: 'Telegram' }, { group_code: 'wecom', name: 'WeCom' }, { group_code: 'wecomcs', name: 'WeComCS' }, { group_code: 'custom', name: 'Custom' }] }) }))
 vi.mock('@/api/channelIdentifyCode', () => ({ default: { rotateForAccount: vi.fn() } }))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([{ id: 41, name: '客服', agent_type: 'customer_service' }]) }))
 vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn().mockResolvedValue([]) } }))
@@ -36,8 +37,8 @@ const endpoint = '/api/wecom/cs-accounts'
 const applications = '/api/wecom/accounts'
 const channel = { id: 2, code: 'wecomcs', name: '企业微信客服', enabled: true }
 const applicationChannel = { id: 4, code: 'wecom', name: '企业微信', enabled: true }
-const linked = { id: 67, channel_id: 2, name: '售后', status: 1, private_reply_enabled: true, private_reply_message_threshold: 1, auto_reply_agent_id: 41 }
-const policy = { ...linked, id: 81, channel_id: 4, name: '团队助手' }
+const linked = { id: 67, channel_id: 2, group_code: 'wecomcs', name: '售后', status: 1, private_reply_enabled: true, private_reply_message_threshold: 1, auto_reply_agent_id: 41 }
+const policy = { ...linked, id: 81, channel_id: 4, group_code: 'wecom', name: '团队助手' }
 const account = {
   id: 9, channel_account_id: 67, account_name: '售后', corp_id: 'corp', open_kfid: 'kf',
   callback_path: '/api/webhook/wecomcs/9?identify_code=old', cursor_updated_at: null, status: 1, ai_agent_enabled: false
@@ -346,18 +347,11 @@ describe('渠道账号管理只显示渠道账号', () => {
     expect(wrapper.find('[data-testid="rotate-67"]').exists()).toBe(true)
   })
 
-  it('渠道下拉排除平台渠道', async () => {
-    channelCatalogApi.catalog.mockResolvedValue({
-      channels: [
-        { id: 2, code: 'qq', name: 'QQ', label: 'QQ', enabled: true },
-        { id: 3, code: 'telegram', name: 'Telegram', label: 'Telegram', enabled: true },
-        { id: 4, code: 'wecom', name: '企业微信', label: '企业微信', enabled: true }
-      ],
-      accounts: [{ id: 1, channel_id: 3, name: 'TG 账号', platform: 'telegram', platform_account_id: 9 }]
-    })
+  it('渠道账号表单改用分组下拉，不再依赖品牌渠道下拉', async () => {
     await mountPage(AccountManage)
-    expect(wrapper.findAllComponents(ChannelSelect)[0].props('excludePlatform')).toBe(true)
+    expect(wrapper.find('[data-testid="account-filter-group"]').exists()).toBe(true)
+    expect(wrapper.findComponent(ChannelSelect).exists()).toBe(false)
     await click('[data-testid="account-create"]')
-    expect(wrapper.findAllComponents(ChannelSelect)[1].props('excludePlatform')).toBe(true)
+    expect(wrapper.find('[data-testid="account-form-group"]').exists()).toBe(true)
   })
 })

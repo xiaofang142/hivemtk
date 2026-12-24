@@ -19,6 +19,7 @@ vi.mock('@/api/channelAccount', () => ({ default: {
 vi.mock('@/api/channelCatalog', () => ({ default: {
   catalog: vi.fn(), managedAccounts: vi.fn()
 } }))
+vi.mock('@/api/channelGroup', () => ({ listChannelGroupOptions: vi.fn().mockResolvedValue({ list: [{ group_code: 'sagex', name: 'SageX' }, { group_code: 'telegram', name: 'Telegram' }, { group_code: 'wecom', name: 'WeCom' }, { group_code: 'wecomcs', name: 'WeComCS' }, { group_code: 'custom', name: 'Custom' }] }) }))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn() }))
 vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn() } }))
 vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn() }))
@@ -28,7 +29,7 @@ vi.mock('@/api/supplyChain', () => ({
   saveSupplyChainAccountBinding: vi.fn()
 }))
 
-const account = { id: 1, channel_id: 2, name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
+const account = { id: 1, channel_id: 2, group_code: 'sagex', name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
 const supplyAgent = { id: 75, name: '供应链智能体', status: 'active', version: 1 }
 
 const AgentSelect = {

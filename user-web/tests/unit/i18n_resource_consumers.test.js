@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/channelCatalog', () => ({ default: { managedAccounts: api.accounts } }))
+vi.mock('@/api/channelGroup', () => ({ listChannelGroupOptions: vi.fn().mockResolvedValue({ list: [{ group_code: 'sagex', name: 'SageX' }, { group_code: 'telegram', name: 'Telegram' }, { group_code: 'wecom', name: 'WeCom' }, { group_code: 'wecomcs', name: 'WeComCS' }, { group_code: 'custom', name: 'Custom' }] }) }))
 vi.mock('@/api/channelIdentifyCode', () => ({ default: { list: api.codes, rotateForAccount: api.rotate } }))
 vi.mock('@/api/channelAccount', () => ({ default: { listLeadMiningAgents: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
@@ -51,7 +52,7 @@ vi.mock('element-plus', async importOriginal => ({
 }))
 
 const catalog = reactive({ channelById: {}, ensure: api.ensure, channelLabel: () => 'Channel' })
-const account = { id: 81, channel_id: 4, name: 'Team assistant', status: 1 }
+const account = { id: 81, channel_id: 4, group_code: 'wecom', name: 'Team assistant', status: 1 }
 const identification = { id: 19, channel_id: 4, account_id: 81, account_name: account.name, code: 'old-code' }
 let wrapper
 let previousLocale

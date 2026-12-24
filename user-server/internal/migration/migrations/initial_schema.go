@@ -479,4 +479,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewSupplyChainExtractionModelTraceMigration(db))
 	register(NewSupplyChainInAppTemplateMigration(db))
 	register(NewSupplyChainConciseTemplateMigration(db))
+	register(NewChannelGroupArchitectureMigration(db))
 }

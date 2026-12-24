@@ -32,7 +32,7 @@ func channelAccountSaveError(ctx *gin.Context, err error, fallback string) bool 
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return true
 	}
-	if errors.Is(err, service.ErrChannelAccountNotFound) || errors.Is(err, service.ErrChannelNotFound) {
+	if errors.Is(err, service.ErrChannelAccountNotFound) || errors.Is(err, service.ErrChannelNotFound) || errors.Is(err, service.ErrChannelGroupNotFound) {
 		response.Error(ctx, http.StatusNotFound, err.Error())
 		return true
 	}
@@ -41,7 +41,7 @@ func channelAccountSaveError(ctx *gin.Context, err error, fallback string) bool 
 }
 
 func channelAccountListQuery(ctx *gin.Context) dto.ChannelAccountListQuery {
-	q := dto.ChannelAccountListQuery{Keyword: ctx.Query("keyword")}
+	q := dto.ChannelAccountListQuery{Keyword: ctx.Query("keyword"), GroupCode: ctx.Query("group_code")}
 	if v := ctx.Query("channel_id"); v != "" {
 		if id, err := strconv.ParseUint(v, 10, 32); err == nil {
 			q.ChannelID = uint(id)
@@ -67,8 +67,9 @@ func filterAccountOptionCodes(ctx *gin.Context, tenantID uint, rows []dto.Channe
 		return
 	}
 	visible := service.MemberIdentifyCodeChannels(ctx.Request.Context(), tenantID)
+	visibleGroups := service.MemberIdentifyCodeGroups(ctx.Request.Context(), tenantID)
 	for i := range rows {
-		if !visible[rows[i].ChannelID] {
+		if !visible[rows[i].ChannelID] && !(rows[i].GroupCode != "" && visibleGroups[rows[i].GroupCode]) {
 			rows[i].IdentifyCode = ""
 		}
 	}
@@ -79,8 +80,9 @@ func filterAccountDetailCodes(ctx *gin.Context, tenantID uint, rows []dto.Channe
 		return
 	}
 	visible := service.MemberIdentifyCodeChannels(ctx.Request.Context(), tenantID)
+	visibleGroups := service.MemberIdentifyCodeGroups(ctx.Request.Context(), tenantID)
 	for i := range rows {
-		if !visible[rows[i].ChannelID] {
+		if !visible[rows[i].ChannelID] && !(rows[i].GroupCode != "" && visibleGroups[rows[i].GroupCode]) {
 			rows[i].IdentifyCode = ""
 		}
 	}
@@ -142,7 +144,7 @@ func (c *ChannelAccountController) Get(ctx *gin.Context) {
 		response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
 		return
 	}
-	if !currentUserIsAdmin(ctx) && !service.MemberIdentifyCodeChannels(ctx.Request.Context(), tid)[row.ChannelID] {
+	if !currentUserIsAdmin(ctx) && !service.MemberIdentifyCodeChannels(ctx.Request.Context(), tid)[row.ChannelID] && !(row.GroupCode != "" && service.MemberIdentifyCodeGroups(ctx.Request.Context(), tid)[row.GroupCode]) {
 		row.IdentifyCode = ""
 	}
 	response.Success(ctx, row, "ok")

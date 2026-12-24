@@ -35,6 +35,19 @@ func MemberIdentifyCodeChannels(ctx context.Context, tenantID uint) map[uint]boo
 	return visible
 }
 
+func MemberIdentifyCodeGroups(ctx context.Context, tenantID uint) map[string]bool {
+	enabled := true
+	groups, err := repository.NewChannelGroupRepository().List(ctx, repository.ChannelGroupListOptions{Enabled: &enabled})
+	if err != nil {
+		return nil
+	}
+	visible := make(map[string]bool, len(groups))
+	for _, group := range groups {
+		visible[group.Code] = !IsWeComManagedGroup(group.Code)
+	}
+	return visible
+}
+
 type ChannelIdentifyService interface {
 	List(ctx context.Context, tenantID uint) ([]dto.ChannelIdentifyCodeView, error)
 	RotateForUser(ctx context.Context, tenantID, channelID, accountID uint, isAdmin bool) (*dto.ChannelIdentifyCodeView, error)
@@ -95,7 +108,7 @@ func (s *channelIdentifyService) List(ctx context.Context, tenantID uint) ([]dto
 		}
 		seen[code] = true
 		out = append(out, dto.ChannelIdentifyCodeView{
-			ID: acc.ID, ChannelID: acc.ChannelID,
+			ID: acc.ID, ChannelID: acc.ChannelID, GroupCode: acc.GroupCode,
 			AccountID: acc.ID, AccountName: acc.Name,
 			Code: code, Version: 1,
 		})
@@ -107,14 +120,20 @@ var ErrChannelIdentifyNotFound = fmt.Errorf("渠道识别码不存在")
 
 func (s *channelIdentifyService) RotateForUser(ctx context.Context, tenantID, channelID, accountID uint, isAdmin bool) (*dto.ChannelIdentifyCodeView, error) {
 	if !isAdmin {
-		channel, err := s.channels.Get(ctx, tenantID, channelID)
-		if errors.Is(err, ErrChannelNotFound) {
-			return nil, ErrIdentifyAccountRequired
-		}
-		if err != nil {
+		if channelID != 0 {
+			channel, err := s.channels.Get(ctx, tenantID, channelID)
+			if errors.Is(err, ErrChannelNotFound) {
+				return nil, ErrIdentifyAccountRequired
+			}
+			if err != nil {
+				return nil, err
+			}
+			if IsWeComManagedChannel(channel.Code) {
+				return nil, ErrWeComRotationForbidden
+			}
+		} else if acc, err := s.accountRepo.GetByID(ctx, tenantID, accountID); err != nil {
 			return nil, err
-		}
-		if IsWeComManagedChannel(channel.Code) {
+		} else if acc != nil && IsWeComManagedGroup(acc.GroupCode) {
 			return nil, ErrWeComRotationForbidden
 		}
 	}
@@ -129,14 +148,17 @@ func (s *channelIdentifyService) CreateOrRotateForAccount(ctx context.Context, t
 	if err != nil {
 		return nil, err
 	}
-	if acc == nil || acc.ChannelID != channelID {
+	if acc == nil || (channelID != 0 && acc.ChannelID != channelID && acc.GroupCode == "") {
 		return nil, ErrIdentifyAccountRequired
+	}
+	if channelID == 0 {
+		channelID = acc.ChannelID
 	}
 	return s.rotateAccount(ctx, tenantID, channelID, acc)
 }
 
 func (s *channelIdentifyService) rotateAccount(ctx context.Context, tenantID, channelID uint, acc *model.ChannelAccount) (*dto.ChannelIdentifyCodeView, error) {
-	if tenantID == 0 || channelID == 0 || acc == nil || acc.ID == 0 {
+	if tenantID == 0 || acc == nil || acc.ID == 0 {
 		return nil, ErrIdentifyAccountRequired
 	}
 	code, err := generateIdentifyCode()
@@ -156,7 +178,7 @@ func (s *channelIdentifyService) rotateAccount(ctx context.Context, tenantID, ch
 		return nil, err
 	}
 	return &dto.ChannelIdentifyCodeView{
-		ID: acc.ID, ChannelID: channelID,
+		ID: acc.ID, ChannelID: channelID, GroupCode: acc.GroupCode,
 		AccountID: acc.ID, AccountName: acc.Name,
 		Code: code, Version: 1,
 	}, nil

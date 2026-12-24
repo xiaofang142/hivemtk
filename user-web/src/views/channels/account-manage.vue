@@ -41,15 +41,22 @@
         :model="filter"
         size="small"
       >
-        <el-form-item label="渠道">
-          <ChannelSelect
-            v-model="filter.channel_id"
-            value-key="id"
-            include-disabled
-            exclude-platform
-            placeholder="全部渠道"
+        <el-form-item label="渠道分组">
+          <el-select
+            v-model="filter.group_code"
+            clearable
+            filterable
+            placeholder="全部分组"
+            data-testid="account-filter-group"
             style="width: 180px"
-          />
+          >
+            <el-option
+              v-for="group in groupOptions"
+              :key="group.group_code"
+              :label="group.name || group.group_code"
+              :value="group.group_code"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="关键字">
           <el-input
@@ -96,11 +103,11 @@
           show-overflow-tooltip
         />
         <el-table-column
-          label="渠道"
+          label="渠道分组"
           width="130"
         >
           <template #default="{ row }">
-            {{ catalog.channelLabel(row.channel_id) }}
+            {{ accountGroupLabel(row) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -202,7 +209,7 @@
               交叉引用
             </el-button>
             <el-button
-              v-if="catalog.channelById[row.channel_id]"
+              v-if="row.group_code || catalog.channelById[row.channel_id]"
               link
               type="warning"
               size="small"
@@ -221,7 +228,7 @@
               {{ row.status === 1 ? '停用' : '启用' }}
             </el-button>
             <el-button
-              v-if="catalog.channelById[row.channel_id]"
+              v-if="row.group_code || catalog.channelById[row.channel_id]"
               link
               type="danger"
               size="small"
@@ -247,16 +254,23 @@
         size="small"
       >
         <el-form-item
-          label="所属渠道"
+          label="所属分组"
           required
         >
-          <ChannelSelect
-            v-model="form.channel_id"
-            value-key="id"
-            exclude-platform
-            placeholder="请选择渠道"
+          <el-select
+            v-model="form.group_code"
+            filterable
+            placeholder="请选择渠道分组"
+            data-testid="account-form-group"
             style="width: 100%"
-          />
+          >
+            <el-option
+              v-for="group in groupOptions"
+              :key="group.group_code"
+              :label="group.name || group.group_code"
+              :value="group.group_code"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item
           label="账号名称"
@@ -678,6 +692,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import channelAccountApi from '@/api/channelAccount.js'
+import { listChannelGroupOptions } from '@/api/channelGroup.js'
 import channelCatalogApi from '@/api/channelCatalog.js'
 import channelIdentifyCodeApi from '@/api/channelIdentifyCode.js'
 import { listAgents } from '@/api/aiAgent.js'
@@ -685,7 +700,6 @@ import { filterReplyAiAgents } from '@/constants/aiAgentType'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { listSupplyChainAgents, listSupplyChainBindings, saveSupplyChainAccountBinding } from '@/api/supplyChain'
 import { listSystemUsers } from '@/api/systemUser.js'
-import ChannelSelect from '@/components/ChannelSelect.vue'
 import ReplyGroupGrants from '@/components/ReplyGroupGrants.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import { useUserStore } from '@/stores/user'
@@ -707,7 +721,31 @@ const profileAgents = ref([])
 const supplyChainAgents = ref([])
 const supplyChainBindings = ref([])
 const employees = ref([])
-const filter = reactive({ channel_id: null, keyword: '' })
+const filter = reactive({ group_code: '', keyword: '' })
+const groupOptions = ref([])
+
+function normalizeListPayload(payload) {
+  if (Array.isArray(payload)) return payload
+  if (Array.isArray(payload?.list)) return payload.list
+  if (Array.isArray(payload?.data?.list)) return payload.data.list
+  if (Array.isArray(payload?.data)) return payload.data
+  return []
+}
+
+async function loadChannelGroups() {
+  try {
+    groupOptions.value = normalizeListPayload(await listChannelGroupOptions())
+  } catch (e) {
+    ElMessage.warning('加载渠道分组失败：' + (e.message || '未知错误'))
+  }
+}
+
+function accountGroupLabel(row) {
+  const group = groupOptions.value.find((item) => item.group_code === row.group_code)
+  if (group) return group.name || group.group_code
+  if (row.group_code) return row.group_code
+  return row.channel_id ? catalog.channelLabel(row.channel_id) : '-'
+}
 
 function mergeOwnerUserIDs(selected) {
   const out = []
@@ -759,6 +797,7 @@ const messagePolicyHint = computed(() => t('channels.messagePolicyHint', default
 const replyGrantPlatform = computed(() => catalog.channelById[Number(form.channel_id)]?.code || '')
 const form = reactive({
   ...defaultMessagePolicy,
+  group_code: '',
   channel_id: null,
   name: '',
   remark: '',
@@ -792,7 +831,7 @@ const replyStateLabels = computed(() => ({
 }))
 
 function replyState(row) {
-  if (!catalog.channelById[row.channel_id]) return 'unknown'
+  if (row.channel_id ? !catalog.channelById[row.channel_id] : !row.group_code) return 'unknown'
   return accountModuleEnabled(row, 'reply') ? 'enabled' : 'disabled'
 }
 
@@ -824,7 +863,7 @@ async function loadList() {
   loading.value = true
   try {
     const res = await channelCatalogApi.managedAccounts({
-      channel_id: filter.channel_id || undefined,
+      group_code: filter.group_code || undefined,
       keyword: filter.keyword
     })
     accounts.value = (res?.list || res || []).map((account) => ({
@@ -839,7 +878,7 @@ async function loadList() {
 }
 
 function resetFilter() {
-  filter.channel_id = null
+  filter.group_code = ''
   filter.keyword = ''
   loadList()
 }
@@ -847,7 +886,7 @@ function resetFilter() {
 function resetForm() {
   Object.assign(form, {
     ...defaultMessagePolicy,
-    channel_id: null, name: '', remark: '', self_identify_name: '',
+    group_code: '', channel_id: null, name: '', remark: '', self_identify_name: '',
     statusOn: true, autoReplyOn: false, leadMiningOn: false, profileAgentOn: false,
     auto_reply_agent_id: null, lead_mining_agent_id: null, customer_profile_agent_id: null,
     supplyChainOn: false, supply_chain_agent_id: null,
@@ -867,7 +906,8 @@ function fillAccountForm(row) {
   const supplyChainBinding = supplyChainBindings.value.find((item) => String(item.channel_account_id) === String(row.id ?? row.channel_account_id ?? ''))
   Object.assign(form, {
     ...messagePolicyFrom(row),
-    channel_id: row.channel_id,
+    group_code: row.group_code || '',
+    channel_id: row.channel_id || null,
     name: row.name || '',
     remark: row.remark || '',
     self_identify_name: row.self_identify_name || '',
@@ -999,8 +1039,8 @@ async function loadSupplyChainBindings() {
 
 async function onSave() {
   if (!detailReady.value || saving.value) return
-  if (!form.channel_id || !form.name) {
-    ElMessage.warning('渠道与账号名称必填')
+  if (!form.group_code || !form.name) {
+    ElMessage.warning('渠道分组与账号名称必填')
     return
   }
   if (!form.self_identify_name.trim()) {
@@ -1027,7 +1067,8 @@ async function onSave() {
   saving.value = true
   const payload = {
     ...messagePolicyFrom(form),
-    channel_id: form.channel_id,
+    group_code: form.group_code,
+    ...(form.channel_id ? { channel_id: form.channel_id } : {}),
     name: form.name,
     remark: form.remark,
     self_identify_name: form.self_identify_name,
@@ -1047,7 +1088,7 @@ async function onSave() {
       accountId = created?.id ?? created?.data?.id ?? created?.data?.data?.id ?? null
       if (!accountId) {
         await loadList()
-        const matched = accounts.value.find(account => String(account.channel_id) === String(form.channel_id) && account.name === form.name && account.self_identify_name === form.self_identify_name)
+        const matched = accounts.value.find(account => account.group_code === form.group_code && account.name === form.name && account.self_identify_name === form.self_identify_name)
         accountId = matched?.id ?? null
       }
       if (!accountId) throw new Error('无法获取新建账号 ID')
@@ -1082,7 +1123,7 @@ async function onSave() {
 }
 
 function refreshAccounts() {
-  return Promise.all([loadList(), catalog.ensure(true)])
+  return Promise.all([loadList(), catalog.ensure(true), loadChannelGroups()])
 }
 
 async function onToggleStatus(row) {
@@ -1108,14 +1149,15 @@ async function onToggleStatus(row) {
 async function onRotateCode(row) {
   if (rotatingId.value != null) return
   rotatingId.value = row.id
-  const wecomApplication = catalog.channelById[row.channel_id]?.code === 'wecom'
+  const legacyChannelCode = catalog.channelById[row.channel_id]?.code
+  const wecomApplication = legacyChannelCode ? legacyChannelCode === 'wecom' : row.group_code === 'wecom'
   try {
     await ElMessageBox.confirm(
       wecomApplication ? t('wecomApplication.confirmRotation', { name: row.name }) : `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
       '提示',
       { type: 'warning' }
     )
-    const res = await channelIdentifyCodeApi.rotateForAccount(row.channel_id, row.id)
+    const res = await channelIdentifyCodeApi.rotateForAccount(row.channel_id || 0, row.id)
     const code = res?.code || res?.data?.code || ''
     const message = code ? `已重置，新识别码：${code}` : '已重置识别码'
     ElMessage.success(wecomApplication ? t('wecomApplication.rotated') : message)
@@ -1172,6 +1214,7 @@ async function loadAgentOptions(request, options, filterAgents, errorKey) {
 
 onMounted(() => {
   catalog.ensure()
+  loadChannelGroups()
   loadList()
   loadEmployees()
   loadAgentOptions(() => listAgents({}), autoReplyAgents, filterReplyAiAgents, 'navigationGuide.pages.channelAccount.replyLoadFailed')

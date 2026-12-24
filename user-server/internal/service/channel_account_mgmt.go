@@ -18,6 +18,7 @@ type ChannelAccountManageService interface {
 
 type ChannelAccountManagedSave struct {
 	ChannelID                      *uint
+	GroupCode                      *string
 	Name                           *string
 	Remark                         *string
 	SelfIdentifyName               *string
@@ -78,7 +79,7 @@ func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID 
 		}
 	}
 	opts := repository.ChannelAccountListOptions{
-		TenantID: tenantID, ChannelID: q.ChannelID, Status: q.Status,
+		TenantID: tenantID, ChannelID: q.ChannelID, GroupCode: q.GroupCode, Status: q.Status,
 		Keyword: q.Keyword, IDs: q.IDs, Limit: q.Limit, Offset: q.Offset,
 	}
 	rows, err := s.mgmt.ListManaged(ctx, opts)
@@ -133,12 +134,21 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 	}
 	updates := map[string]any{}
 	channelID := existing.ChannelID
+	groupCode := existing.GroupCode
 	if in.ChannelID != nil {
 		if *in.ChannelID == 0 {
 			return ErrChannelAccountInvalid
 		}
 		channelID = *in.ChannelID
 		updates["channel_id"] = channelID
+	}
+	if in.GroupCode != nil {
+		resolved, err := NewChannelGroupService().ResolveAccountGroup(ctx, tenantID, *in.GroupCode, 0)
+		if err != nil {
+			return err
+		}
+		groupCode = resolved
+		updates["group_code"] = resolved
 	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
@@ -171,7 +181,7 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 		updates["type"] = typ
 		accountType = &typ
 	}
-	if existing.ChannelID != channelID {
+	if existing.ChannelID != channelID || existing.GroupCode != groupCode {
 		if err := ensureChannelAccountNotPlatformMapped(ctx, s.platformMappings, existing.ID); err != nil {
 			return err
 		}

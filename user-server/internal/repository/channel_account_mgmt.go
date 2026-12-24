@@ -53,6 +53,9 @@ func (r *channelAccountManageRepo) managedBase(ctx context.Context, opts Channel
 	if opts.ChannelID > 0 {
 		q = q.Where("channel_id = ?", opts.ChannelID)
 	}
+	if opts.GroupCode != "" {
+		q = q.Where("group_code = ?", opts.GroupCode)
+	}
 	if opts.Status != nil {
 		q = q.Where("status = ?", *opts.Status)
 	}
