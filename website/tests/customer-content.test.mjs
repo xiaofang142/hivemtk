@@ -22,6 +22,8 @@ test('feature cards render translated configuration after changing languages', a
       const html = await renderToString(application)
       assert.ok(html.includes(i18n.global.t('五层后端架构')), locale)
       assert.ok(html.includes(i18n.global.t('从客户与会话到知识库、AI 和营销触达，按租户模块配置启用。')), locale)
+      assert.ok(html.includes(i18n.global.t('供应链协同方案')), locale)
+      assert.ok(html.includes(i18n.global.t('整理上下游供需信息，在已授权的渠道账号范围内推荐匹配线索，并通知账号负责人跟进。需由管理员创建并启用智能体、绑定账号及授予撮合范围；业务人员负责后续交易对接，系统不代替签约、支付或履约。')), locale)
       assert.doesNotMatch(html, /五层后端架构|按业务组合/)
     }
   } finally {

@@ -65,6 +65,7 @@ export const featuresSection = {
     { id: 'f-crm', icon: '10', tag: '业务', title: '客户与销售模块', desc: '客户中心、销售工作台、审批与分析等模块可按业务需要启用。', highlights: ['customer', 'sales-crm', 'approval', 'analytics'] },
     { id: 'f-security', icon: '11', tag: '边界', title: '身份与租户边界', desc: '账号级识别码、访客 token、租户上下文和 fail-closed 校验用于限制跨租户或无身份访问。', highlights: ['X-Channel-Identify-Code', 'visitor_token', 'tenant context', 'fail-closed'] },
     { id: 'f-deploy', icon: '12', tag: '部署', title: '私有化部署', desc: '用户端可在客户环境部署。外部模型或第三方渠道是否联网取决于客户配置。', highlights: ['user-server', 'user-web', 'PostgreSQL', '可选 Redis'] },
+    { id: 'f-supply-chain', icon: '13', tag: '供应链', title: '供应链协同方案', desc: '整理上下游供需信息，在已授权的渠道账号范围内推荐匹配线索，并通知账号负责人跟进。需由管理员创建并启用智能体、绑定账号及授予撮合范围；业务人员负责后续交易对接，系统不代替签约、支付或履约。', highlights: ['供需信息整理', '授权范围内撮合推荐', '负责人通知与人工跟进'] },
   ],
 }
 
