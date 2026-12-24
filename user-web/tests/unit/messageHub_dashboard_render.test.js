@@ -4,34 +4,34 @@ import ElementPlus from 'element-plus'
 import { createPinia } from 'pinia'
 import { settle } from './settle-helper'
 
-// 消息中枢 Dashboard 的渲染腿：证明"页面上那几个数"真的来自 /api/message-hub/stats，
-// 而不是模板里自己造的。
-//
-// 这一页以前同时犯了三类错，每一类都只在渲染这一层才看得见：
-//   1) 请求打的是 window=1h，而 stats 端点只读 start_time/end_time ⇒ 文案说"最近 1 小时"、数是全量；
-//   2) 图表数据来自 Math.random()、标题写着「实时吞吐（SSE）」，还连了一个服务端根本不存在的
-//      /api/sse/message-hub（现测 404）⇒ 曲线每次刷新都在动，但动的都是噪声；
-//   3) 死信列表拿 {list,total} 整个对象当 :data，列名写的是 channel/retryCount（后端给的是
-//      platform/retries），批量重试按钮挂在 !stats.dlq 上（stats 里根本没有 dlq 这一格）
-//      ⇒ 表格永远空、按钮永远点不动。
-// 所以下面每一条都断言**渲染出来的字符串或 setOption 的实参**，不看源码里写了什么。
-
 const http = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   delete: vi.fn()
 }))
 
-vi.mock('@/utils/request', () => ({ http: http }))
+const groupsApi = vi.hoisted(() => ({
+  listChannelGroupOptions: vi.fn(),
+  listChannelGroups: vi.fn()
+}))
+
+vi.mock('@/utils/request', () => ({ http }))
 vi.mock('@/api/channelCatalog.js', () => ({ default: {
   catalog: vi.fn().mockResolvedValue({ channels: [], accounts: [] })
 } }))
 vi.mock('@/api/channelAccount.js', () => ({ default: {
   listChannels: vi.fn().mockResolvedValue([])
 } }))
+vi.mock('@/api/channelGroup.js', () => groupsApi)
 
-// echarts 在 jsdom 里 init 不出 canvas，这里换成一个只记实参的桩：
-// 这张桩收到的 option 就是"用户在这块画布上看见的那些柱子"。
+const GROUPS = [
+  { group_code: 'sagex', name: 'SageX 采集与桥接', direction: 'both', enabled: true, sort_order: 10 },
+  { group_code: 'telegram', name: 'Telegram API', direction: 'both', enabled: true, sort_order: 20 },
+  { group_code: 'wecom', name: '企业微信自建应用', direction: 'both', enabled: true, sort_order: 40 },
+  { group_code: 'wecomcs', name: '企业微信客服', direction: 'both', enabled: true, sort_order: 50 },
+  { group_code: 'wechat_official', name: '微信公众号', direction: 'both', enabled: true, sort_order: 110 }
+]
+
 const chart = vi.hoisted(() => ({ setOption: vi.fn() }))
 vi.mock('@/utils/echarts', () => ({
   safeInit: () => chart,
@@ -41,14 +41,13 @@ vi.mock('@/utils/echarts', () => ({
 
 import { ElMessageBox } from 'element-plus'
 import Dashboard from '@/views/messageHub/Dashboard.vue'
-import { getChannelLabel, getChannelTagType } from '@/constants/channel'
 
 const STATS = {
   total: 6,
   inbound: 4,
   outbound: 2,
   unread: 1,
-  by_platform: { douyin: 4, wechat: 2 },
+  by_platform: { sagex: 4, wechat_official: 2 },
   by_direction: { inbound: 4, outbound: 2 },
   by_msg_type: { text: 5, image: 1 },
   recent_24h: 42
@@ -58,7 +57,7 @@ const DLQ = {
   list: [
     {
       id: 11,
-      platform: 'douyin',
+      platform: 'sagex',
       msg_id: 'm_11',
       direction: 'outbound',
       content: '在的呢',
@@ -97,13 +96,13 @@ async function mountPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  groupsApi.listChannelGroupOptions.mockResolvedValue({ list: GROUPS })
+  groupsApi.listChannelGroups.mockResolvedValue({ list: GROUPS })
   http.get.mockImplementation((url) => {
     if (url === '/api/message-hub/stats') return Promise.resolve(STATS)
     if (url === '/api/message-hub/dlq') return Promise.resolve(DLQ)
     return Promise.reject(new Error(`不该再请求 ${url}`))
   })
-  // 服务端没有任何 /api/sse/* 前缀（现测 404），所以这一页一旦再新建 EventSource，
-  // 这里就会留下痕迹；断言打在这个桩上，而不是打在"代码里没写"这种读源码的结论上。
   global.EventSource = vi.fn(function EventSource() {
     this.close = vi.fn()
   })
@@ -144,19 +143,13 @@ describe('读数口径：文案里的窗口必须就是请求里的窗口', () =
 })
 
 describe('图表：柱子高度是 stats 里的计数，不是随机数', () => {
-  it('x 轴用渠道名、series 用同窗口的条数，并按数量降序', async () => {
+  it('x 轴用表驱动分组名、series 用同窗口的条数，并按数量降序', async () => {
     const wrapper = await mountPage()
+    expect(groupsApi.listChannelGroupOptions).toHaveBeenCalledTimes(1)
     expect(chart.setOption).toHaveBeenCalledTimes(1)
     const option = chart.setOption.mock.calls[0][0]
-    // douyin 有中文词表；wechat 是 hub 落库的公众号写法之一，channel.js 里 weixin 的
-    // alias 表（['微信','wechat']）认得它 ⇒ 显示归一为「微信公众号」，与
-    // channel_options_new_channels.test.js 锁的词表一致。原注释「wechat 没有
-    // （前端词表是 weixin）」已过时：该 alias 是 2026-11 六渠道统一接待时补的。
-    // 显示归一不改存储分桶；认不出的渠道仍原样露出，守护用例在下方
-    // 「混合公众号写法」组里（pigeon_post 那条）。
-    expect(option.xAxis.data).toEqual(['抖音', '微信公众号'])
+    expect(option.xAxis.data).toEqual(['SageX 采集与桥接', '微信公众号'])
     expect(option.series[0].data).toEqual([4, 2])
-    // notMerge=true：渠道少一档时上一轮的柱子必须跟着消失
     expect(chart.setOption.mock.calls[0][1]).toBe(true)
     wrapper.unmount()
   })
@@ -183,121 +176,53 @@ describe('图表：柱子高度是 stats 里的计数，不是随机数', () => 
   })
 })
 
-describe('渠道词表：canonical / alias / 显示三层职责分离', () => {
-  // 词表唯一事实源是 src/constants/channel.js。三层职责各管各的：
-  //   canonical（落库 ID）→ 中文名；旧网页别名 → 归到 canonical（历史数据不迁移照常可读）；
-  //   显示别名（wechat/微信/企微）→ 所属渠道的中文名。个人微信是独立渠道，
-  //   任何一层都不许把 personal_wx 并进公众号；未知值原样露出、空值统一 '-'。
-  it('canonical 落库 ID 显示中文名；公众号两种写法同标签，个人微信独立不混标', () => {
-    expect(getChannelLabel('weixin')).toBe('微信公众号')
-    expect(getChannelLabel('wechat')).toBe('微信公众号')
-    expect(getChannelLabel('wecom')).toBe('企业微信自建应用')
-    expect(getChannelLabel('xiaohongshu')).toBe('小红书')
-    expect(getChannelLabel('douyin')).toBe('抖音')
-    expect(getChannelLabel('personal_wx')).toBe('个人微信')
-    expect(getChannelLabel('personal_wx')).not.toBe('微信公众号')
-  })
-
-  it('旧网页别名仍能读取（历史值不迁移），归一到所属渠道的标签', () => {
-    expect(getChannelLabel('xhs')).toBe('小红书')
-    expect(getChannelLabel('wx_personal')).toBe('个人微信')
-    expect(getChannelLabel('wechat_personal')).toBe('个人微信')
-    expect(getChannelLabel('bili')).toBe('B站')
-    expect(getChannelLabel('wb')).toBe('微博')
-    expect(getChannelLabel('douyin_web')).toBe('抖音')
-  })
-
-  it('显示别名映射到所属渠道标签，tag 颜色也跟随 canonical（同名同色）', () => {
-    expect(getChannelLabel('企微')).toBe('企业微信自建应用')
-    expect(getChannelLabel('微信')).toBe('微信公众号')
-    expect(getChannelTagType('wechat')).toBe(getChannelTagType('weixin'))
-    expect(getChannelTagType('wx_personal')).toBe(getChannelTagType('personal_wx'))
-    expect(getChannelTagType('企微')).toBe(getChannelTagType('wecom'))
-  })
-
-  it('未知字符串原样露出（可识别兜底），null/undefined/空串统一 "-"', () => {
-    expect(getChannelLabel('pigeon_post')).toBe('pigeon_post')
-    expect(getChannelLabel(null)).toBe('-')
-    expect(getChannelLabel(undefined)).toBe('-')
-    expect(getChannelLabel('')).toBe('-')
-    expect(getChannelTagType('pigeon_post')).toBe('info')
-  })
-})
-
-describe('混合公众号写法：仪表盘分组不丢行、不双计', () => {
-  // hub 落库同时存在 wechat（入站控制器写）与 weixin（触达链路写）两种公众号写法。
-  // 显示都归一为「微信公众号」，但统计按存储原值分桶——归一只发生在显示层，
-  // 不改写查询成员集合：两桶不合并、同一行不双计、任何一桶都不许丢。
-  const MIXED_STATS = {
-    total: 10,
-    inbound: 6,
-    outbound: 4,
-    unread: 3,
-    by_platform: { wecom: 4, wechat: 3, weixin: 2, personal_wx: 1 },
-    by_direction: { inbound: 6, outbound: 4 },
-    by_msg_type: { text: 10 },
-    recent_24h: 10
-  }
-  const MIXED_DLQ = {
-    list: [
-      {
-        id: 21,
-        platform: 'wechat',
-        msg_id: 'm_21',
-        direction: 'outbound',
-        content: 'ok',
-        error: '投递超时',
-        retries: 1,
-        failedAt: '2026-09-29 10:00:00'
-      }
-    ],
-    total: 1
-  }
-
-  const mountMixed = async () => {
+describe('分组显示：表驱动标签，不合并未知分组，不虚构别名', () => {
+  it('接口返回的分组编码显示分组名称，未知编码原样露出', async () => {
     http.get.mockImplementation((url) => {
-      if (url === '/api/message-hub/stats') return Promise.resolve(MIXED_STATS)
-      if (url === '/api/message-hub/dlq') return Promise.resolve(MIXED_DLQ)
-      return Promise.reject(new Error(`不该再请求 ${url}`))
+      if (url === '/api/message-hub/stats') {
+        return Promise.resolve({ ...STATS, by_platform: { wecom: 2, pigeon_post: 1 } })
+      }
+      return Promise.resolve(DLQ)
     })
-    return mountPage()
-  }
-
-  it('四桶四柱：公众号两种写法各自成柱但同显「微信公众号」，计数原样、行数守恒', async () => {
-    const wrapper = await mountMixed()
+    const wrapper = await mountPage()
     const option = chart.setOption.mock.calls[0][0]
-    // 按数量降序：wecom(4) > wechat(3) > weixin(2) > personal_wx(1)。
-    // 两个公众号桶没被合并成一条（两个独立柱），也没把同一行算两遍（计数 3+2 原样）。
-    expect(option.xAxis.data).toEqual(['企业微信自建应用', '微信公众号', '微信公众号', '个人微信'])
-    expect(option.series[0].data).toEqual([4, 3, 2, 1])
-    // 行数守恒：各桶计数之和 = total，没有一行在归一显示中蒸发或翻倍
-    expect(option.series[0].data.reduce((a, b) => a + b, 0)).toBe(MIXED_STATS.total)
-    // 个人微信在图上是独立一柱，不是公众号的别名桶
-    expect(option.xAxis.data).toContain('个人微信')
+    expect(option.xAxis.data).toEqual(['企业微信自建应用', 'pigeon_post'])
+    expect(option.series[0].data).toEqual([2, 1])
     wrapper.unmount()
   })
 
-  it('死信返回集合里的 wechat 行也显示「微信公众号」，不是裸码也不是个人微信', async () => {
-    const wrapper = await mountMixed()
-    const dlqRow = document.querySelectorAll('.dlq-card .el-table__row')[0]
-    expect(dlqRow.textContent).toContain('微信公众号')
-    expect(dlqRow.textContent).not.toContain('个人微信')
+  it('不同分组各自成柱但显示各自名称，计数原样、行数守恒', async () => {
+    const mixedStats = {
+      ...STATS,
+      total: 10,
+      by_platform: { wecom: 4, wechat_official: 3, wecomcs: 2, sagex: 1 }
+    }
+    http.get.mockImplementation((url) => {
+      if (url === '/api/message-hub/stats') return Promise.resolve(mixedStats)
+      return Promise.resolve(DLQ)
+    })
+    const wrapper = await mountPage()
+    const option = chart.setOption.mock.calls[0][0]
+    expect(option.xAxis.data).toEqual(['企业微信自建应用', '微信公众号', '企业微信客服', 'SageX 采集与桥接'])
+    expect(option.series[0].data).toEqual([4, 3, 2, 1])
+    expect(option.series[0].data.reduce((a, b) => a + b, 0)).toBe(mixedStats.total)
+    expect(option.xAxis.data).toHaveLength(4)
     wrapper.unmount()
   })
 
   it('筛选请求参数只按时间窗拉全量分布，没有按别名拆分/改写的渠道键', async () => {
-    const wrapper = await mountMixed()
+    const wrapper = await mountPage()
     const params = getStatsParams()
     expect(Object.keys(params).sort()).toEqual(['end_time', 'start_time'])
     wrapper.unmount()
   })
 
-  it('认不出的渠道在图表上原样露出，不许替它编一个相近的渠道名', async () => {
+  it('认不出的分组在图表上原样露出，不许替它编一个相近的分组名', async () => {
     http.get.mockImplementation((url) => {
       if (url === '/api/message-hub/stats') {
-        return Promise.resolve({ ...MIXED_STATS, by_platform: { pigeon_post: 2 } })
+        return Promise.resolve({ ...STATS, by_platform: { pigeon_post: 2 } })
       }
-      return Promise.resolve(MIXED_DLQ)
+      return Promise.resolve(DLQ)
     })
     const wrapper = await mountPage()
     const option = chart.setOption.mock.calls[0][0]
@@ -330,16 +255,17 @@ describe('方向与类型分布：后端给 map，页面按降序把它译成人
 })
 
 describe('死信队列：表格吃的是 list，按钮吃的是 total', () => {
-  it('两行都在，渠道译成中文、重试次数读得到', async () => {
+  it('两行都在，分组名来自表驱动配置、重试次数读得到', async () => {
     const wrapper = await mountPage()
     expect(wrapper.text()).toContain('待重试 7 条')
     const dlqRows = Array.from(document.querySelectorAll('.dlq-card .el-table__row'))
     expect(dlqRows.length).toBe(2)
-    expect(dlqRows[0].textContent).toContain('抖音')
+    expect(dlqRows[0].textContent).toContain('SageX 采集与桥接')
     expect(dlqRows[0].textContent).toContain('发送')
     expect(dlqRows[0].textContent).toContain('3')
-    expect(dlqRows[1].textContent).toContain('Telegram')
+    expect(dlqRows[1].textContent).toContain('Telegram API')
     expect(dlqRows[1].textContent).toContain('接收')
+    wrapper.unmount()
   })
 
   it('待重试 0 条时按钮禁着；有 7 条时必须点得动（以前挂在 stats.dlq 上，恒禁）', async () => {
@@ -359,7 +285,6 @@ describe('死信队列：表格吃的是 list，按钮吃的是 total', () => {
 
   it('批量重试成功后按返回的 requeued 出声，并重新拉一次读数', async () => {
     const wrapper = await mountPage()
-    // 批量重试是破坏性动作，组件先弹 ElMessageBox 二次确认；这里替用户点「确定」。
     const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
     http.post.mockResolvedValue({ requeued: 7 })
     findButton('批量重试').click()

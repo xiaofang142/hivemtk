@@ -182,10 +182,15 @@ describe.each(['zh', 'en', 'fr'])('%s 下模型诊断使用全局译文', locale
 
   it('账号自动回复的启用关闭与目录缺项提示保持原义', async () => {
     await openPage(AccountManage)
-    expect(wrapper.get('[data-testid="reply-state-81"]').text()).toBe(locale === 'en' ? 'Enabled' : '启用')
-    expect(wrapper.get('[data-testid="reply-state-82"]').text()).toBe(locale === 'en' ? 'Off' : '关闭')
-    expect(wrapper.get('[data-testid="reply-state-83"]').text()).toBe(locale === 'en' ? 'Unconfirmed' : '待确认')
-    expect(wrapper.get('[data-testid="reply-state-84"]').text()).toBe(locale === 'en' ? 'Off' : '关闭')
-    expect(wrapper.get('[data-testid="reply-state-85"]').text()).toBe(locale === 'en' ? 'Off' : '关闭')
+    const labels = {
+      zh: { enabled: '启用', disabled: '关闭', unknown: '待确认' },
+      en: { enabled: 'Enabled', disabled: 'Disabled', unknown: 'Unconfirmed' },
+      fr: { enabled: 'Activé', disabled: 'Désactivé', unknown: 'Non confirmé' }
+    }[locale]
+    expect(wrapper.get('[data-testid="reply-state-81"]').text()).toBe(labels.enabled)
+    expect(wrapper.get('[data-testid="reply-state-82"]').text()).toBe(labels.disabled)
+    expect(wrapper.get('[data-testid="reply-state-83"]').text()).toBe(labels.unknown)
+    expect(wrapper.get('[data-testid="reply-state-84"]').text()).toBe(labels.disabled)
+    expect(wrapper.get('[data-testid="reply-state-85"]').text()).toBe(labels.disabled)
   })
 })

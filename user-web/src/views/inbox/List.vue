@@ -257,7 +257,7 @@
             <div class="conv-item-bottom">
               <el-tag
                 size="small"
-                :type="getChannelTagType(conv.platform) || 'info'"
+                :type="channelTagType(conv.platform)"
               >
                 {{ catalog.channelLabel(conv.platform) || conv.platform }}
               </el-tag>
@@ -372,7 +372,7 @@
               </el-tag>
               <el-tag
                 size="small"
-                :type="getChannelTagType(card.platform) || 'info'"
+                :type="channelTagType(card.platform)"
               >
                 {{ catalog.channelLabel(card.platform) || card.platform }}
               </el-tag>
@@ -437,7 +437,7 @@
               </el-tag>
               <el-tag
                 size="small"
-                :type="getChannelTagType(currentConv.platform) || 'info'"
+                :type="channelTagType(currentConv.platform)"
               >
                 {{ catalog.channelLabel(currentConv.platform) || currentConv.platform }}
               </el-tag>
@@ -1013,7 +1013,6 @@ import { http } from '@/utils/request'
 import { readableCustomerName } from '@/utils/supplyChainDisplay'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { useUserStore } from '@/stores/user'
-import { getChannelTagType } from '@/constants/channel'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import EntityLabel from '@/components/EntityLabel.vue'
 import ConversationSummaryDialog from './ConversationSummaryDialog.vue'
@@ -1264,6 +1263,7 @@ watch(() => [userStore.userInfo?.tenant_id, userStore.userInfo?.id], () => {
   stats.value = null
 }, { flush: 'sync' })
 const catalog = useChannelCatalogStore()
+const channelTagType = (value) => catalog.tagType?.(value) || 'info'
 let refreshTimer = null
 
 const accountOptions = computed(() => catalog.accountOptions(searchForm.platform))

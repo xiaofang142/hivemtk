@@ -1,10 +1,10 @@
 export default {
   path: '/whatsapp-cloud',
-  name: 'WhatsappCloud',
-  component: () => import('@/views/whatsappCloud/WhatsappCloudAccount.vue'),
+  name: 'WhatsappCloudLegacy',
+  redirect: '/channels/accounts',
   meta: {
-    title: 'WhatsApp Cloud',
+    title: '渠道账号',
     icon: 'ChatDotRound',
-    group: 'community'
+    group: 'channel'
   }
 }

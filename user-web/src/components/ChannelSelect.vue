@@ -18,38 +18,38 @@
 </template>
 
 <script setup>
-// 全系统唯一的渠道下拉源（027 渠道统一化）：数据来自 /api/channels/catalog，
-// 默认只列已开启渠道且不允许输入。includeDisabled 仅供管理页开关使用。
-import { computed, onMounted } from 'vue'
-import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { computed, onMounted, watch } from 'vue'
+import { useChannelGroupStore } from '@/stores/channelGroup'
 
 const props = defineProps({
   modelValue: { type: [String, Number], default: null },
-  placeholder: { type: String, default: '请选择渠道' },
+  placeholder: { type: String, default: '请选择渠道分组' },
   clearable: { type: Boolean, default: true },
   filterable: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   size: { type: String, default: 'default' },
-  // 历史业务表存的是规范码；管理页按数字 id 操作时传 value-key="id"。
-  valueKey: { type: String, default: 'code' },
-  includeDisabled: { type: Boolean, default: false },
-  excludePlatform: { type: Boolean, default: false }
+  valueKey: { type: String, default: 'group_code' },
+  includeDisabled: { type: Boolean, default: false }
 })
 const emit = defineEmits(['update:modelValue', 'change'])
 
-const catalog = useChannelCatalogStore()
-onMounted(() => catalog.ensure())
+const groups = useChannelGroupStore()
+onMounted(() => {
+  if (props.includeDisabled) groups.ensureAll()
+  else groups.ensure()
+})
 
-const platformCodes = new Set(['telegram', 'feishu', 'wecom', 'wecomcs'])
+watch(() => props.includeDisabled, (includeDisabled) => {
+  if (includeDisabled) groups.ensureAll()
+})
 
 const options = computed(() => {
-  const src = (props.includeDisabled ? catalog.allChannels : catalog.channels)
-    .filter((channel) => !props.excludePlatform || !platformCodes.has(channel.code))
-  return src.map((c) => ({
-    value: props.valueKey === 'id' ? c.id : c.code,
-    label: c.label || c.name || c.code,
-    code: c.code,
-    id: c.id
+  const source = props.includeDisabled && groups.allGroups.length ? groups.allGroups : groups.groups
+  return source.map((group) => ({
+    value: props.valueKey === 'id' ? group.id : group.group_code,
+    label: group.name || group.group_code,
+    code: group.group_code,
+    id: group.id
   }))
 })
 

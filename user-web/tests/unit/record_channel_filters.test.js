@@ -5,12 +5,13 @@ import ElementPlus from 'element-plus'
 import i18n from '@/i18n'
 import ChannelManage from '@/views/channels/channel-manage.vue'
 import IdentifyCodeManage from '@/views/channels/identify-code-manage.vue'
-import channelAccountApi from '@/api/channelAccount'
 import channelIdentifyCodeApi from '@/api/channelIdentifyCode'
 import channelCatalogApi from '@/api/channelCatalog'
 import { settle } from './settle-helper'
 
-vi.mock('@/api/channelAccount', () => ({ default: { listChannels: vi.fn() } }))
+const groupApi = vi.hoisted(() => ({ listChannelGroups: vi.fn() }))
+
+vi.mock('@/api/channelGroup', () => ({ listChannelGroups: groupApi.listChannelGroups, listChannelGroupOptions: vi.fn() }))
 vi.mock('@/api/channelIdentifyCode', () => ({ default: { list: vi.fn() } }))
 vi.mock('@/api/channelCatalog', () => ({ default: { catalog: vi.fn(), getEdition: vi.fn() } }))
 vi.mock('@/stores/permission', () => ({ usePermissionStore: () => ({ isAdmin: true }) }))
@@ -20,12 +21,16 @@ const accounts = [
   { id: 11, channel_id: 10, channel_code: 'first', name: '账号甲' },
   { id: 21, channel_id: 20, channel_code: 'second', name: '账号乙' }
 ]
+const groups = [
+  { group_code: 'first', name: '分组甲' },
+  { group_code: 'second', name: '分组乙' }
+]
 
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.resetAllMocks()
   i18n.global.locale.value = 'zh'
-  channelAccountApi.listChannels.mockResolvedValue({ list: channels })
+  groupApi.listChannelGroups.mockResolvedValue({ list: groups })
   channelCatalogApi.catalog.mockResolvedValue({ channels, accounts })
   channelCatalogApi.getEdition.mockResolvedValue({ effective: 'opensource', source: 'default' })
 })
@@ -50,27 +55,27 @@ describe('渠道目录', () => {
   it('重置后的完整列表不会被迟到的关键词查询覆盖', async () => {
     const previous = Promise.withResolvers()
     const wrapper = await mountPage(ChannelManage)
-    channelAccountApi.listChannels.mockReturnValueOnce(previous.promise)
-    await wrapper.get('input[placeholder="渠道名称/编码"]').setValue('渠道甲')
+    groupApi.listChannelGroups.mockReturnValueOnce(previous.promise)
+    await wrapper.get('input[placeholder="分组编码/名称"]').setValue('分组甲')
     await wrapper.get('.el-form button:first-child').trigger('click')
-    expect(channelAccountApi.listChannels).toHaveBeenLastCalledWith({ keyword: '渠道甲' })
+    expect(groupApi.listChannelGroups).toHaveBeenLastCalledWith({ keyword: '分组甲' })
     await wrapper.get('.el-form button:nth-child(2)').trigger('click')
     await settle(wrapper)
-    previous.resolve({ list: [channels[0]] })
+    previous.resolve({ list: [groups[0]] })
     await settle(wrapper)
-    expect(wrapper.text()).toContain('渠道乙')
+    expect(wrapper.text()).toContain('分组乙')
   })
 
   it('列表空值兼容空数组，失败时不会继续展示旧结果', async () => {
     const wrapper = await mountPage(ChannelManage)
-    channelAccountApi.listChannels.mockRejectedValueOnce(new Error('加载失败')).mockResolvedValueOnce({ list: null, total: 0 })
+    groupApi.listChannelGroups.mockRejectedValueOnce(new Error('加载失败')).mockResolvedValueOnce({ list: null, total: 0 })
     await wrapper.get('.el-form button:first-child').trigger('click')
     await settle(wrapper)
-    expect(wrapper.text()).not.toContain('渠道甲')
-    expect(wrapper.text()).toContain('渠道加载失败')
+    expect(wrapper.text()).not.toContain('分组甲')
+    expect(wrapper.text()).toContain('渠道分组加载失败')
     await wrapper.get('.el-form button:nth-child(2)').trigger('click')
     await settle(wrapper)
-    expect(wrapper.text()).not.toContain('渠道加载失败')
+    expect(wrapper.text()).not.toContain('渠道分组加载失败')
     expect(wrapper.find('.el-table__empty-block').exists()).toBe(true)
   })
 })

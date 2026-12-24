@@ -213,6 +213,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { safeInit, safeDispose } from '@/utils/echarts'
 import { http } from '@/utils/request'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { useChannelGroupStore } from '@/stores/channelGroup'
 import { fmtTime } from '@/utils/time'
 
 // 窗口与刷新都只有一处事实源：卡片副标题、图表标题、请求参数三处都从这里长出来，
@@ -221,6 +222,7 @@ const WINDOW_HOURS = 1
 const REFRESH_MS = 30000
 
 const catalog = useChannelCatalogStore()
+const channelGroups = useChannelGroupStore()
 
 const stats = ref({
   total: 0,
@@ -422,6 +424,7 @@ async function dropOne(row) {
 
 onMounted(() => {
   catalog.ensure()
+  channelGroups.ensure()
   load()
   timer = setInterval(load, REFRESH_MS)
 })

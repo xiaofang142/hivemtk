@@ -16,6 +16,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/utils/request', () => ({ http: { get: mocks.get } }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ userInfo: {} }) }))
+vi.mock('@/stores/channelGroup', () => ({
+  useChannelGroupStore: () => ({
+    ensure: vi.fn(),
+    ensureAll: vi.fn(),
+    groups: [{ group_code: 'douyin', name: '抖音', enabled: true }],
+    allGroups: [],
+    options: [{ value: 'douyin', label: '抖音' }]
+  })
+}))
 vi.mock('@/stores/channelCatalog', () => ({
   useChannelCatalogStore: () => ({
     ensure: vi.fn(),

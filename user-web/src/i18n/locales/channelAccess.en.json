@@ -1,29 +1,23 @@
 {
   "separationTitle": "Access configuration and employee notifications are managed separately",
-  "separationDescription": "This page only manages customer-facing channel credentials and platform accounts. Saving automatically creates or links the unified channel account and identity code. Employee lead notification preferences are configured in People Management, and employees can edit their own settings in Profile.",
+  "separationDescription": "This page displays message access groups and capabilities from the central configuration table. Channel credentials, accounts, and employee notifications are maintained separately; employee notification preferences are configured in People Management and can be edited in Profile.",
   "summary": "{total} configured, {enabled} enabled",
-  "loadFailed": "Failed to load accounts. Refresh and try again.",
+  "loadFailed": "Failed to load channel groups. Refresh and try again.",
   "openAccounts": "Manage channel accounts",
-  "nextStep": "Channel access and employee notifications are separate scenarios. To configure how employees receive lead notifications, go to People Management (admins) or Profile (employees).",
+  "nextStep": "Access configuration and employee notifications are separate scenarios. To configure how employees receive lead notifications, go to People Management (admins) or Profile (employees).",
   "openEmployeeNotify": "Open People Management notification settings",
-  "telegram": {
-    "title": "Telegram bot",
-    "description": "Enter the Bot Token to validate the bot, generate the webhook URL, and link the operations account for group and private chats.",
-    "action": "Configure Telegram bot"
-  },
-  "feishu": {
-    "title": "Feishu app",
-    "description": "Enter the App ID and App Secret to link the channel account and generate the callback identity code.",
-    "action": "Configure Feishu app"
-  },
-  "wecom": {
-    "title": "WeCom custom app",
-    "description": "Enter the CorpID, AgentID, and either the app Secret or company Secret for member chat access. Whether it sends employee notifications is configured separately in employee notification settings.",
-    "action": "Configure WeCom app"
-  },
-  "wecomcs": {
-    "title": "WeCom customer service",
-    "description": "Enter the CorpID, customer service account, and Secret for WeCom CS private chat access. It is a message source only and is not used for external lead notifications.",
-    "action": "Configure WeCom CS"
+  "groupDescription": "This group handles one family of message access and sending implementations; capabilities are declared by configuration.",
+  "groupCode": "Group code",
+  "direction": "Direction",
+  "outboundPath": "Outbound path",
+  "mineMode": "Mine mode",
+  "transports": "Transports",
+  "capabilities": "Capabilities",
+  "enabled": "Enabled",
+  "disabled": "Disabled",
+  "directions": {
+    "inbound": "Inbound",
+    "outbound": "Outbound",
+    "both": "Both"
   }
 }

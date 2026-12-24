@@ -89,13 +89,11 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import channelIdentifyCodeApi from '@/api/channelIdentifyCode.js'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const catalog = useChannelCatalogStore()
-const { t } = useI18n()
 const loading = ref(false)
 const listFailed = ref(false)
 const rotatingAccountId = ref(null)
@@ -131,12 +129,10 @@ function isConfirmCancel(error) {
 
 async function resetCode(row) {
   if (!row.account_id || rotatingAccountId.value != null) return
-  const serviceAccount = catalog.channelById[row.channel_id]?.code === 'wecomcs'
-  const wecomApplication = catalog.channelById[row.channel_id]?.code === 'wecom'
   const name = row.account_name || row.account_id
   try {
     await ElMessageBox.confirm(
-      serviceAccount ? t('wecomcs.confirmRotation', { name }) : wecomApplication ? t('wecomApplication.confirmRotation', { name }) : `确认重置账号「${name}」的识别码？旧码仅在短暂在途窗口内有效。`,
+      `确认重置账号「${name}」的识别码？旧码仅在短暂在途窗口内有效，请同步更新上报端。`,
       '提示',
       { type: 'warning' }
     )
@@ -153,8 +149,7 @@ async function resetCode(row) {
   try {
     const res = await channelIdentifyCodeApi.rotateForAccount(row.channel_id, row.account_id)
     const code = res?.code || res?.data?.code || ''
-    const message = code ? `已重置，新识别码：${code}` : '已重置识别码'
-    ElMessage.success(serviceAccount ? t('wecomcs.rotated') : wecomApplication ? t('wecomApplication.rotated') : message)
+    ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
     await Promise.all([loadList(), catalog.ensure(true)])
   } catch (e) {
     rotationError.value = `识别码操作失败：${e?.message || '未知错误'}`

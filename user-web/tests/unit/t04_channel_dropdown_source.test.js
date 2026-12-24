@@ -1,9 +1,27 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
+import ChannelSelect from '@/components/ChannelSelect.vue'
+import { useChannelGroupStore } from '@/stores/channelGroup'
+import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { settle } from './settle-helper'
 
+const api = vi.hoisted(() => ({
+  listChannelGroupOptions: vi.fn(),
+  listChannelGroups: vi.fn(),
+  catalog: vi.fn(),
+  listChannels: vi.fn()
+}))
+
+vi.mock('@/api/channelGroup.js', () => ({
+  listChannelGroupOptions: api.listChannelGroupOptions,
+  listChannelGroups: api.listChannelGroups,
+  getChannelGroup: vi.fn()
+}))
 vi.mock('@/api/channelCatalog.js', () => ({
   default: {
-    catalog: vi.fn(),
+    catalog: api.catalog,
     setTenantEnabled: vi.fn(),
     managedAccounts: vi.fn(),
     updateManagedAccount: vi.fn(),
@@ -11,63 +29,68 @@ vi.mock('@/api/channelCatalog.js', () => ({
   }
 }))
 vi.mock('@/api/channelAccount.js', () => ({
-  default: { listChannels: vi.fn() }
+  default: { listChannels: api.listChannels }
 }))
 
-import channelCatalogApi from '@/api/channelCatalog.js'
-import channelAccountApi from '@/api/channelAccount.js'
-import { useChannelCatalogStore } from '@/stores/channelCatalog.js'
+const GROUPS = [
+  { group_code: 'sagex', name: 'SageX 采集与桥接', direction: 'both', capabilities: { bridge_outbox: true }, enabled: true },
+  { group_code: 'telegram', name: 'Telegram API', direction: 'both', capabilities: { webhook: true }, enabled: true },
+  { group_code: 'wecom', name: '企业微信自建应用', direction: 'both', capabilities: { managed_identity: true }, enabled: true }
+]
 
-// T04（2026-11-26）：机器人归一到渠道——tg/qq/whatsapp/飞书/企微在业务页面里
-// 一律走下拉关联，下拉源只有 /api/channels/catalog 一处。本用例钉死三件事：
-//   ① 五个机器人渠道都在 channelOptions 里（不会出现「机器人没得选」）；
-//   ② channelOptions 完全由接口返回决定，不夹带本地自由输入/私有码表；
-//   ③ 账号下拉按渠道收敛，关联值就是业务表用的规范码/账号 ID。
-describe('T04 机器人统一渠道下拉源', () => {
+describe('表驱动渠道分组下拉源', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    channelCatalogApi.catalog.mockReset()
-    channelAccountApi.listChannels.mockReset()
+    vi.clearAllMocks()
+    api.listChannelGroupOptions.mockReset().mockResolvedValue({ list: GROUPS })
+    api.listChannelGroups.mockReset().mockResolvedValue({ list: GROUPS })
+    api.catalog.mockReset().mockResolvedValue({ channels: [], accounts: [] })
+    api.listChannels.mockReset().mockResolvedValue([])
   })
 
-  it('五个机器人渠道全部出现在统一渠道下拉，选项数量与接口一致', async () => {
-    const botChannels = [
-      { id: 31, code: 'telegram', name: 'Telegram', label: 'Telegram', enabled: true },
-      { id: 21, code: 'qq', name: 'QQ', label: 'QQ', enabled: true },
-      { id: 30, code: 'whatsapp', name: 'WhatsApp', label: 'WhatsApp', enabled: true },
-      { id: 32, code: 'feishu', name: '飞书', label: '飞书', enabled: true },
-      { id: 26, code: 'wecom', name: '企业微信', label: '企业微信', enabled: true }
-    ]
-    channelCatalogApi.catalog.mockResolvedValue({ channels: botChannels, accounts: [] })
-    channelAccountApi.listChannels.mockResolvedValue({ list: botChannels })
-
-    const store = useChannelCatalogStore()
+  it('分组下拉完全由 /api/channel-groups/options 驱动，选项值与展示名来自接口', async () => {
+    const store = useChannelGroupStore()
     await store.ensure()
-
-    const values = store.channelOptions.map(o => o.value)
-    for (const code of ['telegram', 'qq', 'whatsapp', 'feishu', 'wecom']) {
-      expect(values, `${code} 必须可从统一渠道下拉选择`).toContain(code)
-    }
-    expect(store.channelOptions).toHaveLength(botChannels.length)
-    expect(channelCatalogApi.catalog).toHaveBeenCalledTimes(1)
+    expect(api.listChannelGroupOptions).toHaveBeenCalledTimes(1)
+    expect(store.options.map(option => option.value)).toEqual(['sagex', 'telegram', 'wecom'])
+    expect(store.options.map(option => option.label)).toEqual(['SageX 采集与桥接', 'Telegram API', '企业微信自建应用'])
+    expect(store.hasCapability('sagex', 'bridge_outbox')).toBe(true)
+    expect(store.tagType('sagex')).toBe('primary')
   })
 
-  it('账号下拉按渠道收敛，关联值是账号数字 ID', async () => {
-    channelCatalogApi.catalog.mockResolvedValue({
-      channels: [{ id: 31, code: 'telegram', name: 'Telegram', label: 'Telegram' }],
+  it('ChannelSelect 接受分组编码或分组数字 ID 作为选项值', async () => {
+    const wrapper = mount(ChannelSelect, {
+      props: { modelValue: 'sagex', valueKey: 'group_code' },
+      global: { plugins: [createPinia(), ElementPlus] }
+    })
+    try {
+      await settle(wrapper)
+      expect(wrapper.text()).toContain('SageX 采集与桥接')
+      expect(api.listChannelGroupOptions).toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('账号下拉按账号 group_code 收敛，关联值仍是账号数字 ID', async () => {
+    api.catalog.mockResolvedValue({
+      channels: [
+        { id: 31, code: 'telegram', name: 'Telegram', label: 'Telegram' },
+        { id: 2, code: 'wecom', name: '企业微信', label: '企业微信' }
+      ],
       accounts: [
-        { id: 7, channel_id: 31, channel_code: 'telegram', name: 'TG 客服号' },
-        { id: 8, channel_id: 21, channel_code: 'qq', name: 'QQ 号' }
+        { id: 7, channel_id: 31, channel_code: 'telegram', group_code: 'telegram', name: 'TG 客服号' },
+        { id: 8, channel_id: 2, channel_code: 'wecom', group_code: 'wecom', name: '企微客服号' }
       ]
     })
-    channelAccountApi.listChannels.mockResolvedValue([])
-    const store = useChannelCatalogStore()
-    await store.ensure()
+    api.listChannels.mockResolvedValue([])
+    const catalog = useChannelCatalogStore()
+    await catalog.ensure()
 
-    const tg = store.accountOptions('telegram')
+    const tg = catalog.accountOptions('telegram')
     expect(tg).toHaveLength(1)
-    expect(tg[0]).toMatchObject({ value: 7, channel_code: 'telegram' })
-    expect(store.accountOptions(31)[0].value).toBe(7)
-    expect(store.accountLabel(8)).toBe('QQ 号')
+    expect(tg[0]).toMatchObject({ value: 7, channel_code: 'telegram', group_code: 'telegram' })
+    expect(catalog.accountOptions(31)[0].value).toBe(7)
+    expect(catalog.accountLabel(8)).toBe('企微客服号')
   })
 })

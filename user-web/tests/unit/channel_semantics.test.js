@@ -1,36 +1,57 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
-import { createPinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
 import i18n from '@/i18n'
 import ChannelManage from '@/views/channels/channel-manage.vue'
 import AccountManage from '@/views/channels/account-manage.vue'
 import channelAccountApi from '@/api/channelAccount'
 import channelCatalogApi from '@/api/channelCatalog'
-import { CHANNEL_OPTIONS, getChannelLabel } from '@/constants/channel'
+import * as channelConstants from '@/constants/channel'
+import { useChannelGroupStore } from '@/stores/channelGroup'
 import { settle, settleBody } from './settle-helper'
+
+const groupApi = vi.hoisted(() => ({
+  listChannelGroups: vi.fn(),
+  listChannelGroupOptions: vi.fn()
+}))
 
 vi.mock('@/api/channelAccount', () => ({ default: {
   listChannels: vi.fn(), listAccounts: vi.fn(), getAccount: vi.fn(),
-  listLeadMiningAgents: vi.fn(), updateAccount: vi.fn(), updateChannel: vi.fn()
+  listLeadMiningAgents: vi.fn(), updateAccount: vi.fn(), updateChannel: vi.fn(),
+  deleteAccount: vi.fn(), createAccount: vi.fn(), conversationContext: vi.fn()
 } }))
 vi.mock('@/api/channelCatalog', () => ({ default: {
   catalog: vi.fn(), setTenantEnabled: vi.fn(), managedAccounts: vi.fn(),
-  updateManagedAccount: vi.fn(), setAccountStatus: vi.fn(), getEdition: vi.fn(), setEdition: vi.fn()
+  updateManagedAccount: vi.fn(), setAccountStatus: vi.fn()
 } }))
-vi.mock('@/api/channelGroup', () => ({ listChannelGroupOptions: vi.fn().mockResolvedValue({ list: [{ group_code: 'sagex', name: 'SageX' }, { group_code: 'telegram', name: 'Telegram' }, { group_code: 'wecom', name: 'WeCom' }, { group_code: 'wecomcs', name: 'WeComCS' }, { group_code: 'custom', name: 'Custom' }] }) }))
+vi.mock('@/api/channelGroup', () => ({
+  listChannelGroups: groupApi.listChannelGroups,
+  listChannelGroupOptions: groupApi.listChannelGroupOptions
+}))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
-
+vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn().mockResolvedValue({ list: [] }) }))
 vi.mock('@/api/supplyChain', () => ({
   listSupplyChainAgents: vi.fn().mockResolvedValue([]),
   listSupplyChainBindings: vi.fn().mockResolvedValue([]),
   saveSupplyChainAccountBinding: vi.fn().mockResolvedValue({})
 }))
 
+const GROUPS = [
+  { group_code: 'sagex', name: 'SageX 采集与桥接', direction: 'both', outbound_path: 'bridge_outbox', capabilities: { bridge_outbox: true }, enabled: true, sort_order: 10 },
+  { group_code: 'telegram', name: 'Telegram API', direction: 'both', outbound_path: 'direct_api', capabilities: { webhook: true }, enabled: true, sort_order: 20 },
+  { group_code: 'wecom', name: '企业微信自建应用', direction: 'both', outbound_path: 'direct_api', capabilities: { webhook: true }, enabled: true, sort_order: 40 },
+  { group_code: 'wecomcs', name: '企业微信客服', direction: 'both', outbound_path: 'direct_api', capabilities: { webhook: true }, enabled: true, sort_order: 50 },
+  { group_code: 'custom', name: '通用回调', direction: 'both', outbound_path: 'direct_api', capabilities: { webhook: true }, enabled: true, sort_order: 120 }
+]
 
 beforeEach(() => {
   i18n.global.locale.value = 'zh'
+  setActivePinia(createPinia())
   vi.clearAllMocks()
+  groupApi.listChannelGroups.mockResolvedValue({ list: GROUPS })
+  groupApi.listChannelGroupOptions.mockResolvedValue({ list: GROUPS })
   channelAccountApi.listChannels.mockResolvedValue({ list: [{ id: 2, name: 'QQ', code: 'qq', type: 'dm', remark: '渠道备注', enabled: true }] })
   channelAccountApi.listAccounts.mockResolvedValue({ list: [{ id: 1, channel_id: 2, group_code: 'sagex', name: '示例公司客服账号', type: 'group', status: 1, self_identify_name: '示例公司微信' }] })
   channelAccountApi.getAccount.mockResolvedValue({ remark: '账号备注', owner_user_ids: [], data_scope: '{}' })
@@ -39,8 +60,6 @@ beforeEach(() => {
     channels: [{ id: 2, code: 'qq', name: 'QQ', label: 'QQ', enabled: true }],
     accounts: []
   })
-  channelCatalogApi.setTenantEnabled.mockResolvedValue({})
-  channelCatalogApi.getEdition.mockResolvedValue({ version_type: 'opensource', source: 'default' })
   channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ id: 1, channel_id: 2, group_code: 'sagex', name: '示例公司客服账号', type: 'group', status: 1, self_identify_name: '示例公司微信' }] })
 })
 
@@ -52,69 +71,72 @@ const clickButton = async (wrapper, text) => {
 }
 
 describe('渠道与会话类型分离', () => {
-  it('QQ 和个人微信均是平台选项，服务名称不作为平台', () => {
-    expect(getChannelLabel('qq')).toBe('QQ')
-    expect(CHANNEL_OPTIONS.some(option => option.value === 'qq')).toBe(true)
-    expect(CHANNEL_OPTIONS.some(option => option.value === 'personal_wx')).toBe(true)
-    expect(CHANNEL_OPTIONS.some(option => /sagex|magex/i.test(option.value))).toBe(false)
+  it('渠道下拉来自表驱动分组接口，不再内置品牌选项表', async () => {
+    expect(channelConstants).not.toHaveProperty('CHANNEL_OPTIONS')
+    expect(channelConstants).not.toHaveProperty('CHANNEL_LABEL_ALIAS')
+    expect(channelConstants.channelGroupTagType({ direction: 'both' })).toBe('primary')
+    expect(channelConstants.channelGroupTagType({ direction: 'outbound', experimental: true })).toBe('warning')
+    expect(channelConstants.channelGroupCapabilityKeys({ capabilities: { bridge_outbox: true, ignored: false } })).toEqual(['bridge_outbox'])
+    const store = useChannelGroupStore()
+    await store.ensure()
+    expect(store.groups.map(group => group.group_code)).toEqual(['sagex', 'telegram', 'wecom', 'wecomcs', 'custom'])
+    expect(groupApi.listChannelGroupOptions).toHaveBeenCalledTimes(1)
+    expect(store.label('sagex')).toBe('SageX 采集与桥接')
+    expect(store.hasCapability('sagex', 'bridge_outbox')).toBe(true)
   })
 
-  it('渠道列表只提供租户开关，不再有编辑弹窗且调用统一开关接口', async () => {
+  it('渠道分组列表展示配置表能力，不提供品牌专属编辑', async () => {
     const wrapper = mountPage(ChannelManage)
     try {
       await settle(wrapper)
-      expect(wrapper.text()).toContain('QQ')
+      expect(wrapper.text()).toContain('SageX 采集与桥接')
+      expect(wrapper.text()).toContain('Telegram API')
+      expect(wrapper.text()).toContain('bridge_outbox')
       expect(wrapper.findAll('th').map(cell => cell.text())).not.toContain('类型')
       expect(wrapper.findAll('button').some(button => button.text() === '编辑')).toBe(false)
       expect(wrapper.find('.el-table').findAll('button').some(button => button.text() === '保存')).toBe(false)
-      await wrapper.find('.el-switch').trigger('click')
-      await settle(wrapper)
-      expect(channelCatalogApi.setTenantEnabled).toHaveBeenCalledWith(2, false)
-      expect(channelAccountApi.updateChannel).not.toHaveBeenCalled()
+      expect(channelCatalogApi.setTenantEnabled).not.toHaveBeenCalled()
     } finally { wrapper.unmount() }
   })
 
-  it('示例公司的历史 SageX 绑定可见，接入服务不混入平台列表', async () => {
-    channelAccountApi.listChannels.mockResolvedValue({ list: [
-      { id: 1, name: '示例公司', code: 'sagex-t18', enabled: true },
-      { id: 2, name: 'QQ', code: 'qq', enabled: true }
-    ] })
+  it('分组列表只展示分组编码与能力，不混入历史品牌接入记录', async () => {
+    groupApi.listChannelGroups.mockResolvedValueOnce({ list: [{ group_code: 'sagex', name: 'SageX 采集与桥接', enabled: true, remark: '统一接入' }] })
     const wrapper = mountPage(ChannelManage)
     try {
       await settle(wrapper)
-      expect(wrapper.get('[data-testid="legacy-service-bindings"]').text()).toContain('示例公司')
-      expect(wrapper.get('[data-testid="legacy-service-bindings"]').text()).toContain('SageX')
-      expect(wrapper.get('.el-table').text()).toContain('QQ')
-      expect(wrapper.get('.el-table').text()).not.toContain('sagex-t18')
+      expect(wrapper.find('[data-testid="legacy-service-bindings"]').exists()).toBe(false)
+      expect(wrapper.get('.el-table').text()).toContain('sagex')
+      expect(wrapper.get('.el-table').text()).toContain('统一接入')
+      expect(wrapper.text()).not.toContain('sagex-t18')
     } finally { wrapper.unmount() }
   })
 
-  it('清空渠道关键词后重新请求并恢复全部渠道', async () => {
-    const channels = [
-      { id: 2, name: 'QQ', code: 'qq', enabled: true },
-      { id: 3, name: '抖音', code: 'douyin', enabled: true, remark: '额外渠道记录' }
+  it('清空分组关键词后重新请求并恢复全部分组', async () => {
+    const groups = [
+      { group_code: 'sagex', name: 'SageX 采集与桥接', enabled: true, remark: '额外分组记录' },
+      { group_code: 'custom', name: '通用回调', enabled: true }
     ]
-    channelAccountApi.listChannels.mockImplementation(async ({ keyword }) => ({
-      list: keyword ? [channels[0]] : channels
+    groupApi.listChannelGroups.mockImplementation(async ({ keyword }) => ({
+      list: keyword ? [groups[1]] : groups
     }))
     const wrapper = mountPage(ChannelManage)
     try {
       await settle(wrapper)
-      expect(wrapper.get('.el-table').text()).toContain('额外渠道记录')
-      const keywordInput = wrapper.get('input[placeholder="渠道名称/编码"]')
-      await keywordInput.setValue('qq')
+      expect(wrapper.get('.el-table').text()).toContain('额外分组记录')
+      const keywordInput = wrapper.get('input[placeholder="分组编码/名称"]')
+      await keywordInput.setValue('custom')
       await clickButton(wrapper, '查询')
-      expect(wrapper.get('.el-table').text()).not.toContain('额外渠道记录')
-      await wrapper.get('.el-input:has(input[placeholder="渠道名称/编码"])').trigger('mouseenter')
-      await wrapper.get('.el-input:has(input[placeholder="渠道名称/编码"]) .el-input__clear').trigger('click')
+      expect(wrapper.get('.el-table').text()).not.toContain('额外分组记录')
+      await wrapper.get('.el-input:has(input[placeholder="分组编码/名称"])').trigger('mouseenter')
+      await wrapper.get('.el-input:has(input[placeholder="分组编码/名称"]) .el-input__clear').trigger('click')
       await settle(wrapper)
       expect(keywordInput.element.value).toBe('')
-      expect(channelAccountApi.listChannels).toHaveBeenLastCalledWith({ keyword: '' })
-      expect(wrapper.get('.el-table').text()).toContain('额外渠道记录')
+      expect(groupApi.listChannelGroups).toHaveBeenLastCalledWith({ keyword: '' })
+      expect(wrapper.get('.el-table').text()).toContain('额外分组记录')
     } finally { wrapper.unmount() }
   })
 
-  it('账号编辑无需单聊群聊选择，保存详情备注', async () => {
+  it('账号编辑无需品牌渠道或会话类型选择，保存详情备注', async () => {
     const wrapper = mountPage(AccountManage)
     try {
       await settle(wrapper)
@@ -123,7 +145,7 @@ describe('渠道与会话类型分离', () => {
       await clickButton(wrapper, '编辑')
       expect(wrapper.find('.el-dialog').text()).not.toContain('会话类型')
       await clickButton(wrapper, '保存')
-      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({ remark: '账号备注' }))
+      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({ remark: '账号备注', group_code: 'sagex' }))
       expect(channelAccountApi.updateAccount.mock.calls[0][1]).not.toHaveProperty('type')
     } finally { wrapper.unmount() }
   })
@@ -137,7 +159,7 @@ describe('渠道与会话类型分离', () => {
       await clickButton(wrapper, '编辑')
       expect(wrapper.find('.el-dialog').text()).toContain('自他判断名称（上报发送者标记）')
       const markInput = wrapper.findAll('.el-dialog input').find(
-        input => input.attributes('placeholder') === '请输入上报消息里的发送者名称，如「示例公司微信」'
+        input => input.attributes('placeholder') === '请输入上报消息里的发送者名称，如「示例公司客服」'
       )
       expect(markInput).toBeTruthy()
       await markInput.setValue('')

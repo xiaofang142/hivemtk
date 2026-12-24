@@ -10,7 +10,7 @@
           <el-alert
             type="info"
             :closable="false"
-            :title="$t('channels.toggleOnlyHint')"
+            :title="$t('channels.groupsHint')"
           />
         </div>
       </template>
@@ -23,7 +23,7 @@
         <el-form-item label="关键字">
           <el-input
             v-model="filter.keyword"
-            placeholder="渠道名称/编码"
+            placeholder="分组编码/名称"
             clearable
             style="width: 200px"
             @clear="loadList"
@@ -42,51 +42,65 @@
 
       <el-table
         v-loading="loading"
-        :data="platformRows"
-        :empty-text="listFailed ? '渠道加载失败，请重新查询' : undefined"
+        :data="rows"
+        :empty-text="listFailed ? '渠道分组加载失败，请重新查询' : undefined"
         size="small"
         border
         stripe
       >
         <el-table-column
-          prop="id"
-          label="ID"
-          width="80"
+          prop="group_code"
+          label="分组编码"
+          min-width="140"
         />
         <el-table-column
-          label="渠道名称"
+          prop="name"
+          :label="$t('channels.groupName')"
+          min-width="160"
+          show-overflow-tooltip
+        />
+        <el-table-column
+          prop="direction"
+          :label="$t('channels.direction')"
+          width="110"
+        />
+        <el-table-column
+          prop="outbound_path"
+          :label="$t('channels.outboundPath')"
           min-width="140"
+        />
+        <el-table-column
+          label="能力"
+          min-width="200"
         >
           <template #default="{ row }">
-            {{ catalog.channelLabel(row.code) }}
+            <el-tag
+              v-for="capability in capabilityKeys(row)"
+              :key="capability"
+              size="small"
+              type="info"
+              class="capability-tag"
+            >
+              {{ capability }}
+            </el-tag>
+            <span v-if="!capabilityKeys(row).length">-</span>
           </template>
         </el-table-column>
         <el-table-column
-          prop="code"
-          label="编码"
-          min-width="140"
-        />
-        <el-table-column
           label="状态"
-          width="100"
+          width="110"
         >
           <template #default="{ row }">
             <el-tag :type="row.enabled ? 'success' : 'info'">
               {{ row.enabled ? '启用' : '停用' }}
             </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="本租户开关"
-          width="130"
-          align="center"
-        >
-          <template #default="{ row }">
-            <el-switch
-              :model-value="!!row.enabled"
-              :loading="togglingId === row.id"
-              @change="(val) => toggleEnabled(row, val)"
-            />
+            <el-tag
+              v-if="row.experimental"
+              type="warning"
+              class="experimental-tag"
+            >
+              实验
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column
@@ -96,53 +110,41 @@
           show-overflow-tooltip
         />
       </el-table>
-
-      <section
-        v-if="serviceBindings.length"
-        class="service-bindings"
-        data-testid="legacy-service-bindings"
-      >
-        <h2>{{ $t('channels.legacyBindings') }}</h2>
-        <p>{{ $t('channels.legacyBindingsHint') }}</p>
-        <ul>
-          <li
-            v-for="binding in serviceBindings"
-            :key="binding.id"
-          >
-            <strong>{{ binding.name }}</strong>
-            <span>SageX · QQ / {{ $t('channels.personalWechat') }}</span>
-          </li>
-        </ul>
-      </section>
     </el-card>
   </div>
 </template>
 
 <script setup>
-import { computed, ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import channelAccountApi from '@/api/channelAccount.js'
-import { useChannelCatalogStore } from '@/stores/channelCatalog'
-import { isLegacyConnectionService } from '@/constants/channel'
+import { onMounted, reactive, ref } from 'vue'
+import { listChannelGroups } from '@/api/channelGroup.js'
+import { channelGroupCapabilityKeys } from '@/constants/channel'
 
-const catalog = useChannelCatalogStore()
 const loading = ref(false)
 const listFailed = ref(false)
 let latestRequest = 0
-const togglingId = ref(null)
 const rows = ref([])
-const platformRows = computed(() => rows.value.filter(row => !isLegacyConnectionService(row.code)))
-const serviceBindings = computed(() => rows.value.filter(row => isLegacyConnectionService(row.code)))
 const filter = reactive({ keyword: '' })
+
+function capabilityKeys(group) {
+  return channelGroupCapabilityKeys(group)
+}
+
+function normalizeList(payload) {
+  if (Array.isArray(payload)) return payload
+  if (Array.isArray(payload?.list)) return payload.list
+  if (Array.isArray(payload?.data?.list)) return payload.data.list
+  if (Array.isArray(payload?.data)) return payload.data
+  return []
+}
 
 async function loadList() {
   const request = ++latestRequest
   loading.value = true
   listFailed.value = false
   try {
-    const res = await channelAccountApi.listChannels({ keyword: filter.keyword })
+    const res = await listChannelGroups({ keyword: filter.keyword })
     if (request !== latestRequest) return
-    rows.value = Array.isArray(res?.list) ? res.list : Array.isArray(res) ? res : []
+    rows.value = normalizeList(res)
   } catch {
     if (request !== latestRequest) return
     rows.value = []
@@ -157,31 +159,11 @@ function resetFilter() {
   loadList()
 }
 
-async function toggleEnabled(row, enabled) {
-  togglingId.value = row.id
-  try {
-    await catalog.setTenantEnabled(row.id, !!enabled)
-    ElMessage.success(enabled ? '已启用' : '已停用')
-    await loadList()
-  } catch (e) {
-    ElMessage.error('操作失败：' + (e.message || '未知错误'))
-  } finally {
-    togglingId.value = null
-  }
-}
-
-onMounted(async () => {
-  await catalog.ensure()
-  await loadList()
-})
+onMounted(loadList)
 </script>
 
 <style scoped>
-.card-header { display: flex; justify-content: space-between; align-items: center; }
-.service-bindings { margin-top: 24px; }
-.service-bindings h2 { margin: 0 0 8px; font-size: 16px; }
-.service-bindings p { color: var(--el-text-color-secondary); line-height: 1.6; }
-.service-bindings ul { margin: 0; padding: 0; list-style: none; }
-.service-bindings li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 0; }
-.service-bindings li span { color: var(--el-text-color-secondary); }
+.card-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.capability-tag { margin: 0 6px 6px 0; }
+.experimental-tag { margin-left: 6px; }
 </style>
