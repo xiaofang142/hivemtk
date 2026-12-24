@@ -54,7 +54,7 @@ func (r *InboxConversationRepository) ListByQuery(ctx context.Context, q InboxCo
 	tx := r.db.WithContext(ctx).Model(&model.InboxConversation{}).
 		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if q.Platform != "" {
-		tx = tx.Scopes(messageHubGroupScope(q.Platform))
+		tx = tx.Scopes(groupCodeScope(q.Platform))
 	}
 	if q.AccountID != "" {
 		tx = tx.Where("account_id = ?", q.AccountID)

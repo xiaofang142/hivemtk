@@ -92,7 +92,7 @@ func (r *BridgeOfflineReplayRepository) ListPendingDelayedOutbound(ctx context.C
 		return nil, err
 	}
 	tenantID := tenant.WriteTenantID(ctx)
-	q := r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Model(&model.DelayedOutboundReply{}).Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND status = ? AND send_at <= ?", tenantID, accountID, model.DelayedStatusPending, time.Now()).Order("send_at ASC")
+	q := r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Model(&model.DelayedOutboundReply{}).Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND status = ? AND send_at <= ?", tenantID, accountID, model.DelayedStatusPending, time.Now()).Order("send_at ASC")
 	q = q.Limit(clampBatchLimit(limit))
 	var msgs []DelayedOutboundRow
 	err := q.Find(&msgs).Error
@@ -190,7 +190,7 @@ func (r *BridgeOfflineReplayRepository) SettleOrphanOutbound(ctx context.Context
 		if g.Platform == "" || g.AccountID == "" {
 			continue
 		}
-		scopeSQL, scopeArgs := messageHubGroupScopeSQL("m", g.Platform)
+		scopeSQL, scopeArgs := groupCodeScopeSQLWithAlias("m", g.Platform)
 		pairConds = append(pairConds, "("+scopeSQL+" AND m.account_id = ?)")
 		pairArgs = append(pairArgs, scopeArgs...)
 		pairArgs = append(pairArgs, g.AccountID)

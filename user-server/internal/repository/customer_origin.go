@@ -144,7 +144,7 @@ func (r *customerOriginRepository) ListEvidence(ctx context.Context, query Custo
 		if platform == "" {
 			continue
 		}
-		condition, conditionArgs := messageHubGroupScopeSQL("", platform)
+		condition, conditionArgs := groupCodeScopeSQLWithAlias("", platform)
 		conditions = append(conditions, condition)
 		args = append(args, conditionArgs...)
 	}
@@ -176,7 +176,7 @@ func (r *customerOriginRepository) FindSourceMessages(ctx context.Context, platf
 	}
 	var rows []*model.MessageHub
 	err = dbFromCtx(ctx).Unscoped().Model(&model.MessageHub{}).
-		Scopes(messageHubGroupScope(strings.ToLower(strings.TrimSpace(platform)))).
+		Scopes(groupCodeScope(strings.ToLower(strings.TrimSpace(platform)))).
 		Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
 			tid, accountID, conversationID, msgID).
 		Order("id ASC").Limit(2).Find(&rows).Error

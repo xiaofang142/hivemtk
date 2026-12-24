@@ -60,7 +60,7 @@ func (r *customerDoNotContactRepo) ExistsByOneIDAndChannels(ctx context.Context,
 			conditions = append(conditions, "channel = ''")
 			continue
 		}
-		condition, conditionArgs := legacyColumnGroupScopeSQL("channel", normalized)
+		condition, conditionArgs := groupCodeScopeSQL(normalized)
 		conditions = append(conditions, condition)
 		args = append(args, conditionArgs...)
 	}
@@ -87,7 +87,7 @@ func (r *customerDoNotContactRepo) DeleteByOneIDAndChannel(ctx context.Context, 
 	if strings.TrimSpace(channel) == "" {
 		q = q.Where("channel = ''")
 	} else {
-		q = q.Scopes(legacyColumnGroupScope("channel", channel))
+		q = q.Scopes(groupCodeScope(channel))
 	}
 	return q.Delete(&model.CustomerDoNotContact{}).Error
 }

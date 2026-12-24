@@ -32,9 +32,15 @@ func TestChannelExtendedGroupCodeMigrationBackfillsAndIsIdempotent(t *testing.T)
 	)
 	context := context.Background()
 	now := time.Now()
+	if err := database.Exec(`ALTER TABLE channel_interactions ADD COLUMN IF NOT EXISTS channel varchar(32) NOT NULL DEFAULT ''`).Error; err != nil {
+		t.Fatalf("add legacy channel column: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = database.Exec(`ALTER TABLE channel_interactions DROP COLUMN IF EXISTS channel`).Error
+	})
 	rows := []any{
 		&model.ProfileBatch{TenantID: 7, Platform: "douyin", NextAttemptAt: now, WindowStart: now, WindowEnd: now},
-		&model.ChannelInteraction{TenantID: 7, Channel: "xianyu", InteractionID: "interaction-1"},
+		&model.ChannelInteraction{TenantID: 7, InteractionID: "interaction-1"},
 		&model.IntegrationAccount{TenantID: 7, Platform: "telegram"},
 		&model.SyncLog{TenantID: 7, Platform: "unknown_legacy"},
 		&model.ExternalCustomer{TenantID: 7, Platform: "whatsapp", ExternalID: "external-1"},
@@ -56,6 +62,9 @@ func TestChannelExtendedGroupCodeMigrationBackfillsAndIsIdempotent(t *testing.T)
 			t.Fatalf("seed row %T: %v", row, err)
 		}
 	}
+	if err := database.Exec(`UPDATE channel_interactions SET channel = 'xianyu', group_code = '' WHERE interaction_id = 'interaction-1'`).Error; err != nil {
+		t.Fatalf("seed legacy interaction channel: %v", err)
+	}
 
 	migrationInstance := NewChannelExtendedGroupCodeMigration(database)
 	for range 2 {
@@ -73,10 +82,10 @@ func TestChannelExtendedGroupCodeMigrationBackfillsAndIsIdempotent(t *testing.T)
 		{&model.ProfileBatch{}, "tenant_id = ? AND platform = ?", "douyin", "sagex"},
 		{&model.ChannelInteraction{}, "tenant_id = ? AND channel = ?", "xianyu", "sagex"},
 		{&model.IntegrationAccount{}, "tenant_id = ? AND platform = ?", "telegram", "telegram"},
-		{&model.SyncLog{}, "tenant_id = ? AND platform = ?", "unknown_legacy", "custom"},
+		{&model.SyncLog{}, "tenant_id = ? AND platform = ?", "unknown_legacy", "unknown_legacy"},
 		{&model.ExternalCustomer{}, "tenant_id = ? AND platform = ?", "whatsapp", "whatsapp"},
-		{&model.ExternalOrder{}, "tenant_id = ? AND platform = ?", "xiaohongshu", "sagex"},
-		{&model.ExternalProduct{}, "tenant_id = ? AND platform = ?", "wecom_listener", "sagex"},
+		{&model.ExternalOrder{}, "tenant_id = ? AND platform = ?", "xiaohongshu", "xiaohongshu"},
+		{&model.ExternalProduct{}, "tenant_id = ? AND platform = ?", "wecom_listener", "wecom_listener"},
 		{&model.ReachDeferredOutbound{}, "tenant_id = ? AND channel = ?", "douyin", "sagex"},
 		{&model.TenantNotifySender{}, "tenant_id = ? AND channel = ?", "feishu", "feishu"},
 		{&model.CustomerSession{}, "tenant_id = ? AND platform = ?", "xiaohongshu", "sagex"},

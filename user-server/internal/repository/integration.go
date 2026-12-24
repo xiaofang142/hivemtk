@@ -46,7 +46,7 @@ func (r *IntegrationAccountRepository) GetByID(ctx context.Context, id uint) (*m
 
 func (r *IntegrationAccountRepository) GetByPlatformAndAccount(ctx context.Context, platform, accountID string) (*model.IntegrationAccount, error) {
 	var account model.IntegrationAccount
-	q := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform))
+	q := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(platform))
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
 	}
@@ -62,7 +62,7 @@ func (r *IntegrationAccountRepository) TenantIDByPlatform(ctx context.Context, p
 		return 0, false, nil
 	}
 	var ids []uint
-	err := r.db.WithContext(tenant.WithSystemScope(ctx)).Model(&model.IntegrationAccount{}).Scopes(messageHubGroupScope(platform)).
+	err := r.db.WithContext(tenant.WithSystemScope(ctx)).Model(&model.IntegrationAccount{}).Scopes(integrationGroupCodeScope(platform)).
 		Distinct().Limit(2).Pluck("tenant_id", &ids).Error
 	if err != nil {
 		return 0, false, err
@@ -76,7 +76,7 @@ func (r *IntegrationAccountRepository) TenantIDByPlatform(ctx context.Context, p
 // GetByPlatform 获取某平台的对接账号(单租户)
 func (r *IntegrationAccountRepository) GetByPlatform(ctx context.Context, platform string) (*model.IntegrationAccount, error) {
 	var account model.IntegrationAccount
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform)).First(&account).Error
+	err := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(platform)).First(&account).Error
 	return &account, err
 }
 
@@ -191,7 +191,7 @@ func (r *ExternalCustomerRepository) GetByID(ctx context.Context, id uint) (*mod
 // GetByExternalID 根据外部 ID 获取外部客户
 func (r *ExternalCustomerRepository) GetByExternalID(ctx context.Context, platform, externalID string) (*model.ExternalCustomer, error) {
 	var customer model.ExternalCustomer
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform)).Where("external_id = ?", externalID).First(&customer).Error
+	err := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(platform)).Where("external_id = ?", externalID).First(&customer).Error
 	return &customer, err
 }
 
@@ -216,10 +216,10 @@ func (r *ExternalCustomerRepository) GetByPlatform(ctx context.Context, platform
 	var customers []*model.ExternalCustomer
 	var total int64
 
-	if err := r.db.WithContext(ctx).Model(&model.ExternalCustomer{}).Scopes(messageHubGroupScope(platform)).Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&model.ExternalCustomer{}).Scopes(integrationGroupCodeScope(platform)).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform)).
+	err := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(platform)).
 		Order("created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
@@ -277,7 +277,7 @@ func (r *ExternalOrderRepository) GetByOrderID(ctx context.Context, platform, or
 	if tenantID == 0 || tenant.IsSystemScope(ctx) {
 		return nil, errCommerceTenantRequired
 	}
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND order_id = ?", tenantID, orderID).First(&order).Error
+	err := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(platform)).Where("tenant_id = ? AND order_id = ?", tenantID, orderID).First(&order).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -308,10 +308,10 @@ func (r *ExternalOrderRepository) GetByPlatform(ctx context.Context, platform st
 	var orders []*model.ExternalOrder
 	var total int64
 
-	if err := r.db.WithContext(ctx).Model(&model.ExternalOrder{}).Scopes(messageHubGroupScope(platform)).Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&model.ExternalOrder{}).Scopes(integrationGroupCodeScope(platform)).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform)).
+	err := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(platform)).
 		Order("created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
@@ -329,7 +329,7 @@ func (r *ExternalOrderRepository) Update(ctx context.Context, order *model.Exter
 		return gorm.ErrRecordNotFound
 	}
 	order.TenantID = tenantID
-	query := r.db.WithContext(ctx).Scopes(messageHubGroupScope(order.Platform)).Where("tenant_id = ? AND order_id = ?", tenantID, order.OrderID).
+	query := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(order.Platform)).Where("tenant_id = ? AND order_id = ?", tenantID, order.OrderID).
 		Where("source_account_id = '' OR source_account_id = ?", order.SourceAccountID).
 		Where("COALESCE(user_id, '') = '' OR user_id = ?", order.UserID)
 	return saveWholeRow(query, order)
@@ -381,7 +381,7 @@ func (r *ExternalProductRepository) GetByID(ctx context.Context, id uint) (*mode
 // GetByProductID 根据外部商品 ID 获取外部商品
 func (r *ExternalProductRepository) GetByProductID(ctx context.Context, platform, productID string) (*model.ExternalProduct, error) {
 	var product model.ExternalProduct
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform)).Where("product_id = ?", productID).First(&product).Error
+	err := r.db.WithContext(ctx).Scopes(integrationGroupCodeScope(platform)).Where("product_id = ?", productID).First(&product).Error
 	return &product, err
 }
 

@@ -79,7 +79,7 @@ func (r *MessageHubRepository) FindDeliverableWebEmbedSession(ctx context.Contex
 	}
 	var session model.CustomerSession
 	err := r.db.WithContext(ctx).
-		Scopes(messageHubGroupScope(string(model.PlatformWebEmbed))).Where("session_id = ? AND account_id = ?", conversationID, accountID).
+		Scopes(groupCodeScope(string(model.PlatformWebEmbed))).Where("session_id = ? AND account_id = ?", conversationID, accountID).
 		First(&session).Error
 	if err != nil {
 		return nil, err

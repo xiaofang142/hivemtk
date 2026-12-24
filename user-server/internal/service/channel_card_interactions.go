@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -85,7 +86,7 @@ func (s *WebhookService) registerCardInteraction(ctx context.Context, channel We
 		payload["title"] = card.Title
 	}
 	row := &model.ChannelInteraction{
-		Channel:       string(channel),
+		GroupCode:     channelgroup.LegacyChannelGroupCode(string(channel)),
 		AccountID:     accountID,
 		InteractionID: interactionID,
 		PlatformMsgID: platformMsgID,

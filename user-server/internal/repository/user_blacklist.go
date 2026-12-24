@@ -36,7 +36,7 @@ func (r *UserBlacklistRepository) Add(ctx context.Context, b *model.UserBlacklis
 	}
 
 	var existing model.UserBlacklist
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(string(b.Platform))).Where("user_id = ? AND active = ?", b.UserID, true).First(&existing).Error
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(string(b.Platform))).Where("user_id = ? AND active = ?", b.UserID, true).First(&existing).Error
 	if err == nil {
 		existing.Reason = b.Reason
 		existing.Source = b.Source
@@ -61,7 +61,7 @@ func (r *UserBlacklistRepository) IsBlacklisted(ctx context.Context, userID stri
 		return false, nil
 	}
 	var row model.UserBlacklist
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(string(platform))).Where("user_id = ? AND active = ?", userID, true).First(&row).Error
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(string(platform))).Where("user_id = ? AND active = ?", userID, true).First(&row).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, nil
@@ -79,7 +79,7 @@ func (r *UserBlacklistRepository) IsBlacklisted(ctx context.Context, userID stri
 // （取消一条不存在/已失效的拉黑不该回成功）。
 func (r *UserBlacklistRepository) Remove(ctx context.Context, userID string, platform model.Platform) error {
 	return _db.EnsureAffected(r.db.WithContext(ctx).Model(&model.UserBlacklist{}).
-		Scopes(messageHubGroupScope(string(platform))).Where("user_id = ? AND active = ?", userID, true).
+		Scopes(groupCodeScope(string(platform))).Where("user_id = ? AND active = ?", userID, true).
 		Update("active", false))
 }
 

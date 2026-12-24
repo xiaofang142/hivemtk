@@ -128,7 +128,7 @@ func (r *BridgeLeadTaskRepository) LoadHub(ctx context.Context, task *model.Brid
 		return nil, errors.New("bridge lead task requires complete tenant and message scope")
 	}
 	var hub model.MessageHub
-	err = r.database.WithContext(ctx).Scopes(messageHubGroupScope(task.Channel)).Where("tenant_id = ? AND id = ? AND account_id = ? AND conversation_id = ?", id, task.HubID, task.AccountID, task.ConversationID).
+	err = r.database.WithContext(ctx).Scopes(groupCodeScope(task.Channel)).Where("tenant_id = ? AND id = ? AND account_id = ? AND conversation_id = ?", id, task.HubID, task.AccountID, task.ConversationID).
 		Where("bridge_lead_eligible AND direction = 'inbound'").First(&hub).Error
 	if err != nil {
 		return nil, err

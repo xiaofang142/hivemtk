@@ -97,7 +97,7 @@ func (r *ReachPipelineRepository) ListPipelines(ctx context.Context, channel, st
 	}
 	q := r.db.WithContext(ctx).Model(&model.ReachPipeline{})
 	if channel != "" {
-		q = q.Scopes(legacyColumnGroupScope("channel", channel))
+		q = q.Scopes(groupCodeScope(channel))
 	}
 	if status != "" {
 		q = q.Where("status = ?", status)
@@ -230,7 +230,7 @@ func (r *ReachPipelineRepository) ListJobs(ctx context.Context, channel, state s
 	}
 	q := r.db.WithContext(ctx).Model(&model.ReachJob{})
 	if channel != "" {
-		q = q.Scopes(legacyColumnGroupScope("channel", channel))
+		q = q.Scopes(groupCodeScope(channel))
 	}
 	if state != "" {
 		q = q.Where("state = ?", state)

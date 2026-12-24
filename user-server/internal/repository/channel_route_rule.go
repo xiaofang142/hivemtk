@@ -52,7 +52,7 @@ func (r *ChannelRouteRuleRepository) ListEnabled(ctx context.Context, tenantID u
 	q := r.db.WithContext(ctx).
 		Where("tenant_id = ? AND enabled = ?", tenantID, true)
 	if channel != "" {
-		q = q.Scopes(legacyColumnGroupScopeWithEmpty("channel", channel))
+		q = q.Scopes(groupCodeScopeWithEmpty(channel))
 	} else {
 		q = q.Where("channel = ''")
 	}

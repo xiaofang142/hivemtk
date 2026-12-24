@@ -49,7 +49,7 @@ func (r *platformAccountRepo) GetAll(ctx context.Context) ([]*model.PlatformAcco
 
 func (r *platformAccountRepo) GetByPlatform(ctx context.Context, platform model.Platform) ([]*model.PlatformAccount, error) {
 	var accounts []*model.PlatformAccount
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(string(platform))).Find(&accounts).Error
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(string(platform))).Find(&accounts).Error
 	return accounts, err
 }
 

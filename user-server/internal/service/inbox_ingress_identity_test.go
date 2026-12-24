@@ -52,7 +52,7 @@ func requireIngressIdentityCall(t *testing.T, tr *ingressIdentityTrigger, channe
 func TestIngressIdentity_AIProcessingIsolation(t *testing.T) {
 	for _, tc := range []struct{ name, channel, account string }{
 		{"异账号", model.ChannelPersonalWX, "account-B"},
-		{"异渠道", "douyin", "account-A"},
+		{"异分组", "telegram", "account-A"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("AI_DEBOUNCE_SECONDS", "0")
@@ -87,7 +87,7 @@ func TestIngressIdentity_AIProcessingIsolation(t *testing.T) {
 func TestIngressIdentity_LastDirectionIsolation(t *testing.T) {
 	for _, tc := range []struct{ name, channel, account string }{
 		{"异账号", model.ChannelPersonalWX, "account-B"},
-		{"异渠道", "douyin", "account-A"},
+		{"异分组", "telegram", "account-A"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("AI_DEBOUNCE_SECONDS", "0")
@@ -316,7 +316,7 @@ func TestIngressIdentity_RecheckScopeIsolation(t *testing.T) {
 		account string
 	}{
 		{"异账号", 501, model.ChannelPersonalWX, "account-B"},
-		{"异渠道", 501, "douyin", "account-A"},
+		{"异分组", 501, "telegram", "account-A"},
 		{"异租户", 502, model.ChannelPersonalWX, "account-A"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

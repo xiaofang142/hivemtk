@@ -143,7 +143,7 @@ func TestFAChannel05_ExpiredAndUnauthorizedZeroSideEffects(t *testing.T) {
 	// 过期：预置一条 expired 的权威行。
 	iidExpired := faWecombotInteractionID(accountID, "card-expired", "approve:1")
 	expired := &model.ChannelInteraction{
-		Channel: model.ChannelWeCombBot, AccountID: accountID, InteractionID: iidExpired,
+		GroupCode: "wecombot", AccountID: accountID, InteractionID: iidExpired,
 		SenderID: "owner", Action: "approve:1", Status: model.ChannelInteractionExpired,
 	}
 	if err := db.GetDB().Create(expired).Error; err != nil {
@@ -157,7 +157,7 @@ func TestFAChannel05_ExpiredAndUnauthorizedZeroSideEffects(t *testing.T) {
 	// 越权：预置一条 pending 行，操作者是 owner，但点击来自 attacker。
 	iidOwned := faWecombotInteractionID(accountID, "card-owned", "approve:2")
 	owned := &model.ChannelInteraction{
-		Channel: model.ChannelWeCombBot, AccountID: accountID, InteractionID: iidOwned,
+		GroupCode: "wecombot", AccountID: accountID, InteractionID: iidOwned,
 		SenderID: "owner", Action: "approve:2", Status: model.ChannelInteractionPending,
 	}
 	if err := db.GetDB().Create(owned).Error; err != nil {

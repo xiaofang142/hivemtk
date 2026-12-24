@@ -69,7 +69,7 @@ func TestBridgeSelectorHealthUpsert_FieldsAndChannelsAreIndependent(t *testing.T
 	if err := repo.Upsert(ctx, []SelectorHealthDelta{
 		{Channel: "douyin", Field: "messageItem", Attempts: 3, Hits: 3, ReportedAt: now},
 		{Channel: "douyin", Field: "input", Attempts: 7, Hits: 0, ReportedAt: now},
-		{Channel: "xhs", Field: "messageItem", Attempts: 11, Hits: 1, ReportedAt: now},
+		{Channel: "telegram", Field: "messageItem", Attempts: 11, Hits: 1, ReportedAt: now},
 	}); err != nil {
 		t.Fatalf("批量累加失败：%v", err)
 	}
@@ -84,8 +84,8 @@ func TestBridgeSelectorHealthUpsert_FieldsAndChannelsAreIndependent(t *testing.T
 	if rows[0].Channel != "douyin" || rows[0].Field != "input" {
 		t.Fatalf("首行应为 douyin/input，实际 %s/%s", rows[0].Channel, rows[0].Field)
 	}
-	if rows[2].Channel != "xhs" {
-		t.Fatalf("末行应为 xhs，实际 %s", rows[2].Channel)
+	if rows[2].Channel != "telegram" {
+		t.Fatalf("末行应为 telegram，实际 %s", rows[2].Channel)
 	}
 }
 

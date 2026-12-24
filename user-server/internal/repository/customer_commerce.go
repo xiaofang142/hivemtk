@@ -115,10 +115,10 @@ type TelegramBuyer struct {
 
 func telegramBuyers(database *gorm.DB, tenantID uint, accounts []string) *gorm.DB {
 	sessions := database.Model(&model.CustomerSession{}).Select("account_id, user_id, one_id").
-		Scopes(messageHubGroupScope("telegram")).
+		Scopes(groupCodeScope("telegram")).
 		Where("tenant_id = ? AND account_id <> '' AND one_id <> '' AND user_id <> ''", tenantID)
 	channels := database.Model(&model.CustomerChannel{}).Select("account_id, channel_user_id AS user_id, one_id").
-		Scopes(legacyColumnGroupScope("channel", "telegram")).
+		Scopes(groupCodeScope("telegram")).
 		Where("tenant_id = ? AND NOT is_group AND account_id <> '' AND one_id <> '' AND channel_user_id <> ''", tenantID)
 	if len(accounts) != 0 {
 		sessions = sessions.Where("account_id IN ?", accounts)
@@ -177,7 +177,7 @@ func CRMExternalOrderPage(ctx context.Context, sources []CRMOrderSource, offset,
 	}
 	conditions := make([]clause.Expression, 0, len(sources))
 	for _, source := range sources {
-		scopeSQL, scopeArgs := messageHubGroupScopeSQL("", source.Platform)
+		scopeSQL, scopeArgs := integrationGroupCodeScopeSQLWithAlias("", source.Platform)
 		vars := append([]any{}, scopeArgs...)
 		vars = append(vars, source.AccountID, source.UserID)
 		conditions = append(conditions, clause.Expr{
@@ -203,7 +203,7 @@ func CRMUnverifiedOrderCount(ctx context.Context, sources []CRMOrderSource) (int
 	}
 	conditions := make([]clause.Expression, 0, len(sources))
 	for _, source := range sources {
-		scopeSQL, scopeArgs := messageHubGroupScopeSQL("", source.Platform)
+		scopeSQL, scopeArgs := integrationGroupCodeScopeSQLWithAlias("", source.Platform)
 		vars := append([]any{}, scopeArgs...)
 		vars = append(vars, source.AccountID, source.Phone, source.Phone, source.Name, source.Name)
 		conditions = append(conditions, clause.Expr{

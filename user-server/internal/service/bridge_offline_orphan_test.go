@@ -44,7 +44,7 @@ func newOrphanFixture(t *testing.T) *orphanFixture {
 		svc:    NewBridgeOfflineReplayService().WithDB(db),
 		db:     db,
 		ch:     "orph-" + nonce,
-		chOut:  "orphx-" + nonce,
+		chOut:  "telegram",
 		unreg:  "unreg-" + nonce,
 		stale:  "stale-" + nonce,
 		fresh:  "fresh-" + nonce,

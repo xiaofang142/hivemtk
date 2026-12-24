@@ -244,7 +244,7 @@ func TestOneBotFullChain(t *testing.T) {
 	eventID := assertWebhookAccepted(t, e.post(t, path, recall, map[string]string{"Authorization": "Bearer invalid"}))
 	waitWebhookEventProcessed(t, e.db, eventID)
 	var audits int64
-	if err := e.db.Model(&model.ChannelEventAudit{}).Where("channel = ? AND event_type = ?", model.ChannelOneBot, model.EventTypeMessageDeleted).Count(&audits).Error; err != nil {
+	if err := e.db.Model(&model.ChannelEventAudit{}).Where("group_code = ? AND event_type = ?", "onebot", model.EventTypeMessageDeleted).Count(&audits).Error; err != nil {
 		t.Fatal(err)
 	}
 	if audits == 0 {

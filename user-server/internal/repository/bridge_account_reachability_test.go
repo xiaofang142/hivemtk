@@ -34,7 +34,7 @@ func TestCountBridgeOnline_UsesLastSyncGraceNotStickyStatus(t *testing.T) {
 	seedBridgeAccount(t, database, reachabilityChannel, "a-fresh", "online", fresh)    // 真在线
 	seedBridgeAccount(t, database, reachabilityChannel, "b-sticky", "online", stale)   // 粘住的在线位：列还写着 online，早就不同步了
 	seedBridgeAccount(t, database, reachabilityChannel, "c-offline", "offline", fresh) // 刚正常断开：宽限窗内也不算在线
-	seedBridgeAccount(t, database, "xiaohongshu", "other-fresh", "online", fresh)      // 别的渠道，不许串进本渠道计数
+	seedBridgeAccount(t, database, "telegram", "other-fresh", "online", fresh)         // 别的分组，不许串进本分组计数
 
 	// grace 传 30 秒（与 bridge/online_grace_window 默认值同口径）
 	got, err := NewChannelOverviewRepository(database).CountBridgeOnline(context.Background(), reachabilityChannel, 30)

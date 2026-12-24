@@ -140,7 +140,7 @@ func TestFetchOutboundUndelivered_StatusNotCursor(t *testing.T) {
 	done := seedB11Hub(t, db, "douyin", acct, "mh_owed_delivered", "delivered", nil, "outbound")
 	bad := seedB11Hub(t, db, "douyin", acct, "mh_owed_failed", "failed", nil, "outbound")
 	inb := seedB11Hub(t, db, "douyin", acct, "mh_owed_inbound", "pending", nil, "inbound")
-	other := seedB11Hub(t, db, "xiaohongshu", acct, "mh_owed_other", "pending", nil, "outbound")
+	other := seedB11Hub(t, db, "telegram", acct, "mh_owed_other", "pending", nil, "outbound")
 
 	rows, err := repo.FetchOutboundUndelivered(ctx, "douyin", acct, b11ClaimTimeout, 50)
 	if err != nil {

@@ -114,12 +114,12 @@ func TestConversationDispositionRepositoryListIsTenantScoped(t *testing.T) {
 	if items == nil {
 		t.Fatal("返回切片必须初始化")
 	}
-	for _, fragment := range []string{"tenant_id =", "group_code =", "platform =", "channel_account_id =", "conversation_id ="} {
+	for _, fragment := range []string{"tenant_id =", "group_code =", "channel_account_id =", "conversation_id ="} {
 		if !strings.Contains(capturedSQL, fragment) {
 			t.Fatalf("查询缺少范围条件 %q：%s", fragment, capturedSQL)
 		}
 	}
-	wantVars := []any{uint(7), uint(3), "dm-1", "sagex", "douyin", "douyin"}
+	wantVars := []any{uint(7), uint(3), "dm-1", "sagex"}
 	if len(capturedVars) < len(wantVars) {
 		t.Fatalf("租户范围参数错误：%#v", capturedVars)
 	}

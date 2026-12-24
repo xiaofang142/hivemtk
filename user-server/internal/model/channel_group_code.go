@@ -18,6 +18,13 @@ func normalizedChannelGroupCode(groupCode, legacyCode string) string {
 	return ""
 }
 
+func normalizedIntegrationGroupCode(groupCode, legacyCode string) string {
+	if code := strings.ToLower(strings.TrimSpace(groupCode)); code != "" {
+		return code
+	}
+	return strings.ToLower(strings.TrimSpace(legacyCode))
+}
+
 func (m *MessageHub) BeforeSave(*gorm.DB) error {
 	if m != nil {
 		m.GroupCode = normalizedChannelGroupCode(m.GroupCode, m.Platform)
@@ -111,44 +118,37 @@ func (r *ProfileBatch) BeforeSave(*gorm.DB) error {
 	return nil
 }
 
-func (r *ChannelInteraction) BeforeSave(*gorm.DB) error {
-	if r != nil {
-		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Channel)
-	}
-	return nil
-}
-
 func (r *IntegrationAccount) BeforeSave(*gorm.DB) error {
 	if r != nil {
-		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+		r.GroupCode = normalizedIntegrationGroupCode(r.GroupCode, r.Platform)
 	}
 	return nil
 }
 
 func (r *SyncLog) BeforeSave(*gorm.DB) error {
 	if r != nil {
-		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+		r.GroupCode = normalizedIntegrationGroupCode(r.GroupCode, r.Platform)
 	}
 	return nil
 }
 
 func (r *ExternalCustomer) BeforeSave(*gorm.DB) error {
 	if r != nil {
-		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+		r.GroupCode = normalizedIntegrationGroupCode(r.GroupCode, r.Platform)
 	}
 	return nil
 }
 
 func (r *ExternalOrder) BeforeSave(*gorm.DB) error {
 	if r != nil {
-		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+		r.GroupCode = normalizedIntegrationGroupCode(r.GroupCode, r.Platform)
 	}
 	return nil
 }
 
 func (r *ExternalProduct) BeforeSave(*gorm.DB) error {
 	if r != nil {
-		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+		r.GroupCode = normalizedIntegrationGroupCode(r.GroupCode, r.Platform)
 	}
 	return nil
 }
@@ -274,7 +274,7 @@ func (d *LeadNotifyDelivery) BeforeSave(*gorm.DB) error {
 
 func (t *IntegrationTemplate) BeforeSave(*gorm.DB) error {
 	if t != nil {
-		t.GroupCode = normalizedChannelGroupCode(t.GroupCode, t.Platform)
+		t.GroupCode = normalizedIntegrationGroupCode(t.GroupCode, t.Platform)
 	}
 	return nil
 }

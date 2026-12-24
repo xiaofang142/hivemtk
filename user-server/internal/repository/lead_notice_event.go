@@ -49,7 +49,7 @@ func (r *leadNoticeEventRepo) ByDemand(ctx context.Context, tenantID uint, deman
 		return nil, nil
 	}
 	var event model.LeadNoticeEvent
-	err := dbFromCtx(ctx).WithContext(ctx).Scopes(legacyColumnGroupScope("channel", channel)).Where("tenant_id = ? AND demand_id = ? AND event_type = ?", tenantID, demandID, eventType).Take(&event).Error
+	err := dbFromCtx(ctx).WithContext(ctx).Scopes(groupCodeScope(channel)).Where("tenant_id = ? AND demand_id = ? AND event_type = ?", tenantID, demandID, eventType).Take(&event).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}

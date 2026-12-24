@@ -41,7 +41,7 @@ func TestCardSend_RegistersInteractionContext(t *testing.T) {
 	if row.Status != model.ChannelInteractionPending {
 		t.Fatalf("状态应为 pending，实际 %q", row.Status)
 	}
-	if row.PlatformMsgID != "tg-msg-77" || row.AccountID != "acct-card" || row.Channel != string(ChannelTelegram) {
+	if row.PlatformMsgID != "tg-msg-77" || row.AccountID != "acct-card" || row.GroupCode != "telegram" {
 		t.Fatalf("定位字段丢失：%+v", row)
 	}
 	if row.TenantID != 3 || row.ConversationID != "chat-1" {
@@ -89,9 +89,9 @@ func TestInteractionExpiryWorker_MarksExpired(t *testing.T) {
 	future := time.Now().Add(time.Hour)
 	answered := time.Now().Add(-time.Hour)
 	rows := []model.ChannelInteraction{
-		{Channel: "telegram", InteractionID: "ci-expired", Status: model.ChannelInteractionPending, ExpiresAt: &past},
-		{Channel: "telegram", InteractionID: "ci-alive", Status: model.ChannelInteractionPending, ExpiresAt: &future},
-		{Channel: "telegram", InteractionID: "ci-done", Status: model.ChannelInteractionAnswered, ExpiresAt: &past, AnsweredAt: &answered},
+		{GroupCode: "telegram", InteractionID: "ci-expired", Status: model.ChannelInteractionPending, ExpiresAt: &past},
+		{GroupCode: "telegram", InteractionID: "ci-alive", Status: model.ChannelInteractionPending, ExpiresAt: &future},
+		{GroupCode: "telegram", InteractionID: "ci-done", Status: model.ChannelInteractionAnswered, ExpiresAt: &past, AnsweredAt: &answered},
 	}
 	for i := range rows {
 		if err := db.Create(&rows[i]).Error; err != nil {

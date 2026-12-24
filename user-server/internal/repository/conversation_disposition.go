@@ -60,7 +60,7 @@ func (r *conversationDispositionRepo) Get(ctx context.Context, tenantID uint, pl
 		return nil, ErrLeadTenantRequired
 	}
 	var item model.ConversationMessageDisposition
-	err = q.Scopes(messageHubGroupScope(platform)).Where("channel_account_id = ? AND conversation_id = ? AND message_id = ?", accountID, conversationID, messageID).First(&item).Error
+	err = q.Scopes(groupCodeScope(platform)).Where("channel_account_id = ? AND conversation_id = ? AND message_id = ?", accountID, conversationID, messageID).First(&item).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -125,6 +125,6 @@ func (r *conversationDispositionRepo) List(ctx context.Context, tenantID uint, p
 		return nil, ErrLeadTenantRequired
 	}
 	items := make([]model.ConversationMessageDisposition, 0)
-	err = q.Scopes(messageHubGroupScope(platform)).Where("channel_account_id = ? AND conversation_id = ?", accountID, conversationID).Order("created_at ASC, id ASC").Limit(10000).Find(&items).Error
+	err = q.Scopes(groupCodeScope(platform)).Where("channel_account_id = ? AND conversation_id = ?", accountID, conversationID).Order("created_at ASC, id ASC").Limit(10000).Find(&items).Error
 	return items, err
 }

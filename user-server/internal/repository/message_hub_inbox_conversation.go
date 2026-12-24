@@ -143,7 +143,7 @@ func (r *InboxConversationRepository) FindLatestByPlatformAndPeer(ctx context.Co
 		return nil, nil
 	}
 	q := r.db.WithContext(ctx).Model(&model.InboxConversation{}).
-		Scopes(messageHubGroupScope(platform)).Where("tenant_id = ?", tenantID)
+		Scopes(groupCodeScope(platform)).Where("tenant_id = ?", tenantID)
 	if byConversationID != "" {
 		q = q.Where("conversation_id = ?", byConversationID)
 	} else {
@@ -159,7 +159,7 @@ func (r *InboxConversationRepository) FindLatestByPlatformAndPeer(ctx context.Co
 // FindByPlatformAccountCustomer 按平台/账号/客户查找会话
 func (r *InboxConversationRepository) FindByPlatformAccountCustomer(ctx context.Context, platform, accountID, customerID string) (*model.InboxConversation, error) {
 	var conv model.InboxConversation
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND customer_id = ?", accountID, customerID).First(&conv).Error
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(platform)).Where("account_id = ? AND customer_id = ?", accountID, customerID).First(&conv).Error
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func (r *InboxConversationRepository) ListByAccount(ctx context.Context, platfor
 	var items []*model.InboxConversation
 	var total int64
 	query := r.db.WithContext(ctx).Model(&model.InboxConversation{}).
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ?", accountID)
+		Scopes(groupCodeScope(platform)).Where("account_id = ?", accountID)
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
@@ -328,7 +328,7 @@ func (r *InboxConversationRepository) UpsertFromMessageTx(ctx context.Context, t
 	// 同时用陈旧快照重写 waiting_since/first_reply_at。锁住之后计数仍用
 	// gorm.Expr 自增（防御 UpdateLastMessage/RecordOutbound 旁路写入）。
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Scopes(messageHubGroupScope(in.Platform)).Where("account_id = ? AND customer_id = ?", in.AccountID, in.CustomerID).
+		Scopes(groupCodeScope(in.Platform)).Where("account_id = ? AND customer_id = ?", in.AccountID, in.CustomerID).
 		First(&conv).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -433,7 +433,7 @@ func (r *InboxConversationRepository) DeleteOrphanInboxByConversation(ctx contex
 		return 0, nil
 	}
 	res := r.db.WithContext(ctx).Unscoped().
-		Scopes(messageHubGroupScope(platform)).Where("account_id = ? AND conversation_id = ? AND customer_id <> ?", accountID, conversationID, keepCustomerID).
+		Scopes(groupCodeScope(platform)).Where("account_id = ? AND conversation_id = ? AND customer_id <> ?", accountID, conversationID, keepCustomerID).
 		Delete(&model.InboxConversation{})
 	return res.RowsAffected, res.Error
 }

@@ -28,7 +28,7 @@ func TestInboxThreadScope_GroupAndPrivateRemainSeparate(t *testing.T) {
 		{TenantID: 1, Platform: "douyin", AccountID: "029-a", MsgID: "legacy-2", ConversationID: "legacy-group", SenderID: "member-b", Direction: "inbound", MsgType: "text"},
 		{TenantID: 1, Platform: "douyin", AccountID: "029-a", MsgID: "group-id-1", ConversationID: "group-by-id", GroupID: "group-by-id", SenderID: "member-a", Direction: "inbound", MsgType: "text"},
 		{TenantID: 1, Platform: "douyin", AccountID: "029-a", MsgID: "group-id-2", ConversationID: "group-by-id", ReceiverID: "member-a", Direction: "outbound", MsgType: "text", Status: "delivered"},
-		{TenantID: 1, Platform: "kuaishou", AccountID: "029-a", MsgID: "other-platform", ConversationID: "group-a", IsGroup: true, SenderID: "member-a", Direction: "inbound", MsgType: "text"},
+		{TenantID: 1, Platform: "telegram", AccountID: "029-a", MsgID: "other-platform", ConversationID: "group-a", IsGroup: true, SenderID: "member-a", Direction: "inbound", MsgType: "text"},
 	}
 	for index := range messages {
 		messages[index].SentAt = time.Now().Add(time.Duration(index) * time.Millisecond)

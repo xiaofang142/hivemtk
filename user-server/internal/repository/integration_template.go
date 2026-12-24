@@ -94,7 +94,7 @@ func (r *integrationTemplateRepo) List(ctx context.Context, platform, category s
 	var total int64
 	q := r.db.WithContext(ctx).Model(&model.IntegrationTemplate{})
 	if platform != "" {
-		q = q.Scopes(messageHubGroupScope(platform))
+		q = q.Scopes(integrationGroupCodeScope(platform))
 	}
 	if category != "" {
 		q = q.Where("category = ?", category)

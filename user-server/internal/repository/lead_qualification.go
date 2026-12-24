@@ -35,7 +35,7 @@ func (r *leadQualificationRepo) CurrentPolicy(ctx context.Context, tenantID uint
 		return nil, nil
 	}
 	var policy model.AgentQualityPolicy
-	err := r.db.WithContext(ctx).Scopes(messageHubGroupScope(platform)).Where("tenant_id = ? AND account_id = ? AND agent_id = ? AND module = ? AND is_current = ?", tenantID, accountID, agentID, "lead", true).Order("version DESC").Take(&policy).Error
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(platform)).Where("tenant_id = ? AND account_id = ? AND agent_id = ? AND module = ? AND is_current = ?", tenantID, accountID, agentID, "lead", true).Order("version DESC").Take(&policy).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}

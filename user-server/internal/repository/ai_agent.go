@@ -304,7 +304,7 @@ func (r *ChannelAgentBindingRepository) Create(ctx context.Context, b *model.Cha
 func (r *ChannelAgentBindingRepository) CreatePrimaryBinding(ctx context.Context, b *model.ChannelAgentBinding) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&model.ChannelAgentBinding{}).
-			Scopes(legacyColumnGroupScope("channel_type", b.ChannelType)).Where("account_id = ?", b.AccountID).
+			Scopes(groupCodeScope(b.ChannelType)).Where("account_id = ?", b.AccountID).
 			Update("is_primary", false).Error; err != nil {
 			return err
 		}
@@ -316,7 +316,7 @@ func (r *ChannelAgentBindingRepository) CreatePrimaryBinding(ctx context.Context
 func createOrRestoreChannelBinding(tx *gorm.DB, b *model.ChannelAgentBinding) error {
 	var existing model.ChannelAgentBinding
 	err := tx.Unscoped().
-		Scopes(legacyColumnGroupScope("channel_type", b.ChannelType)).Where("account_id = ? AND COALESCE(chat_id, '') = ? AND deleted_at IS NOT NULL", b.AccountID, b.ChatID).
+		Scopes(groupCodeScope(b.ChannelType)).Where("account_id = ? AND COALESCE(chat_id, '') = ? AND deleted_at IS NOT NULL", b.AccountID, b.ChatID).
 		First(&existing).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return tx.Create(b).Error
@@ -355,14 +355,14 @@ func (r *ChannelAgentBindingRepository) ReplacePrimaryBinding(ctx context.Contex
 	var created *model.ChannelAgentBinding
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&model.ChannelAgentBinding{}).
-			Scopes(legacyColumnGroupScope("channel_type", channelType)).Where("account_id = ?", accountID).
+			Scopes(groupCodeScope(channelType)).Where("account_id = ?", accountID).
 			Update("is_primary", false).Error; err != nil {
 			return err
 		}
 
 		var existing model.ChannelAgentBinding
 		err := tx.Unscoped().
-			Scopes(legacyColumnGroupScope("channel_type", channelType)).Where("account_id = ? AND COALESCE(chat_id, '') = ''", accountID).
+			Scopes(groupCodeScope(channelType)).Where("account_id = ? AND COALESCE(chat_id, '') = ''", accountID).
 			First(&existing).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
@@ -418,7 +418,7 @@ func (r *ChannelAgentBindingRepository) GetByID(ctx context.Context, id uint) (*
 // ListByChannelAccount 按渠道+账号ID查询所有绑定
 func (r *ChannelAgentBindingRepository) ListByChannelAccount(ctx context.Context, channelType, accountID string) ([]*model.ChannelAgentBinding, error) {
 	var list []*model.ChannelAgentBinding
-	if err := r.db.WithContext(ctx).Scopes(legacyColumnGroupScope("channel_type", channelType)).Where("account_id = ?", accountID).
+	if err := r.db.WithContext(ctx).Scopes(groupCodeScope(channelType)).Where("account_id = ?", accountID).
 		Order("is_primary DESC, id DESC").Limit(channelBindingListLimit).Find(&list).Error; err != nil {
 		return nil, err
 	}
@@ -429,7 +429,7 @@ func (r *ChannelAgentBindingRepository) ListByChannelAccount(ctx context.Context
 // 返回 nil, nil 表示未绑定（不视为错误）
 func (r *ChannelAgentBindingRepository) GetPrimaryByChannelAccount(ctx context.Context, channelType, accountID string) (*model.ChannelAgentBinding, error) {
 	var b model.ChannelAgentBinding
-	err := r.db.WithContext(ctx).Scopes(legacyColumnGroupScope("channel_type", channelType)).Where("account_id = ? AND is_primary = ? AND enabled = ?", accountID, true, true).First(&b).Error
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(channelType)).Where("account_id = ? AND is_primary = ? AND enabled = ?", accountID, true, true).First(&b).Error
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, nil
@@ -464,7 +464,7 @@ func (r *ChannelAgentBindingRepository) ResolveBinding(ctx context.Context, chan
 	if chatID != "" {
 		var b model.ChannelAgentBinding
 		err := r.db.WithContext(ctx).
-			Scopes(legacyColumnGroupScope("channel_type", channelType)).Where("account_id = ? AND chat_id = ? AND enabled = ?", accountID, chatID, true).
+			Scopes(groupCodeScope(channelType)).Where("account_id = ? AND chat_id = ? AND enabled = ?", accountID, chatID, true).
 			Order("priority DESC").
 			Order("is_primary DESC").
 			Order("id DESC").
@@ -482,7 +482,7 @@ func (r *ChannelAgentBindingRepository) ResolveBinding(ctx context.Context, chan
 	{
 		var b model.ChannelAgentBinding
 		err := r.db.WithContext(ctx).
-			Scopes(legacyColumnGroupScope("channel_type", channelType)).Where("account_id = ? AND chat_id IS NULL AND enabled = ?", accountID, true).
+			Scopes(groupCodeScope(channelType)).Where("account_id = ? AND chat_id IS NULL AND enabled = ?", accountID, true).
 			Order("priority DESC").
 			Order("is_primary DESC").
 			Order("id DESC").
@@ -501,7 +501,7 @@ func (r *ChannelAgentBindingRepository) ResolveBinding(ctx context.Context, chan
 // GetBindingByChatID 按渠道+账号+chat_id 精确查询（不含默认绑定）
 func (r *ChannelAgentBindingRepository) GetBindingByChatID(ctx context.Context, channelType, accountID, chatID string) (*model.ChannelAgentBinding, error) {
 	var b model.ChannelAgentBinding
-	err := r.db.WithContext(ctx).Scopes(legacyColumnGroupScope("channel_type", channelType)).Where("account_id = ? AND chat_id = ? AND enabled = ?", accountID, chatID, true).First(&b).Error
+	err := r.db.WithContext(ctx).Scopes(groupCodeScope(channelType)).Where("account_id = ? AND chat_id = ? AND enabled = ?", accountID, chatID, true).First(&b).Error
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, nil
@@ -557,13 +557,13 @@ func (r *ChannelAgentBindingRepository) Delete(ctx context.Context, id uint) err
 // 用于切换主智能体时先清空再设置
 func (r *ChannelAgentBindingRepository) ClearPrimaryByChannelAccount(ctx context.Context, channelType, accountID string) error {
 	return r.db.WithContext(ctx).Model(&model.ChannelAgentBinding{}).
-		Scopes(legacyColumnGroupScope("channel_type", channelType)).Where("account_id = ?", accountID).
+		Scopes(groupCodeScope(channelType)).Where("account_id = ?", accountID).
 		Update("is_primary", false).Error
 }
 
 // DeleteByChannelAccount 删除指定渠道账号下的所有绑定
 func (r *ChannelAgentBindingRepository) DeleteByChannelAccount(ctx context.Context, channelType, accountID string) error {
-	return r.db.WithContext(ctx).Scopes(legacyColumnGroupScope("channel_type", channelType)).Where("account_id = ?", accountID).
+	return r.db.WithContext(ctx).Scopes(groupCodeScope(channelType)).Where("account_id = ?", accountID).
 		Delete(&model.ChannelAgentBinding{}).Error
 }
 
