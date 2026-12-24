@@ -261,7 +261,7 @@ func (r *TraceObservationRepository) TraceTreeRows(ctx context.Context, traceID,
 		q = q.Where("turn_id = ?", scope.TurnID)
 	}
 	if scope.Channel != "" {
-		q = q.Where("channel = ?", scope.Channel)
+		q = q.Scopes(legacyColumnGroupScope("channel", scope.Channel))
 	}
 	if scope.AccountID != "" {
 		q = q.Where("account_id = ?", scope.AccountID)
@@ -277,7 +277,7 @@ func (r *TraceObservationRepository) TraceTreeRows(ctx context.Context, traceID,
 	if err != nil {
 		return nil, err
 	}
-	q = q.Where("tenant_id = ? AND channel = ? AND account_id = ? AND conversation_id = ?", anchor.TenantID, anchor.Channel, anchor.AccountID, anchor.ConversationID)
+	q = q.Scopes(legacyColumnGroupScope("channel", anchor.Channel)).Where("tenant_id = ? AND account_id = ? AND conversation_id = ?", anchor.TenantID, anchor.AccountID, anchor.ConversationID)
 	if anchor.TurnID != "" {
 		q = q.Where("turn_id = ?", anchor.TurnID)
 	} else {
