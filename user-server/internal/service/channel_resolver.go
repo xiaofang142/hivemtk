@@ -195,6 +195,46 @@ func (r *ChannelResolver) resolveAccountChannel(ctx context.Context, acc *model.
 	return out, ch, nil
 }
 
+func (r *ChannelResolver) AccountPlatformMatches(ctx context.Context, tenantID uint, account *model.ChannelAccount, platform string) (bool, error) {
+	if account == nil || account.TenantID != tenantID {
+		return false, ErrChannelIdentityInvalid
+	}
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if account.ChannelID != 0 {
+		ch, err := r.ChannelForAccount(ctx, tenantID, account.ChannelID)
+		if err != nil {
+			return false, err
+		}
+		if ch == nil {
+			return false, nil
+		}
+		if platform == "" {
+			return true, nil
+		}
+		return strings.EqualFold(strings.TrimSpace(ch.Code), platform) ||
+			strings.EqualFold(strings.TrimSpace(ch.Type), platform), nil
+	}
+	groupCode := strings.ToLower(strings.TrimSpace(account.GroupCode))
+	if groupCode == "" {
+		return false, nil
+	}
+	enabled, err := r.GroupEnabled(ctx, groupCode)
+	if err != nil {
+		return false, err
+	}
+	if !enabled {
+		return false, nil
+	}
+	if platform == "" {
+		return true, nil
+	}
+	if groupCode == platform {
+		return true, nil
+	}
+	mapped, matched := channelgroup.ResolveLegacyChannelGroupCode(platform)
+	return matched && mapped == groupCode, nil
+}
+
 // ChannelForAccount 返回账号所属渠道主数据；预设渠道是跨租户全局模板
 // （channels.tenant_id=0），租户内查不到时回退系统作用域。渠道账号已配好却因
 // 全局模板不可见而解析成「渠道身份不一致」是 2026-11-28 深审计实测缺陷，

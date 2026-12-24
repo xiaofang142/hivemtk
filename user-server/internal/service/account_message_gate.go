@@ -124,14 +124,18 @@ func resolveMessagePolicyAccount(ctx context.Context, scope AccountMessageScope)
 	if resolved == nil || resolved.TenantID != tid {
 		return nil, ErrChannelIdentityInvalid
 	}
-	ch, err := resolver.ChannelForAccount(ctx, tid, resolved.ChannelID)
+	account, err := repository.NewChannelAccountRepository().GetByID(ctx, tid, resolved.AccountID)
+	if err != nil || account == nil {
+		return nil, err
+	}
+	matches, err := resolver.AccountPlatformMatches(ctx, tid, account, scope.Platform)
 	if err != nil {
 		return nil, err
 	}
-	if ch == nil || !ch.Enabled || (ch.Code != scope.Platform && ch.Type != scope.Platform) {
+	if !matches {
 		return nil, ErrChannelIdentityInvalid
 	}
-	return repository.NewChannelAccountRepository().GetByID(ctx, tid, resolved.AccountID)
+	return account, nil
 }
 
 func messagePolicyScope(platform, accountID string, isGroup bool, extra map[string]any) AccountMessageScope {

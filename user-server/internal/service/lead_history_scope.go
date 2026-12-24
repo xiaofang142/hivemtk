@@ -67,7 +67,7 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 		logger.Ctx(ctx).Warn().Err(err).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
 		return scope, nil
 	}
-	if resolved.TenantID != tid || resolved.AccountID == 0 || r.accountRepo == nil || r.channelRepo == nil {
+	if resolved.TenantID != tid || resolved.AccountID == 0 || r.accountRepo == nil {
 		return nil, ErrChannelTenantUnresolved
 	}
 	acc, err := r.accountRepo.GetByID(ctx, tid, resolved.AccountID)
@@ -77,11 +77,11 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 	if acc == nil || acc.TenantID != tid {
 		return nil, ErrChannelTenantUnresolved
 	}
-	ch, err := r.ChannelForAccount(ctx, tid, acc.ChannelID)
+	matches, err := r.AccountPlatformMatches(ctx, tid, acc, hub.Platform)
 	if err != nil {
 		return nil, err
 	}
-	if ch == nil || (!strings.EqualFold(ch.Code, hub.Platform) && !strings.EqualFold(ch.Type, hub.Platform)) {
+	if !matches {
 		return nil, ErrChannelIdentityUnresolved
 	}
 	if err := leadHistoryRefUnique(ctx, r, scope, acc.ID, hub.AccountID); err != nil {
@@ -110,7 +110,7 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 
 func (s *Service) platformHistoryScope(ctx context.Context, hub *model.MessageHub, scope *leadHistoryScope, resolver *ChannelResolver) (*leadHistoryScope, error) {
 	accountID, resolveErr := s.platformHistoryAccountID(ctx, hub)
-	if accountID == 0 || resolver.accountRepo == nil || resolver.channelRepo == nil {
+	if accountID == 0 || resolver.accountRepo == nil {
 		logger.Ctx(ctx).Warn().Err(resolveErr).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
 		return scope, nil
 	}
@@ -119,8 +119,8 @@ func (s *Service) platformHistoryScope(ctx context.Context, hub *model.MessageHu
 		logger.Ctx(ctx).Warn().Err(err).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
 		return scope, nil
 	}
-	channel, err := resolver.ChannelForAccount(ctx, scope.tenantID, account.ChannelID)
-	if err != nil || channel == nil || (!strings.EqualFold(channel.Code, hub.Platform) && !strings.EqualFold(channel.Type, hub.Platform)) {
+	matches, err := resolver.AccountPlatformMatches(ctx, scope.tenantID, account, hub.Platform)
+	if err != nil || !matches {
 		logger.Ctx(ctx).Warn().Err(err).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
 		return scope, nil
 	}
@@ -177,11 +177,11 @@ func leadHistoryRefUnique(ctx context.Context, resolver *ChannelResolver, scope 
 		if acc.ID == accountID || (strconv.FormatUint(uint64(acc.ID), 10) != strings.TrimSpace(ref) && !strings.EqualFold(strings.TrimSpace(acc.Name), strings.TrimSpace(ref)) && !strings.EqualFold(strings.TrimSpace(acc.IdentifyCode), strings.TrimSpace(ref))) {
 			continue
 		}
-		ch, err := resolver.ChannelForAccount(ctx, scope.tenantID, acc.ChannelID)
+		matches, err := resolver.AccountPlatformMatches(ctx, scope.tenantID, &acc, scope.Platform)
 		if err != nil {
 			return err
 		}
-		if ch != nil && (strings.EqualFold(ch.Code, scope.Platform) || strings.EqualFold(ch.Type, scope.Platform)) {
+		if matches {
 			return ErrChannelIdentityAmbiguous
 		}
 	}

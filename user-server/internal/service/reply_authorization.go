@@ -399,11 +399,11 @@ func (s *replyAuthorizationService) accountForGrant(ctx context.Context, account
 	if account == nil || account.Status != 1 || !account.GroupReplyEnabled || account.AutoReplyAgentID == nil || agentID != 0 && *account.AutoReplyAgentID != agentID {
 		return nil, ErrReplyGrantInvalid
 	}
-	channel, err := NewChannelResolver().ChannelForAccount(ctx, tid, account.ChannelID)
+	matches, err := NewChannelResolver().AccountPlatformMatches(ctx, tid, account, platform)
 	if err != nil {
 		return nil, err
 	}
-	if channel == nil || channel.Code == "" || platform != "" && channel.Code != platform {
+	if !matches {
 		return nil, ErrReplyGrantInvalid
 	}
 	return account, nil

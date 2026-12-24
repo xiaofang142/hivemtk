@@ -106,3 +106,47 @@ func TestChannelResolverKeepsLegacyChannelGroupCode(t *testing.T) {
 		t.Fatalf("legacy resolution resolved=%+v err=%v", resolved, err)
 	}
 }
+
+func TestAccountPlatformMatchesGroupOnlyAndLegacyAccounts(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
+	ctx := context.Background()
+	group := model.ChannelGroup{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true}
+	if err := database.WithContext(ctx).Create(&group).Error; err != nil {
+		t.Fatalf("seed group: %v", err)
+	}
+	channel := model.Channel{TenantID: 7, Name: "Telegram", Code: "telegram", Type: "dm", Enabled: true}
+	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
+		t.Fatalf("seed channel: %v", err)
+	}
+	groupAccount := model.ChannelAccount{TenantID: 7, GroupCode: "sagex", Name: "group", IdentifyCode: "cid_group_match", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	legacyAccount := model.ChannelAccount{TenantID: 7, ChannelID: channel.ID, Name: "legacy", IdentifyCode: "cid_legacy_match", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	for _, account := range []*model.ChannelAccount{&groupAccount, &legacyAccount} {
+		if err := database.WithContext(ctx).Create(account).Error; err != nil {
+			t.Fatalf("seed account: %v", err)
+		}
+	}
+	resolver := NewChannelResolverWithRepos(
+		repository.NewChannelAccountRepositoryWithDB(database),
+		repository.NewChannelRepositoryWithDB(database),
+	)
+	resolver.groupRepo = repository.NewChannelGroupRepositoryWithDB(database)
+	for _, platform := range []string{"", "sagex", "douyin", "xiaohongshu"} {
+		matched, err := resolver.AccountPlatformMatches(ctx, 7, &groupAccount, platform)
+		if err != nil || !matched {
+			t.Fatalf("group platform=%q matched=%v err=%v", platform, matched, err)
+		}
+	}
+	if matched, err := resolver.AccountPlatformMatches(ctx, 7, &groupAccount, "telegram"); err != nil || matched {
+		t.Fatalf("group mismatch matched=%v err=%v", matched, err)
+	}
+	if matched, err := resolver.AccountPlatformMatches(ctx, 7, &legacyAccount, "telegram"); err != nil || !matched {
+		t.Fatalf("legacy platform match matched=%v err=%v", matched, err)
+	}
+	if matched, err := resolver.AccountPlatformMatches(ctx, 7, &legacyAccount, "douyin"); err != nil || matched {
+		t.Fatalf("legacy platform mismatch matched=%v err=%v", matched, err)
+	}
+	unknown := model.ChannelAccount{TenantID: 7, GroupCode: "dream", Status: 1}
+	if matched, err := resolver.AccountPlatformMatches(ctx, 7, &unknown, "dream"); err != nil || matched {
+		t.Fatalf("unknown group matched=%v err=%v", matched, err)
+	}
+}
