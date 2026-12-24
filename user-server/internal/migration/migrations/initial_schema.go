@@ -481,4 +481,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewSupplyChainConciseTemplateMigration(db))
 	register(NewChannelGroupArchitectureMigration(db))
 	register(NewChannelRouteGroupCodeMigration(db))
+	register(NewChannelRecoveryGroupCodeMigration(db))
 }

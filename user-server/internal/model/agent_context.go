@@ -7,6 +7,7 @@ type ConversationMembership struct {
 	ID               uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	TenantID         uint       `gorm:"not null;index:idx_conv_membership_active,priority:1" json:"tenant_id"`
 	Platform         string     `gorm:"type:varchar(32);not null;index:idx_conv_membership_active,priority:2" json:"platform"`
+	GroupCode        string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	ChannelAccountID uint       `gorm:"not null;index:idx_conv_membership_active,priority:3" json:"channel_account_id"`
 	GroupID          string     `gorm:"type:varchar(191);not null;index:idx_conv_membership_active,priority:4" json:"group_id"`
 	MemberID         string     `gorm:"type:varchar(191);not null;index:idx_conv_membership_active,priority:5" json:"member_id"`
@@ -26,6 +27,7 @@ type ConversationMessageDisposition struct {
 	ID                   uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	TenantID             uint       `gorm:"not null;uniqueIndex:uni_agent_conv_disposition,priority:1" json:"tenant_id"`
 	Platform             string     `gorm:"type:varchar(32);not null;uniqueIndex:uni_agent_conv_disposition,priority:2" json:"platform"`
+	GroupCode            string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	ChannelAccountID     uint       `gorm:"not null;uniqueIndex:uni_agent_conv_disposition,priority:3" json:"channel_account_id"`
 	ConversationID       string     `gorm:"type:varchar(191);not null;uniqueIndex:uni_agent_conv_disposition,priority:4;index" json:"conversation_id"`
 	GroupID              string     `gorm:"type:varchar(191)" json:"group_id,omitempty"`
@@ -51,6 +53,7 @@ type MessageTombstone struct {
 	ID               uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	TenantID         uint      `gorm:"not null;uniqueIndex:uni_agent_msg_tombstone,priority:1" json:"tenant_id"`
 	Platform         string    `gorm:"type:varchar(32);not null;uniqueIndex:uni_agent_msg_tombstone,priority:2" json:"platform"`
+	GroupCode        string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	ChannelAccountID uint      `gorm:"not null;uniqueIndex:uni_agent_msg_tombstone,priority:3" json:"channel_account_id"`
 	ConversationID   string    `gorm:"type:varchar(191);not null;index" json:"conversation_id"`
 	MessageID        string    `gorm:"type:varchar(191);not null;uniqueIndex:uni_agent_msg_tombstone,priority:4" json:"message_id"`

@@ -17,6 +17,7 @@ type AIReplyRecovery struct {
 	ID       uint64 `gorm:"primaryKey;autoIncrement" json:"id"`
 
 	Platform       string `gorm:"type:varchar(64);not null;default:'';uniqueIndex:uq_ai_reply_recovery_conversation,priority:2" json:"platform"`
+	GroupCode      string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID      string `gorm:"type:varchar(64);not null;default:'';uniqueIndex:uq_ai_reply_recovery_conversation,priority:3" json:"account_id"`
 	ConversationID string `gorm:"type:varchar(191);not null;uniqueIndex:uq_ai_reply_recovery_conversation,priority:4" json:"conversation_id"`
 

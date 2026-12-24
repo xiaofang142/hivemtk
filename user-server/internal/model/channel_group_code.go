@@ -66,3 +66,40 @@ func (r *DelayedOutboundReply) BeforeSave(*gorm.DB) error {
 	}
 	return nil
 }
+
+func (a *AIReplyRecovery) BeforeSave(*gorm.DB) error {
+	if a != nil {
+		a.GroupCode = normalizedChannelGroupCode(a.GroupCode, a.Platform)
+	}
+	return nil
+}
+func (r *ReplyMessageScope) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+func (c *ConversationMembership) BeforeSave(*gorm.DB) error {
+	if c != nil {
+		c.GroupCode = normalizedChannelGroupCode(c.GroupCode, c.Platform)
+	}
+	return nil
+}
+func (c *ConversationMessageDisposition) BeforeSave(*gorm.DB) error {
+	if c != nil {
+		c.GroupCode = normalizedChannelGroupCode(c.GroupCode, c.Platform)
+	}
+	return nil
+}
+func (m *MessageTombstone) BeforeSave(*gorm.DB) error {
+	if m != nil {
+		m.GroupCode = normalizedChannelGroupCode(m.GroupCode, m.Platform)
+	}
+	return nil
+}
+func (m *MessageTrace) BeforeSave(*gorm.DB) error {
+	if m != nil {
+		m.GroupCode = normalizedChannelGroupCode(m.GroupCode, m.Channel)
+	}
+	return nil
+}
