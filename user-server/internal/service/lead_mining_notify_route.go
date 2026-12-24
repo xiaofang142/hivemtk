@@ -31,9 +31,7 @@ func validateNotifyRouteSemantics(m *model.LeadMiningNotifyRoute) error {
 		}
 	}
 	for _, channel := range leadNotifyTypesForRoute(m) {
-		switch channel {
-		case model.LeadNotifyChannelInApp, model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
-		default:
+		if !isSupportedLeadNotifyChannel(channel) {
 			return fmt.Errorf("%w: %q", ErrInvalidNotifyType, channel)
 		}
 	}
@@ -93,13 +91,8 @@ func notifyRouteReadiness(m *model.LeadMiningNotifyRoute, account *model.Channel
 			if leadNotifyUserIdentity(user, channel) != "" {
 				continue
 			}
-			switch channel {
-			case model.LeadNotifyChannelWeCom:
-				missing = append(missing, fmt.Sprintf("%s 缺有效企微 userid", userDisplayName(user)))
-			case model.LeadNotifyChannelFeishu:
-				missing = append(missing, fmt.Sprintf("%s 缺有效飞书 open_id", userDisplayName(user)))
-			case model.LeadNotifyChannelTelegram:
-				missing = append(missing, fmt.Sprintf("%s 缺有效 TG chat_id", userDisplayName(user)))
+			if profile, ok := leadNotifyChannelProfileOf(channel); ok && !isInternalLeadNotifyChannel(channel) {
+				missing = append(missing, fmt.Sprintf("%s %s", userDisplayName(user), profile.identityGapSuffix))
 			}
 		}
 		if len(missing) > 0 {
@@ -120,18 +113,7 @@ func userDisplayName(u *model.SystemUser) string {
 }
 
 func notifyChannelLabel(channel string) string {
-	switch normalizeLeadNotifyChannel(channel) {
-	case model.LeadNotifyChannelWeCom:
-		return "企业微信"
-	case model.LeadNotifyChannelFeishu:
-		return "飞书"
-	case model.LeadNotifyChannelTelegram:
-		return "Telegram"
-	case model.LeadNotifyChannelInApp:
-		return "站内"
-	default:
-		return "未知"
-	}
+	return leadNotifyChannelLabel(channel)
 }
 
 type LeadMiningNotifyRouteService struct {

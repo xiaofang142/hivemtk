@@ -45,10 +45,5 @@ func gatewayGroupAIAllowed(channel string, isGroup bool, extra map[string]any, a
 }
 
 func gatewayGroupRequiresMention(channel string) bool {
-	switch channel {
-	case "wecom", "feishu", "telegram", "whatsapp", "qq", "personal_wx", "douyin", "xiaohongshu":
-		return true
-	default:
-		return false
-	}
+	return channelHasGroupCapability(channel, groupCapabilityGatewayGroupMention)
 }

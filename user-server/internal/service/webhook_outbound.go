@@ -890,7 +890,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 
 	eventID := payloadEventID(p)
 	claimID := eventID
-	if channel == ChannelWeComCS || channel == ChannelWeCom {
+	if channelHasGroupCapability(string(channel), groupCapabilityBusinessTurnClaim) {
 		claimID = tracing.BusinessTurnID(tenantID, string(channel), accountID, convIDOrEmpty(hubMsg), eventID)
 	}
 	if !agent_runtime.ClaimReply(claimID) {
@@ -1294,7 +1294,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 			}
 		}
 	}
-	if channel == ChannelWeCom {
+	if channelHasGroupCapability(string(channel), groupCapabilityWeComSettlement) {
 		var finishSettlement context.CancelFunc
 		ctx, finishSettlement = weComSettlementContext(ctx)
 		defer finishSettlement()
@@ -1382,7 +1382,7 @@ func quietHoursHeld(row *model.MessageHub) bool {
 }
 
 func pendingOutboundCanSend(row *model.MessageHub) bool {
-	if row.Platform == string(ChannelWeComCS) && row.Extra[repository.WeComCSReplyReservation] != nil {
+	if channelHasGroupCapability(row.Platform, groupCapabilityWeComCSReplyReservation) && row.Extra[repository.WeComCSReplyReservation] != nil {
 		return false
 	}
 	if row.ClaimedAt != nil || row.PushAttempts != 0 || row.PlatformMsgID != "" || row.RecalledAt != nil || row.Extra["delivery_kind"] == "audit" || strings.HasPrefix(row.PushError, "reconciled_unknown:") {

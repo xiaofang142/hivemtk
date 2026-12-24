@@ -358,7 +358,7 @@ func (w *AIReplyRecoveryWorker) sessionHumanLocked(ctx context.Context, last *mo
 	if w.ingress == nil || last == nil {
 		return false
 	}
-	if last.Platform == model.ChannelWeCom || last.Platform == model.ChannelWeComListener {
+	if channelHasGroupCapability(last.Platform, groupCapabilityMemberSessionLock) {
 		locked, _ := w.ingress.IsSessionHumanLocked(ctx, inboxAISessionID(last.Platform, last.AccountID, last.SenderID), last.Content)
 		return locked
 	}
@@ -453,7 +453,7 @@ func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
 		Timestamp:      last.SentAt,
 		Extra:          extra,
 	}
-	if last.Platform == model.ChannelWeCom || last.Platform == model.ChannelWeComListener {
+	if channelHasGroupCapability(last.Platform, groupCapabilityMemberSessionLock) {
 		event.SessionID = inboxAISessionID(last.Platform, last.AccountID, last.SenderID)
 	}
 	copyWeComApplicationIdentity(extra, last)

@@ -18,7 +18,7 @@ var placeholderOnlyContents = map[string]struct{}{
 }
 
 func isPlaceholderOnlyMessage(event *model.MessageEvent) bool {
-	if event == nil || event.Channel == model.ChannelWeComCS || event.Channel == model.ChannelWeCom || event.Channel == model.ChannelWeComListener || strings.TrimSpace(event.MediaURL) != "" {
+	if event == nil || channelHasGroupCapability(event.Channel, groupCapabilityMemberMsgTypeAuthoritative) || strings.TrimSpace(event.MediaURL) != "" {
 		return false
 	}
 	_, placeholder := placeholderOnlyContents[strings.TrimSpace(event.Content)]
@@ -41,7 +41,7 @@ func isNonTextMessage(event *model.MessageEvent) bool {
 	if event.Extra[syntheticContentExtraKey] == true {
 		return true
 	}
-	if event.Channel == model.ChannelWeComCS || event.Channel == model.ChannelWeCom || event.Channel == model.ChannelWeComListener {
+	if channelHasGroupCapability(event.Channel, groupCapabilityMemberMsgTypeAuthoritative) {
 		return event.MsgType != model.MsgTypeText
 	}
 	switch InboundHubMsgType(event.MsgType) {

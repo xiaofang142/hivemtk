@@ -59,7 +59,7 @@ func replyMessageEventEligible(event *model.MessageEvent) bool {
 		inboundDirectionUnverified(event) {
 		return false
 	}
-	if (event.Channel == model.ChannelWeCom || event.Channel == model.ChannelWeComListener) && !weComApplicationReplyEligible(event) {
+	if channelHasGroupCapability(event.Channel, groupCapabilityWeComApplicationEligible) && !weComApplicationReplyEligible(event) {
 		return false
 	}
 	if event.IsGroup && strings.TrimSpace(event.GroupID) == "" {

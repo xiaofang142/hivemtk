@@ -13,12 +13,7 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-var employeeNotifyChannelOrder = []string{
-	model.LeadNotifyChannelInApp,
-	model.LeadNotifyChannelWeCom,
-	model.LeadNotifyChannelFeishu,
-	model.LeadNotifyChannelTelegram,
-}
+var employeeNotifyChannelOrder = append([]string{model.LeadNotifyChannelInApp}, employeeNotifyExternalChannelOrder...)
 
 type EmployeeNotifyService struct {
 	prefs *repository.EmployeeNotifyRepository
@@ -88,16 +83,11 @@ type UpdateTenantNotifySettingsRequest struct {
 func normalizeEmployeeChannels(raw []string) ([]string, error) {
 	selected := map[string]bool{}
 	for _, item := range raw {
-		channel := strings.ToLower(strings.TrimSpace(item))
-		if channel == "" {
-			continue
-		}
-		switch channel {
-		case model.LeadNotifyChannelInApp, model.LeadNotifyChannelWeCom, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelTelegram:
-			selected[channel] = true
-		default:
+		channel := normalizeLeadNotifyChannel(item)
+		if channel == "" || !isSupportedLeadNotifyChannel(channel) {
 			return nil, fmt.Errorf("不支持的通知渠道: %s: %w", item, ErrInvalidInput)
 		}
+		selected[channel] = true
 	}
 	out := make([]string, 0, len(selected))
 	for _, channel := range employeeNotifyChannelOrder {
@@ -239,15 +229,12 @@ func (s *EmployeeNotifyService) UpdateUserSettings(ctx context.Context, actorID,
 	if err != nil {
 		return nil, err
 	}
-	senderValues := map[string]uint{
-		model.LeadNotifyChannelWeCom:    0,
-		model.LeadNotifyChannelFeishu:   0,
-		model.LeadNotifyChannelTelegram: 0,
-	}
-	if existingPref != nil {
-		senderValues[model.LeadNotifyChannelWeCom] = existingPref.WeComSenderID
-		senderValues[model.LeadNotifyChannelFeishu] = existingPref.FeishuSenderID
-		senderValues[model.LeadNotifyChannelTelegram] = existingPref.TelegramSenderID
+	senderValues := make(map[string]uint, len(employeeNotifyExternalChannelOrder))
+	for _, channel := range employeeNotifyExternalChannelOrder {
+		senderValues[channel] = 0
+		if existingPref != nil {
+			senderValues[channel] = leadNotifySenderID(existingPref, channel)
+		}
 	}
 	senderRequests := []struct {
 		channel string
@@ -285,13 +272,15 @@ func (s *EmployeeNotifyService) UpdateUserSettings(ctx context.Context, actorID,
 		}
 	}
 	pref := &model.EmployeeNotifyPreference{
-		UserID:           targetID,
-		Channels:         model.JSONStrings(channels),
-		EventTypes:       model.JSONStrings(eventTypes),
-		WeComSenderID:    senderValues[model.LeadNotifyChannelWeCom],
-		FeishuSenderID:   senderValues[model.LeadNotifyChannelFeishu],
-		TelegramSenderID: senderValues[model.LeadNotifyChannelTelegram],
-		UpdatedBy:        actorID,
+		UserID:     targetID,
+		Channels:   model.JSONStrings(channels),
+		EventTypes: model.JSONStrings(eventTypes),
+		UpdatedBy:  actorID,
+	}
+	for _, channel := range employeeNotifyExternalChannelOrder {
+		if profile, ok := leadNotifyChannelProfileOf(channel); ok {
+			profile.setSenderID(pref, senderValues[channel])
+		}
 	}
 	if err := s.prefs.UpsertPreference(ctx, pref); err != nil {
 		return nil, err
@@ -324,42 +313,16 @@ func (s *EmployeeNotifyService) GetTenantSettings(ctx context.Context) (*TenantN
 		selected[strings.ToLower(strings.TrimSpace(row.Channel))] = row.PlatformAccountID
 	}
 	options := make([]NotifySenderOption, 0)
-	wecomAccounts, err := s.prefs.ListWeComAccounts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range wecomAccounts {
-		acc := &wecomAccounts[i]
-		ready := leadNotifyWeComCredentialReady(acc)
-		reason := employeeNotifyCredentialReason(ready, acc.Status, "企业微信应用认证信息不完整")
-		name := strings.TrimSpace(acc.CorpID)
-		if name == "" {
-			name = fmt.Sprintf("企业微信 #%d", acc.ID)
+	for _, channel := range employeeNotifyExternalChannelOrder {
+		builder, ok := employeeNotifySenderOptionBuilders[channel]
+		if !ok {
+			continue
 		}
-		name = fmt.Sprintf("%s / 应用 %d", name, acc.AgentID)
-		options = append(options, NotifySenderOption{ID: acc.ID, Channel: model.LeadNotifyChannelWeCom, Name: name, Ready: ready, Reason: reason, PlatformAccountID: acc.ID})
-	}
-	feishuAccounts, err := s.prefs.ListFeishuAccounts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range feishuAccounts {
-		acc := &feishuAccounts[i]
-		ready := leadNotifyFeishuCredentialReady(acc)
-		reason := employeeNotifyCredentialReason(ready, acc.Status, "飞书应用凭据未配置完整")
-		name := notifySenderAccountName(acc.AccountName, "飞书应用", acc.ID)
-		options = append(options, NotifySenderOption{ID: acc.ID, Channel: model.LeadNotifyChannelFeishu, Name: name, Ready: ready, Reason: reason, PlatformAccountID: acc.ID})
-	}
-	telegramAccounts, err := s.prefs.ListTelegramAccounts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range telegramAccounts {
-		acc := &telegramAccounts[i]
-		ready := leadNotifyTelegramCredentialReady(acc)
-		reason := employeeNotifyCredentialReason(ready, acc.Status, "Telegram 机器人 Token 未配置")
-		name := notifySenderAccountName(acc.AccountName, "Telegram 机器人", acc.ID)
-		options = append(options, NotifySenderOption{ID: acc.ID, Channel: model.LeadNotifyChannelTelegram, Name: name, Ready: ready, Reason: reason, PlatformAccountID: acc.ID})
+		items, buildErr := builder(s, ctx, channel)
+		if buildErr != nil {
+			return nil, buildErr
+		}
+		options = append(options, items...)
 	}
 	return &TenantNotifySettings{
 		WeComID:    selected[model.LeadNotifyChannelWeCom],
@@ -421,50 +384,21 @@ func (s *EmployeeNotifyService) validateTenantSenderAccount(ctx context.Context,
 	if id == 0 {
 		return fmt.Errorf("发送应用不能为空: %w", ErrInvalidInput)
 	}
-	switch channel {
-	case model.LeadNotifyChannelWeCom:
-		accounts, err := s.prefs.ListWeComAccounts(ctx)
-		if err != nil {
-			return err
-		}
-		for i := range accounts {
-			if accounts[i].ID == id {
-				if !leadNotifyWeComCredentialReady(&accounts[i]) {
-					return fmt.Errorf("企业微信发送应用不可用，请检查启用状态和认证信息: %w", ErrInvalidInput)
-				}
-				return nil
-			}
-		}
-	case model.LeadNotifyChannelFeishu:
-		accounts, err := s.prefs.ListFeishuAccounts(ctx)
-		if err != nil {
-			return err
-		}
-		for i := range accounts {
-			if accounts[i].ID == id {
-				if !leadNotifyFeishuCredentialReady(&accounts[i]) {
-					return fmt.Errorf("飞书发送应用不可用，请检查启用状态和凭据: %w", ErrInvalidInput)
-				}
-				return nil
-			}
-		}
-	case model.LeadNotifyChannelTelegram:
-		accounts, err := s.prefs.ListTelegramAccounts(ctx)
-		if err != nil {
-			return err
-		}
-		for i := range accounts {
-			if accounts[i].ID == id {
-				if !leadNotifyTelegramCredentialReady(&accounts[i]) {
-					return fmt.Errorf("telegram 发送应用不可用，请检查启用状态和 Token: %w", ErrInvalidInput)
-				}
-				return nil
-			}
-		}
-	default:
+	validator, ok := employeeNotifySenderValidators[normalizeLeadNotifyChannel(channel)]
+	if !ok {
 		return fmt.Errorf("不支持的发送渠道: %w", ErrInvalidInput)
 	}
-	return fmt.Errorf("发送应用不存在或不属于当前租户: %w", ErrInvalidInput)
+	found, ready, err := validator.check(s, ctx, id)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("发送应用不存在或不属于当前租户: %w", ErrInvalidInput)
+	}
+	if !ready {
+		return fmt.Errorf("%s: %w", validator.notReadyMessage, ErrInvalidInput)
+	}
+	return nil
 }
 
 func (s *EmployeeNotifyService) tenantSenderMap(ctx context.Context) (map[string]*model.TenantNotifySender, error) {
@@ -493,30 +427,32 @@ func (s *EmployeeNotifyService) buildSettingsPtr(ctx context.Context, user *mode
 	if configured && pref != nil {
 		channels = employeeNotifyChannelsFromStrings(pref.Channels)
 		eventTypes = employeeNotifyStringList(pref.EventTypes)
-		weComSenderID = pref.WeComSenderID
-		feishuSenderID = pref.FeishuSenderID
-		telegramSenderID = pref.TelegramSenderID
+		weComSenderID = leadNotifySenderID(pref, model.LeadNotifyChannelWeCom)
+		feishuSenderID = leadNotifySenderID(pref, model.LeadNotifyChannelFeishu)
+		telegramSenderID = leadNotifySenderID(pref, model.LeadNotifyChannelTelegram)
 	}
 	gaps := []string{}
 	readyMap := map[string]bool{}
 	tid := s.tenantID(ctx)
 	for _, channel := range channels {
-		switch channel {
-		case model.LeadNotifyChannelInApp:
+		if isInternalLeadNotifyChannel(channel) {
 			readyMap[channel] = true
-		case model.LeadNotifyChannelWeCom, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelTelegram:
-			accountID := uint(0)
-			if configured && pref != nil {
-				accountID = employeeNotifySenderIDForChannel(pref, channel)
-			}
-			if accountID == 0 && senders[channel] != nil {
-				accountID = senders[channel].PlatformAccountID
-			}
-			ready, gap := employeeNotifyExternalReadiness(ctx, tid, user, channel, accountID)
-			readyMap[channel] = ready
-			if !ready {
-				gaps = append(gaps, gap)
-			}
+			continue
+		}
+		if !isExternalLeadNotifyChannel(channel) {
+			continue
+		}
+		accountID := uint(0)
+		if configured && pref != nil {
+			accountID = employeeNotifySenderIDForChannel(pref, channel)
+		}
+		if accountID == 0 && senders[channel] != nil {
+			accountID = senders[channel].PlatformAccountID
+		}
+		ready, gap := employeeNotifyExternalReadiness(ctx, tid, user, channel, accountID)
+		readyMap[channel] = ready
+		if !ready {
+			gaps = append(gaps, gap)
 		}
 	}
 	result := &EmployeeNotifySettings{
@@ -540,19 +476,7 @@ func (s *EmployeeNotifyService) buildSettingsPtr(ctx context.Context, user *mode
 }
 
 func employeeNotifySenderIDForChannel(pref *model.EmployeeNotifyPreference, channel string) uint {
-	if pref == nil {
-		return 0
-	}
-	switch channel {
-	case model.LeadNotifyChannelWeCom:
-		return pref.WeComSenderID
-	case model.LeadNotifyChannelFeishu:
-		return pref.FeishuSenderID
-	case model.LeadNotifyChannelTelegram:
-		return pref.TelegramSenderID
-	default:
-		return 0
-	}
+	return leadNotifySenderID(pref, channel)
 }
 
 func containsEmployeeChannel(channels []string, channel string) bool {
@@ -580,16 +504,5 @@ func employeeNotifyExternalReadiness(ctx context.Context, tid uint, user *model.
 }
 
 func notifyChannelDisplayLabel(channel string) string {
-	switch channel {
-	case model.LeadNotifyChannelInApp:
-		return "站内通知"
-	case model.LeadNotifyChannelWeCom:
-		return "企业微信"
-	case model.LeadNotifyChannelFeishu:
-		return "飞书"
-	case model.LeadNotifyChannelTelegram:
-		return "Telegram"
-	default:
-		return channel
-	}
+	return leadNotifyChannelDisplayLabel(channel)
 }
