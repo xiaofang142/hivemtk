@@ -308,7 +308,7 @@ func TestVerify_FeishuProviderSignatureIgnored(t *testing.T) {
 }
 
 func TestDispatchFeishu_DecryptsEncryptedEvent(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.FeishuAccount{}, &model.MessageHub{}, &model.InboxConversation{})
+	db := testutil.NewTestDBOrSkip(t, &model.FeishuAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.PlatformChannelAccount{}, &model.AgentQualityReceipt{}, &model.FeedbackRecordORM{}, &model.DelayedOutboundReply{})
 	repo := repository.NewFeishuAccountRepository()
 	repo.SetDB(context.Background(), db)
 

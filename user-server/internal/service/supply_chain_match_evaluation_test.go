@@ -1214,7 +1214,7 @@ func TestEvaluateSupplyChainMatchHardConstraintsUseListingFacts(t *testing.T) {
 }
 
 func TestEvaluateSupplyChainMatchIgnoresBudgetPhraseInHardConstraints(t *testing.T) {
-	now := time.Now()
+	now := supplyChainMatchTestNow()
 	buyer := supplyChainMatchTestBuyer()
 	buyer.Category = "宠物美容上门服务"
 	buyer.Title = "上海浦东宠物美容上门服务需求"

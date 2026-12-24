@@ -202,6 +202,13 @@ func (r *ProfileTagReceipt) BeforeSave(*gorm.DB) error {
 	return nil
 }
 
+func (r *AgentQualityReceipt) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
 func (r *ProfileTagEvidence) BeforeSave(*gorm.DB) error {
 	if r != nil {
 		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)

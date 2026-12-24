@@ -25,6 +25,7 @@ func TestResolvedAccountMatchesWebhookChannel(t *testing.T) {
 		{"legacy channel matches", &ResolvedChannelAccount{ChannelCode: "telegram", GroupCode: "telegram"}, ChannelTelegram, true},
 		{"legacy channel code wins", &ResolvedChannelAccount{ChannelCode: "qq", GroupCode: "sagex"}, ChannelQQ, true},
 		{"legacy channel rejects mismatch", &ResolvedChannelAccount{ChannelCode: "telegram", GroupCode: "telegram"}, ChannelSlack, false},
+		{"legacy channel rejects same-group mismatch", &ResolvedChannelAccount{ChannelCode: "tiktok", GroupCode: "sagex"}, ChannelDouyin, false},
 		{"nil resolved rejected", nil, ChannelTelegram, false},
 	}
 	for _, tc := range cases {
