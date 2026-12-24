@@ -265,6 +265,7 @@ type SupplyChainNotificationEvent struct {
 	PairID           string    `gorm:"type:varchar(64);not null;uniqueIndex:uq_supply_chain_notification_event,priority:2" json:"pair_id"`
 	ChannelAccountID string    `gorm:"type:varchar(128);not null;uniqueIndex:uq_supply_chain_notification_event,priority:3" json:"channel_account_id"`
 	Channel          string    `gorm:"type:varchar(16);not null;default:'';uniqueIndex:uq_supply_chain_notification_event,priority:4" json:"channel"`
+	GroupCode        string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	GroupVersion     uint      `gorm:"not null;default:0" json:"group_version"`
 	ViewLevel        string    `gorm:"type:varchar(16);not null;default:'safe_task'" json:"view_level"`
 	TemplateVersion  uint      `gorm:"not null;default:0" json:"template_version"`

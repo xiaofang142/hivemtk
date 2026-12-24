@@ -23,7 +23,8 @@ type BridgeSelectorHealth struct {
 
 	// Channel 渠道标识（douyin / xiaohongshu / xianyu / kuaishou / tiktok …），
 	// 与 bridge_accounts.channel 同口径。
-	Channel string `gorm:"type:varchar(32);not null;uniqueIndex:uk_bridge_sel_health" json:"channel"`
+	Channel   string `gorm:"type:varchar(32);not null;uniqueIndex:uk_bridge_sel_health" json:"channel"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 
 	// Field 选择器字段名，取值收敛在 service.selectorHealthFields（conversationList /
 	// messageList / messageItem / text / input / send），与扩展侧 SELECTOR_FIELDS 同源。

@@ -36,6 +36,7 @@ type PlatformAccount struct {
 
 	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform      Platform   `gorm:"type:varchar(20);index;not null" json:"platform"`
+	GroupCode     string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID     string     `gorm:"type:varchar(50)" json:"account_id"`
 	AccountName   string     `gorm:"type:varchar(100)" json:"account_name"`
 	AccountAvatar string     `gorm:"type:varchar(500)" json:"account_avatar"`

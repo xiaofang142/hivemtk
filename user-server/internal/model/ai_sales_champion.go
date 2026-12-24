@@ -247,6 +247,7 @@ type ReachPipeline struct {
 	Name         string    `gorm:"type:varchar(100);not null" json:"name"`
 	Description  string    `gorm:"type:varchar(500)" json:"description"`
 	Channel      string    `gorm:"type:varchar(30);not null;index" json:"channel"`
+	GroupCode    string    `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	Steps        JSONArray `gorm:"type:text;not null" json:"steps"`
 	RetryPolicy  JSONMap   `gorm:"type:text" json:"retry_policy"`
 	RateLimit    JSONMap   `gorm:"type:text" json:"rate_limit"`
@@ -268,6 +269,7 @@ type ReachJob struct {
 	ID           uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	PipelineID   uint       `gorm:"index;not null" json:"pipeline_id"`
 	Channel      string     `gorm:"type:varchar(30);index" json:"channel"`
+	GroupCode    string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	CustomerID   string     `gorm:"type:varchar(128);index" json:"customer_id"`
 	AccountID    string     `gorm:"type:varchar(100);index" json:"account_id"`
 	Payload      JSONMap    `gorm:"type:text;not null" json:"payload"`

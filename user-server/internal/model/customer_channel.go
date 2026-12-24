@@ -30,6 +30,7 @@ type CustomerChannel struct {
 	// IF NOT EXISTS 会静默跳过修复）。tenant_id 由 tenancyidx.Normalize 复合化补到列首。
 	OneID         string         `gorm:"type:varchar(128);index;uniqueIndex:idx_oneid_channel_v2,priority:2,where:deleted_at IS NULL" json:"one_id"`
 	Channel       string         `gorm:"type:varchar(32);uniqueIndex:idx_oneid_channel_v2,priority:3,where:deleted_at IS NULL;uniqueIndex:idx_channel_identity,priority:2,where:deleted_at IS NULL AND channel_user_id <> ''" json:"channel"`
+	GroupCode     string         `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	ChannelUserID string         `gorm:"type:varchar(128);index;not null;default:'';uniqueIndex:idx_channel_identity,priority:4,where:deleted_at IS NULL AND channel_user_id <> ''" json:"channel_user_id"`
 	ChannelName   string         `gorm:"type:varchar(128)" json:"channel_name"`
 	AccountID     string         `gorm:"type:varchar(64);index;not null;default:'';uniqueIndex:idx_oneid_channel_v2,priority:4,where:deleted_at IS NULL;uniqueIndex:idx_channel_identity,priority:3,where:deleted_at IS NULL AND channel_user_id <> ''" json:"account_id"`

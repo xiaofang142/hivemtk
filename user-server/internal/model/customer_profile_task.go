@@ -19,6 +19,7 @@ type CustomerProfileTask struct {
 	SessionKey     string     `gorm:"type:varchar(64);not null;index:idx_customer_profile_task_session,priority:2" json:"session_key"`
 	SubjectKey     string     `gorm:"type:varchar(64);not null;default:'';index:idx_customer_profile_task_subject" json:"subject_key"`
 	Platform       string     `gorm:"type:varchar(30);not null;default:''" json:"platform"`
+	GroupCode      string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountRef     string     `gorm:"type:varchar(100);not null;default:''" json:"account_ref"`
 	IsGroup        bool       `gorm:"not null;default:false" json:"is_group"`
 	GroupID        string     `gorm:"type:varchar(100);not null;default:''" json:"group_id"`

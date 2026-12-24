@@ -8,6 +8,7 @@ type BusinessAccountAuthorization struct {
 	ID        int64      `gorm:"primaryKey;autoIncrement" json:"id"`
 	UserID    uint       `gorm:"not null;index" json:"user_id"`
 	Channel   string     `gorm:"type:varchar(32);not null;default:'';index" json:"channel"`
+	GroupCode string     `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID string     `gorm:"type:varchar(128);not null;default:'';index" json:"account_id"`
 	Scope     string     `gorm:"type:varchar(16);not null;default:'read'" json:"scope"` // read/write/manage
 	GrantedBy *uint      `json:"granted_by,omitempty"`

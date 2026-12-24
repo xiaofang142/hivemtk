@@ -7,6 +7,7 @@ type ReplyGroupGrant struct {
 	ID              uint        `gorm:"primaryKey;autoIncrement" json:"id"`
 	AccountID       uint        `gorm:"not null;uniqueIndex:uq_reply_grant_version" json:"account_id"`
 	Platform        string      `gorm:"type:varchar(32);not null;uniqueIndex:uq_reply_grant_version" json:"platform"`
+	GroupCode       string      `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	GroupID         string      `gorm:"type:varchar(256);not null;uniqueIndex:uq_reply_grant_version" json:"group_id"`
 	GroupName       string      `gorm:"type:varchar(256);not null;default:''" json:"group_name"`
 	AgentID         uint        `gorm:"not null;uniqueIndex:uq_reply_grant_version" json:"agent_id"`

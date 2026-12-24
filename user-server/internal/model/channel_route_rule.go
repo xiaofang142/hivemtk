@@ -18,6 +18,7 @@ type ChannelRouteRule struct {
 	TenantID  uint   `gorm:"column:tenant_id;not null;default:1;index:idx_channel_route_lookup,priority:1" json:"tenant_id"`
 	ID        uint   `gorm:"primaryKey;autoIncrement" json:"id"`
 	Channel   string `gorm:"column:channel;type:varchar(32);not null;default:'';index:idx_channel_route_lookup,priority:2" json:"channel"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	AccountID string `gorm:"column:account_id;type:varchar(64);not null;default:'';index:idx_channel_route_lookup,priority:3" json:"account_id"`
 	// EventType 事件类型（model.EventType* 词表或通配）。空串按 `*` 处理，兼容只填渠道的旧式规则。
 	EventType string `gorm:"column:event_type;type:varchar(64);not null;default:''" json:"event_type"`

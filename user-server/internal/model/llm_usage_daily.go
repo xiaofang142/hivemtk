@@ -21,7 +21,8 @@ type LLMUsageDaily struct {
 	Model    string `gorm:"type:varchar(128);not null;default:'';index:idx_llm_usage_daily_model" json:"model"`
 	Scenario string `gorm:"type:varchar(64);not null;default:''" json:"scenario"`
 	// Channel 渠道：web(官网)/app(用户端)/extension(扩展)/api(开放 API)；''=未知档
-	Channel string `gorm:"type:varchar(30);not null;default:''" json:"channel"`
+	Channel   string `gorm:"type:varchar(30);not null;default:''" json:"channel"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	// Source 计费来源：self(自有)/platform(平台垫资)
 	Source string `gorm:"type:varchar(16);not null;default:''" json:"source"`
 	// ErrorClass 错误分类；成功行恒为 ''

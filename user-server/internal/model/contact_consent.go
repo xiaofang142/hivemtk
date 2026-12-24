@@ -38,6 +38,7 @@ type ContactConsentEvent struct {
 	Purpose string `gorm:"type:varchar(20);index;not null" json:"purpose"`
 	// ChannelScope 渠道范围：空串=全渠道，否则为具体渠道（小写）
 	ChannelScope string `gorm:"type:varchar(30)" json:"channel_scope"`
+	GroupCode    string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	// Decision grant / revoke
 	Decision string `gorm:"type:varchar(10);not null" json:"decision"`
 	// StatementVersion 同意声明文本版本（撤回判定与版本化口径）
@@ -70,7 +71,8 @@ type ContactPreference struct {
 	OneID   string `gorm:"type:varchar(64);not null;uniqueIndex:uniq_contact_pref,priority:2" json:"one_id"`
 	Purpose string `gorm:"type:varchar(20);not null;uniqueIndex:uniq_contact_pref,priority:3" json:"purpose"`
 	// Channel 空串=全渠道默认偏好；具体渠道行优先于全渠道行
-	Channel string `gorm:"type:varchar(30);not null;default:'';uniqueIndex:uniq_contact_pref,priority:4" json:"channel"`
+	Channel   string `gorm:"type:varchar(30);not null;default:'';uniqueIndex:uniq_contact_pref,priority:4" json:"channel"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index" json:"group_code"`
 	// Paused 暂停该目的/渠道的主动触达
 	Paused bool `gorm:"not null;default:false" json:"paused"`
 	// PausedUntil 暂停截止时刻（nil= indefinite 直到手动恢复）

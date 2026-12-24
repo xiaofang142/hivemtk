@@ -229,3 +229,150 @@ func (r *AgentQualityPolicy) BeforeSave(*gorm.DB) error {
 	}
 	return nil
 }
+
+func (r *ReplyGroupGrant) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Platform)
+	}
+	return nil
+}
+
+func (c *CustomerChannel) BeforeSave(*gorm.DB) error {
+	if c != nil {
+		c.GroupCode = normalizedChannelGroupCode(c.GroupCode, c.Channel)
+	}
+	return nil
+}
+
+func (e *LeadNoticeEvent) BeforeSave(*gorm.DB) error {
+	if e != nil {
+		e.GroupCode = normalizedChannelGroupCode(e.GroupCode, e.Channel)
+	}
+	return nil
+}
+
+func (o *LeadNotifyOutbox) BeforeSave(*gorm.DB) error {
+	if o != nil {
+		o.GroupCode = normalizedChannelGroupCode(o.GroupCode, o.Channel)
+	}
+	return nil
+}
+
+func (d *LeadNotifyDelivery) BeforeSave(*gorm.DB) error {
+	if d != nil {
+		d.GroupCode = normalizedChannelGroupCode(d.GroupCode, d.Channel)
+	}
+	return nil
+}
+
+func (t *IntegrationTemplate) BeforeSave(*gorm.DB) error {
+	if t != nil {
+		t.GroupCode = normalizedChannelGroupCode(t.GroupCode, t.Platform)
+	}
+	return nil
+}
+
+func (p *ReachPipeline) BeforeSave(*gorm.DB) error {
+	if p != nil {
+		p.GroupCode = normalizedChannelGroupCode(p.GroupCode, p.Channel)
+	}
+	return nil
+}
+
+func (j *ReachJob) BeforeSave(*gorm.DB) error {
+	if j != nil {
+		j.GroupCode = normalizedChannelGroupCode(j.GroupCode, j.Channel)
+	}
+	return nil
+}
+
+func (s *LLMSessionState) BeforeSave(*gorm.DB) error {
+	if s != nil {
+		s.GroupCode = normalizedChannelGroupCode(s.GroupCode, s.Platform)
+	}
+	return nil
+}
+
+func (u *LLMUsageDaily) BeforeSave(*gorm.DB) error {
+	if u != nil {
+		u.GroupCode = normalizedChannelGroupCode(u.GroupCode, u.Channel)
+	}
+	return nil
+}
+
+func (p *PlatformAccount) BeforeSave(*gorm.DB) error {
+	if p != nil {
+		p.GroupCode = normalizedChannelGroupCode(p.GroupCode, string(p.Platform))
+	}
+	return nil
+}
+
+func (a *AfterSale) BeforeSave(*gorm.DB) error {
+	if a != nil {
+		a.GroupCode = normalizedChannelGroupCode(a.GroupCode, a.Platform)
+	}
+	return nil
+}
+
+func (r *ChannelRouteRule) BeforeSave(*gorm.DB) error {
+	if r != nil {
+		r.GroupCode = normalizedChannelGroupCode(r.GroupCode, r.Channel)
+	}
+	return nil
+}
+
+func (e *ContactConsentEvent) BeforeSave(*gorm.DB) error {
+	if e != nil {
+		e.GroupCode = normalizedChannelGroupCode(e.GroupCode, e.ChannelScope)
+	}
+	return nil
+}
+
+func (p *ContactPreference) BeforeSave(*gorm.DB) error {
+	if p != nil {
+		p.GroupCode = normalizedChannelGroupCode(p.GroupCode, p.Channel)
+	}
+	return nil
+}
+
+func (c *CustomerDoNotContact) BeforeSave(*gorm.DB) error {
+	if c != nil {
+		c.GroupCode = normalizedChannelGroupCode(c.GroupCode, c.Channel)
+	}
+	return nil
+}
+
+func (t *CustomerProfileTask) BeforeSave(*gorm.DB) error {
+	if t != nil {
+		t.GroupCode = normalizedChannelGroupCode(t.GroupCode, t.Platform)
+	}
+	return nil
+}
+
+func (b *UserBlacklist) BeforeSave(*gorm.DB) error {
+	if b != nil {
+		b.GroupCode = normalizedChannelGroupCode(b.GroupCode, string(b.Platform))
+	}
+	return nil
+}
+
+func (h *BridgeSelectorHealth) BeforeSave(*gorm.DB) error {
+	if h != nil {
+		h.GroupCode = normalizedChannelGroupCode(h.GroupCode, h.Channel)
+	}
+	return nil
+}
+
+func (e *SupplyChainNotificationEvent) BeforeSave(*gorm.DB) error {
+	if e != nil {
+		e.GroupCode = normalizedChannelGroupCode(e.GroupCode, e.Channel)
+	}
+	return nil
+}
+
+func (a *BusinessAccountAuthorization) BeforeSave(*gorm.DB) error {
+	if a != nil {
+		a.GroupCode = normalizedChannelGroupCode(a.GroupCode, a.Channel)
+	}
+	return nil
+}
