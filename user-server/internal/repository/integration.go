@@ -62,8 +62,7 @@ func (r *IntegrationAccountRepository) TenantIDByPlatform(ctx context.Context, p
 		return 0, false, nil
 	}
 	var ids []uint
-	err := r.db.WithContext(tenant.WithSystemScope(ctx)).Model(&model.IntegrationAccount{}).
-		Where("platform = ?", platform).
+	err := r.db.WithContext(tenant.WithSystemScope(ctx)).Model(&model.IntegrationAccount{}).Scopes(messageHubGroupScope(platform)).
 		Distinct().Limit(2).Pluck("tenant_id", &ids).Error
 	if err != nil {
 		return 0, false, err

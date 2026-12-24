@@ -101,9 +101,7 @@ func (r *ProactiveReachRepository) FindActiveAccountID(ctx context.Context, chan
 		var acc struct {
 			AccountID string
 		}
-		if err := r.db.WithContext(ctx).Table("bridge_accounts").
-			Where("channel = ? AND "+bridgeOnlineSQLPredicate,
-				channel, bridgeStatusOffline, bridgeGraceSeconds).
+		if err := r.db.WithContext(ctx).Table("bridge_accounts").Scopes(legacyColumnGroupScope("channel", channel)).Where(bridgeOnlineSQLPredicate, bridgeStatusOffline, bridgeGraceSeconds).
 			Order("last_sync_at DESC").First(&acc).Error; err != nil {
 			return "", err
 		}
