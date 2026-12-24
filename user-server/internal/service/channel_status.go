@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -125,7 +127,11 @@ func (s *channelStatusService) RequireRunnable(ctx context.Context, tenantID, ch
 	if acc == nil || acc.Status != 1 || acc.ChannelID != channelID {
 		return nil, ErrChannelAccountDisabled
 	}
-	return &ResolvedChannelAccount{TenantID: tenantID, ChannelID: channelID, AccountID: accountID, ChannelCode: ch.Code, IdentifyCode: acc.IdentifyCode}, nil
+	groupCode := strings.TrimSpace(acc.GroupCode)
+	if groupCode == "" {
+		groupCode = channelgroup.LegacyChannelGroupCode(ch.Code)
+	}
+	return &ResolvedChannelAccount{TenantID: tenantID, ChannelID: channelID, AccountID: accountID, GroupCode: groupCode, ChannelCode: ch.Code, IdentifyCode: acc.IdentifyCode}, nil
 }
 
 func (s *channelStatusService) AccountEnabled(ctx context.Context, tenantID, accountID uint) (bool, error) {

@@ -27,6 +27,7 @@ type ChannelAccountView struct {
 	AccountID      uint
 	ChannelID      uint
 	ChatChannelID  string
+	GroupCode      string
 	ChannelCode    string
 	ChannelName    string
 	IdentifyCode   string
@@ -126,6 +127,9 @@ func IdentifyCodeResolve() gin.HandlerFunc {
 		}
 		c.Set("chat_channel_id", acc.ChatChannelID)
 		c.Set("identify_code", code)
+		if acc.GroupCode != "" {
+			c.Set("group_code", acc.GroupCode)
+		}
 		if acc.TenantID != 0 {
 			c.Request = c.Request.WithContext(tenant.WithTenantID(c.Request.Context(), acc.TenantID))
 		}

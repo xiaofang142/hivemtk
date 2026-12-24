@@ -64,9 +64,13 @@ func (g *channelRowStatusGate) RequireRunnable(ctx context.Context, tenantID, ch
 	if acc == nil || acc.Status != 1 || acc.ChannelID != channelID {
 		return nil, ErrChannelAccountDisabled
 	}
+	groupCode := strings.TrimSpace(acc.GroupCode)
+	if groupCode == "" {
+		groupCode = channelgroup.LegacyChannelGroupCode(ch.Code)
+	}
 	return &ResolvedChannelAccount{
 		TenantID: tenantID, ChannelID: channelID, AccountID: accountID,
-		ChannelCode: ch.Code, IdentifyCode: acc.IdentifyCode,
+		GroupCode: groupCode, ChannelCode: ch.Code, IdentifyCode: acc.IdentifyCode,
 	}, nil
 }
 
