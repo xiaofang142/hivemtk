@@ -11,10 +11,7 @@ import (
 )
 
 func TestChannelGroupGovernanceMigrationNormalizesAccountsAndSeedsGroups(t *testing.T) {
-	database := testutil.NewTestDB(t)
-	if err := database.AutoMigrate(&model.ChannelAccount{}); err != nil {
-		t.Fatalf("create channel_accounts: %v", err)
-	}
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	m := NewChannelGroupGovernanceMigration(database)
 	ctx := context.Background()
 	if (*ChannelGroupGovernanceMigration)(nil).Up(ctx) == nil {
