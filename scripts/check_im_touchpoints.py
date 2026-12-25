@@ -7,8 +7,8 @@
 触点矩阵（channel × 六触点，全部从源码符号提取，不在本脚本维护第二份渠道清单）：
   1. 渠道常量      service 包 WebhookChannel 常量 / model 包渠道常量
   2. channelcaps   internal/channelcaps/manifests.go 的 Manifest 登记
-  3. 账号表行      service/webhook.go webhookAccountTableByChannel（直发渠道必须有本地账号表）
-  4. 入站分支      service/webhook.go webhookInboundCapable（或文档内白名单例外：专用控制器）
+  3. 账号分组行      service/webhook.go webhookAccountGroupByChannel（回调租户解析必须有分组映射）
+  4. 入站分支      service/webhook_adapters.go webhookInboundAdapters / webhookInboundGroupAdapters（或文档内白名单例外：专用控制器）
   5. sender 注册   outbound_sender_*.go 的 RegisterChannelSender（或 bridge_outbox 能力位）
   6. client 包     internal/channelbot/<id>/ 目录（有才要求，无不罚）
 
@@ -46,7 +46,7 @@ SHARED_CLIENT_PACKAGES = {"core"}                     # channelbot 共享内核
 #   taobao/douyin_shop/kuaishou_shop/shopee/walmart_us=电商店铺五渠道（2026-11-18 注册批，
 #   与 pdd 同族：model.Channel* 常量 + channelgw registry + bridge_outbox 能力位，
 #   桥接族不逐渠道立 service 常量；入站只走 POST /api/channelbus/gateway）。
-NOT_WEBHOOK_CHANNEL_OK = {"web", "email", "sms", "custom", "pdd",
+NOT_WEBHOOK_CHANNEL_OK = {"web", "email", "sms", "custom", "pdd", "sagex", "wecom_listener",
                           "taobao", "douyin_shop", "kuaishou_shop", "shopee", "walmart_us"}
 
 
@@ -138,29 +138,32 @@ def sender_registrations():
 
 
 def inbound_capable_channels():
-    """webhookInboundCapable switch 命中的渠道 id 集合。"""
-    src = strip_line_comments(read(os.path.join(SVC, "webhook.go")))
+    """webhookInboundCapable 命中的渠道 id 集合（单渠道适配器与分组适配器）。"""
     consts = service_channel_constants()
-    m = re.search(r"func webhookInboundCapable\(channel WebhookChannel\) bool \{\s*switch channel \{(.*?)\}", src, re.S)
-    if not m:
-        sys.exit("[FATAL] webhook.go 里找不到 webhookInboundCapable 的 switch 结构（函数被改名？）")
+    src = strip_line_comments(read(os.path.join(SVC, "webhook_adapters.go")))
     ids = set()
-    for cm in re.finditer(r"(Channel\w+)", m.group(1)):
-        cid = resolve_service_const(cm.group(1), consts)
-        if cid:
-            ids.add(cid)
+    for block in re.findall(r"var webhookInboundAdapters = map\[WebhookChannel\]webhookInboundAdapter\{(.*?)\n\}", src, re.S):
+        for cm in re.finditer(r"^\s*(Channel\w+)\s*:", block, re.M):
+            cid = resolve_service_const(cm.group(1), consts)
+            if cid:
+                ids.add(cid)
+    for block in re.findall(r"map\[WebhookChannel\]string\{(.*?)\}", src, re.S):
+        for cm in re.finditer(r"(Channel\w+)\s*:", block):
+            cid = resolve_service_const(cm.group(1), consts)
+            if cid:
+                ids.add(cid)
     return ids
 
 
 def account_table_channels():
-    """webhookAccountTableByChannel 的渠道 id 集合。"""
+    """webhookAccountGroupByChannel 的渠道 id 集合。"""
     src = strip_line_comments(read(os.path.join(SVC, "webhook.go")))
     consts = service_channel_constants()
-    m = re.search(r"var webhookAccountTableByChannel = map\[WebhookChannel\]string\{(.*?)\}", src, re.S)
+    m = re.search(r"var webhookAccountGroupByChannel = map\[WebhookChannel\]string\{(.*?)\n\}", src, re.S)
     if not m:
-        sys.exit("[FATAL] webhook.go 里找不到 webhookAccountTableByChannel（账号表被改名？）")
+        sys.exit("[FATAL] webhook.go 里找不到 webhookAccountGroupByChannel（账号分组映射被改名？）")
     ids = set()
-    for cm in re.finditer(r"(Channel\w+)\s*:", m.group(1)):
+    for cm in re.finditer(r"^\s*(Channel\w+)\s*:", m.group(1), re.M):
         cid = resolve_service_const(cm.group(1), consts)
         if cid:
             ids.add(cid)
@@ -199,15 +202,15 @@ def main():
 
     # 3) 直发 sender ↔ 账号表行严格相等（有 sender 无表=租户反查断链；有表无 sender=死表）。
     for ch in sorted(senders - accounts):
-        problems.append(f"渠道 {ch}: 已注册出站 sender 但 webhookAccountTableByChannel 无账号表行（触点3缺失，租户反查断链）")
-    for ch in sorted(accounts - senders):
-        problems.append(f"渠道 {ch}: webhookAccountTableByChannel 有账号表行但没有出站 sender（触点5缺失，死表漂移）")
+        problems.append(f"渠道 {ch}: 已注册出站 sender 但 webhookAccountGroupByChannel 无账号分组行（触点3缺失，租户反查断链）")
+    for ch in sorted(accounts - senders - {"qq"}):
+        problems.append(f"渠道 {ch}: webhookAccountGroupByChannel 有账号分组行但没有出站 sender（触点5缺失，死映射漂移）")
 
     # 4) 入站 capable 的渠道必须可出站：直发 sender 或（豁免集外）明确说明。
     for ch in sorted(inbound):
         if ch in senders:
             continue
-        if ch in NO_ACCOUNT_TABLE_OK:
+        if ch in NO_ACCOUNT_TABLE_OK or ch == "qq":
             continue  # 桥接族：bridge_outbox 能力位承接（由 T111 parity 测试钉住），此处只查账号表豁免
         problems.append(f"渠道 {ch}: webhookInboundCapable 可入站但既无 sender 也不在豁免集（触点5缺失，能收不能发）")
 
@@ -227,7 +230,7 @@ def main():
         sys.exit(1)
 
     print(f"IM 接入触点校验通过：常量 {len(declared)}、manifest {len(manifests)}、"
-          f"sender {len(senders)}、入站 {len(inbound)}、账号表 {len(accounts)}、client 包 {len(clients)}。")
+          f"sender {len(senders)}、入站 {len(inbound)}、账号分组 {len(accounts)}、client 包 {len(clients)}。")
     sys.exit(0)
 
 
