@@ -57,7 +57,7 @@ func TestListAccounts_BridgeChannelJudgesOnlineByLastSyncNotStickyColumn(t *test
 		{UserID: 1, GroupCode: "douyin", AccountID: "dy-live", AccountName: "在线号", Status: "online", LastSyncAt: &now},
 		{UserID: 1, GroupCode: "douyin", AccountID: "dy-stale", AccountName: "粘住列", Status: "online", LastSyncAt: &stale},
 		{UserID: 1, GroupCode: "douyin", AccountID: "dy-off", AccountName: "显式离线", Status: "offline", LastSyncAt: &now},
-		{UserID: 1, GroupCode: "kuaishou", AccountID: "ks-1", AccountName: "别的渠道", Status: "online", LastSyncAt: &now},
+		{UserID: 1, GroupCode: "custom", AccountID: "ks-1", AccountName: "别的渠道", Status: "online", LastSyncAt: &now},
 	}
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatalf("夹具写入失败: %v", err)
