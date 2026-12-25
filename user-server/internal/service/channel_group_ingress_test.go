@@ -162,7 +162,7 @@ func TestWebhookGroupAccountConfigDrivesCapabilityResolution(t *testing.T) {
 }
 
 func TestNotificationGroupProfilesMapLegacyAliasesAndIdentity(t *testing.T) {
-	user := &model.SystemUser{ID: 9, WeComUserID: "zhangsan", FeishuOpenID: "ou_1", TelegramChatID: "-1001"}
+	user := &model.SystemUser{ID: 9, NotifyIdentities: model.JSONMap{"wecom": "zhangsan", "feishu": "ou_1", "telegram": "-1001"}}
 	for _, tc := range []struct {
 		raw      string
 		canon    string
@@ -181,7 +181,7 @@ func TestNotificationGroupProfilesMapLegacyAliasesAndIdentity(t *testing.T) {
 			t.Fatalf("leadNotifyUserIdentity(%q)=%q want %q", got, identity, tc.identity)
 		}
 	}
-	pref := &model.EmployeeNotifyPreference{WeComSenderID: 11, FeishuSenderID: 22, TelegramSenderID: 33}
+	pref := &model.EmployeeNotifyPreference{SenderBindings: model.JSONUintMap{"wecom": 11, "feishu": 22, "telegram": 33}}
 	if leadNotifySenderID(pref, channelgroup.CodeWeCom) != 11 || leadNotifySenderID(pref, channelgroup.CodeFeishu) != 22 || leadNotifySenderID(pref, channelgroup.CodeTelegram) != 33 {
 		t.Fatalf("sender bindings not resolved: %+v", pref)
 	}
