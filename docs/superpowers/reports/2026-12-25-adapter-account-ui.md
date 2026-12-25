@@ -79,6 +79,7 @@
 - `go test -p 1 -count=1 ./internal/controller ./internal/model ./internal/middleware`：PASS（controller 89.747s，model 3.749s，middleware 3.175s）
 - `go test -p 1 -count=1 ./internal/router`：PASS（36.121s，含路由注解/守卫链、旧品牌账号与 wecomcs 路由回归）
 - `go test -p 1 -count=1 ./internal/service -run 'TestAdapterAccountService|TestPlatformAccountLinker|TestWeComService|TestE2E_Telegram_AccountCreateAndGet|TestWeComCSPrivateAccountDefaults'`：PASS（1.119s）
+- 全量 `go test -p 1 -count=1 ./internal/service` 尝试运行 1200s 被环境超时 SIGTERM 截断（无失败输出，未取得完整读数）；受影响 service 子集与全部 controller/router/model/middleware 用例已实跑通过。
 - `npm test -- --run`：301/302 文件、3198/3199 用例通过；唯一失败为既有偶发 `tests/unit/xcrm_search.test.js` 网络超时用例，单文件复跑 12/12 通过
 - `npm run i18n:check`：PASS（`ar/de/en/es/fr/ja/pt/ru/zh` 全部对齐，总缺失 0）
 - `npm run build`：PASS（vite build + PWA 生成）
