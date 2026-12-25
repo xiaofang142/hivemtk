@@ -194,6 +194,18 @@ func bridgeOutboundUndeliverable(accountID, conversationID string) (bool, string
 }
 
 func isBridgeChannel(channel string) bool {
-	_, ok := bridgeChannels[strings.ToLower(strings.TrimSpace(channel))]
-	return ok
+	normalized := strings.ToLower(strings.TrimSpace(channel))
+	if _, ok := bridgeChannels[normalized]; ok {
+		return true
+	}
+	canonical := normalizeServiceGroupCode(normalized)
+	if canonical == "" {
+		return false
+	}
+	for name := range bridgeChannels {
+		if normalizeServiceGroupCode(name) == canonical {
+			return true
+		}
+	}
+	return false
 }

@@ -26,6 +26,7 @@ import (
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -196,11 +197,12 @@ func TestSendOutbound_Bridge_SenderIDEqualsAccountID_NineChannels(t *testing.T) 
 		releaseReplyClaimForTest(t, eventID)
 		p := &ParsedPayload{EventID: eventID, Sender: sender, Content: "有推荐吗", ChatID: conv}
 
+		canonicalChannel := sourcechannel.GroupCode(ch)
 		ctx := defaultTestContext(tenant.WithTenantID(context.Background(), hub.TenantID))
-		if _, known := capregistry.FindCellDefinition(ch, "CN", "message.text.send", capregistry.ModeBridge); !known {
+		if _, known := capregistry.FindCellDefinition(canonicalChannel, "CN", "message.text.send", capregistry.ModeBridge); !known {
 			ctx = capregistry.WithSubmissionBinding(ctx, capregistry.SubmissionBinding{
-				Source: capregistry.SubmissionSourceBridge, Platform: ch, ResourceID: account,
-				Key: capregistry.CellKey{TenantID: hub.TenantID, ShopID: "local-fixture-shop", Product: ch, Region: "CN", Action: "message.text.send", Carrier: capregistry.ModeBridge},
+				Source: capregistry.SubmissionSourceBridge, Platform: canonicalChannel, ResourceID: account,
+				Key: capregistry.CellKey{TenantID: hub.TenantID, ShopID: "local-fixture-shop", Product: canonicalChannel, Region: "CN", Action: "message.text.send", Carrier: capregistry.ModeBridge},
 			})
 			sent, err := svc.sendOutbound(ctx, WebhookChannel(ch), account, p, content, hub, nil)
 			requireSubmitDenial(t, err, "unknown_capability")

@@ -168,10 +168,11 @@ func TestNotificationGroupProfilesMapLegacyAliasesAndIdentity(t *testing.T) {
 		canon    string
 		identity string
 	}{
-		{"tg", channelgroup.CodeTelegram, "-1001"},
-		{"lark", channelgroup.CodeFeishu, "ou_1"},
-		{"wecom_cs", channelgroup.CodeWeCom, "zhangsan"},
+		{"telegram", channelgroup.CodeTelegram, "-1001"},
+		{"feishu", channelgroup.CodeFeishu, "ou_1"},
+		{"wecom", channelgroup.CodeWeCom, "zhangsan"},
 		{"", model.LeadNotifyChannelInApp, "9"},
+		{"tg", "tg", ""},
 	} {
 		got := normalizeLeadNotifyChannel(tc.raw)
 		if got != tc.canon {

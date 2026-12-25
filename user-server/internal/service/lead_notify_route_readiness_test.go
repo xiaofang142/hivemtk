@@ -41,8 +41,8 @@ func TestNotifyRouteReadiness_InAppRequiresActiveOwner(t *testing.T) {
 	}
 }
 
-func TestNotifyRouteReadiness_LegacyChannelChecksOwnerIdentity(t *testing.T) {
-	route := &model.LeadMiningNotifyRoute{Scope: "account", ChannelAccountID: 7, NotifyChannel: "TG", Target: "52"}
+func TestNotifyRouteReadiness_ChecksOwnerIdentity(t *testing.T) {
+	route := &model.LeadMiningNotifyRoute{Scope: "account", ChannelAccountID: 7, NotifyChannel: model.LeadNotifyChannelTelegram, Target: "52"}
 	account := &model.ChannelAccount{TenantID: 1, ID: 7, Status: 1, OwnerUserIDs: model.JSONStrings{"18"}}
 	users := map[uint]*model.SystemUser{18: {TenantID: 1, ID: 18, Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"telegram": "invalid"}}}
 	if gaps := notifyRouteReadiness(route, account, users); len(gaps) != 1 || !strings.Contains(gaps[0], "chat_id") {
@@ -56,10 +56,10 @@ func TestNotifyRouteReadiness_LegacyChannelChecksOwnerIdentity(t *testing.T) {
 
 func TestSelectLeadNotifyRoutes_UsesConfiguredTypesWhenLegacyFieldDefaultsToInApp(t *testing.T) {
 	routes := []model.LeadMiningNotifyRoute{
-		{RouteID: "fs", Scope: "account", GroupCode: "抖音", ChannelAccountID: 41, Enabled: true, NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"lark", "feishu", "in_app"}},
-		{RouteID: "tg", Scope: "account", GroupCode: "douyin_web", ChannelAccountID: 41, Enabled: true, NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"tg", "in_app"}, Priority: 1},
+		{RouteID: "fs", Scope: "account", GroupCode: "sagex", ChannelAccountID: 41, Enabled: true, NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"feishu", "in_app"}},
+		{RouteID: "tg", Scope: "account", GroupCode: "sagex", ChannelAccountID: 41, Enabled: true, NotifyChannel: "in_app", NotifyTypes: model.JSONStrings{"telegram", "in_app"}, Priority: 1},
 	}
-	selected := selectLeadNotifyRoutes(routes, 41, "douyin")
+	selected := selectLeadNotifyRoutes(routes, 41, "sagex")
 	if len(selected) != 2 || selected[0].RouteID != "fs" || selected[1].RouteID != "tg" {
 		t.Fatalf("两条不同外部通道的账号路由都应命中，实得 %v", selected)
 	}

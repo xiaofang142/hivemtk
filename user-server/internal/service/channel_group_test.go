@@ -28,6 +28,9 @@ func TestChannelGroupServiceListsAndResolvesAccountGroup(t *testing.T) {
 			t.Fatalf("seed group %d: %v", i, err)
 		}
 	}
+	if err := database.WithContext(ctx).Model(&model.ChannelGroup{}).Where("code = ?", "disabled_group").Update("enabled", false).Error; err != nil {
+		t.Fatalf("disable group: %v", err)
+	}
 	groupRepo := repository.NewChannelGroupRepositoryWithDB(database)
 	stateRepo := repository.NewChannelGroupStateRepositoryWithDB(database)
 	svc := NewChannelGroupServiceWithDeps(groupRepo, stateRepo)

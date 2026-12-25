@@ -30,7 +30,6 @@ func TestChannelGroupRuntimeNormalization_OutboundCanonicalGroup(t *testing.T) {
 		{name: "qq", channel: ChannelQQ, wantGroup: "sagex", wantSourceRaw: "qq", bridgeOutbound: true},
 		{name: "douyin", channel: ChannelDouyin, wantGroup: "sagex", wantSourceRaw: "douyin", bridgeOutbound: true},
 		{name: "wechat", channel: ChannelWechat, wantGroup: "wechat_official", wantSourceRaw: "wechat"},
-		{name: "weixin", channel: WebhookChannel("weixin"), wantGroup: "wechat_official", wantSourceRaw: "wechat"},
 		{name: "wecom", channel: ChannelWeCom, wantGroup: "wecom"},
 		{name: "wecomcs", channel: ChannelWeComCS, wantGroup: "wecomcs"},
 		{name: "feishu", channel: ChannelFeishu, wantGroup: "feishu"},
@@ -86,7 +85,6 @@ func TestChannelGroupRuntimeNormalization_DelayedReplayCanonicalGroup(t *testing
 		{name: "qq", channel: ChannelQQ, wantGroup: "sagex", wantReplayChan: ChannelQQ},
 		{name: "douyin", channel: ChannelDouyin, wantGroup: "sagex", wantReplayChan: ChannelDouyin},
 		{name: "wechat", channel: ChannelWechat, wantGroup: "wechat_official", wantReplayChan: ChannelWechat},
-		{name: "weixin", channel: WebhookChannel("weixin"), wantGroup: "wechat_official", wantReplayChan: ChannelWechat},
 		{name: "wecom", channel: ChannelWeCom, wantGroup: "wecom", wantReplayChan: ChannelWeCom},
 		{name: "wecomcs", channel: ChannelWeComCS, wantGroup: "wecomcs", wantReplayChan: ChannelWeComCS},
 		{name: "feishu", channel: ChannelFeishu, wantGroup: "feishu", wantReplayChan: ChannelFeishu},
@@ -261,14 +259,14 @@ func TestChannelGroupRuntimeNormalization_ChannelCapsAlias(t *testing.T) {
 	if got := channelcaps.MaxTextLenOf("wechat_official"); got != channelcaps.MaxTextLenOf("wechat") || got == 0 {
 		t.Fatalf("wechat_official MaxTextLen=%d", got)
 	}
-	if !channelcaps.Known("weixin") || channelcaps.Known("not_a_channel") {
-		t.Fatal("canonical alias lookup must preserve unknown channels")
+	if !channelcaps.Known("wechat_official") || channelcaps.Known("weixin") || channelcaps.Known("not_a_channel") {
+		t.Fatal("channelcaps must only accept canonical group codes")
 	}
 	if _, err := RenderForChannel("wechat_official", model.MsgTypeText, "reply", nil); err != nil {
 		t.Fatalf("render canonical wechat_official: %v", err)
 	}
-	if _, err := RenderForChannel("weixin", model.MsgTypeText, "reply", nil); err != nil {
-		t.Fatalf("render legacy weixin: %v", err)
+	if _, err := RenderForChannel("weixin", model.MsgTypeText, "reply", nil); err == nil {
+		t.Fatal("legacy alias weixin must be rejected")
 	}
 }
 

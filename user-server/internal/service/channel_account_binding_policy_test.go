@@ -143,20 +143,17 @@ func TestChannelAccountBinding_RejectsInvalidPolicyOnCreateAndUpdate(t *testing.
 	}
 }
 
-func TestChannelAccountBinding_LegacyUnboundPolicyAllowsUnrelatedEdit(t *testing.T) {
+func TestChannelAccountBinding_UpdateRejectsUnboundAccount(t *testing.T) {
 	account := &model.ChannelAccount{ID: 41, TenantID: bindingTenantID, Name: "旧账号", PrivateReplyEnabled: true}
 	accounts := &policyAccountRepository{account: account}
 	service := &channelAccountService{repo: accounts}
 	ctx := tenant.WithTenantID(context.Background(), bindingTenantID)
 	edit := dto.ChannelAccountSave{GroupCode: account.GroupCode, Name: "改名后"}
-	if err := service.Update(ctx, bindingTenantID, account.ID, &edit); err != nil {
-		t.Fatalf("旧账号缺少绑定时仍应允许改名，实际错误 %v", err)
+	if err := service.Update(ctx, bindingTenantID, account.ID, &edit); !errors.Is(err, ErrChannelAccountInvalid) {
+		t.Fatalf("缺少 group_code 的账号必须拒绝保存，实际错误 %v", err)
 	}
-	if accounts.updates["name"] != edit.Name {
-		t.Fatalf("期望写入名称 %s，实际 %v", edit.Name, accounts.updates["name"])
-	}
-	if _, changed := accounts.updates["private_reply_enabled"]; changed {
-		t.Fatal("只改名称不应覆盖旧策略开关")
+	if len(accounts.updates) != 0 {
+		t.Fatalf("拒绝保存不得写入字段，实际 %v", accounts.updates)
 	}
 }
 

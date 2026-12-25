@@ -35,9 +35,6 @@ func normalizeLeadNotifyChannel(raw string) string {
 	if normalized == "" || normalized == "inapp" || normalized == model.LeadNotifyChannelInApp {
 		return model.LeadNotifyChannelInApp
 	}
-	if normalized == "" || normalized == "inapp" || normalized == model.LeadNotifyChannelInApp {
-		return model.LeadNotifyChannelInApp
-	}
 	return normalized
 }
 

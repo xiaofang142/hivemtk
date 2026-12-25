@@ -21,7 +21,7 @@ func TestAuthorizeNewOutboundRow_PreservesExplicitTenantForCapabilityCheck(t *te
 		if !ok || tid == 0 {
 			return errors.New("缺少租户")
 		}
-		if channel != "tiktok" || accountID != "1" || msgType != "text" || at.IsZero() {
+		if channel != "sagex" || accountID != "1" || msgType != "text" || at.IsZero() {
 			t.Fatalf("能力授权参数不匹配: %s/%s/%s/%v", channel, accountID, msgType, at)
 		}
 		authorizedTenant = tid
@@ -100,7 +100,7 @@ func TestSendOutbound_BindsSourceTenantBeforeAccountAndCapabilityChecks(t *testi
 						if authorizedContext.Value(correlationMarker{}) != t.Name() || actualDeadline != deadline {
 							t.Error("租户绑定必须保留原 context 值和截止时间")
 						}
-						if channel != "douyin" || authorizedAccount != accountID || messageType != "text" || at.IsZero() {
+						if channel != "sagex" || authorizedAccount != accountID || messageType != "text" || at.IsZero() {
 							t.Errorf("能力授权目标不符：%s/%s/%s/%v", channel, authorizedAccount, messageType, at)
 						}
 						return &capregistry.SubmissionDeniedError{ReasonCode: "test_authorization_boundary"}

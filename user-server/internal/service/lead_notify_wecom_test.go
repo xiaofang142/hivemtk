@@ -6,13 +6,11 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-func TestLeadNotifyWeComAliasesNormalize(t *testing.T) {
+func TestLeadNotifyCanonicalWeComNormalizes(t *testing.T) {
 	cases := map[string]string{
-		"wecom":       model.LeadNotifyChannelWeCom,
-		"wecom_cs":    model.LeadNotifyChannelWeCom,
-		"wechat_work": model.LeadNotifyChannelWeCom,
-		"qywx":        model.LeadNotifyChannelWeCom,
-		"WECOM_CS":    model.LeadNotifyChannelWeCom,
+		"wecom":   model.LeadNotifyChannelWeCom,
+		" WECOM ": model.LeadNotifyChannelWeCom,
+		"inapp":   model.LeadNotifyChannelInApp,
 	}
 	for raw, want := range cases {
 		if got := normalizeLeadNotifyChannel(raw); got != want {
@@ -22,13 +20,17 @@ func TestLeadNotifyWeComAliasesNormalize(t *testing.T) {
 }
 
 func TestLeadNotifyWeComRouteSemanticsAccepted(t *testing.T) {
-	for _, notifyType := range []string{"wecom", "wecom_cs", "wechat_work", "qywx"} {
-		route := &model.LeadMiningNotifyRoute{
-			NotifyUserIDs: model.JSONStrings{"18"},
-			NotifyTypes:   model.JSONStrings{notifyType},
-		}
-		if err := validateNotifyRouteSemantics(route); err != nil {
-			t.Fatalf("通道 %q 应通过校验，实得 %v", notifyType, err)
+	route := &model.LeadMiningNotifyRoute{
+		NotifyUserIDs: model.JSONStrings{"18"},
+		NotifyTypes:   model.JSONStrings{model.LeadNotifyChannelWeCom},
+	}
+	if err := validateNotifyRouteSemantics(route); err != nil {
+		t.Fatalf("规范通道 wecom 应通过校验，实得 %v", err)
+	}
+	for _, legacy := range []string{"wecom_cs", "wechat_work", "qywx"} {
+		route.NotifyTypes = model.JSONStrings{legacy}
+		if err := validateNotifyRouteSemantics(route); err == nil {
+			t.Fatalf("旧别名 %q 必须拒绝", legacy)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/repository"
 )
 
@@ -367,7 +368,7 @@ func (s *channelGroupService) Create(ctx context.Context, in *dto.ChannelGroupSa
 	if err := validateChannelGroupSaveInput(code, in); err != nil {
 		return nil, err
 	}
-	if channelgroup.KnownGroupCode(code) {
+	if channelgroup.KnownGroupCode(code) || sourcechannel.GroupCode(code) != code {
 		return nil, ErrChannelGroupInvalid
 	}
 	existing, err := s.groups.GetByCode(ctx, code)
