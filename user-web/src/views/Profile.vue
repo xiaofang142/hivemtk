@@ -308,17 +308,15 @@
           >
             <el-form-item :label="$t('employeeNotify.channelsLabel')">
               <el-checkbox-group v-model="notifyForm.channels">
-                <el-checkbox value="in_app">
+                <el-checkbox :value="inAppChannel">
                   {{ $t('employeeNotify.channelInApp') }}
                 </el-checkbox>
-                <el-checkbox value="wecom">
-                  {{ $t('employeeNotify.channelWeCom') }}
-                </el-checkbox>
-                <el-checkbox value="feishu">
-                  {{ $t('employeeNotify.channelFeishu') }}
-                </el-checkbox>
-                <el-checkbox value="telegram">
-                  {{ $t('employeeNotify.channelTelegram') }}
+                <el-checkbox
+                  v-for="channel in externalChannels"
+                  :key="channel.group_code"
+                  :value="channel.group_code"
+                >
+                  {{ channel.name }}
                 </el-checkbox>
               </el-checkbox-group>
             </el-form-item>
@@ -339,28 +337,14 @@
             <el-form-item :label="$t('employeeNotify.identityTitle')">
               <div class="notify-identity-fields">
                 <EmployeeNotifyIdentitySelect
-                  v-model="notifyForm.wecom_user_id"
-                  :options="identityOptions.wecom.options"
+                  v-for="channel in externalChannels"
+                  :key="channel.group_code"
+                  v-model="notifyForm.notify_identities[channel.group_code]"
+                  :options="identityOptions.channels[channel.group_code]?.options || []"
                   :loading="identityOptionsLoading"
-                  :reason="identityOptions.wecom.reason"
-                  :placeholder="$t('systemUser.wecomPlaceholder')"
-                  test-id="self-notify-wecom-select"
-                />
-                <EmployeeNotifyIdentitySelect
-                  v-model="notifyForm.feishu_open_id"
-                  :options="identityOptions.feishu.options"
-                  :loading="identityOptionsLoading"
-                  :reason="identityOptions.feishu.reason"
-                  :placeholder="$t('systemUser.feishuPlaceholder')"
-                  test-id="self-notify-feishu-select"
-                />
-                <EmployeeNotifyIdentitySelect
-                  v-model="notifyForm.telegram_chat_id"
-                  :options="identityOptions.telegram.options"
-                  :loading="identityOptionsLoading"
-                  :reason="identityOptions.telegram.reason"
-                  :placeholder="$t('systemUser.telegramPlaceholder')"
-                  test-id="self-notify-telegram-select"
+                  :reason="identityOptions.channels[channel.group_code]?.reason || ''"
+                  :placeholder="channel.name"
+                  :test-id="`self-notify-${channel.group_code}-select`"
                 />
               </div>
             </el-form-item>
@@ -371,7 +355,7 @@
                 :type="tag.type"
                 style="margin-left: 8px"
               >
-                {{ $t(tag.channelKey) }}：{{ $t(tag.labelKey) }}
+                {{ tag.label }}：{{ $t(tag.labelKey) }}
               </el-tag>
             </el-form-item>
             <el-form-item>
@@ -402,7 +386,7 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Check, Lock, CopyDocument, Refresh } from '@element-plus/icons-vue'
 import { http } from '@/utils/request'
@@ -412,6 +396,8 @@ import { getSelfNotifySettings, getSelfNotifyIdentityOptions, updateSelfNotifySe
 import EmployeeNotifyIdentitySelect from '@/components/EmployeeNotifyIdentitySelect.vue'
 import { useUserStore } from '@/stores/user'
 import { usePermissionStore } from '@/stores/permission'
+import { useChannelGroupStore } from '@/stores/channelGroup'
+import { IN_APP_NOTIFY_CHANNEL, externalNotifyGroups, isValidNotifyIdentity } from '@/utils/notifyChannel'
 
 const userStore = useUserStore()
 const permissionStore = usePermissionStore()
@@ -442,6 +428,9 @@ const pwdForm = reactive({
   confirmPassword: ''
 })
 
+const groupsStore = useChannelGroupStore()
+const inAppChannel = IN_APP_NOTIFY_CHANNEL
+const externalChannels = computed(() => externalNotifyGroups(groupsStore.groups))
 const notifyLoading = ref(false)
 const notifySaving = ref(false)
 const notifyLoaded = ref(false)
@@ -461,76 +450,100 @@ const normalizeIdentityChannel = (raw) => ({
   reason: String(raw?.reason || '')
 })
 const identityOptions = reactive({
-  wecom: emptyIdentityChannel(),
-  feishu: emptyIdentityChannel(),
-  telegram: emptyIdentityChannel()
+  channels: {}
 })
 const notifyForm = reactive({
   channels: [],
   event_types: ['lead_discovery'],
-  wecom_user_id: '',
-  feishu_open_id: '',
-  telegram_chat_id: '',
+  notify_identities: {},
   readiness_gaps: [],
   configured: false,
-  in_app_ready: false,
-  wecom_ready: false,
-  feishu_ready: false,
-  telegram_ready: false
+  channel_ready: {}
 })
-const notifyChannelDefinitions = [
-  { value: 'in_app', channelKey: 'employeeNotify.channelInApp', readyKey: 'in_app_ready' },
-  { value: 'wecom', channelKey: 'employeeNotify.channelWeCom', readyKey: 'wecom_ready' },
-  { value: 'feishu', channelKey: 'employeeNotify.channelFeishu', readyKey: 'feishu_ready' },
-  { value: 'telegram', channelKey: 'employeeNotify.channelTelegram', readyKey: 'telegram_ready' }
-]
+const ensureNotifyChannelState = () => {
+  const groups = externalChannels.value
+  if (!groups.length) return
+  const current = notifyForm.notify_identities || {}
+  const next = {}
+  for (const group of groups) {
+    next[group.group_code] = String(current[group.group_code] || '')
+    if (!identityOptions.channels[group.group_code]) {
+      identityOptions.channels[group.group_code] = emptyIdentityChannel()
+    }
+  }
+  notifyForm.notify_identities = next
+  for (const code of Object.keys(identityOptions.channels)) {
+    if (!groups.some((group) => group.group_code === code)) {
+      delete identityOptions.channels[code]
+    }
+  }
+}
+watch(externalChannels, ensureNotifyChannelState, { immediate: true })
+const sortedIdentitySnapshot = (identities) => {
+  const entries = Object.entries(identities || {})
+    .map(([code, value]) => [code, String(value ?? '').trim()])
+    .filter(([, value]) => value !== '')
+    .sort(([left], [right]) => left.localeCompare(right))
+  return Object.fromEntries(entries)
+}
 const notifyBaseline = ref('')
 const notifySnapshot = () => JSON.stringify({
   channels: [...(notifyForm.channels || [])].sort(),
-  wecom_user_id: String(notifyForm.wecom_user_id || '').trim(),
-  feishu_open_id: String(notifyForm.feishu_open_id || '').trim(),
-  telegram_chat_id: String(notifyForm.telegram_chat_id || '').trim()
+  notify_identities: sortedIdentitySnapshot(notifyForm.notify_identities)
 })
 const notifyDirty = computed(() => !!notifyBaseline.value && notifySnapshot() !== notifyBaseline.value)
-const notifyChannelTags = computed(() => notifyChannelDefinitions.map((channel) => {
-  const selected = notifyForm.channels.includes(channel.value)
-  const ready = Boolean(notifyForm[channel.readyKey])
-  if (!selected) return { ...channel, type: 'info', labelKey: 'employeeNotify.notEnabled' }
-  if (ready) return { ...channel, type: 'success', labelKey: 'employeeNotify.ready' }
-  return { ...channel, type: 'warning', labelKey: 'employeeNotify.notReady' }
-}))
+const notifyChannelTags = computed(() => {
+  const definitions = [
+    {
+      value: inAppChannel,
+      label: i18n.global.t('employeeNotify.channelInApp'),
+      ready: Boolean(notifyForm.channel_ready?.[inAppChannel])
+    },
+    ...externalChannels.value.map((group) => ({
+      value: group.group_code,
+      label: group.name,
+      ready: Boolean(notifyForm.channel_ready?.[group.group_code])
+    }))
+  ]
+  return definitions.map((channel) => {
+    const selected = notifyForm.channels.includes(channel.value)
+    if (!selected) return { ...channel, type: 'info', labelKey: 'employeeNotify.notEnabled' }
+    if (channel.ready) return { ...channel, type: 'success', labelKey: 'employeeNotify.ready' }
+    return { ...channel, type: 'warning', labelKey: 'employeeNotify.notReady' }
+  })
+})
 let identityOptionsRevision = 0
 let notifySettingsRevision = 0
 
-const isValidTelegramChatID = (value) => {
-  const trimmed = String(value || '').trim()
-  if (!trimmed) return true
-  if (!/^-?\d+$/.test(trimmed)) return false
-  try {
-    const parsed = BigInt(trimmed)
-    return parsed !== 0n && parsed >= -9223372036854775808n && parsed <= 9223372036854775807n
-  } catch {
-    return false
-  }
-}
-
 const applyNotifySettings = (raw) => {
   const data = raw?.data ?? raw ?? {}
+  ensureNotifyChannelState()
   notifyForm.channels = !Array.isArray(data.channels) || (!data.configured && data.channels.length === 0)
-    ? ['in_app']
+    ? [inAppChannel]
     : [...data.channels]
   notifyForm.event_types = Array.isArray(data.event_types) && data.event_types.length
     ? data.event_types
     : ['lead_discovery']
-  notifyForm.wecom_user_id = data.wecom_user_id || ''
-  notifyForm.feishu_open_id = data.feishu_open_id || ''
-  notifyForm.telegram_chat_id = data.telegram_chat_id || ''
+  const rawIdentities = data.notify_identities && typeof data.notify_identities === 'object' && !Array.isArray(data.notify_identities)
+    ? data.notify_identities
+    : {}
+  const groups = externalChannels.value
+  if (groups.length) {
+    const identities = {}
+    for (const group of groups) {
+      identities[group.group_code] = String(rawIdentities[group.group_code] || '')
+    }
+    notifyForm.notify_identities = identities
+  } else {
+    notifyForm.notify_identities = Object.fromEntries(
+      Object.entries(rawIdentities).map(([code, value]) => [code, String(value || '')])
+    )
+  }
   notifyForm.readiness_gaps = Array.isArray(data.readiness_gaps) ? data.readiness_gaps : []
   notifyForm.configured = Boolean(data.configured)
-  notifyForm.in_app_ready = Boolean(data.in_app_ready)
-  notifyForm.wecom_ready = Boolean(data.wecom_ready)
-  notifyForm.feishu_ready = Boolean(data.feishu_ready)
-  notifyForm.telegram_ready = Boolean(data.telegram_ready)
+  notifyForm.channel_ready = data.channel_ready && typeof data.channel_ready === 'object'
+    ? { ...data.channel_ready }
+    : {}
   notifyLoaded.value = true
   notifySettingsLoadFailed.value = false
   notifyBaseline.value = notifySnapshot()
@@ -543,13 +556,16 @@ const loadIdentityOptions = async () => {
     const res = typeof getSelfNotifyIdentityOptions === 'function' ? await getSelfNotifyIdentityOptions() : null
     if (revision !== identityOptionsRevision) return
     const data = res?.data ?? res ?? {}
-    for (const channel of ['wecom', 'feishu', 'telegram']) {
-      identityOptions[channel] = normalizeIdentityChannel(data[channel])
+    const channels = data.channels && typeof data.channels === 'object' && !Array.isArray(data.channels)
+      ? data.channels
+      : {}
+    for (const group of externalChannels.value) {
+      identityOptions.channels[group.group_code] = normalizeIdentityChannel(channels[group.group_code])
     }
   } catch {
     if (revision !== identityOptionsRevision) return
-    for (const channel of ['wecom', 'feishu', 'telegram']) {
-      identityOptions[channel] = {
+    for (const group of externalChannels.value) {
+      identityOptions.channels[group.group_code] = {
         ...emptyIdentityChannel(),
         reason: i18n.global.t('employeeNotify.identityLoadFailed')
       }
@@ -563,8 +579,11 @@ const loadNotifySettings = async () => {
   const revision = ++notifySettingsRevision
   notifyLoading.value = true
   notifySettingsLoadFailed.value = false
-  loadIdentityOptions()
   try {
+    await groupsStore.ensure()
+    if (revision !== notifySettingsRevision) return
+    ensureNotifyChannelState()
+    loadIdentityOptions()
     const res = await getSelfNotifySettings()
     if (revision !== notifySettingsRevision) return
     applyNotifySettings(res)
@@ -579,21 +598,21 @@ const loadNotifySettings = async () => {
 
 const onSaveNotifySettings = async () => {
   if (notifyLoading.value || notifySaving.value || !notifyLoaded.value || notifySettingsLoadFailed.value) return
-  const wecomUserID = String(notifyForm.wecom_user_id || '').trim()
-  const feishuOpenID = String(notifyForm.feishu_open_id || '').trim()
-  const telegramChatID = String(notifyForm.telegram_chat_id || '').trim()
-  if (!isValidTelegramChatID(telegramChatID)) {
-    ElMessage.error(i18n.global.t('employeeNotify.telegramInvalid'))
-    return
+  const identities = {}
+  for (const group of externalChannels.value) {
+    const value = String(notifyForm.notify_identities[group.group_code] || '').trim()
+    if (!isValidNotifyIdentity(group, value)) {
+      ElMessage.error(i18n.global.t('employeeNotify.invalidIdentity', { name: group.name }))
+      return
+    }
+    identities[group.group_code] = value
   }
   notifySaving.value = true
   try {
     const res = await updateSelfNotifySettings({
       channels: notifyForm.channels,
       event_types: ['lead_discovery'],
-      wecom_user_id: wecomUserID,
-      feishu_open_id: feishuOpenID,
-      telegram_chat_id: telegramChatID
+      notify_identities: identities
     })
     applyNotifySettings(res)
     ElMessage.success(i18n.global.t('employeeNotify.selfSaveSuccess'))

@@ -64,31 +64,25 @@ func DefaultDataScopeForRole(role string) string {
 type SystemUser struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
-	ID           uint       `json:"id" gorm:"primaryKey"`
-	Username     string     `json:"username" gorm:"size:50;uniqueIndex;not null"`
-	Password     string     `json:"-" gorm:"size:100;not null"`
-	Email        string     `json:"email" gorm:"size:100"`
-	Phone        string     `json:"phone" gorm:"size:20;index"`
-	RealName     string     `json:"real_name" gorm:"size:50"`
-	Role         string     `json:"role" gorm:"size:20;default:'staff'"`
-	Status       int        `json:"status" gorm:"default:1"`
-	Enabled      bool       `json:"enabled" gorm:"column:enabled;default:true;not null"`
-	LastLogin    *time.Time `json:"last_login"`
-	DataScope    string     `json:"data_scope" gorm:"size:20;default:'self'"`
-	DepartmentID uint       `json:"department_id" gorm:"index;default:0"`
-	TeamID       uint       `json:"team_id" gorm:"index;default:0"`
-	// 通知标识：员工本人的外部 IM 身份。线索通知以「账号负责人」为唯一收件人，
-	// 投递时按通道取这里的一项（企微 userid / 飞书 open_id / TG chat_id），
-	// 不在「线索通知路由」里再填一次；站内通知只用 ID 本身。
-	//
-	// WeComUserID 必须显式写 column：GORM 的默认命名会把 WeCom 拆成 we_com，
-	// 于是读写 we_com_user_id，而迁移建的是 wecom_user_id —— 两列并存、
-	// 人员管理里填的企微 userid 读出来恒为空（线上实测 id=18 有值但接口返回空串）。
-	WeComUserID    string    `json:"wecom_user_id" gorm:"column:wecom_user_id;size:100;default:''"`
-	FeishuOpenID   string    `json:"feishu_open_id" gorm:"size:100;default:''"`
-	TelegramChatID string    `json:"telegram_chat_id" gorm:"size:128;default:''"`
-	CreatedAt      time.Time `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt      time.Time `json:"updated_at" gorm:"autoUpdateTime"`
+	ID               uint       `json:"id" gorm:"primaryKey"`
+	Username         string     `json:"username" gorm:"size:50;uniqueIndex;not null"`
+	Password         string     `json:"-" gorm:"size:100;not null"`
+	Email            string     `json:"email" gorm:"size:100"`
+	Phone            string     `json:"phone" gorm:"size:20;index"`
+	RealName         string     `json:"real_name" gorm:"size:50"`
+	Role             string     `json:"role" gorm:"size:20;default:'staff'"`
+	Status           int        `json:"status" gorm:"default:1"`
+	Enabled          bool       `json:"enabled" gorm:"column:enabled;default:true;not null"`
+	LastLogin        *time.Time `json:"last_login"`
+	DataScope        string     `json:"data_scope" gorm:"size:20;default:'self'"`
+	DepartmentID     uint       `json:"department_id" gorm:"index;default:0"`
+	TeamID           uint       `json:"team_id" gorm:"index;default:0"`
+	NotifyIdentities JSONMap    `json:"notify_identities" gorm:"column:notify_identities;type:jsonb;default:'{}'"`
+	WeComUserID      string     `json:"-" gorm:"column:wecom_user_id;size:100;default:''"`
+	FeishuOpenID     string     `json:"-" gorm:"size:100;default:''"`
+	TelegramChatID   string     `json:"-" gorm:"size:128;default:''"`
+	CreatedAt        time.Time  `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt        time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
 // TableName 返回表名

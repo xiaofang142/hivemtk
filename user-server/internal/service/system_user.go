@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"hivemtk-user/internal/model"
@@ -434,27 +433,15 @@ type CreateUserByAdminRequest struct {
 	Email    string `json:"email" binding:"required,email"`
 	// Name/RealName 是同一字段的两个入参名：前端 UserList.vue 提交的是 name，
 	// 模型与列表响应里叫 real_name（2026-10-31 API 回归：只认 name 导致 real_name 恒空）。
-	Name     string `json:"name"`
-	RealName string `json:"real_name"`
-	Phone    string `json:"phone"`
-	Status   *int   `json:"status"`
-	Role     string `json:"role" binding:"required,oneof=admin user staff customer_service"`
-	// 通知标识：该员工在外部 IM 里的身份，线索通知按账号负责人的凭据投递。
-	WeComUserID    string `json:"wecom_user_id"`
-	FeishuOpenID   string `json:"feishu_open_id"`
-	TelegramChatID string `json:"telegram_chat_id"`
-}
-
-func validateTelegramChatID(value string) error {
-	normalized := strings.TrimSpace(value)
-	if normalized == "" {
-		return nil
-	}
-	id, err := strconv.ParseInt(normalized, 10, 64)
-	if err != nil || id == 0 {
-		return errors.New("请输入非零的 64 位有符号整数，或留空停用 Telegram 通知")
-	}
-	return nil
+	Name             string            `json:"name"`
+	RealName         string            `json:"real_name"`
+	Phone            string            `json:"phone"`
+	Status           *int              `json:"status"`
+	Role             string            `json:"role" binding:"required,oneof=admin user staff customer_service"`
+	NotifyIdentities map[string]string `json:"notify_identities"`
+	WeComUserID      string            `json:"wecom_user_id"`
+	FeishuOpenID     string            `json:"feishu_open_id"`
+	TelegramChatID   string            `json:"telegram_chat_id"`
 }
 
 // CreateByAdmin admin 创建账号
@@ -490,8 +477,9 @@ func (s *SystemUserService) CreateByAdmin(ctx context.Context, actorID uint, req
 	if err := ValidatePasswordStrength(req.Password); err != nil {
 		return nil, fmt.Errorf("%s: %w", err, ErrInvalidInput)
 	}
-	if err := validateTelegramChatID(req.TelegramChatID); err != nil {
-		return nil, fmt.Errorf("%s: %w", err, ErrInvalidInput)
+	notifyIdentityUpdates, err := req.notifyIdentityUpdates()
+	if err != nil {
+		return nil, err
 	}
 
 	exists, err := s.repo.UsernameExists(ctx, req.Username, 0)
@@ -521,18 +509,16 @@ func (s *SystemUserService) CreateByAdmin(ctx context.Context, actorID uint, req
 		status = *req.Status
 	}
 	user := &model.SystemUser{
-		Username:       req.Username,
-		Password:       req.Password,
-		Email:          req.Email,
-		Phone:          req.Phone,
-		RealName:       realName,
-		Role:           role,
-		Status:         status,
-		Enabled:        status == 1,
-		WeComUserID:    strings.TrimSpace(req.WeComUserID),
-		FeishuOpenID:   strings.TrimSpace(req.FeishuOpenID),
-		TelegramChatID: strings.TrimSpace(req.TelegramChatID),
+		Username: req.Username,
+		Password: req.Password,
+		Email:    req.Email,
+		Phone:    req.Phone,
+		RealName: realName,
+		Role:     role,
+		Status:   status,
+		Enabled:  status == 1,
 	}
+	applySystemUserNotifyIdentityUpdates(user, notifyIdentityUpdates)
 	if err := s.repo.Create(ctx, user); err != nil {
 		logger.Error(err, "CreateByAdmin 创建用户失败")
 		return nil, err
@@ -545,15 +531,15 @@ type UpdateUserByAdminRequest struct {
 	Username *string `json:"username"`
 	Email    *string `json:"email"`
 	// Name/RealName 双名兼容，见 CreateUserByAdminRequest 注释
-	Name     *string `json:"name"`
-	RealName *string `json:"real_name"`
-	Phone    *string `json:"phone"`
-	Status   *int    `json:"status"`
-	Role     *string `json:"role"`
-	// 通知标识（指针语义：nil=不改，空串=显式清空该通道）。
-	WeComUserID    *string `json:"wecom_user_id"`
-	FeishuOpenID   *string `json:"feishu_open_id"`
-	TelegramChatID *string `json:"telegram_chat_id"`
+	Name             *string           `json:"name"`
+	RealName         *string           `json:"real_name"`
+	Phone            *string           `json:"phone"`
+	Status           *int              `json:"status"`
+	Role             *string           `json:"role"`
+	NotifyIdentities map[string]string `json:"notify_identities"`
+	WeComUserID      *string           `json:"wecom_user_id"`
+	FeishuOpenID     *string           `json:"feishu_open_id"`
+	TelegramChatID   *string           `json:"telegram_chat_id"`
 }
 
 // UpdateByAdmin admin 更新账号
@@ -575,10 +561,9 @@ func (s *SystemUserService) UpdateByAdmin(ctx context.Context, actorID, targetID
 	// 权限相关字段的原值必须在下文修改 target 之前留存：target 会被逐字段就地改写，
 	// 事后用 target.Role/target.Status 比较永远相等，吊销永远不会触发。
 	originalRole, originalStatus := target.Role, target.Status
-	if req.TelegramChatID != nil {
-		if err := validateTelegramChatID(*req.TelegramChatID); err != nil {
-			return nil, fmt.Errorf("%s: %w", err, ErrInvalidInput)
-		}
+	notifyIdentityUpdates, err := req.notifyIdentityUpdates()
+	if err != nil {
+		return nil, err
 	}
 
 	if req.Role != nil && *req.Role != target.Role {
@@ -638,15 +623,7 @@ func (s *SystemUserService) UpdateByAdmin(ctx context.Context, actorID, targetID
 		target.Phone = *req.Phone
 	}
 
-	if req.WeComUserID != nil {
-		target.WeComUserID = strings.TrimSpace(*req.WeComUserID)
-	}
-	if req.FeishuOpenID != nil {
-		target.FeishuOpenID = strings.TrimSpace(*req.FeishuOpenID)
-	}
-	if req.TelegramChatID != nil {
-		target.TelegramChatID = strings.TrimSpace(*req.TelegramChatID)
-	}
+	applySystemUserNotifyIdentityUpdates(target, notifyIdentityUpdates)
 
 	// status 与 enabled 必须同步：登录判定是 `Status != 1 || !Enabled`，
 	// 只改其一会出现"界面显示已禁用但仍能登录"（或反之）的假成功。

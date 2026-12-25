@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	_db "hivemtk-user/internal/pkg/db"
 )
 
@@ -88,7 +89,7 @@ func (r *EmployeeNotifyRepository) UpsertPreference(ctx context.Context, pref *m
 	pref.UpdatedAt = time.Now()
 	return db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "user_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"channels", "event_types", "wecom_sender_id", "feishu_sender_id", "telegram_sender_id", "updated_by", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"channels", "event_types", "sender_bindings", "wecom_sender_id", "feishu_sender_id", "telegram_sender_id", "updated_by", "updated_at"}),
 	}).Create(pref).Error
 }
 
@@ -159,16 +160,28 @@ func (r *EmployeeNotifyRepository) DeleteTenantSender(ctx context.Context, chann
 	return db.Scopes(groupCodeScope(strings.ToLower(strings.TrimSpace(channel)))).Where("tenant_id = ?", tid).Delete(&model.TenantNotifySender{}).Error
 }
 
-var employeeNotifySenderColumns = map[string]string{
-	model.LeadNotifyChannelWeCom:    "wecom_sender_id",
-	model.LeadNotifyChannelFeishu:   "feishu_sender_id",
-	model.LeadNotifyChannelTelegram: "telegram_sender_id",
+func notificationGroupSupportsSender(code string) bool {
+	seed, ok := channelgroup.SeedByCode(code)
+	if !ok {
+		return false
+	}
+	raw, ok := seed.Capabilities[channelgroup.CapabilityNotifySender]
+	if !ok {
+		return false
+	}
+	switch value := raw.(type) {
+	case bool:
+		return value
+	case string:
+		return strings.EqualFold(strings.TrimSpace(value), "true")
+	default:
+		return false
+	}
 }
 
 func (r *EmployeeNotifyRepository) ClearSenderReferences(ctx context.Context, channel string, accountID uint) error {
-	normalized := strings.ToLower(strings.TrimSpace(channel))
-	column, ok := employeeNotifySenderColumns[normalized]
-	if !ok || accountID == 0 {
+	normalized, ok := channelgroup.ResolveLegacyChannelGroupCode(channel)
+	if !ok || !notificationGroupSupportsSender(normalized) || accountID == 0 {
 		return errors.New("employee notify sender reference invalid")
 	}
 	db, err := r.dbFor(ctx)
@@ -183,9 +196,21 @@ func (r *EmployeeNotifyRepository) ClearSenderReferences(ctx context.Context, ch
 		if err := tx.Scopes(groupCodeScope(normalized)).Where("tenant_id = ? AND platform_account_id = ?", tid, accountID).Delete(&model.TenantNotifySender{}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&model.EmployeeNotifyPreference{}).
-			Where("tenant_id = ? AND "+column+" = ?", tid, accountID).
-			Updates(map[string]any{column: 0, "updated_at": time.Now()}).Error
+		var preferences []model.EmployeeNotifyPreference
+		if err := tx.Where("tenant_id = ?", tid).Find(&preferences).Error; err != nil {
+			return err
+		}
+		for i := range preferences {
+			if model.EmployeeNotifySenderBinding(&preferences[i], normalized) != accountID {
+				continue
+			}
+			model.SetEmployeeNotifySenderBinding(&preferences[i], normalized, 0)
+			preferences[i].UpdatedAt = time.Now()
+			if err := tx.Save(&preferences[i]).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

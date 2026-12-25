@@ -16,7 +16,7 @@ import (
 
 var (
 	ErrInvalidNotifyRecipient = fmt.Errorf("%w: 接收人必须是系统用户 ID（员工），不支持智能体 ID", utils.ErrInvalidInput)
-	ErrInvalidNotifyType      = fmt.Errorf("%w: 不支持的通知通道（仅站内/TG/飞书/企微）", utils.ErrInvalidInput)
+	ErrInvalidNotifyType      = fmt.Errorf("%w: 不支持的通知通道", utils.ErrInvalidInput)
 )
 
 func validateNotifyRouteSemantics(m *model.LeadMiningNotifyRoute) error {
@@ -91,8 +91,8 @@ func notifyRouteReadiness(m *model.LeadMiningNotifyRoute, account *model.Channel
 			if leadNotifyUserIdentity(user, channel) != "" {
 				continue
 			}
-			if profile, ok := leadNotifyChannelProfileOf(channel); ok && !isInternalLeadNotifyChannel(channel) {
-				missing = append(missing, fmt.Sprintf("%s %s", userDisplayName(user), profile.identityGapSuffix))
+			if gapSuffix := leadNotifyChannelIdentityGapSuffix(channel); gapSuffix != "" {
+				missing = append(missing, fmt.Sprintf("%s %s", userDisplayName(user), gapSuffix))
 			}
 		}
 		if len(missing) > 0 {

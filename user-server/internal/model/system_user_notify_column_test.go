@@ -17,21 +17,31 @@ import (
 func TestSystemUserNotifyIdentitiesColumnNames(t *testing.T) {
 	st := reflect.TypeOf(SystemUser{})
 	table := SystemUser{}.TableName()
-	want := map[string]string{
+	f, ok := st.FieldByName("NotifyIdentities")
+	if !ok {
+		t.Fatal("SystemUser missing NotifyIdentities field")
+	}
+	if got := systemUserColumnName(f, table); got != "notify_identities" {
+		t.Fatalf("SystemUser.NotifyIdentities column=%q want notify_identities", got)
+	}
+	if jsonKey := strings.Split(f.Tag.Get("json"), ",")[0]; jsonKey != "notify_identities" {
+		t.Fatalf("SystemUser.NotifyIdentities json=%q want notify_identities", jsonKey)
+	}
+	legacy := map[string]string{
 		"WeComUserID":    "wecom_user_id",
 		"FeishuOpenID":   "feishu_open_id",
 		"TelegramChatID": "telegram_chat_id",
 	}
 	for _, name := range []string{"WeComUserID", "FeishuOpenID", "TelegramChatID"} {
-		f, ok := st.FieldByName(name)
-		if !ok {
-			t.Fatalf("SystemUser 缺少字段 %s", name)
+		field, exists := st.FieldByName(name)
+		if !exists {
+			t.Fatalf("SystemUser missing legacy column field %s", name)
 		}
-		if got := systemUserColumnName(f, table); got != want[name] {
-			t.Errorf("SystemUser.%s 落库列名是 %q，必须等于 %q（否则读写与迁移列错位）", name, got, want[name])
+		if got := systemUserColumnName(field, table); got != legacy[name] {
+			t.Fatalf("SystemUser.%s column=%q want %q", name, got, legacy[name])
 		}
-		if jsonKey := strings.Split(f.Tag.Get("json"), ",")[0]; jsonKey != want[name] {
-			t.Errorf("SystemUser.%s 的 json 键是 %q，必须与列名 %q 一致", name, jsonKey, want[name])
+		if jsonKey := strings.Split(field.Tag.Get("json"), ",")[0]; jsonKey != "-" {
+			t.Fatalf("SystemUser.%s json=%q want hidden", name, jsonKey)
 		}
 	}
 }

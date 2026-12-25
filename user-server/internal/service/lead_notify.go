@@ -1135,12 +1135,12 @@ func validateLeadNotifyExternalCredential(ctx context.Context, tid uint, channel
 	if tid == 0 || credentialID == 0 || tenant.WriteTenantID(ctx) != tid {
 		return fmt.Errorf("%w: invalid external credential", errLeadNotifyAuthorization)
 	}
-	profile, ok := leadNotifyChannelProfileOf(channel)
+	_, adapter, ok := notificationChannelAdapterOf(channel)
 	if !ok {
 		return fmt.Errorf("%w: unsupported external channel", errLeadNotifyAuthorization)
 	}
 	credentialContext := leadNotifyOnlyTenant(ctx, tid)
-	tenantID, credentialReady, err := profile.credential(credentialContext, tid, credentialID)
+	tenantID, credentialReady, err := adapter.credential(credentialContext, tid, credentialID)
 	if err != nil || tenantID != tid || !credentialReady {
 		return fmt.Errorf("%w: external credential disabled/cross-tenant", errLeadNotifyAuthorization)
 	}
@@ -1201,10 +1201,6 @@ func (s *LeadNotifyService) fallbackAccountRoute(ctx context.Context, tid, accou
 		ChannelAccountID: accountID, Scope: "account",
 		NotifyTypes: model.JSONStrings{model.LeadNotifyChannelInApp}, Enabled: true,
 	}
-}
-
-func leadNotifyUserIdentity(user *model.SystemUser, channel string) string {
-	return leadNotifyOwnerIdentity(user, channel)
 }
 
 func (s *LeadNotifyService) leadNotifyOwnerIdentities(ctx context.Context, ownerIDs []string, channel string) []string {
@@ -1340,9 +1336,9 @@ func (defaultLeadNotifySender) Send(ctx context.Context, item *model.LeadNotifyO
 	if isInternalLeadNotifyChannel(channel) {
 		return sendLeadNotifyInApp(ctx, item)
 	}
-	profile, ok := leadNotifyChannelProfileOf(channel)
+	_, adapter, ok := notificationChannelAdapterOf(channel)
 	if !ok {
 		return fmt.Errorf("不支持的通知通道: %s", item.GroupCode)
 	}
-	return profile.send(ctx, item)
+	return adapter.send(ctx, item)
 }

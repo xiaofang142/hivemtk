@@ -39,12 +39,11 @@ func NewLeadNotifySenderOptionsServiceWithRepository(repository repository.LeadN
 }
 
 func (s *leadNotifySenderOptionsService) List(ctx context.Context, channel string) ([]LeadNotifySenderOption, error) {
-	normalized := strings.ToLower(strings.TrimSpace(channel))
-	profile, ok := leadNotifyChannelProfileOf(normalized)
-	if !ok || isInternalLeadNotifyChannel(normalized) {
+	normalized := normalizeLeadNotifyChannel(channel)
+	if _, _, ok := notificationChannelAdapterOf(normalized); !ok {
 		return nil, ErrInvalidLeadNotifySenderChannel
 	}
-	mappings, err := s.repository.ListMappings(ctx, profile.code)
+	mappings, err := s.repository.ListMappings(ctx, normalized)
 	if err != nil {
 		return nil, err
 	}
@@ -52,11 +51,11 @@ func (s *leadNotifySenderOptionsService) List(ctx context.Context, channel strin
 	for i := range mappings {
 		channelAccountByPlatformID[mappings[i].PlatformAccountID] = mappings[i].ChannelAccountID
 	}
-	loader, ok := leadNotifySenderOptionLoaders[profile.code]
+	loader, ok := leadNotifySenderOptionLoaders[normalized]
 	if !ok {
 		return nil, ErrInvalidLeadNotifySenderChannel
 	}
-	return loader(s, ctx, profile.code, channelAccountByPlatformID)
+	return loader(s, ctx, normalized, channelAccountByPlatformID)
 }
 
 var leadNotifySenderOptionLoaders = map[string]func(s *leadNotifySenderOptionsService, ctx context.Context, channel string, channelAccountByPlatformID map[uint]uint) ([]LeadNotifySenderOption, error){

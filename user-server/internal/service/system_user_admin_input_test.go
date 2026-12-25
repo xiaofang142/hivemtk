@@ -72,14 +72,15 @@ func TestAuthorizationService_ResetPasswordAccepts64BytesBeforeUserLookup(t *tes
 	}
 }
 
-func TestValidateTelegramChatID_Signed64BitNonZero(t *testing.T) {
+func TestTelegramNotificationIdentityValidation(t *testing.T) {
+	adapter := telegramNotificationAdapter{}
 	for _, value := range []string{"-9223372036854775808", "-100", "+17", "9223372036854775807"} {
-		if err := validateTelegramChatID(value); err != nil {
+		if err := adapter.validateIdentity(value); err != nil {
 			t.Errorf("有效 Telegram chat_id %q 被拒绝：%v", value, err)
 		}
 	}
 	for _, value := range []string{"0", "-0", "9223372036854775808", "-9223372036854775809", "chat"} {
-		if err := validateTelegramChatID(value); err == nil {
+		if err := adapter.validateIdentity(value); err == nil {
 			t.Errorf("无效 Telegram chat_id %q 未被拒绝", value)
 		}
 	}

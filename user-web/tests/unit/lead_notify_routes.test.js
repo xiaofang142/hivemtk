@@ -23,6 +23,16 @@ vi.mock('@/api/channelAccount', () => {
 vi.mock('@/api/channelCatalog', () => ({ default: {
   catalog: vi.fn().mockResolvedValue({ channels: [{ id: 7, code: 'legacy_a', label: '历史接入 A' }], accounts: [] })
 } }))
+vi.mock('@/api/channelGroup', () => ({
+  listChannelGroupOptions: vi.fn().mockResolvedValue({
+    list: [
+      { id: 1, group_code: 'wecom', name: '企业微信', capabilities: { notify_external: true, notify_sender: true } },
+      { id: 2, group_code: 'feishu', name: '飞书', capabilities: { notify_external: true, notify_sender: true } },
+      { id: 3, group_code: 'telegram', name: 'Telegram', capabilities: { notify_external: true, notify_sender: true } }
+    ]
+  }),
+  listChannelGroups: vi.fn().mockResolvedValue({ list: [] })
+}))
 
 let wrapper
 beforeEach(async () => {
@@ -131,6 +141,6 @@ describe('线索通知路由', () => {
   })
 
   it('数字负责人缺少外部身份时提示缺口', () => {
-    expect(wrapper.get('.el-dialog').text()).toContain('测试员工 缺企微 userid')
+    expect(wrapper.get('.el-dialog').text()).toContain('测试员工 缺「企业微信」接收身份')
   })
 })

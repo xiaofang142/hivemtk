@@ -62,8 +62,15 @@ export function updateUserNotifySettings(id, data) {
 
 export function getNotifyIdentityOptions(params) {
   const query = {}
-  if (params?.wecom_sender_id) query.wecom_sender_id = params.wecom_sender_id
-  if (params?.feishu_sender_id) query.feishu_sender_id = params.feishu_sender_id
+  const bindings = params?.sender_bindings
+  if (bindings && typeof bindings === 'object' && !Array.isArray(bindings)) {
+    const normalized = {}
+    for (const [code, value] of Object.entries(bindings)) {
+      const id = Number(value)
+      if (String(code || '').trim() && id > 0) normalized[String(code).trim()] = id
+    }
+    if (Object.keys(normalized).length) query.sender_bindings = JSON.stringify(normalized)
+  }
   return Object.keys(query).length
     ? http.get('/api/system/users/notify-settings/identity-options', { params: query })
     : http.get('/api/system/users/notify-settings/identity-options')

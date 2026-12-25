@@ -12,9 +12,10 @@ type EmployeeNotifyPreference struct {
 	UserID           uint        `gorm:"not null;uniqueIndex:idx_employee_notify_pref_tenant_user" json:"user_id"`
 	Channels         JSONStrings `gorm:"column:channels;type:jsonb;default:'[]'" json:"channels"`
 	EventTypes       JSONStrings `gorm:"column:event_types;type:jsonb;default:'[\"lead_discovery\"]'" json:"event_types"`
-	WeComSenderID    uint        `gorm:"column:wecom_sender_id;not null;default:0" json:"wecom_sender_id"`
-	FeishuSenderID   uint        `gorm:"column:feishu_sender_id;not null;default:0" json:"feishu_sender_id"`
-	TelegramSenderID uint        `gorm:"column:telegram_sender_id;not null;default:0" json:"telegram_sender_id"`
+	SenderBindings   JSONUintMap `gorm:"column:sender_bindings;type:jsonb;not null;default:'{}'" json:"sender_bindings"`
+	WeComSenderID    uint        `gorm:"column:wecom_sender_id;not null;default:0" json:"-"`
+	FeishuSenderID   uint        `gorm:"column:feishu_sender_id;not null;default:0" json:"-"`
+	TelegramSenderID uint        `gorm:"column:telegram_sender_id;not null;default:0" json:"-"`
 	UpdatedBy        uint        `gorm:"column:updated_by;not null;default:0" json:"updated_by"`
 	CreatedAt        time.Time   `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt        time.Time   `gorm:"autoUpdateTime" json:"updated_at"`

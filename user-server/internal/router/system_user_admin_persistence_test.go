@@ -78,7 +78,7 @@ func TestSystemUserAdminFormPersistence(t *testing.T) {
 	const groupID = "-9223372036854775808"
 	fields["telegram_chat_id"] = " " + groupID + " "
 	created := submit(http.MethodPost, usersPath, fields, http.StatusOK)
-	if created.ID == 0 || created.TelegramChatID != groupID {
+	if created.ID == 0 || model.SystemUserNotifyIdentity(&created, model.LeadNotifyChannelTelegram) != groupID {
 		t.Fatal("创建响应缺少员工 ID 或群聊 ID 不准确")
 	}
 	readStaff := func() model.SystemUser {
@@ -90,21 +90,21 @@ func TestSystemUserAdminFormPersistence(t *testing.T) {
 		return staff
 	}
 	staff := readStaff()
-	if staff.TenantID != admin.TenantID || staff.TelegramChatID != groupID || staff.WeComUserID != "staff" || staff.FeishuOpenID != "ou_staff" || !model.CheckSystemUserPassword(&staff, fields["password"]) {
+	if staff.TenantID != admin.TenantID || model.SystemUserNotifyIdentity(&staff, model.LeadNotifyChannelTelegram) != groupID || model.SystemUserNotifyIdentity(&staff, model.LeadNotifyChannelWeCom) != "staff" || model.SystemUserNotifyIdentity(&staff, model.LeadNotifyChannelFeishu) != "ou_staff" || !model.CheckSystemUserPassword(&staff, fields["password"]) {
 		t.Fatal("新建账号的租户、通知标识或初始密码未正确保存")
 	}
 	staffID := strconv.FormatUint(uint64(created.ID), 10)
 	staffPath := usersPath + "/" + staffID
 	submit(http.MethodPut, staffPath, map[string]string{"name": "无效修改", "telegram_chat_id": "0"}, http.StatusBadRequest)
-	if after := readStaff(); after.RealName != "员工" || after.TelegramChatID != groupID {
+	if after := readStaff(); after.RealName != "员工" || model.SystemUserNotifyIdentity(&after, model.LeadNotifyChannelTelegram) != groupID {
 		t.Fatal("无效编辑导致部分字段被写入")
 	}
 	submit(http.MethodPut, staffPath, map[string]string{"name": "更新员工"}, http.StatusOK)
-	if after := readStaff(); after.RealName != "更新员工" || after.TelegramChatID != groupID {
+	if after := readStaff(); after.RealName != "更新员工" || model.SystemUserNotifyIdentity(&after, model.LeadNotifyChannelTelegram) != groupID {
 		t.Fatal("仅编辑姓名时应保留群聊 ID")
 	}
 	submit(http.MethodPut, staffPath, map[string]string{"telegram_chat_id": ""}, http.StatusOK)
-	if after := readStaff(); after.TelegramChatID != "" || after.WeComUserID != "staff" || after.FeishuOpenID != "ou_staff" {
+	if after := readStaff(); model.SystemUserNotifyIdentity(&after, model.LeadNotifyChannelTelegram) != "" || model.SystemUserNotifyIdentity(&after, model.LeadNotifyChannelWeCom) != "staff" || model.SystemUserNotifyIdentity(&after, model.LeadNotifyChannelFeishu) != "ou_staff" {
 		t.Fatal("显式清空 Telegram 时应保留其他通知标识")
 	}
 	password := "Aa1" + strings.Repeat("x", 61)

@@ -34,17 +34,28 @@ const currentUser = {
   status: 1
 }
 
+const channelGroupsResponse = {
+  list: [
+    { id: 1, group_code: 'wecom', name: '企业微信', capabilities: { notify_external: true, notify_identity: true, notify_sender: true } },
+    { id: 2, group_code: 'feishu', name: '飞书', capabilities: { notify_external: true, notify_identity: true, notify_sender: true } },
+    { id: 3, group_code: 'telegram', name: 'Telegram', capabilities: { notify_external: true, notify_identity: true, notify_sender: true, notify_identity_format: 'signed_int64' } }
+  ]
+}
+
 const emptyIdentityOptions = {
   data: {
-    wecom: { options: [], available: false, reason: '' },
-    feishu: { options: [], available: false, reason: '' },
-    telegram: { options: [], available: false, reason: '' }
+    channels: {
+      wecom: { options: [], available: false, reason: '' },
+      feishu: { options: [], available: false, reason: '' },
+      telegram: { options: [], available: false, reason: '' }
+    }
   }
 }
 
 const mockNotifyHttp = ({ notifySettings, identityOptions = emptyIdentityOptions, currentUserOverride = currentUser }) => {
   httpMock.get.mockImplementation(async (url) => {
     if (url === '/api/auth/current-user') return currentUserOverride
+    if (url === '/api/channel-groups/options') return channelGroupsResponse
     if (url === '/api/auth/notify-settings') return notifySettings
     if (url === '/api/auth/notify-settings/identity-options') return identityOptions
     return {}
@@ -62,14 +73,17 @@ const mountProfile = async () => {
 describe('Profile.vue 自助资料更新', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    httpMock.get.mockResolvedValue({
-      id: 26,
-      username: 'staff_user',
-      real_name: '旧姓名',
-      email: 'old@example.com',
-      phone: '13800138000',
-      role: 'staff',
-      status: 1
+    httpMock.get.mockImplementation(async (url) => {
+      if (url === '/api/channel-groups/options') return channelGroupsResponse
+      return {
+        id: 26,
+        username: 'staff_user',
+        real_name: '旧姓名',
+        email: 'old@example.com',
+        phone: '13800138000',
+        role: 'staff',
+        status: 1
+      }
     })
     httpMock.put.mockResolvedValue({ code: 0 })
   })
@@ -148,15 +162,10 @@ describe('Profile.vue 自助资料更新', () => {
     const settings = {
       channels: ['wecom'],
       event_types: ['lead_discovery'],
-      wecom_user_id: 'zhangsan',
-      feishu_open_id: '',
-      telegram_chat_id: '',
+      notify_identities: { wecom: 'zhangsan' },
       readiness_gaps: [],
       configured: true,
-      in_app_ready: false,
-      wecom_ready: false,
-      feishu_ready: true,
-      telegram_ready: false
+      channel_ready: { in_app: false, wecom: false, feishu: true, telegram: false },
     }
     mockNotifyHttp({ notifySettings: settings })
     httpMock.put.mockResolvedValue(settings)
@@ -172,7 +181,7 @@ describe('Profile.vue 自助资料更新', () => {
       await settle(wrapper)
       expect(httpMock.put).toHaveBeenCalledWith('/api/auth/notify-settings', expect.objectContaining({
         channels: ['wecom'],
-        wecom_user_id: 'zhangsan'
+        notify_identities: expect.objectContaining({ wecom: 'zhangsan' })
       }))
       expect(success).toHaveBeenCalledWith(i18n.global.t('employeeNotify.selfSaveSuccess'))
       expect(success).not.toHaveBeenCalledWith('保存配置成功')
@@ -186,19 +195,15 @@ describe('Profile.vue 自助资料更新', () => {
     i18n.global.locale.value = 'zh'
     httpMock.get.mockImplementation(async (url) => {
       if (url === '/api/auth/current-user') return currentUser
+      if (url === '/api/channel-groups/options') return channelGroupsResponse
       if (url === '/api/auth/notify-settings') {
         return {
           channels: ['wecom'],
           event_types: ['lead_discovery'],
-          wecom_user_id: '',
-          feishu_open_id: '',
-          telegram_chat_id: '',
+          notify_identities: {},
           readiness_gaps: [],
           configured: true,
-          in_app_ready: true,
-          wecom_ready: false,
-          feishu_ready: false,
-          telegram_ready: false
+          channel_ready: { in_app: true, wecom: false, feishu: false, telegram: false },
         }
       }
       if (url === '/api/auth/notify-settings/identity-options') throw new Error('offline')
@@ -222,21 +227,16 @@ describe('Profile.vue 自助资料更新', () => {
       notifySettings: {
         channels: ['wecom'],
         event_types: ['lead_discovery'],
-        wecom_user_id: '',
-        feishu_open_id: '',
-        telegram_chat_id: '',
+        notify_identities: {},
         readiness_gaps: ['未配置企业微信发送应用'],
         configured: true,
-        in_app_ready: true,
-        wecom_ready: false,
-        feishu_ready: false,
-        telegram_ready: false
+        channel_ready: { in_app: true, wecom: false, feishu: false, telegram: false },
       }
     })
     const wrapper = await mountProfile()
     try {
       expect(wrapper.text()).toContain('未配置企业微信发送应用')
-      wrapper.vm.notifyForm.wecom_user_id = 'zhangsan'
+      wrapper.vm.notifyForm.notify_identities.wecom = 'zhangsan'
       await settle(wrapper)
       expect(wrapper.text()).not.toContain('未配置企业微信发送应用')
     } finally {
@@ -248,6 +248,7 @@ describe('Profile.vue 自助资料更新', () => {
     let resolveSettings
     httpMock.get.mockImplementation((url) => {
       if (url === '/api/auth/current-user') return Promise.resolve(currentUser)
+      if (url === '/api/channel-groups/options') return Promise.resolve(channelGroupsResponse)
       if (url === '/api/auth/notify-settings') return new Promise((resolve) => { resolveSettings = resolve })
       if (url === '/api/auth/notify-settings/identity-options') return Promise.resolve(emptyIdentityOptions)
       return Promise.resolve({})
@@ -261,15 +262,10 @@ describe('Profile.vue 自助资料更新', () => {
       resolveSettings({
         channels: ['in_app'],
         event_types: ['lead_discovery'],
-        wecom_user_id: '',
-        feishu_open_id: '',
-        telegram_chat_id: '',
+        notify_identities: {},
         readiness_gaps: [],
         configured: true,
-        in_app_ready: true,
-        wecom_ready: false,
-        feishu_ready: false,
-        telegram_ready: false
+        channel_ready: { in_app: true, wecom: false, feishu: false, telegram: false },
       })
       await settle(wrapper)
       expect(save.attributes('disabled')).toBeUndefined()
@@ -284,21 +280,17 @@ describe('Profile.vue 自助资料更新', () => {
     let calls = 0
     httpMock.get.mockImplementation((url) => {
       if (url === '/api/auth/current-user') return Promise.resolve(currentUser)
+      if (url === '/api/channel-groups/options') return Promise.resolve(channelGroupsResponse)
       if (url === '/api/auth/notify-settings') {
         calls += 1
         if (calls === 1) return Promise.reject(new Error('offline'))
         return Promise.resolve({
           channels: ['wecom'],
           event_types: ['lead_discovery'],
-          wecom_user_id: 'zhangsan',
-          feishu_open_id: '',
-          telegram_chat_id: '',
+          notify_identities: { wecom: 'zhangsan' },
           readiness_gaps: [],
           configured: true,
-          in_app_ready: true,
-          wecom_ready: true,
-          feishu_ready: false,
-          telegram_ready: false
+          channel_ready: { in_app: true, wecom: true, feishu: false, telegram: false },
         })
       }
       if (url === '/api/auth/notify-settings/identity-options') return Promise.resolve(emptyIdentityOptions)
@@ -326,15 +318,10 @@ describe('Profile.vue 自助资料更新', () => {
       notifySettings: {
         channels: ['in_app'],
         event_types: ['lead_discovery'],
-        wecom_user_id: '',
-        feishu_open_id: '',
-        telegram_chat_id: '',
+        notify_identities: {},
         readiness_gaps: [],
         configured: true,
-        in_app_ready: true,
-        wecom_ready: false,
-        feishu_ready: false,
-        telegram_ready: false
+        channel_ready: { in_app: true, wecom: false, feishu: false, telegram: false },
       }
     })
     httpMock.put.mockImplementation(() => new Promise((resolve) => { resolveSave = resolve }))
@@ -346,15 +333,10 @@ describe('Profile.vue 自助资料更新', () => {
       resolveSave({
         channels: ['in_app'],
         event_types: ['lead_discovery'],
-        wecom_user_id: '',
-        feishu_open_id: '',
-        telegram_chat_id: '',
+        notify_identities: {},
         readiness_gaps: [],
         configured: true,
-        in_app_ready: true,
-        wecom_ready: false,
-        feishu_ready: false,
-        telegram_ready: false
+        channel_ready: { in_app: true, wecom: false, feishu: false, telegram: false },
       })
       await Promise.all([first, second])
       await settle(wrapper)
@@ -373,6 +355,7 @@ describe('Profile.vue 自助资料更新', () => {
     let identityCalls = 0
     httpMock.get.mockImplementation((url) => {
       if (url === '/api/auth/current-user') return Promise.resolve(currentUser)
+      if (url === '/api/channel-groups/options') return Promise.resolve(channelGroupsResponse)
       if (url === '/api/auth/notify-settings') {
         settingsCalls += 1
         if (settingsCalls === 1) return new Promise((resolve) => { resolveSettingsFirst = resolve })
@@ -392,21 +375,18 @@ describe('Profile.vue 自助资料更新', () => {
       resolveSettingsSecond({
         channels: ['feishu'],
         event_types: ['lead_discovery'],
-        wecom_user_id: '',
-        feishu_open_id: '',
-        telegram_chat_id: '',
+        notify_identities: {},
         readiness_gaps: [],
         configured: true,
-        in_app_ready: false,
-        wecom_ready: false,
-        feishu_ready: true,
-        telegram_ready: false
+        channel_ready: { in_app: false, wecom: false, feishu: true, telegram: false },
       })
       resolveIdentitySecond({
         data: {
-          wecom: { options: [{ value: 'second', label: '新成员' }], available: true, reason: '' },
-          feishu: { options: [], available: false, reason: '' },
-          telegram: { options: [], available: false, reason: '' }
+          channels: {
+            wecom: { options: [{ value: 'second', label: '新成员' }], available: true, reason: '' },
+            feishu: { options: [], available: false, reason: '' },
+            telegram: { options: [], available: false, reason: '' }
+          }
         }
       })
       await settle(wrapper)
@@ -417,21 +397,18 @@ describe('Profile.vue 自助资料更新', () => {
       resolveSettingsFirst({
         channels: ['in_app'],
         event_types: ['lead_discovery'],
-        wecom_user_id: '',
-        feishu_open_id: '',
-        telegram_chat_id: '',
+        notify_identities: {},
         readiness_gaps: [],
         configured: true,
-        in_app_ready: true,
-        wecom_ready: false,
-        feishu_ready: false,
-        telegram_ready: false
+        channel_ready: { in_app: true, wecom: false, feishu: false, telegram: false },
       })
       resolveIdentityFirst({
         data: {
-          wecom: { options: [{ value: 'stale', label: '旧成员' }], available: true, reason: '' },
-          feishu: { options: [], available: false, reason: '' },
-          telegram: { options: [], available: false, reason: '' }
+          channels: {
+            wecom: { options: [{ value: 'stale', label: '旧成员' }], available: true, reason: '' },
+            feishu: { options: [], available: false, reason: '' },
+            telegram: { options: [], available: false, reason: '' }
+          }
         }
       })
       await settle(wrapper)
