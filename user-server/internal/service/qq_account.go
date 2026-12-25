@@ -21,14 +21,14 @@ import (
 )
 
 type QQService struct {
-	accRepo *repository.QQAccountRepository
+	accRepo *repository.AdapterAccountRepository
 }
 
 func NewQQService() *QQService {
-	return &QQService{accRepo: repository.NewQQAccountRepository()}
+	return &QQService{accRepo: repository.NewAdapterAccountRepository("sagex")}
 }
 
-func (s *QQService) CreateAccount(ctx context.Context, acc *model.QQAccount) (*model.QQAccount, error) {
+func (s *QQService) CreateAccount(ctx context.Context, acc *model.AdapterAccount) (*model.AdapterAccount, error) {
 	if acc.AccountName == "" || acc.AppID == "" || acc.AppSecret == "" {
 		return nil, errors.New("account_name, app_id and app_secret are required")
 	}
@@ -41,15 +41,15 @@ func (s *QQService) CreateAccount(ctx context.Context, acc *model.QQAccount) (*m
 	return acc, nil
 }
 
-func (s *QQService) GetAccount(ctx context.Context, id uint) (*model.QQAccount, error) {
+func (s *QQService) GetAccount(ctx context.Context, id uint) (*model.AdapterAccount, error) {
 	return s.accRepo.GetByID(ctx, id)
 }
 
-func (s *QQService) ListAccounts(ctx context.Context) ([]*model.QQAccount, error) {
+func (s *QQService) ListAccounts(ctx context.Context) ([]*model.AdapterAccount, error) {
 	return s.accRepo.GetAll(ctx)
 }
 
-func (s *QQService) UpdateAccount(ctx context.Context, acc *model.QQAccount) error {
+func (s *QQService) UpdateAccount(ctx context.Context, acc *model.AdapterAccount) error {
 	return s.accRepo.Update(ctx, acc)
 }
 

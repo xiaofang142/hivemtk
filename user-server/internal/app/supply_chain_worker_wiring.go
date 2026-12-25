@@ -368,12 +368,11 @@ func supplyChainOutboxSenderConfigFromEnv(database *gorm.DB) service.SupplyChain
 		return service.SupplyChainConfiguredChannelSenderConfig{}
 	}
 	employeeNotify := repository.NewEmployeeNotifyRepositoryWithDB(database)
-	weComAccounts := repository.NewWeComAccountRepository()
+	weComAccounts := repository.NewAdapterAccountRepository("wecom")
 	weComAccounts.SetDB(context.Background(), database)
-	feishuAccounts := repository.NewFeishuAccountRepositoryWithDB(database)
-	telegramAccounts := repository.NewTelegramAccountRepositoryWithDB(database)
-	feishuMessages := repository.NewFeishuMessageRepositoryWithDB(database)
-	feishuIntegration := service.NewFeishuIntegrationService(feishuAccounts, feishuMessages)
+	feishuAccounts := repository.NewAdapterAccountRepositoryWithDB("feishu", database)
+	telegramAccounts := repository.NewAdapterAccountRepositoryWithDB("telegram", database)
+	feishuIntegration := service.NewFeishuIntegrationService(feishuAccounts)
 	telegramIntegration := service.NewTelegramIntegrationService(telegramAccounts)
 	weComService := service.NewWeComService()
 	return service.SupplyChainConfiguredChannelSenderConfig{
@@ -411,18 +410,18 @@ func supplyChainOutboxSenderConfigFromEnv(database *gorm.DB) service.SupplyChain
 				}
 				return nil
 			},
-			SendWeCom: func(ctx context.Context, account *model.WeComAccount, identity, content string) error {
+			SendWeCom: func(ctx context.Context, account *model.AdapterAccount, identity, content string) error {
 				_, err := weComService.SendAppMessage(ctx, account, &service.WeComSendMessageRequest{ToUser: identity, MsgType: "text", Content: content})
 				return err
 			},
-			SendFeishu: func(ctx context.Context, account *model.FeishuAccount, identity, content string) error {
+			SendFeishu: func(ctx context.Context, account *model.AdapterAccount, identity, content string) error {
 				receiveType := "open_id"
 				if strings.HasPrefix(identity, "oc_") {
 					receiveType = "chat_id"
 				}
 				return feishuIntegration.SendMessage(ctx, account.ID, identity, content, receiveType, "")
 			},
-			SendTelegram: func(ctx context.Context, account *model.TelegramAccount, identity, content string) error {
+			SendTelegram: func(ctx context.Context, account *model.AdapterAccount, identity, content string) error {
 				chatID, err := strconv.ParseInt(strings.TrimSpace(identity), 10, 64)
 				if err != nil || chatID == 0 {
 					return errors.New("invalid telegram recipient identity")

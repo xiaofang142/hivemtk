@@ -40,52 +40,62 @@ func (r *ChannelOverviewRepository) countWhere(ctx context.Context, table, query
 	return n, err
 }
 
+func (r *ChannelOverviewRepository) countAdapter(ctx context.Context, groupCode, query string, args ...any) (int64, error) {
+	q := "group_code = ?"
+	allArgs := []any{groupCode}
+	if query != "" {
+		q += " AND " + query
+		allArgs = append(allArgs, args...)
+	}
+	return r.countWhere(ctx, model.AdapterAccount{}.TableName(), q, allArgs...)
+}
+
 func (r *ChannelOverviewRepository) CountTelegram(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "telegram_accounts")
+	return r.countAdapter(ctx, "telegram", "")
 }
 
 func (r *ChannelOverviewRepository) CountTelegramActive(ctx context.Context) (int64, error) {
-	return r.countWhere(ctx, "telegram_accounts", "status = ?", 1)
+	return r.countAdapter(ctx, "telegram", "status = ?", 1)
 }
 
 func (r *ChannelOverviewRepository) CountWhatsApp(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, model.WhatsAppCloudAccount{}.TableName())
+	return r.countAdapter(ctx, "whatsapp", "")
 }
 
 func (r *ChannelOverviewRepository) CountWhatsAppActive(ctx context.Context) (int64, error) {
-	return r.countWhere(ctx, model.WhatsAppCloudAccount{}.TableName(), "status = ?", 1)
+	return r.countAdapter(ctx, "whatsapp", "status = ?", 1)
 }
 
 func (r *ChannelOverviewRepository) CountFeishu(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "feishu_accounts")
+	return r.countAdapter(ctx, "feishu", "")
 }
 
 func (r *ChannelOverviewRepository) CountFeishuActive(ctx context.Context) (int64, error) {
-	return r.countWhere(ctx, "feishu_accounts", "status = ?", 1)
+	return r.countAdapter(ctx, "feishu", "status = ?", 1)
 }
 
 func (r *ChannelOverviewRepository) CountWeCom(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "wecom_accounts")
+	return r.countAdapter(ctx, "wecom", "")
 }
 
 func (r *ChannelOverviewRepository) CountWeComOnline(ctx context.Context) (int64, error) {
-	return r.countWhere(ctx, "wecom_accounts", "login_state = ?", "online")
+	return r.countAdapter(ctx, "wecom", "login_state = ?", "online")
 }
 
 func (r *ChannelOverviewRepository) CountDingTalk(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "dingtalk_app_accounts")
+	return r.countAdapter(ctx, "dingtalk", "")
 }
 
 func (r *ChannelOverviewRepository) CountDingTalkActive(ctx context.Context) (int64, error) {
-	return r.countWhere(ctx, "dingtalk_app_accounts", "status = ?", 1)
+	return r.countAdapter(ctx, "dingtalk", "status = ?", 1)
 }
 
 func (r *ChannelOverviewRepository) CountQQ(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "qq_accounts")
+	return r.countAdapter(ctx, "sagex", "")
 }
 
 func (r *ChannelOverviewRepository) CountQQActive(ctx context.Context) (int64, error) {
-	return r.countWhere(ctx, "qq_accounts", "status = ?", 1)
+	return r.countAdapter(ctx, "sagex", "status = ?", 1)
 }
 
 func (r *ChannelOverviewRepository) CountSMS(ctx context.Context) (int64, error) {
@@ -124,31 +134,31 @@ func (r *ChannelOverviewRepository) CountBridgeOnline(ctx context.Context, chann
 }
 
 func (r *ChannelOverviewRepository) CountWechat(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "wechat_accounts")
+	return r.countAdapter(ctx, "wechat_official", "")
 }
 
 func (r *ChannelOverviewRepository) CountWeComCS(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "wecom_cs_accounts")
+	return r.countAdapter(ctx, "wecomcs", "")
 }
 
 func (r *ChannelOverviewRepository) CountOneBot(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "onebot_accounts")
+	return r.countAdapter(ctx, "onebot", "")
 }
 
 func (r *ChannelOverviewRepository) CountSlack(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "slack_accounts")
+	return r.countAdapter(ctx, "slack", "")
 }
 
 func (r *ChannelOverviewRepository) CountWeCombBot(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "wecombot_accounts")
+	return r.countAdapter(ctx, "wecombot", "")
 }
 
 func (r *ChannelOverviewRepository) CountCustom(ctx context.Context) (int64, error) {
-	return r.countRows(ctx, "custom_accounts")
+	return r.countAdapter(ctx, "custom", "")
 }
 
 func (r *ChannelOverviewRepository) CountWechatActive(ctx context.Context) (int64, error) {
-	return r.countWhere(ctx, "wechat_accounts", "status = ?", "active")
+	return r.countAdapter(ctx, "wechat_official", "status = ?", 1)
 }
 
 func (r *ChannelOverviewRepository) GetCustomerUnifiedID(ctx context.Context, customerID string) (string, error) {

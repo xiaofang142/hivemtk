@@ -214,7 +214,7 @@ func (r *EmployeeNotifyRepository) ClearSenderReferences(ctx context.Context, ch
 	})
 }
 
-func (r *EmployeeNotifyRepository) ListWeComAccounts(ctx context.Context) ([]model.WeComAccount, error) {
+func (r *EmployeeNotifyRepository) ListWeComAccounts(ctx context.Context) ([]model.AdapterAccount, error) {
 	db, err := r.dbFor(ctx)
 	if err != nil {
 		return nil, err
@@ -223,12 +223,54 @@ func (r *EmployeeNotifyRepository) ListWeComAccounts(ctx context.Context) ([]mod
 	if err != nil {
 		return nil, err
 	}
-	var rows []model.WeComAccount
+	var rows []model.AdapterAccount
+	err = db.Where("tenant_id = ? AND group_code = ?", tid, "wecom").Order("id ASC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *EmployeeNotifyRepository) ListFeishuAccounts(ctx context.Context) ([]model.AdapterAccount, error) {
+	db, err := r.dbFor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tid, err := leadNotifyTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []model.AdapterAccount
+	err = db.Where("tenant_id = ? AND group_code = ?", tid, "feishu").Order("id ASC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *EmployeeNotifyRepository) ListTelegramAccounts(ctx context.Context) ([]model.AdapterAccount, error) {
+	db, err := r.dbFor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tid, err := leadNotifyTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []model.AdapterAccount
+	err = db.Where("tenant_id = ? AND group_code = ?", tid, "telegram").Order("id ASC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *EmployeeNotifyRepository) ListGroupGatePolicys(ctx context.Context) ([]model.GroupGatePolicy, error) {
+	db, err := r.dbFor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tid, err := leadNotifyTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []model.GroupGatePolicy
 	err = db.Where("tenant_id = ?", tid).Order("id ASC").Find(&rows).Error
 	return rows, err
 }
 
-func (r *EmployeeNotifyRepository) ListFeishuAccounts(ctx context.Context) ([]model.FeishuAccount, error) {
+func (r *EmployeeNotifyRepository) ListAuthorizedGroupGateMembers(ctx context.Context) ([]model.GroupGateMember, error) {
 	db, err := r.dbFor(ctx)
 	if err != nil {
 		return nil, err
@@ -237,49 +279,7 @@ func (r *EmployeeNotifyRepository) ListFeishuAccounts(ctx context.Context) ([]mo
 	if err != nil {
 		return nil, err
 	}
-	var rows []model.FeishuAccount
-	err = db.Where("tenant_id = ?", tid).Order("id ASC").Find(&rows).Error
-	return rows, err
-}
-
-func (r *EmployeeNotifyRepository) ListTelegramAccounts(ctx context.Context) ([]model.TelegramAccount, error) {
-	db, err := r.dbFor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	tid, err := leadNotifyTenantID(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var rows []model.TelegramAccount
-	err = db.Where("tenant_id = ?", tid).Order("id ASC").Find(&rows).Error
-	return rows, err
-}
-
-func (r *EmployeeNotifyRepository) ListTelegramGroupGates(ctx context.Context) ([]model.TelegramGroupGate, error) {
-	db, err := r.dbFor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	tid, err := leadNotifyTenantID(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var rows []model.TelegramGroupGate
-	err = db.Where("tenant_id = ?", tid).Order("id ASC").Find(&rows).Error
-	return rows, err
-}
-
-func (r *EmployeeNotifyRepository) ListAuthorizedTelegramGroupMembers(ctx context.Context) ([]model.TelegramGroupMember, error) {
-	db, err := r.dbFor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	tid, err := leadNotifyTenantID(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var rows []model.TelegramGroupMember
+	var rows []model.GroupGateMember
 	err = db.Where("tenant_id = ? AND authorized = ?", tid, true).Order("id ASC").Find(&rows).Error
 	return rows, err
 }

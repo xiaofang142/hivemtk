@@ -198,7 +198,7 @@ func TestSendOutbound_DingTalk_MissingOrExpiredWebhook_NoCall(t *testing.T) {
 
 func TestDingTalkReceiveMessage_CapturesSessionWebhookAndTriggersAI(t *testing.T) {
 	aesKey := newDingTalkTestAESKey(t)
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak", AppSecret: "as", Token: "tok", AESKey: aesKey,
 		InboundEnabled: true, Status: 1,
 	})
@@ -239,11 +239,11 @@ func TestDingTalkReceiveMessage_CapturesSessionWebhookAndTriggersAI(t *testing.T
 }
 
 func TestHandleFeishuURLVerification_PlainChallengeEcho(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.FeishuAccount{})
-	repo := repository.NewFeishuAccountRepository()
+	db := testutil.NewTestDBOrSkip(t, &model.AdapterAccount{})
+	repo := repository.NewAdapterAccountRepository("feishu")
 	repo.SetDB(context.Background(), db)
 
-	acc := &model.FeishuAccount{AppID: "cli_x", AppSecret: "sec", VerificationToken: "vtok-1", EncryptKey: ""}
+	acc := &model.AdapterAccount{AppID: "cli_x", AppSecret: "sec", VerificationToken: "vtok-1", EncryptKey: ""}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("create account: %v", err)
 	}
@@ -271,12 +271,12 @@ func TestHandleFeishuURLVerification_PlainChallengeEcho(t *testing.T) {
 
 // Verify 的 provider 验签已退役；加密消息解密仍由后续独立用例覆盖。
 func TestVerify_FeishuProviderSignatureIgnored(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.FeishuAccount{})
-	repo := repository.NewFeishuAccountRepository()
+	db := testutil.NewTestDBOrSkip(t, &model.AdapterAccount{})
+	repo := repository.NewAdapterAccountRepository("feishu")
 	repo.SetDB(context.Background(), db)
 
 	const encKey = "test-encrypt-key-1234"
-	acc := &model.FeishuAccount{AppID: "cli_y", AppSecret: "sec", VerificationToken: "v", EncryptKey: encKey}
+	acc := &model.AdapterAccount{AppID: "cli_y", AppSecret: "sec", VerificationToken: "v", EncryptKey: encKey}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("create account: %v", err)
 	}
@@ -308,12 +308,12 @@ func TestVerify_FeishuProviderSignatureIgnored(t *testing.T) {
 }
 
 func TestDispatchFeishu_DecryptsEncryptedEvent(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.FeishuAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.PlatformChannelAccount{}, &model.AgentQualityReceipt{}, &model.FeedbackRecordORM{}, &model.DelayedOutboundReply{})
-	repo := repository.NewFeishuAccountRepository()
+	db := testutil.NewTestDBOrSkip(t, &model.AdapterAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.PlatformChannelAccount{}, &model.AgentQualityReceipt{}, &model.FeedbackRecordORM{}, &model.DelayedOutboundReply{})
+	repo := repository.NewAdapterAccountRepository("feishu")
 	repo.SetDB(context.Background(), db)
 
 	const encKey = "feishu-test-key-00000000000000000000000"
-	acc := &model.FeishuAccount{AppID: "cli_z", AppSecret: "sec", EncryptKey: encKey}
+	acc := &model.AdapterAccount{AppID: "cli_z", AppSecret: "sec", EncryptKey: encKey}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("create account: %v", err)
 	}

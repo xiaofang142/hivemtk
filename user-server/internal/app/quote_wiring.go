@@ -146,11 +146,10 @@ func quoteReachSender(db *gorm.DB) *service.ProactiveReachService {
 		nil,
 	)
 	service.BindProactiveReachSenders(reach, service.ProactiveReachSenderSet{
-		Telegram: service.NewTelegramIntegrationService(repository.NewTelegramAccountRepositoryWithDB(db)),
-		WhatsApp: service.NewWhatsAppCloudIntegrationService(repository.NewWhatsAppCloudAccountRepositoryWithDB(db)),
+		Telegram: service.NewTelegramIntegrationService(repository.NewAdapterAccountRepositoryWithDB("telegram", db)),
+		WhatsApp: service.NewWhatsAppCloudIntegrationService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", db)),
 		Feishu: service.NewFeishuIntegrationService(
-			repository.NewFeishuAccountRepositoryWithDB(db),
-			repository.NewFeishuMessageRepositoryWithDB(db),
+			repository.NewAdapterAccountRepositoryWithDB("feishu", db),
 		),
 		WeCom:  service.NewWeComIntegrationService(),
 		Wechat: service.NewWechatService(),

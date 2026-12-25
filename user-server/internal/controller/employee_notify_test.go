@@ -23,8 +23,8 @@ func employeeNotifyControllerTestDB(t *testing.T) (*EmployeeNotifyController, *g
 	t.Helper()
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{}, &model.EmployeeNotifyPreference{}, &model.TenantNotifySender{},
-		&model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{},
-		&model.TelegramGroupGate{}, &model.TelegramGroupMember{},
+		&model.AdapterAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{},
+		&model.GroupGatePolicy{}, &model.GroupGateMember{},
 	)
 	_db.SetTestDB(database)
 	t.Cleanup(func() { _db.SetTestDB(nil) })

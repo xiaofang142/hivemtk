@@ -113,7 +113,7 @@ func StopAllTelegramPolling() {
 // S3-6 分布式锁：启动前先抢占 telegram_accounts.polling_owner 锁（DB 行级原子 UPDATE）。
 // 抢占失败（被其他实例持有且心跳未过期）→ 不启动 polling，避免多实例重复消费触发 TG 409。
 // 抢占成功 → 启动 worker + 30s 心跳协程；worker 退出时自动释放锁。
-func StartTelegramPolling(acc *model.TelegramAccount) {
+func StartTelegramPolling(acc *model.AdapterAccount) {
 	if acc == nil || acc.BotToken == "" {
 		return
 	}

@@ -17,15 +17,13 @@ import (
 )
 
 func setupPollingLockTestDB(t *testing.T) *gorm.DB {
-	db := testutil.NewTestDB(t, &model.TelegramAccount{})
-	if err := db.Exec("DELETE FROM telegram_accounts").Error; err != nil {
-		t.Fatalf("清理测试数据失败: %v", err)
-	}
+	db := testutil.NewTestDB(t, &model.AdapterAccount{})
 	return db
 }
 
-func seedTelegramAccount(t *testing.T, db *gorm.DB, id uint, name, token string) *model.TelegramAccount {
-	acc := &model.TelegramAccount{
+func seedTelegramAccount(t *testing.T, db *gorm.DB, id uint, name, token string) *model.AdapterAccount {
+	acc := &model.AdapterAccount{
+		GroupCode:   "telegram",
 		ID:          id,
 		AccountName: name,
 		BotToken:    token,
@@ -37,7 +35,7 @@ func seedTelegramAccount(t *testing.T, db *gorm.DB, id uint, name, token string)
 	return acc
 }
 
-func withPollingLockRepo(t *testing.T, repo *repository.TelegramPollingLockRepository) {
+func withPollingLockRepo(t *testing.T, repo *repository.AdapterPollingLockRepository) {
 	t.Cleanup(resetPollingLockRepoForTest(repo))
 }
 
@@ -47,7 +45,7 @@ func TestPollingLock_AcquireRelease(t *testing.T) {
 	seedTelegramAccount(t, dbConn, 100, "test-acc-100", "test-token-100")
 	ctx := context.Background()
 
-	repo := repository.NewTelegramPollingLockRepositoryWithDB(dbConn)
+	repo := repository.NewAdapterPollingLockRepositoryWithDB("telegram", dbConn)
 	withPollingLockRepo(t, repo)
 
 	acquired, owner, _, err := TryAcquirePollingLock(ctx, nil, 100)
@@ -91,7 +89,7 @@ func TestPollingLock_ConflictBetweenWorkers(t *testing.T) {
 	seedTelegramAccount(t, dbConn, 200, "test-acc-200", "test-token-200")
 	ctx := context.Background()
 
-	repo := repository.NewTelegramPollingLockRepositoryWithDB(dbConn)
+	repo := repository.NewAdapterPollingLockRepositoryWithDB("telegram", dbConn)
 	withPollingLockRepo(t, repo)
 
 	// worker ID 走 accessor 装桩（每次切换注册一层还原，用例末尾逐层退回装桩前那一对值）。
@@ -143,7 +141,7 @@ func TestPollingLock_StaleTakeover(t *testing.T) {
 	seedTelegramAccount(t, dbConn, 300, "test-acc-300", "test-token-300")
 	ctx := context.Background()
 
-	repo := repository.NewTelegramPollingLockRepositoryWithDB(dbConn)
+	repo := repository.NewAdapterPollingLockRepositoryWithDB("telegram", dbConn)
 	withPollingLockRepo(t, repo)
 
 	t.Cleanup(resetPollingWorkerIDForTest("host-A:11111"))
@@ -152,7 +150,7 @@ func TestPollingLock_StaleTakeover(t *testing.T) {
 		t.Fatalf("Worker A 应抢占成功")
 	}
 	staleTime := time.Now().Add(-90 * time.Second)
-	if err := dbConn.Model(&model.TelegramAccount{}).
+	if err := dbConn.Model(&model.AdapterAccount{}).
 		Where("id = ?", 300).
 		Update("polling_heartbeat_at", staleTime).Error; err != nil {
 		t.Fatalf("设置心跳为过期时间失败: %v", err)
@@ -176,7 +174,7 @@ func TestPollingLock_HeartbeatLoss(t *testing.T) {
 	seedTelegramAccount(t, dbConn, 400, "test-acc-400", "test-token-400")
 	ctx := context.Background()
 
-	repo := repository.NewTelegramPollingLockRepositoryWithDB(dbConn)
+	repo := repository.NewAdapterPollingLockRepositoryWithDB("telegram", dbConn)
 	withPollingLockRepo(t, repo)
 
 	t.Cleanup(resetPollingWorkerIDForTest("host-A:11111"))
@@ -195,7 +193,7 @@ func TestPollingLock_HeartbeatLoss(t *testing.T) {
 
 	t.Cleanup(resetPollingWorkerIDForTest("host-B:22222"))
 	if err := dbConn.Exec(
-		"UPDATE telegram_accounts SET polling_owner = ?, polling_heartbeat_at = ? WHERE id = ?",
+		"UPDATE adapter_accounts SET polling_owner = ?, polling_heartbeat_at = ? WHERE group_code = 'telegram' AND id = ?",
 		"host-B:22222", time.Now(), 400,
 	).Error; err != nil {
 		t.Fatalf("模拟 Worker B 抢占失败: %v", err)
@@ -220,7 +218,7 @@ func TestPollingLock_HeartbeatLoss(t *testing.T) {
 // 传 nil 表示「用全局 pollingLockRepo」。若全局 repo 也未初始化（DB 句柄为 nil），
 // 则应返回 error 而非 panic。
 func TestPollingLock_NilDB(t *testing.T) {
-	defer resetPollingLockRepoForTest(repository.NewTelegramPollingLockRepositoryWithDB(nil))()
+	defer resetPollingLockRepoForTest(repository.NewAdapterPollingLockRepositoryWithDB("telegram", nil))()
 
 	acquired, _, _, err := TryAcquirePollingLock(context.Background(), nil, 999)
 	if err == nil {
@@ -274,7 +272,7 @@ func TestStopAllTelegramPollingReleasesHeldLock(t *testing.T) {
 	seedTelegramAccount(t, dbConn, 500, "test-acc-500", "test-token-500")
 	ctx := context.Background()
 
-	repo := repository.NewTelegramPollingLockRepositoryWithDB(dbConn)
+	repo := repository.NewAdapterPollingLockRepositoryWithDB("telegram", dbConn)
 	withPollingLockRepo(t, repo)
 
 	// 前置钉成 Fatal：StopAll 会 cancel 并等 done 它看到的每一条 worker，别的用例在这里

@@ -37,7 +37,7 @@ func acceptanceDB(t *testing.T) *WebhookService {
 	// 四个新账号表由 025 平台批新增，senderTestDB 的公共清单还没收录，
 	// 这里补注册（表结构与生产一致，都是 AutoMigrate 出来的）。
 	if err := db.AutoMigrate(
-		&model.WeComCSAccount{}, &model.OneBotAccount{}, &model.SlackAccount{},
+		&model.AdapterAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{},
 		&model.ChannelEventAudit{}, &model.ChannelRouteRule{}, &model.FeedbackRecordORM{},
 	); err != nil {
 		t.Fatalf("迁移验收表: %v", err)
@@ -103,7 +103,7 @@ func TestWeComCSAcceptanceSim(t *testing.T) {
 		return wecomcs.NewClient(core.WithBaseURL(platform.URL))
 	})
 
-	acc := &model.WeComCSAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "cs-sim", CorpID: "corp-sim", Secret: "sec" + "-sim",
 		OpenKfID: "kf-sim", Token: "cb-t" + "oken", Status: 1, AIAgentEnabled: true,
 	}
@@ -149,7 +149,7 @@ func TestOneBotAcceptanceSim(t *testing.T) {
 	}))
 	defer httpAPI.Close()
 
-	acc := &model.OneBotAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "ob-sim", SelfID: "10001",
 		HTTPBaseURL: httpAPI.URL, AccessToken: "ob-token", Status: 1,
 	}
@@ -330,7 +330,7 @@ func TestSlackAcceptanceSim(t *testing.T) {
 	defer platform.Close()
 	svc.SetSlackAPIBaseForTest(platform.URL)
 
-	acc := &model.SlackAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "slack-sim", TeamID: "T1", BotToken: "xoxb-sim",
 		SigningSecret: "s3cret", Status: 1,
 	}

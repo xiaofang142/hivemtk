@@ -36,7 +36,7 @@ func (weComNotificationAdapter) validateIdentity(value string) error {
 func (weComNotificationAdapter) identityGapSuffix() string { return "缺有效企微 userid" }
 
 func (weComNotificationAdapter) credential(ctx context.Context, tenantID, credentialID uint) (uint, bool, error) {
-	acc, err := repository.NewWeComAccountRepository().GetByID(ctx, credentialID)
+	acc, err := repository.NewAdapterAccountRepository("wecom").GetByID(ctx, credentialID)
 	if err == nil && acc != nil && acc.ID == credentialID {
 		return acc.TenantID, leadNotifyWeComCredentialReady(acc), nil
 	}
@@ -103,7 +103,7 @@ func (feishuNotificationAdapter) validateIdentity(value string) error {
 func (feishuNotificationAdapter) identityGapSuffix() string { return "缺有效飞书 open_id" }
 
 func (feishuNotificationAdapter) credential(ctx context.Context, tenantID, credentialID uint) (uint, bool, error) {
-	acc, err := repository.NewFeishuAccountRepository().GetByID(ctx, credentialID)
+	acc, err := repository.NewAdapterAccountRepository("feishu").GetByID(ctx, credentialID)
 	if err == nil && acc != nil && acc.ID == credentialID {
 		return acc.TenantID, leadNotifyFeishuCredentialReady(acc), nil
 	}
@@ -166,7 +166,7 @@ func (telegramNotificationAdapter) validateIdentity(value string) error {
 func (telegramNotificationAdapter) identityGapSuffix() string { return "缺有效 TG chat_id" }
 
 func (telegramNotificationAdapter) credential(ctx context.Context, tenantID, credentialID uint) (uint, bool, error) {
-	acc, err := repository.NewTelegramAccountRepository().GetByID(ctx, credentialID)
+	acc, err := repository.NewAdapterAccountRepository("telegram").GetByID(ctx, credentialID)
 	if err == nil && acc != nil && acc.ID == credentialID {
 		return acc.TenantID, leadNotifyTelegramCredentialReady(acc), nil
 	}
@@ -221,7 +221,7 @@ func sendLeadNotifyWeCom(ctx context.Context, item *model.LeadNotifyOutbox) erro
 		return errors.New("wecom 通知缺少内部成员 userid（target 应为 accountID:userid）")
 	}
 	toUser := strings.TrimSpace(parts[1])
-	acc, aerr := repository.NewWeComAccountRepository().GetByID(ctx, uint(accountID))
+	acc, aerr := repository.NewAdapterAccountRepository("wecom").GetByID(ctx, uint(accountID))
 	if aerr != nil || acc == nil {
 		return fmt.Errorf("wecom 账号 %d 不存在: %w", accountID, aerr)
 	}
@@ -246,7 +246,7 @@ func sendLeadNotifyTelegram(ctx context.Context, item *model.LeadNotifyOutbox) e
 	if err != nil || chatID == 0 {
 		return errors.New("telegram chatID 非法")
 	}
-	return NewTelegramIntegrationService(repository.NewTelegramAccountRepository()).SendMessage(ctx, uint(accountID), chatID, item.Content)
+	return NewTelegramIntegrationService(repository.NewAdapterAccountRepository("telegram")).SendMessage(ctx, uint(accountID), chatID, item.Content)
 }
 
 func sendLeadNotifyFeishu(ctx context.Context, item *model.LeadNotifyOutbox) error {
@@ -265,5 +265,5 @@ func sendLeadNotifyFeishu(ctx context.Context, item *model.LeadNotifyOutbox) err
 	} else if strings.HasPrefix(receiveID, "oc_") {
 		receiveIDType = "chat_id"
 	}
-	return NewFeishuIntegrationService(repository.NewFeishuAccountRepository(), repository.NewFeishuMessageRepository()).SendMessage(ctx, uint(accountID), receiveID, item.Content, receiveIDType, "")
+	return NewFeishuIntegrationService(repository.NewAdapterAccountRepository("feishu")).SendMessage(ctx, uint(accountID), receiveID, item.Content, receiveIDType, "")
 }

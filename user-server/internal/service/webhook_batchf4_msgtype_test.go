@@ -437,7 +437,7 @@ func TestN17_FeishuResourceKeysAndResTypes(t *testing.T) {
 // 这里按官方 message_type 派三条，断言 hub 行类型全在词表内且能按类型筛出来。
 func TestN17_FeishuVoiceAndMediaLandInHubWithRightType(t *testing.T) {
 	db := setupChannelFullDB(t)
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		ID: 90417101, AccountName: "FS-n17", AppID: "a", AppSecret: "b",
 		WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 	}
@@ -462,7 +462,7 @@ func TestN17_FeishuVoiceAndMediaLandInHubWithRightType(t *testing.T) {
 	tokenCalls := make(chan string, 8)
 	pT, pF, pS := feishuTenantTokenFn, feishuMediaFetchFn, feishuMediaStoreFn
 	t.Cleanup(func() { feishuTenantTokenFn, feishuMediaFetchFn, feishuMediaStoreFn = pT, pF, pS })
-	feishuTenantTokenFn = func(_ context.Context, _ *FeishuIntegrationService, _ *model.FeishuAccount) (string, error) {
+	feishuTenantTokenFn = func(_ context.Context, _ *FeishuIntegrationService, _ *model.AdapterAccount) (string, error) {
 		select {
 		case tokenCalls <- "token":
 		default:
@@ -543,7 +543,7 @@ func TestN17_FeishuVoiceAndMediaLandInHubWithRightType(t *testing.T) {
 // "转存时的文件名提示"——修复前这两处分别是"从消息类型反推"和"丢弃官方 file_name"。
 func TestN17_FeishuMediaFullChainBackfillsHubRow(t *testing.T) {
 	db := setupChannelFullDB(t)
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		ID: 90417102, AccountName: "FS-chain", AppID: "a", AppSecret: "b",
 		WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 	}
@@ -564,7 +564,7 @@ func TestN17_FeishuMediaFullChainBackfillsHubRow(t *testing.T) {
 
 	pT, pF, pS := feishuTenantTokenFn, feishuMediaFetchFn, feishuMediaStoreFn
 	t.Cleanup(func() { feishuTenantTokenFn, feishuMediaFetchFn, feishuMediaStoreFn = pT, pF, pS })
-	feishuTenantTokenFn = func(_ context.Context, _ *FeishuIntegrationService, a *model.FeishuAccount) (string, error) {
+	feishuTenantTokenFn = func(_ context.Context, _ *FeishuIntegrationService, a *model.AdapterAccount) (string, error) {
 		if a.AppID != "a" {
 			t.Errorf("替身收到的账号不对：AppID=%q", a.AppID)
 		}
@@ -634,7 +634,7 @@ func TestN17_FeishuMediaFullChainBackfillsHubRow(t *testing.T) {
 func TestN17_WeComVoiceReachesHubInsteadOfBeingRejected(t *testing.T) {
 	db := setupChannelFullDB(t)
 	aesKey := newWecomEncodingAESKey(t)
-	acc := &model.WeComAccount{
+	acc := &model.AdapterAccount{
 		ID: 90417201, CorpID: "ww_n17_corp", CorpSecret: "s", AgentID: 1000017,
 		CallbackToken: "n17_token", EncodingAESKey: aesKey,
 		WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
@@ -737,10 +737,10 @@ func TestN17_WeComVoiceReachesHubInsteadOfBeingRejected(t *testing.T) {
 // 是在工作台"按类型筛选"里凭空消失（document 落了一行，但筛 file 筛不到）。
 func TestN17_WhatsAppTypesMapIntoVocabulary(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.AdapterAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	const waAccountID = "90119"
-	if err := db.Create(&model.WhatsAppCloudAccount{
+	if err := db.Create(&model.AdapterAccount{
 		ID: 90119, AccountName: "f4t-wa", PhoneNumberID: "pn-f4t",
 		WhatsAppBusinessID: "wb-f4t", AccessToken: "tok-f4t", Status: 1,
 	}).Error; err != nil {

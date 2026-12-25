@@ -15,7 +15,7 @@ func waSingleBody(id, ts string) []byte {
 
 func TestDispatchWhatsApp_OutOfOrderArrivalsAreNotHeld(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.AdapterAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())

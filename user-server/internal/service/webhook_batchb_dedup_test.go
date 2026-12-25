@@ -107,7 +107,7 @@ const (
 func setupDedupEnv(t *testing.T) *WebhookService {
 	t.Helper()
 	db := testutil.NewTestDBOrSkip(t,
-		&model.TelegramAccount{},
+		&model.AdapterAccount{},
 		&model.WebhookEvent{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
@@ -122,7 +122,7 @@ func setupDedupEnv(t *testing.T) *WebhookService {
 		id   uint
 		name string
 	}{{dedupAccountA, "dedup-a"}, {dedupAccountB, "dedup-b"}} {
-		acc := &model.TelegramAccount{
+		acc := &model.AdapterAccount{
 			ID: seed.id, AccountName: seed.name, BotToken: fmt.Sprintf("%d:TOKEN-%s", seed.id, seed.name),
 			WebhookSecret: "whsec-" + seed.name, Status: 1,
 		}
@@ -194,7 +194,7 @@ func TestReceive_OfficialEventIDScopedPerAccount(t *testing.T) {
 // message_hub.msg_id，同一条消息重投（即使外层密文/事件字节不同）不会多出一行。
 func TestFeishuDispatch_OfficialMessageIDDedupsAtHubLayer(t *testing.T) {
 	db := setupChannelFullDB(t)
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "FS-dedup", AppID: "a", AppSecret: "b",
 		WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 	}
@@ -286,10 +286,10 @@ func dtRobotMsgJSONWithout(convID, content string) string {
 // setupDingTalkInboundWithDB 与 setupDingTalkInbound 同构，额外返回 db：
 // 本用例要断言「消息是否真的入库」，而去重/幂等发生在持久化层，触发计数器在
 // 会话级 AI 排他锁下会失真（那是另一层机制，不属于 S-04）。
-func setupDingTalkInboundWithDB(t *testing.T, acc *model.DingTalkAppAccount) (*DingTalkAppService, uint, *gorm.DB) {
+func setupDingTalkInboundWithDB(t *testing.T, acc *model.AdapterAccount) (*DingTalkAppService, uint, *gorm.DB) {
 	t.Helper()
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
-	db := testutil.NewTestDBOrSkip(t, &model.DingTalkAppAccount{}, &model.MessageHub{})
+	db := testutil.NewTestDBOrSkip(t, &model.AdapterAccount{}, &model.MessageHub{})
 	acc.UserID = 1
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("create dingtalk account: %v", err)
@@ -314,7 +314,7 @@ func dtInboundRows(t *testing.T, db *gorm.DB, convID string) []string {
 }
 
 func TestDingTalkInbound_MissingMsgIDMustNotCollapseToConstantKey(t *testing.T) {
-	svc, id, db := setupDingTalkInboundWithDB(t, &model.DingTalkAppAccount{
+	svc, id, db := setupDingTalkInboundWithDB(t, &model.AdapterAccount{
 		AppKey: "ak-nomid", AppSecret: "SECrobot", InboundEnabled: true, Status: 1,
 	})
 	headers := dtRobotHeaders("SECrobot", time.Now().UnixMilli())

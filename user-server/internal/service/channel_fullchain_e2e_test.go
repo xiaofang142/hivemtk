@@ -32,10 +32,10 @@ import (
 
 func setupChannelFullDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
-		&model.WeComAccount{},
-		&model.FeishuAccount{},
-		&model.TelegramAccount{},
-		&model.WhatsAppCloudAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
@@ -45,16 +45,16 @@ func setupChannelFullDB(t *testing.T) *gorm.DB {
 		&model.PlatformChannelAccount{},
 		&model.FeedbackRecordORM{}, &model.ChannelRouteRule{}, &model.DelayedOutboundReply{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
-		&model.AgentQualityPolicy{}, &model.ReplyGroupGrant{}, &model.ReplyDispatchDecision{},
+		&model.AgentQualityPolicy{}, &model.AgentQualityReceipt{}, &model.ReplyGroupGrant{}, &model.ReplyDispatchDecision{},
 		&model.SessionMessage{}, &model.TenantConfigParam{},
 	)
 }
 
 func TestE2E_Feishu_AccountCreateAndList(t *testing.T) {
 	db := setupChannelFullDB(t)
-	svc := NewFeishuService(repository.NewFeishuAccountRepositoryWithDB(db))
+	svc := NewFeishuService(repository.NewAdapterAccountRepositoryWithDB("feishu", db))
 
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName:       "飞书主账号",
 		AppID:             "cli_xxxx",
 		AppSecret:         "secret_abc",
@@ -90,9 +90,9 @@ func TestE2E_Feishu_AccountCreateAndList(t *testing.T) {
 
 func TestE2E_Feishu_IngestMessage(t *testing.T) {
 	db := setupChannelFullDB(t)
-	svc := NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(db), repository.NewFeishuMessageRepositoryWithDB(db))
+	svc := NewFeishuIntegrationService(repository.NewAdapterAccountRepositoryWithDB("feishu", db))
 
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "测试飞书账号",
 		AppID:       "cli_yyyy",
 		AppSecret:   "secret_def",
@@ -141,8 +141,8 @@ func TestE2E_Feishu_IngestMessage(t *testing.T) {
 
 func TestE2E_Feishu_IngestMessage_GroupChat(t *testing.T) {
 	db := setupChannelFullDB(t)
-	svc := NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(db), repository.NewFeishuMessageRepositoryWithDB(db))
-	acc := &model.FeishuAccount{AccountName: "G", AppID: "a", AppSecret: "b", Status: 1}
+	svc := NewFeishuIntegrationService(repository.NewAdapterAccountRepositoryWithDB("feishu", db))
+	acc := &model.AdapterAccount{AccountName: "G", AppID: "a", AppSecret: "b", Status: 1}
 	acc.ID = 200
 	db.Create(acc)
 
@@ -210,7 +210,7 @@ func encryptFeishuForTest(t *testing.T, key, plaintext string) string {
 
 func TestE2E_Telegram_AccountCreateAndGet(t *testing.T) {
 	db := setupChannelFullDB(t)
-	svc := NewTelegramService(repository.NewTelegramAccountRepositoryWithDB(db))
+	svc := NewTelegramService(repository.NewAdapterAccountRepositoryWithDB("telegram", db))
 
 	// CreateAccount 名下有两条真实出站的腿：取 bot_username 的 getMe、注册回调的 setWebhook。
 	// 本用例断言的只有"账号落库、取回、密钥读得出来"，两条腿一律换成报错替身。
@@ -241,7 +241,7 @@ func TestE2E_Telegram_AccountCreateAndGet(t *testing.T) {
 		return fmt.Errorf("e2e: 建号用例不发起真实 setWebhook")
 	}
 
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    "测试TG",
 		BotToken:       "123:abcdef",
 		WebhookURL:     "https://example.com/hook",
@@ -293,8 +293,8 @@ func TestE2E_Telegram_AccountCreateAndGet(t *testing.T) {
 
 func TestE2E_Telegram_IngestMessage(t *testing.T) {
 	db := setupChannelFullDB(t)
-	svc := NewTelegramIntegrationService(repository.NewTelegramAccountRepositoryWithDB(db))
-	acc := &model.TelegramAccount{AccountName: "TG", BotToken: "tok", Status: 1}
+	svc := NewTelegramIntegrationService(repository.NewAdapterAccountRepositoryWithDB("telegram", db))
+	acc := &model.AdapterAccount{AccountName: "TG", BotToken: "tok", Status: 1}
 	acc.ID = 50
 	db.Create(acc)
 
@@ -322,8 +322,8 @@ func TestE2E_Telegram_IngestMessage(t *testing.T) {
 
 func TestE2E_Telegram_IngestMessage_Group(t *testing.T) {
 	db := setupChannelFullDB(t)
-	svc := NewTelegramIntegrationService(repository.NewTelegramAccountRepositoryWithDB(db))
-	acc := &model.TelegramAccount{AccountName: "TG2", BotToken: "tok2", Status: 1}
+	svc := NewTelegramIntegrationService(repository.NewAdapterAccountRepositoryWithDB("telegram", db))
+	acc := &model.AdapterAccount{AccountName: "TG2", BotToken: "tok2", Status: 1}
 	acc.ID = 51
 	db.Create(acc)
 
@@ -342,9 +342,9 @@ func TestE2E_Telegram_IngestMessage_Group(t *testing.T) {
 
 func TestE2E_WhatsApp_AccountCreate(t *testing.T) {
 	db := setupChannelFullDB(t)
-	svc := NewWhatsAppCloudService(repository.NewWhatsAppCloudAccountRepositoryWithDB(db))
+	svc := NewWhatsAppCloudService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", db))
 
-	acc := &model.WhatsAppCloudAccount{
+	acc := &model.AdapterAccount{
 		AccountName:        "WA主",
 		PhoneNumberID:      "1234567890",
 		WhatsAppBusinessID: "WABA001",
@@ -373,8 +373,8 @@ func TestE2E_WhatsApp_AccountCreate(t *testing.T) {
 
 func TestE2E_WhatsApp_IngestMessage(t *testing.T) {
 	db := setupChannelFullDB(t)
-	svc := NewWhatsAppCloudIntegrationService(repository.NewWhatsAppCloudAccountRepositoryWithDB(db))
-	acc := &model.WhatsAppCloudAccount{
+	svc := NewWhatsAppCloudIntegrationService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", db))
+	acc := &model.AdapterAccount{
 		AccountName: "WA", PhoneNumberID: "111", WhatsAppBusinessID: "W1",
 		AccessToken: "tk", Status: 1,
 	}
@@ -434,7 +434,7 @@ func TestE2E_MessageHub_Whitelist_FourChannels(t *testing.T) {
 
 func TestE2E_WebhookService_DispatchWhatsApp(t *testing.T) {
 	db := setupChannelFullDB(t)
-	acc := &model.WhatsAppCloudAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "WA", PhoneNumberID: "1", WhatsAppBusinessID: "W",
 		AccessToken: "tk", WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 	}
@@ -461,7 +461,7 @@ func TestE2E_WebhookService_DispatchWhatsApp(t *testing.T) {
 
 func TestE2E_WebhookService_DispatchTelegram(t *testing.T) {
 	db := setupChannelFullDB(t)
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "TG", BotToken: "tok", WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 	}
 	db.Create(acc)
@@ -487,7 +487,7 @@ func TestE2E_WebhookService_DispatchTelegram(t *testing.T) {
 
 func TestE2E_WebhookService_DispatchFeishu(t *testing.T) {
 	db := setupChannelFullDB(t)
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "FS", AppID: "a", AppSecret: "b",
 		WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 	}
@@ -536,20 +536,20 @@ func TestE2E_WebhookService_DispatchFeishu_Challenge(t *testing.T) {
 func TestE2E_WebhookService_ShouldTriggerAI_FourChannels(t *testing.T) {
 	db := setupChannelFullDB(t)
 
-	db.Create(&model.WeComAccount{
+	db.Create(&model.AdapterAccount{
 		CorpID: "w1", CorpSecret: "s", AgentID: 1,
 		CallbackToken: "t", EncodingAESKey: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFG",
 		WebhookEnabled: true, AIAgentEnabled: true, Status: 1,
 	})
-	db.Create(&model.WhatsAppCloudAccount{
+	db.Create(&model.AdapterAccount{
 		AccountName: "WA", PhoneNumberID: "1", WhatsAppBusinessID: "W",
 		AccessToken: "tk", WebhookEnabled: true, AIAgentEnabled: true, Status: 1,
 	})
-	db.Create(&model.TelegramAccount{
+	db.Create(&model.AdapterAccount{
 		AccountName: "TG", BotToken: "t",
 		WebhookEnabled: true, AIAgentEnabled: true, Status: 1,
 	})
-	db.Create(&model.FeishuAccount{
+	db.Create(&model.AdapterAccount{
 		AccountName: "FS", AppID: "a", AppSecret: "b",
 		WebhookEnabled: true, AIAgentEnabled: true, Status: 1,
 	})
@@ -675,7 +675,7 @@ func TestE2E_SendOutbound_Feishu_RealPath(t *testing.T) {
 	db := setupChannelFullDB(t)
 	now := time.Now()
 	exp := now.Add(time.Hour)
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName:       "FS-OB",
 		AppID:             "cli_ob",
 		AppSecret:         "sec",
@@ -745,7 +745,7 @@ func TestE2E_SendOutbound_Telegram_RealPath(t *testing.T) {
 	// -count=N 隔离：释放上一轮 "tg1" 的出站认领
 	releaseReplyClaimForTest(t, "tg1")
 	db := setupChannelFullDB(t)
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    "TG-OB",
 		BotToken:       "123:abc",
 		WebhookEnabled: true,
@@ -802,7 +802,7 @@ func TestE2E_SendOutbound_WhatsApp_RealPath(t *testing.T) {
 	// -count=N 隔离：释放上一轮 "w1" 的出站认领
 	releaseReplyClaimForTest(t, "w1")
 	db := setupChannelFullDB(t)
-	acc := &model.WhatsAppCloudAccount{
+	acc := &model.AdapterAccount{
 		AccountName:        "WA-OB",
 		PhoneNumberID:      "1234567890",
 		WhatsAppBusinessID: "WABA1",
@@ -912,7 +912,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 			name:    "WhatsApp",
 			channel: ChannelWhatsapp,
 			setup: func(db *gorm.DB) string {
-				acc := &model.WhatsAppCloudAccount{
+				acc := &model.AdapterAccount{
 					AccountName: "WA", PhoneNumberID: "1", WhatsAppBusinessID: "W",
 					AccessToken: "tk", WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 				}
@@ -932,7 +932,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 			name:    "Telegram",
 			channel: ChannelTelegram,
 			setup: func(db *gorm.DB) string {
-				acc := &model.TelegramAccount{
+				acc := &model.AdapterAccount{
 					AccountName: "TG", BotToken: "tok", WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 				}
 				db.Create(acc)
@@ -951,7 +951,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 			name:    "Feishu",
 			channel: ChannelFeishu,
 			setup: func(db *gorm.DB) string {
-				acc := &model.FeishuAccount{
+				acc := &model.AdapterAccount{
 					AccountName: "FS", AppID: "a", AppSecret: "b",
 					WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 				}

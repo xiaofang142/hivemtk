@@ -16,7 +16,7 @@ func TestSupplyChainProductionChannelTransport_ExternalRequiresPreferenceAndRead
 		Channels:      model.JSONStrings{"wecom"},
 		WeComSenderID: 9,
 	}
-	weComAccount := &model.WeComAccount{TenantID: 41, ID: 9, Status: 1, CorpID: "corp", AgentSecret: "secret", AgentID: 3}
+	weComAccount := &model.AdapterAccount{TenantID: 41, ID: 9, Status: 1, CorpID: "corp", AgentSecret: "secret", AgentID: 3}
 	baseRequest := SupplyChainOutboxSendRequest{
 		TenantID:        41,
 		EmployeeUserID:  17,
@@ -33,13 +33,13 @@ func TestSupplyChainProductionChannelTransport_ExternalRequiresPreferenceAndRead
 		tenantSenderFor: func(context.Context, string) (*model.TenantNotifySender, error) {
 			return &model.TenantNotifySender{PlatformAccountID: 8}, nil
 		},
-		weComFor: func(_ context.Context, accountID uint) (*model.WeComAccount, error) {
+		weComFor: func(_ context.Context, accountID uint) (*model.AdapterAccount, error) {
 			if accountID != 9 {
 				t.Fatalf("expected preference sender override 9, got %d", accountID)
 			}
 			return weComAccount, nil
 		},
-		sendWeCom: func(_ context.Context, account *model.WeComAccount, identity, content string) error {
+		sendWeCom: func(_ context.Context, account *model.AdapterAccount, identity, content string) error {
 			sent++
 			if account.ID != 9 || identity != "employee-17" || content == "" {
 				t.Fatal("unexpected wecom send arguments")
@@ -66,7 +66,7 @@ func TestSupplyChainProductionChannelTransport_ExternalRequiresPreferenceAndRead
 	}
 
 	weComAccount.AgentSecret = "secret"
-	transport.sendWeCom = func(context.Context, *model.WeComAccount, string, string) error {
+	transport.sendWeCom = func(context.Context, *model.AdapterAccount, string, string) error {
 		return errors.New("synthetic transport failure")
 	}
 	result, err = transport.SendSupplyChainNotification(ctx, baseRequest)
@@ -77,8 +77,8 @@ func TestSupplyChainProductionChannelTransport_ExternalRequiresPreferenceAndRead
 
 func TestSupplyChainProductionChannelTransport_ExternalFallbackTenantSenderAndFeishuTelegram(t *testing.T) {
 	ctx := context.Background()
-	feishuAccount := &model.FeishuAccount{TenantID: 41, ID: 22, Status: 1, AppID: "app", AppSecret: "secret"}
-	telegramAccount := &model.TelegramAccount{TenantID: 41, ID: 23, Status: 1, BotToken: "token"}
+	feishuAccount := &model.AdapterAccount{TenantID: 41, ID: 22, Status: 1, AppID: "app", AppSecret: "secret"}
+	telegramAccount := &model.AdapterAccount{TenantID: 41, ID: 23, Status: 1, BotToken: "token"}
 	preference := &model.EmployeeNotifyPreference{TenantID: 41, UserID: 17, Channels: model.JSONStrings{"feishu", "telegram"}}
 	requests := 0
 	transport := &supplyChainProductionChannelTransport{
@@ -89,22 +89,22 @@ func TestSupplyChainProductionChannelTransport_ExternalFallbackTenantSenderAndFe
 			}
 			return &model.TenantNotifySender{PlatformAccountID: 23}, nil
 		},
-		feishuFor: func(_ context.Context, accountID uint) (*model.FeishuAccount, error) {
+		feishuFor: func(_ context.Context, accountID uint) (*model.AdapterAccount, error) {
 			requests++
 			if accountID != 22 {
 				t.Fatalf("expected feishu account 22, got %d", accountID)
 			}
 			return feishuAccount, nil
 		},
-		telegramFor: func(_ context.Context, accountID uint) (*model.TelegramAccount, error) {
+		telegramFor: func(_ context.Context, accountID uint) (*model.AdapterAccount, error) {
 			requests++
 			if accountID != 23 {
 				t.Fatalf("expected telegram account 23, got %d", accountID)
 			}
 			return telegramAccount, nil
 		},
-		sendFeishu:   func(context.Context, *model.FeishuAccount, string, string) error { return nil },
-		sendTelegram: func(context.Context, *model.TelegramAccount, string, string) error { return nil },
+		sendFeishu:   func(context.Context, *model.AdapterAccount, string, string) error { return nil },
+		sendTelegram: func(context.Context, *model.AdapterAccount, string, string) error { return nil },
 	}
 	request := SupplyChainOutboxSendRequest{
 		TenantID:       41,

@@ -344,7 +344,7 @@ func parseCustomPayload(body []byte) (*ParsedPayload, error) {
 
 // ── 账号密钥读取（025 平台批各表独立，不复用 integration_accounts） ──────
 
-func (s *WebhookService) slackAccount(ctx context.Context, accountID string) *model.SlackAccount {
+func (s *WebhookService) slackAccount(ctx context.Context, accountID string) *model.AdapterAccount {
 	if s == nil || s.slackRepo == nil {
 		return nil
 	}
@@ -356,7 +356,7 @@ func (s *WebhookService) slackAccount(ctx context.Context, accountID string) *mo
 	return acc
 }
 
-func (s *WebhookService) oneBotAccount(ctx context.Context, accountID string) *model.OneBotAccount {
+func (s *WebhookService) oneBotAccount(ctx context.Context, accountID string) *model.AdapterAccount {
 	if s == nil || s.onebotRepo == nil {
 		return nil
 	}
@@ -368,7 +368,7 @@ func (s *WebhookService) oneBotAccount(ctx context.Context, accountID string) *m
 	return acc
 }
 
-func (s *WebhookService) wecomCSAccount(ctx context.Context, accountID string) *model.WeComCSAccount {
+func (s *WebhookService) wecomCSAccount(ctx context.Context, accountID string) *model.AdapterAccount {
 	if s == nil || s.wecomCSRepo == nil {
 		return nil
 	}
@@ -380,7 +380,7 @@ func (s *WebhookService) wecomCSAccount(ctx context.Context, accountID string) *
 	return acc
 }
 
-func (s *WebhookService) wecombotAccount(ctx context.Context, accountID string) *model.WeCombBotAccount {
+func (s *WebhookService) wecombotAccount(ctx context.Context, accountID string) *model.AdapterAccount {
 	if s == nil || s.wecombotRepo == nil {
 		return nil
 	}
@@ -392,7 +392,7 @@ func (s *WebhookService) wecombotAccount(ctx context.Context, accountID string) 
 	return acc
 }
 
-func (s *WebhookService) customAccount(ctx context.Context, accountID string) *model.CustomAccount {
+func (s *WebhookService) customAccount(ctx context.Context, accountID string) *model.AdapterAccount {
 	if s == nil || s.customRepo == nil {
 		return nil
 	}
@@ -432,7 +432,7 @@ func (s *WebhookService) HandleWeComCSVerify(ctx context.Context, accountID stri
 	return string(plain), err
 }
 
-func decryptWeComCSNotice(account *model.WeComCSAccount, ciphertext string) (WeComCSCallbackEnvelope, error) {
+func decryptWeComCSNotice(account *model.AdapterAccount, ciphertext string) (WeComCSCallbackEnvelope, error) {
 	if account == nil || account.Status != 1 || account.CorpID == "" || account.OpenKfID == "" || ciphertext == "" {
 		return WeComCSCallbackEnvelope{}, errors.New("invalid wecomcs account or envelope")
 	}

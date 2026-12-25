@@ -16,7 +16,7 @@ import (
 
 func employeeNotifySenderTestDB(t *testing.T) (*EmployeeNotifyService, *gorm.DB) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.SystemUser{}, &model.EmployeeNotifyPreference{}, &model.TenantNotifySender{}, &model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{})
+	database := testutil.NewTestDB(t, &model.SystemUser{}, &model.EmployeeNotifyPreference{}, &model.TenantNotifySender{}, &model.AdapterAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{})
 	return NewEmployeeNotifyServiceWithRepos(repository.NewEmployeeNotifyRepositoryWithDB(database), repository.NewSystemUserRepository()), database
 }
 
@@ -28,15 +28,15 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 	if err := database.Create(user).Error; err != nil {
 		t.Fatal(err)
 	}
-	wecomAccount := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}
+	wecomAccount := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}
 	if err := database.Create(wecomAccount).Error; err != nil {
 		t.Fatal(err)
 	}
-	disabledWeCom := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-disabled", CorpSecret: "corp-secret", AgentID: 101, AgentSecret: "agent-secret", Status: 1}
+	disabledWeCom := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-disabled", CorpSecret: "corp-secret", AgentID: 101, AgentSecret: "agent-secret", Status: 1}
 	if err := database.Create(disabledWeCom).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Model(&model.WeComAccount{}).Where("id = ?", disabledWeCom.ID).Update("status", 0).Error; err != nil {
+	if err := database.Model(&model.AdapterAccount{}).Where("id = ?", disabledWeCom.ID).Update("status", 0).Error; err != nil {
 		t.Fatal(err)
 	}
 	senderID := wecomAccount.ID

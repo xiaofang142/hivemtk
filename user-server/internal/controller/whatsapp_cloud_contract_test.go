@@ -25,12 +25,12 @@ func (body mockWhatsAppResponse) RoundTrip(*http.Request) (*http.Response, error
 }
 
 func TestWhatsAppCloudManagementContract(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{})
-	account := &model.WhatsAppCloudAccount{AccountName: "mock", PhoneNumberID: "1234", WhatsAppBusinessID: "5678", AccessToken: "mock-access", AppSecret: "mock-app", VerifyToken: "mock-verify", Status: 1, WebhookEnabled: true}
+	database := testutil.NewTestDB(t, &model.AdapterAccount{}, &model.MessageHub{}, &model.InboxConversation{})
+	account := &model.AdapterAccount{AccountName: "mock", PhoneNumberID: "1234", WhatsAppBusinessID: "5678", AccessToken: "mock-access", AppSecret: "mock-app", VerifyToken: "mock-verify", Status: 1, WebhookEnabled: true}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
-	repo := repository.NewWhatsAppCloudAccountRepositoryWithDB(database)
+	repo := repository.NewAdapterAccountRepositoryWithDB("whatsapp", database)
 	controller := NewWhatsAppCloudAccountController(service.NewWhatsAppCloudService(repo), service.NewWhatsAppCloudIntegrationService(repo))
 	router := gin.New()
 	controller.RegisterRoutes(router.Group("/api"))
@@ -54,7 +54,7 @@ func TestWhatsAppCloudManagementContract(t *testing.T) {
 			t.Errorf("unexpected credential in response field %s", field)
 		}
 	}
-	var saved model.WhatsAppCloudAccount
+	var saved model.AdapterAccount
 	if err := database.First(&saved, account.ID).Error; err != nil || saved.AccessToken != account.AccessToken || saved.AppSecret != account.AppSecret || saved.VerifyToken != account.VerifyToken || !saved.WebhookEnabled || !saved.AIAgentEnabled {
 		t.Fatalf("update did not preserve omitted account fields: %v", err)
 	}

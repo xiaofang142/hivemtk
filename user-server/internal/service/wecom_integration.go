@@ -17,10 +17,10 @@ import (
 var ErrWeComUpstreamSend = errors.New("wecom upstream send failed")
 
 type WeComIntegrationService struct {
-	repo      *repository.WeComAccountRepository
+	repo      *repository.AdapterAccountRepository
 	hub       *MessageHubService
 	inbox     *InboxService
-	healthSvc *WeComAccountHealthService
+	healthSvc *AdapterAccountHealthService
 	wecom     *WeComService
 	ingress   *InboxIngressService
 	hubRepo   *repository.MessageHubRepository
@@ -31,10 +31,10 @@ func NewWeComIntegrationService() *WeComIntegrationService {
 	ingress := NewInboxIngressService()
 	ingress.SetInboxService(inbox)
 	return &WeComIntegrationService{
-		repo:      repository.NewWeComAccountRepository(),
+		repo:      repository.NewAdapterAccountRepository("wecom"),
 		hub:       NewMessageHubService(),
 		inbox:     inbox,
-		healthSvc: NewWeComAccountHealthService(),
+		healthSvc: NewAdapterAccountHealthService(),
 		wecom:     NewWeComService(),
 		ingress:   ingress,
 		hubRepo:   repository.NewMessageHubRepository(),
@@ -240,8 +240,8 @@ func (s *WeComIntegrationService) UpdateAccountStatus(ctx context.Context, accou
 }
 
 type AccountWithHealth struct {
-	Account *model.WeComAccount       `json:"account"`
-	Health  *model.WeComAccountHealth `json:"health,omitempty"`
+	Account *model.AdapterAccount       `json:"account"`
+	Health  *model.AdapterAccountHealth `json:"health,omitempty"`
 	// ChannelAccountID / IdentifyCode 是这枚企微应用对应的运营身份与回调凭证。
 	// 前端用它拼「回调地址?identify_code=」，否则贴到企微后台的地址回调必 401。
 	ChannelAccountID uint   `json:"channel_account_id,omitempty"`

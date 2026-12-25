@@ -24,8 +24,8 @@ func TestWeComCSPrivateAccountDefaults(t *testing.T) {
 func newWeComCSIngressFixture(t *testing.T) *replyIngressFixture {
 	t.Helper()
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeComCS, "41", &model.WeComCSAccount{}, &model.ChannelRouteRule{})
-	account := &model.WeComCSAccount{ID: 41, AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
+	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeComCS, "41", &model.AdapterAccount{}, &model.ChannelRouteRule{})
+	account := &model.AdapterAccount{ID: 41, AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
 	if err := f.database.WithContext(f.ctx).Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestWeComCSMixedPagePersistsBeforeCursorAdvance(t *testing.T) {
 		}
 	}))
 	defer platform.Close()
-	svc := &WebhookService{ingressSvc: f.svc, wecomCSRepo: repository.NewWeComCSAccountRepository()}
+	svc := &WebhookService{ingressSvc: f.svc, wecomCSRepo: repository.NewAdapterAccountRepository("wecomcs")}
 	svc.wecomCSRepo.SetDB(f.ctx, f.database)
 	svc.SetWeComCSClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
 	for range 2 {
@@ -101,7 +101,7 @@ func TestWeComCSMixedPagePersistsBeforeCursorAdvance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var account model.WeComCSAccount
+	var account model.AdapterAccount
 	if err := f.database.WithContext(f.ctx).First(&account, 41).Error; err != nil || account.SyncCursor != "after" {
 		t.Fatalf("游标未保存 %q %v", account.SyncCursor, err)
 	}

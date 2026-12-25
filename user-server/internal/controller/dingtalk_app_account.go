@@ -73,12 +73,12 @@ type dingTalkAppAccountVO struct {
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
-func toDingTalkAppVO(a *model.DingTalkAppAccount) *dingTalkAppAccountVO {
+func toDingTalkAppVO(a *model.AdapterAccount) *dingTalkAppAccountVO {
 	return &dingTalkAppAccountVO{
 		ID:             a.ID,
 		AccountName:    a.AccountName,
 		AppKey:         a.AppKey,
-		AgentID:        a.AgentID,
+		AgentID:        a.AgentKey,
 		Token:          a.Token,
 		AESKey:         a.AESKey,
 		InboundEnabled: a.InboundEnabled,
@@ -146,11 +146,11 @@ func (ctrl *DingTalkAppAccountController) Create(c *gin.Context) {
 		return
 	}
 
-	acc := &model.DingTalkAppAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    req.AccountName,
 		AppKey:         req.AppKey,
 		AppSecret:      req.AppSecret,
-		AgentID:        req.AgentID,
+		AgentKey:       req.AgentID,
 		Token:          req.Token,
 		AESKey:         req.AESKey,
 		InboundEnabled: req.InboundEnabled,
@@ -194,7 +194,7 @@ func (ctrl *DingTalkAppAccountController) Update(c *gin.Context) {
 	}
 	acc.AccountName = req.AccountName
 	acc.AppKey = req.AppKey
-	acc.AgentID = req.AgentID
+	acc.AgentKey = req.AgentID
 	if req.AppSecret != "" {
 		acc.AppSecret = req.AppSecret
 	}

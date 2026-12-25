@@ -428,7 +428,7 @@ func (s *WebhookService) wecomAccessToken(ctx context.Context, accountID uint) (
 	return svc.GetAccessToken(ctx, acc)
 }
 
-func (s *WebhookService) weComCallbackAccount(ctx context.Context, accountID string) (*model.WeComAccount, error) {
+func (s *WebhookService) weComCallbackAccount(ctx context.Context, accountID string) (*model.AdapterAccount, error) {
 	id, err := strconv.ParseUint(accountID, 10, 64)
 	if err != nil || id == 0 || strconv.FormatUint(id, 10) != accountID || !s.connected() || s.wecomRepo == nil {
 		return nil, ErrWeComAccountNotFound
@@ -443,7 +443,7 @@ func (s *WebhookService) weComCallbackAccount(ctx context.Context, accountID str
 	return account, nil
 }
 
-func validWeComSignature(account *model.WeComAccount, encrypted string, query map[string]string) bool {
+func validWeComSignature(account *model.AdapterAccount, encrypted string, query map[string]string) bool {
 	return encrypted != "" && query["nonce"] != "" && wecombot.VerifySignature(account.CallbackToken, query["msg_signature"], query["timestamp"], query["nonce"], encrypted)
 }
 
@@ -455,7 +455,7 @@ func (s *WebhookService) VerifyWeComApplication(ctx context.Context, accountID, 
 	return wecombot.DecryptWithReceiveID(account.EncodingAESKey, account.CorpID, encrypted)
 }
 
-func parseWeComPlain(account *model.WeComAccount, envelope map[string]any) (map[string]any, error) {
+func parseWeComPlain(account *model.AdapterAccount, envelope map[string]any) (map[string]any, error) {
 	decoded, err := wecombot.DecryptWithReceiveID(account.EncodingAESKey, account.CorpID, getString(envelope, "Encrypt", "encrypt"))
 	if err != nil {
 		return nil, err

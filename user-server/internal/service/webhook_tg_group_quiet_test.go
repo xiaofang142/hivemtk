@@ -42,21 +42,21 @@ func r49TGSetup(t *testing.T, token, botUsername string) (*WebhookService, *gorm
 	db := inboundfixture.NewTestDB(t,
 		&model.MessageHub{},
 		&model.InboxConversation{},
-		&model.TelegramAccount{},
+		&model.AdapterAccount{},
 		&model.WebhookEvent{},
 		&model.Customer{},
 		&model.IntegrationAccount{},
 		&model.Clue{},
 		&model.ClueScore{},
 		&model.ClueEngagementEvent{},
-		&model.TelegramGroupGate{},
-		&model.TelegramGroupMember{},
+		&model.GroupGatePolicy{},
+		&model.GroupGateMember{},
 		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.PlatformChannelAccount{},
 		&model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 	)
-	acc := &model.TelegramAccount{AccountName: "门控号", BotToken: token, BotUsername: botUsername, Status: 1}
+	acc := &model.AdapterAccount{AccountName: "门控号", BotToken: token, BotUsername: botUsername, Status: 1}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("种 TG 账号: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestTGGroupShouldTriggerAIDoesNotBurnOutreachSlot(t *testing.T) {
 func TestTGGroupUnledgeredMemberGetsVerificationInvite(t *testing.T) {
 	const token = "555:AAA-gate-token"
 	ws, db := r49TGSetup(t, token, "gatebot")
-	if err := db.Create(&model.TelegramGroupGate{
+	if err := db.Create(&model.GroupGatePolicy{
 		AccountID: 1, ChatID: "-100", ChatTitle: "三人行 — 泛技术交流",
 		Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10,
 	}).Error; err != nil {
@@ -241,7 +241,7 @@ func TestTGGroupUnledgeredMemberGetsVerificationInvite(t *testing.T) {
 		t.Fatalf("门控群未验证成员应 GateHandled+GateMuted，实际 %+v", extra)
 	}
 
-	var m model.TelegramGroupMember
+	var m model.GroupGateMember
 	if err := db.Where("account_id = ? AND chat_id = ? AND user_id = ?", 1, "-100", "777").First(&m).Error; err != nil {
 		t.Fatalf("老成员没被补出台账行 ⇒ 互锁对他仍是终身的: %v", err)
 	}
@@ -275,7 +275,7 @@ func TestTGGroupUnledgeredMemberGetsVerificationInvite(t *testing.T) {
 func TestTGGroupCreatorSpeakerIsNotInterlocked(t *testing.T) {
 	const token = "556:AAA-owner-token"
 	ws, db := r49TGSetup(t, token, "gatebot")
-	if err := db.Create(&model.TelegramGroupGate{
+	if err := db.Create(&model.GroupGatePolicy{
 		AccountID: 1, ChatID: "-100", ChatTitle: "三人行 — 泛技术交流",
 		Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10,
 	}).Error; err != nil {
@@ -305,7 +305,7 @@ func TestTGGroupCreatorSpeakerIsNotInterlocked(t *testing.T) {
 		t.Errorf("群主这条消息只该核一次身份，实际调用：%v", calls)
 	}
 
-	var m model.TelegramGroupMember
+	var m model.GroupGateMember
 	if err := db.Where("account_id = ? AND chat_id = ? AND user_id = ?", 1, "-100", "8888").First(&m).Error; err != nil {
 		t.Fatalf("群主没有授权台账 ⇒ 下一条消息还要再互锁一轮: %v", err)
 	}
@@ -327,26 +327,26 @@ func TestTGGroupCreatorSpeakerIsNotInterlocked(t *testing.T) {
 
 // 非门控群 / 已授权成员都必须让 MemberLacksLedger 闭嘴，否则会给他们也补发验证。
 func TestMemberLacksLedgerScopes(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.TelegramGroupGate{}, &model.TelegramGroupMember{})
+	db := testutil.NewTestDB(t, &model.GroupGatePolicy{}, &model.GroupGateMember{})
 	svc := NewTelegramGateService()
 	ctx := context.Background()
 
 	if svc.MemberLacksLedger(ctx, 1, "-900", "1") {
 		t.Error("无门控配置的群不应算作缺台账")
 	}
-	if err := db.Create(&model.TelegramGroupGate{AccountID: 1, ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: false, VerifyTTLMin: 10}).Error; err != nil {
+	if err := db.Create(&model.GroupGatePolicy{AccountID: 1, ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: false, VerifyTTLMin: 10}).Error; err != nil {
 		t.Fatalf("种停用门控: %v", err)
 	}
 	if svc.MemberLacksLedger(ctx, 1, "-100", "2") {
 		t.Error("门控停用时无台账应不拦截")
 	}
-	if err := db.Create(&model.TelegramGroupGate{AccountID: 1, ChatID: "-101", Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10}).Error; err != nil {
+	if err := db.Create(&model.GroupGatePolicy{AccountID: 1, ChatID: "-101", Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10}).Error; err != nil {
 		t.Fatalf("种启用门控: %v", err)
 	}
 	if !svc.MemberLacksLedger(ctx, 1, "-101", "3") {
 		t.Error("启用门控 + 无台账 ⇒ 应判定为需要补发邀请")
 	}
-	if err := db.Create(&model.TelegramGroupMember{
+	if err := db.Create(&model.GroupGateMember{
 		AccountID: 1, ChatID: "-101", UserID: "4",
 		JoinStatus: model.TGMemberRestricted, JoinMode: TGGateModeMuteUnlock, VerifyToken: "tok",
 	}).Error; err != nil {
@@ -413,13 +413,13 @@ func TestTGGroupVerifiedSpeakerPlainChatterIsFlagged(t *testing.T) {
 
 	t.Run("门控群已放行成员的闲聊应标为已验证", func(t *testing.T) {
 		ws, db := r49TGSetup(t, token, "gatebot")
-		if err := db.Create(&model.TelegramGroupGate{
+		if err := db.Create(&model.GroupGatePolicy{
 			AccountID: 1, ChatID: "-100", ChatTitle: "三人行 — 泛技术交流",
 			Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10,
 		}).Error; err != nil {
 			t.Fatalf("种门控: %v", err)
 		}
-		if err := db.Create(&model.TelegramGroupMember{
+		if err := db.Create(&model.GroupGateMember{
 			AccountID: 1, ChatID: "-100", UserID: "777", Username: "oldtimer", FullName: "OldTimer",
 			JoinMode: TGGateModeMuteUnlock, JoinStatus: model.TGMemberApproved, Authorized: true,
 		}).Error; err != nil {
@@ -458,13 +458,13 @@ func TestTGGroupVerifiedSpeakerPlainChatterIsFlagged(t *testing.T) {
 
 	t.Run("未验证成员不得被标为已验证", func(t *testing.T) {
 		ws, db := r49TGSetup(t, token, "gatebot")
-		if err := db.Create(&model.TelegramGroupGate{
+		if err := db.Create(&model.GroupGatePolicy{
 			AccountID: 1, ChatID: "-100", ChatTitle: "三人行 — 泛技术交流",
 			Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10,
 		}).Error; err != nil {
 			t.Fatalf("种门控: %v", err)
 		}
-		if err := db.Create(&model.TelegramGroupMember{
+		if err := db.Create(&model.GroupGateMember{
 			AccountID: 1, ChatID: "-100", UserID: "888", Username: "newbie", FullName: "Newbie",
 			JoinMode: TGGateModeMuteUnlock, JoinStatus: model.TGMemberPending, VerifyToken: "tok-888",
 		}).Error; err != nil {
@@ -491,7 +491,7 @@ func TestTGGroupVerifiedSpeakerPlainChatterIsFlagged(t *testing.T) {
 	// MemberVerified 仍因"台账没这一行"返回 false ⇒ 用例照样绿，覆盖面泄漏量不到。
 	t.Run("没装门控的群不在本策略内", func(t *testing.T) {
 		ws, db := r49TGSetup(t, token, "gatebot")
-		if err := db.Create(&model.TelegramGroupMember{
+		if err := db.Create(&model.GroupGateMember{
 			AccountID: 1, ChatID: "-100", UserID: "999", Username: "plain", FullName: "Plain",
 			JoinStatus: model.TGMemberApproved, Authorized: true,
 		}).Error; err != nil {
@@ -604,11 +604,11 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 			ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 			apiStub := r49SeverTGAPI(t, ws)
 			// 账号必须同时开着 AI 开关，否则 shouldTriggerAI 恒 false ⇒ 搬运行没有牙齿
-			if err := db.Model(&model.TelegramAccount{}).Where("id = 1").
+			if err := db.Model(&model.AdapterAccount{}).Where("id = 1").
 				Update("ai_agent_enabled", true).Error; err != nil {
 				t.Fatalf("开 AI 开关: %v", err)
 			}
-			if err := db.Create(&model.TelegramGroupGate{
+			if err := db.Create(&model.GroupGatePolicy{
 				AccountID: 1, ChatID: "-100", ChatTitle: "三人行 — 泛技术交流",
 				Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10,
 			}).Error; err != nil {
@@ -616,14 +616,14 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 			}
 			uid := strconv.FormatInt(c.userID, 10)
 			if c.ledger {
-				if err := db.Create(&model.TelegramGroupMember{
+				if err := db.Create(&model.GroupGateMember{
 					AccountID: 1, ChatID: "-100", UserID: uid, Username: "speaker" + uid,
 					JoinMode: TGGateModeMuteUnlock, JoinStatus: model.TGMemberApproved, Authorized: true,
 				}).Error; err != nil {
 					t.Fatalf("种台账: %v", err)
 				}
 			} else if !c.noLedger {
-				if err := db.Create(&model.TelegramGroupMember{
+				if err := db.Create(&model.GroupGateMember{
 					AccountID: 1, ChatID: "-100", UserID: uid, Username: "speaker" + uid,
 					JoinMode: TGGateModeMuteUnlock, JoinStatus: model.TGMemberPending, VerifyToken: "tok-" + uid,
 				}).Error; err != nil {
@@ -715,11 +715,11 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 		batchKEnforceReplyPolicy(t, ctx, db, "telegram", "1")
 		ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 		r49SeverTGAPI(t, ws)
-		if err := db.Model(&model.TelegramAccount{}).Where("id = 1").
+		if err := db.Model(&model.AdapterAccount{}).Where("id = 1").
 			Update("ai_agent_enabled", true).Error; err != nil {
 			t.Fatalf("开 AI 开关: %v", err)
 		}
-		if err := db.Create(&model.TelegramGroupMember{
+		if err := db.Create(&model.GroupGateMember{
 			AccountID: 1, ChatID: "-100", UserID: "1777", Username: "plain",
 			JoinStatus: model.TGMemberApproved, Authorized: true,
 		}).Error; err != nil {

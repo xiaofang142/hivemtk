@@ -97,11 +97,10 @@ func NewIntegrationReachAdapterFromDB(db *gorm.DB) *IntegrationReachAdapter {
 	return &IntegrationReachAdapter{
 		db: db,
 		// 仓储在装配点构造（service 层不再接收 DB 句柄，见五层架构 §3.2）
-		tg: service.NewTelegramIntegrationService(repository.NewTelegramAccountRepositoryWithDB(db)),
-		wa: service.NewWhatsAppCloudIntegrationService(repository.NewWhatsAppCloudAccountRepositoryWithDB(db)),
+		tg: service.NewTelegramIntegrationService(repository.NewAdapterAccountRepositoryWithDB("telegram", db)),
+		wa: service.NewWhatsAppCloudIntegrationService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", db)),
 		feishu: service.NewFeishuIntegrationService(
-			repository.NewFeishuAccountRepositoryWithDB(db),
-			repository.NewFeishuMessageRepositoryWithDB(db),
+			repository.NewAdapterAccountRepositoryWithDB("feishu", db),
 		),
 		web:      service.NewCustomerSessionService(),
 		wecom:    service.NewWeComIntegrationService(),
@@ -542,31 +541,31 @@ var ErrCardNotDeliverable = errors.New("card template not deliverable")
 func (a *IntegrationReachAdapter) cardTemplateByID(ctx context.Context, channel string, id uint) (*cardTemplate, error) {
 	switch channel {
 	case bridge.ChannelDouyinWeb:
-		var row model.DouyinCard
+		var row model.Card
 		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformDouyin, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(douyin#%d) 读取失败: %w", id, err)
 		}
 		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: row.ShortLinkID, IsActive: row.IsActive}, nil
 	case bridge.ChannelKuaishouWeb:
-		var row model.KuaishouCard
+		var row model.Card
 		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformKuaishou, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(kuaishou#%d) 读取失败: %w", id, err)
 		}
 		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: row.ShortLinkID, IsActive: row.IsActive}, nil
 	case bridge.ChannelXHSWeb:
-		var row model.XiaohongshuCard
+		var row model.Card
 		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformXiaohongshu, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(xiaohongshu#%d) 读取失败: %w", id, err)
 		}
 		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: row.ShortLinkID, IsActive: row.IsActive}, nil
 	case bridge.ChannelTikTok:
-		var row model.TikTokCard
+		var row model.Card
 		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformTiktok, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(tiktok#%d) 读取失败: %w", id, err)
 		}
 		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: row.ShortLinkID, IsActive: row.IsActive}, nil
 	case bridge.ChannelXianyuWeb:
-		var row model.XianyuCard
+		var row model.Card
 		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformXianyu, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(xianyu#%d) 读取失败: %w", id, err)
 		}
@@ -780,10 +779,10 @@ func (a *IntegrationReachAdapter) recallTelegram(ctx context.Context, hub *model
 		return err
 	}
 
-	var acc model.TelegramAccount
+	var acc model.AdapterAccount
 	tenantID := recallAccountTenantID(ctx, hub)
-	if err := a.db.WithContext(ctx).Where("id = ? AND tenant_id = ?", hub.AccountID, tenantID).First(&acc).Error; err != nil {
-		return fmt.Errorf("recallTelegram: 查 TelegramAccount 无此行: %w", err)
+	if err := a.db.WithContext(ctx).Where("group_code = ? AND id = ? AND tenant_id = ?", "telegram", hub.AccountID, tenantID).First(&acc).Error; err != nil {
+		return fmt.Errorf("recallTelegram: 查 AdapterAccount 无此行: %w", err)
 	}
 
 	url := fmt.Sprintf("https://api.telegram.org/bot%s/deleteMessage", acc.BotToken)
@@ -825,10 +824,10 @@ func (a *IntegrationReachAdapter) recallFeishu(ctx context.Context, hub *model.M
 		return err
 	}
 
-	var acc model.FeishuAccount
+	var acc model.AdapterAccount
 	tenantID := recallAccountTenantID(ctx, hub)
-	if err := a.db.WithContext(ctx).Where("id = ? AND tenant_id = ?", hub.AccountID, tenantID).First(&acc).Error; err != nil {
-		return fmt.Errorf("recallFeishu: 查 FeishuAccount 无此行: %w", err)
+	if err := a.db.WithContext(ctx).Where("group_code = ? AND id = ? AND tenant_id = ?", "feishu", hub.AccountID, tenantID).First(&acc).Error; err != nil {
+		return fmt.Errorf("recallFeishu: 查 AdapterAccount 无此行: %w", err)
 	}
 
 	token, err := a.getFeishuTenantToken(ctx, &acc)
@@ -894,10 +893,10 @@ func (a *IntegrationReachAdapter) recallWeCom(ctx context.Context, hub *model.Me
 		return err
 	}
 
-	var acc model.WeComAccount
+	var acc model.AdapterAccount
 	tenantID := recallAccountTenantID(ctx, hub)
-	if err := a.db.WithContext(ctx).Where("id = ? AND tenant_id = ?", hub.AccountID, tenantID).First(&acc).Error; err != nil {
-		return fmt.Errorf("recallWeCom: 查 WeComAccount 无此行: %w", err)
+	if err := a.db.WithContext(ctx).Where("group_code = ? AND id = ? AND tenant_id = ?", "wecom", hub.AccountID, tenantID).First(&acc).Error; err != nil {
+		return fmt.Errorf("recallWeCom: 查 AdapterAccount 无此行: %w", err)
 	}
 
 	token, err := a.getWeComAccessToken(ctx, &acc)
@@ -970,7 +969,7 @@ func platformMessageID(hub *model.MessageHub) (string, error) {
 }
 
 // getFeishuTenantToken 获取飞书 tenant_access_token（带缓存）。
-func (a *IntegrationReachAdapter) getFeishuTenantToken(ctx context.Context, acc *model.FeishuAccount) (string, error) {
+func (a *IntegrationReachAdapter) getFeishuTenantToken(ctx context.Context, acc *model.AdapterAccount) (string, error) {
 	if acc.AccessToken != "" && acc.TokenExpires != nil && time.Now().Before(*acc.TokenExpires) {
 		return acc.AccessToken, nil
 	}
@@ -1020,8 +1019,8 @@ func (a *IntegrationReachAdapter) getFeishuTenantToken(ctx context.Context, acc 
 }
 
 // getWeComAccessToken 获取企微 access_token（带缓存）。
-func (a *IntegrationReachAdapter) getWeComAccessToken(ctx context.Context, acc *model.WeComAccount) (string, error) {
-	if acc.AccessToken != "" && time.Now().Before(acc.TokenExpires) {
+func (a *IntegrationReachAdapter) getWeComAccessToken(ctx context.Context, acc *model.AdapterAccount) (string, error) {
+	if acc.AccessToken != "" && acc.TokenExpires != nil && time.Now().Before(*acc.TokenExpires) {
 		return acc.AccessToken, nil
 	}
 
@@ -1054,7 +1053,7 @@ func (a *IntegrationReachAdapter) getWeComAccessToken(ctx context.Context, acc *
 
 	acc.AccessToken = tokenResp.AccessToken
 	expiresAt := time.Now().Add(time.Duration(tokenResp.ExpiresIn-300) * time.Second)
-	acc.TokenExpires = expiresAt
+	acc.TokenExpires = &expiresAt
 	a.db.WithContext(ctx).Model(acc).Updates(map[string]interface{}{
 		"access_token":  acc.AccessToken,
 		"token_expires": acc.TokenExpires,
@@ -1175,88 +1174,78 @@ type intStatusAccount struct {
 	Enabled   bool
 }
 
-func (a *IntegrationReachAdapter) listAPIAccounts(ctx context.Context, channel string) ([]tooluse.AccountInfo, error) {
-	var rows []intStatusAccount
+func adapterAccountGroupForChannel(channel string) string {
 	switch channel {
 	case "telegram":
-		var list []model.TelegramAccount
-		if err := a.db.WithContext(ctx).Order("id").Find(&list).Error; err != nil {
-			return nil, err
-		}
-		for _, r := range list {
-			rows = append(rows, intStatusAccount{
-				AccountID: strconv.FormatUint(uint64(r.ID), 10),
-				Nickname:  r.AccountName,
-				Enabled:   r.Status == 1,
-			})
-		}
+		return "telegram"
 	case "whatsapp":
-		var list []model.WhatsAppCloudAccount
-		if err := a.db.WithContext(ctx).Order("id").Find(&list).Error; err != nil {
-			return nil, err
-		}
-		for _, r := range list {
-			rows = append(rows, intStatusAccount{
-				AccountID: strconv.FormatUint(uint64(r.ID), 10),
-				Nickname:  r.AccountName,
-				Enabled:   r.Status == 1,
-			})
-		}
+		return "whatsapp"
 	case "feishu":
-		var list []model.FeishuAccount
-		if err := a.db.WithContext(ctx).Order("id").Find(&list).Error; err != nil {
-			return nil, err
-		}
-		for _, r := range list {
-			rows = append(rows, intStatusAccount{
-				AccountID: strconv.FormatUint(uint64(r.ID), 10),
-				Nickname:  r.AccountName,
-				Enabled:   r.Status == 1,
-			})
-		}
+		return "feishu"
+	case "wecom":
+		return "wecom"
 	case "dingtalk":
-		var list []model.DingTalkAppAccount
-		if err := a.db.WithContext(ctx).Order("id").Find(&list).Error; err != nil {
-			return nil, err
-		}
-		for _, r := range list {
-			rows = append(rows, intStatusAccount{
-				AccountID: strconv.FormatUint(uint64(r.ID), 10),
-				Nickname:  r.AccountName,
-				Enabled:   r.Status == 1,
-			})
-		}
-	case "weixin":
-		var list []model.WechatAccount
-		if err := a.db.WithContext(ctx).Order("id").Find(&list).Error; err != nil {
-			return nil, err
-		}
-		out := make([]tooluse.AccountInfo, 0, len(list))
-		for _, r := range list {
+		return "dingtalk"
+	case "weixin", "wechat":
+		return "wechat_official"
+	case "qq":
+		return "sagex"
+	case "slack":
+		return "slack"
+	case "onebot":
+		return "onebot"
+	case "wecombot":
+		return "wecombot"
+	case "wecomcs":
+		return "wecomcs"
+	case "custom":
+		return "custom"
+	default:
+		return channel
+	}
+}
+
+func (a *IntegrationReachAdapter) listAPIAccounts(ctx context.Context, channel string) ([]tooluse.AccountInfo, error) {
+	groupCode := adapterAccountGroupForChannel(channel)
+	var list []model.AdapterAccount
+	if err := a.db.WithContext(ctx).Where("group_code = ?", groupCode).Order("id").Find(&list).Error; err != nil {
+		return nil, err
+	}
+	if len(list) == 0 && channel != groupCode {
+		return nil, nil
+	}
+	out := make([]tooluse.AccountInfo, 0, len(list))
+	for _, r := range list {
+		if channel == "weixin" || channel == "wechat" {
+			status := r.LifecycleStatus
+			if status == "" {
+				status = lifecycleStatusText(r.Status)
+			}
 			out = append(out, tooluse.AccountInfo{
 				AccountID: strconv.FormatUint(uint64(r.ID), 10),
 				Channel:   channel,
 				Nickname:  r.AppID,
-				Status:    r.Status,
-				IsHealthy: r.Status == "active",
+				Status:    status,
+				IsHealthy: r.Status == 1,
 			})
+			continue
 		}
-		return out, nil
-	default:
-		return nil, ErrUnknownReachChannel
-	}
-
-	out := make([]tooluse.AccountInfo, 0, len(rows))
-	for _, r := range rows {
 		out = append(out, tooluse.AccountInfo{
-			AccountID: r.AccountID,
+			AccountID: strconv.FormatUint(uint64(r.ID), 10),
 			Channel:   channel,
-			Nickname:  r.Nickname,
-			Status:    intStatusText(r.Enabled),
-			IsHealthy: r.Enabled,
+			Nickname:  r.AccountName,
+			Status:    intStatusText(r.Status == 1),
+			IsHealthy: r.Status == 1,
 		})
 	}
 	return out, nil
+}
+
+func lifecycleStatusText(status int) string {
+	if status == 1 {
+		return "active"
+	}
+	return "inactive"
 }
 
 func intStatusText(enabled bool) string {
@@ -1273,60 +1262,31 @@ func (a *IntegrationReachAdapter) apiAccountHealth(ctx context.Context, channel,
 	if err != nil {
 		return nil, err
 	}
-	var dest model.TelegramAccount
-	q := a.db.WithContext(ctx)
-	switch channel {
-	case "telegram":
-		if err := q.First(&dest, id).Error; err != nil {
-			return nil, err
+	var dest model.AdapterAccount
+	groupCode := adapterAccountGroupForChannel(channel)
+	if err := a.db.WithContext(ctx).Where("group_code = ? AND id = ?", groupCode, id).First(&dest).Error; err != nil {
+		return nil, err
+	}
+	if channel == "weixin" || channel == "wechat" {
+		status := dest.LifecycleStatus
+		if status == "" {
+			status = lifecycleStatusText(dest.Status)
 		}
 		return &tooluse.AccountHealthInfo{
 			AccountID: accountID, Channel: channel,
-			Status: intStatusText(dest.Status == 1), RiskLevel: reachRiskNotTracked,
-			LastCheckAt: formatReachCheckTime(dest.LastSyncAt),
-		}, nil
-	case "whatsapp":
-		var row model.WhatsAppCloudAccount
-		if err := q.First(&row, id).Error; err != nil {
-			return nil, err
-		}
-		return &tooluse.AccountHealthInfo{
-			AccountID: accountID, Channel: channel,
-			Status: intStatusText(row.Status == 1), RiskLevel: reachRiskNotTracked,
-			LastCheckAt: formatReachCheckTime(row.LastSyncAt),
-		}, nil
-	case "feishu":
-		var row model.FeishuAccount
-		if err := q.First(&row, id).Error; err != nil {
-			return nil, err
-		}
-		return &tooluse.AccountHealthInfo{
-			AccountID: accountID, Channel: channel,
-			Status: intStatusText(row.Status == 1), RiskLevel: reachRiskNotTracked,
-			LastCheckAt: formatReachCheckTime(row.LastSyncAt),
-		}, nil
-	case "dingtalk":
-		var row model.DingTalkAppAccount
-		if err := q.First(&row, id).Error; err != nil {
-			return nil, err
-		}
-		return &tooluse.AccountHealthInfo{
-			AccountID: accountID, Channel: channel,
-			Status: intStatusText(row.Status == 1), RiskLevel: reachRiskNotTracked,
-			LastCheckAt: formatReachCheckTime(row.LastErrorAt),
-		}, nil
-	case "weixin":
-		var row model.WechatAccount
-		if err := q.First(&row, id).Error; err != nil {
-			return nil, err
-		}
-		return &tooluse.AccountHealthInfo{
-			AccountID: accountID, Channel: channel,
-			Status: row.Status, RiskLevel: reachRiskNotTracked,
-			LastCheckAt: row.UpdatedAt.UTC().Format(time.RFC3339),
+			Status: status, RiskLevel: reachRiskNotTracked,
+			LastCheckAt: dest.UpdatedAt.UTC().Format(time.RFC3339),
 		}, nil
 	}
-	return nil, ErrUnknownReachChannel
+	lastCheckAt := formatReachCheckTime(dest.LastSyncAt)
+	if channel == "dingtalk" {
+		lastCheckAt = formatReachCheckTime(dest.LastErrorAt)
+	}
+	return &tooluse.AccountHealthInfo{
+		AccountID: accountID, Channel: channel,
+		Status: intStatusText(dest.Status == 1), RiskLevel: reachRiskNotTracked,
+		LastCheckAt: lastCheckAt,
+	}, nil
 }
 
 // listBridgeAccounts 读 bridge_accounts 里该渠道的账号，在线与否用桥接侧同一份判据。

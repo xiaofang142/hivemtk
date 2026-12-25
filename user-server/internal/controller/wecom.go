@@ -55,7 +55,7 @@ func respondWeComError(ctx *gin.Context, err error, fallback string) {
 //
 // wecom_accounts 没有 account_name 列（它的业务键是 corp_id + agent_id），
 // 直接用 corp_id 当渠道账号名会让列表里一屏都是 ww 开头的串，看不出是哪个应用。
-func wecomAccountDisplayName(acc *model.WeComAccount) string {
+func wecomAccountDisplayName(acc *model.AdapterAccount) string {
 	if acc == nil {
 		return ""
 	}
@@ -71,16 +71,16 @@ func wecomAccountDisplayName(acc *model.WeComAccount) string {
 // 包一层 {"account": ...} 会把现有页面全部打空。识别码不往 model 上加列 ——
 // 它属于 channel_accounts，加到平台 model 上会出现两份真相。
 type wecomAccountVO struct {
-	model.WeComAccount
+	model.AdapterAccount
 	ChannelAccountID uint   `json:"channel_account_id,omitempty"`
 	IdentifyCode     string `json:"identify_code,omitempty"`
 }
 
 // wecomAccountWithIdentity 组装出参（acc 需已脱敏）。
-func wecomAccountWithIdentity(acc *model.WeComAccount, channelAccountID uint, identifyCode string) wecomAccountVO {
+func wecomAccountWithIdentity(acc *model.AdapterAccount, channelAccountID uint, identifyCode string) wecomAccountVO {
 	vo := wecomAccountVO{ChannelAccountID: channelAccountID, IdentifyCode: identifyCode}
 	if acc != nil {
-		vo.WeComAccount = *acc
+		vo.AdapterAccount = *acc
 	}
 	return vo
 }

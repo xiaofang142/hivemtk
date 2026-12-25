@@ -166,7 +166,7 @@ func TestSendOutbound_DingTalk_MissingSessionWebhookStaysNonRetryable(t *testing
 // 既不回传错误也不入重试队列，客户永久收不到回复且无从观测。
 func TestSendOutbound_Wechat_FailureEntersRetryLane(t *testing.T) {
 	quietHoursOffForTest(t)
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.WechatAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.AdapterAccount{})
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
 

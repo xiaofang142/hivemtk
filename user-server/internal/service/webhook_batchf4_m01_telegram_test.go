@@ -62,7 +62,7 @@ func f4TGStubMedia(t *testing.T, data string) (fetched chan [2]string, stored ch
 func f4TGSetup(t *testing.T, token string) (*WebhookService, *gorm.DB) {
 	t.Helper()
 	db := setupTelegramTestDB(t)
-	acc := &model.TelegramAccount{AccountName: "媒体号", BotToken: token, Status: 1}
+	acc := &model.AdapterAccount{GroupCode: "telegram", AccountName: "媒体号", BotToken: token, Status: 1}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("seed telegram account: %v", err)
 	}
@@ -635,7 +635,7 @@ func TestM01_TelegramSameUpdateIDAcrossAccounts(t *testing.T) {
 	}{
 		{1, "1:tok-one"}, {2, "2:tok-two"},
 	} {
-		acc := model.TelegramAccount{AccountName: fmt.Sprintf("号%d", seed.id), BotToken: seed.token, Status: 1}
+		acc := model.AdapterAccount{GroupCode: "telegram", AccountName: fmt.Sprintf("号%d", seed.id), BotToken: seed.token, Status: 1}
 		acc.ID = seed.id
 		if err := db.Create(&acc).Error; err != nil {
 			t.Fatalf("seed account %d: %v", seed.id, err)

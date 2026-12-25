@@ -670,7 +670,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupWhatsappRoutes(auth, gormDB)
 
-		whatsappCloudSvc = service.NewWhatsAppCloudService(repository.NewWhatsAppCloudAccountRepositoryWithDB(gormDB))
+		whatsappCloudSvc = service.NewWhatsAppCloudService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", gormDB))
 		setupWhatsAppCloudRoutes(auth, whatsappCloudSvc, gormDB)
 
 		webhookSvc = service.NewWebhookService()
@@ -960,7 +960,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 	webhookCtrl := controller.NewWebhookController(webhookSvc)
 	webhookCtrl.SetWhatsAppCloudService(whatsappCloudSvc)
 	webhookCtrl.SetDingTalkAppService(dingtalkAppSvc)
-	webhookCtrl.SetFeishuService(service.NewFeishuService(repository.NewFeishuAccountRepositoryWithDB(gormDB)))
+	webhookCtrl.SetFeishuService(service.NewFeishuService(repository.NewAdapterAccountRepositoryWithDB("feishu", gormDB)))
 	webhookCtrl.SetSalesEngine(engine)
 	webhookCtrl.SetSmartOrchestrator(orchestrator)
 	webhookCtrl.SetLangResolver(langResolver)
@@ -968,7 +968,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 	webhookCtrl.SetAgentBindingService(channelBindingSvcGlobal)
 
-	go service.ReconcileTelegramWebhooks(service.NewTelegramService(repository.NewTelegramAccountRepositoryWithDB(gormDB)))
+	go service.ReconcileTelegramWebhooks(service.NewTelegramService(repository.NewAdapterAccountRepositoryWithDB("telegram", gormDB)))
 	service.StartGateSweeper(service.NewTelegramGateService())
 
 	platform := r.Group("/api/platform")

@@ -18,7 +18,7 @@ import (
 
 func setupWeComServiceTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
-		&model.WeComAccount{},
+		&model.AdapterAccount{},
 		&model.PlatformChannelAccount{},
 	)
 	db.SetTestDB(database)
@@ -64,7 +64,7 @@ func TestWeComService_CreateAccount(t *testing.T) {
 	}
 
 	var count int64
-	database.Model(&model.WeComAccount{}).Where("corp_id = ?", "test_corp_id").Count(&count)
+	database.Model(&model.AdapterAccount{}).Where("group_code = ? AND config ->> 'corp_id' = ?", "wecom", "test_corp_id").Count(&count)
 	if count != 1 {
 		t.Errorf("Expected 1 account in database, got %d", count)
 	}
@@ -75,7 +75,7 @@ func TestWeComService_GetAccountList(t *testing.T) {
 	database := setupWeComServiceTestDB(t)
 	service := NewWeComService()
 
-	accounts := []*model.WeComAccount{
+	accounts := []*model.AdapterAccount{
 		{CorpID: "corp_id_0", CorpSecret: "secret_0", Status: 1},
 		{CorpID: "corp_id_1", CorpSecret: "secret_1", Status: 1},
 		{CorpID: "corp_id_2", CorpSecret: "secret_2", Status: 1},
@@ -100,7 +100,7 @@ func TestWeComService_GetAccountByID(t *testing.T) {
 	database := setupWeComServiceTestDB(t)
 	service := NewWeComService()
 
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID:     "test_corp_id",
 		CorpSecret: "test_secret",
 		Status:     1,
@@ -133,7 +133,7 @@ func TestWeComService_UpdateAccount(t *testing.T) {
 	database := setupWeComServiceTestDB(t)
 	service := NewWeComService()
 
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID:     "old_corp_id",
 		CorpSecret: "old_secret",
 		AgentID:    1000,
@@ -161,7 +161,7 @@ func TestWeComService_UpdateAccount(t *testing.T) {
 		t.Errorf("Expected AgentID 2000, got %d", updatedAccount.AgentID)
 	}
 
-	var dbAccount model.WeComAccount
+	var dbAccount model.AdapterAccount
 	database.First(&dbAccount, account.ID)
 	if dbAccount.CorpID != "new_corp_id" {
 		t.Errorf("Expected CorpID 'new_corp_id' in database, got %s", dbAccount.CorpID)
@@ -173,7 +173,7 @@ func TestWeComService_DeleteAccount(t *testing.T) {
 	database := setupWeComServiceTestDB(t)
 	service := NewWeComService()
 
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID: "test_corp_id",
 		Status: 1,
 	}
@@ -185,7 +185,7 @@ func TestWeComService_DeleteAccount(t *testing.T) {
 	}
 
 	var count int64
-	database.Model(&model.WeComAccount{}).Where("id = ?", account.ID).Count(&count)
+	database.Model(&model.AdapterAccount{}).Where("id = ?", account.ID).Count(&count)
 	if count != 0 {
 		t.Errorf("Expected account to be deleted, got count %d", count)
 	}
@@ -197,11 +197,11 @@ func TestWeComService_GetAccessToken_Cached(t *testing.T) {
 	service := NewWeComService()
 
 	expiresTime := time.Now().Add(1 * time.Hour)
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID:       "test_corp_id",
 		CorpSecret:   "test_secret",
 		AccessToken:  "cached_token",
-		TokenExpires: expiresTime,
+		TokenExpires: &expiresTime,
 		Status:       1,
 	}
 	database.Create(account)
@@ -250,7 +250,7 @@ func TestWeComService_SendMessage_Text(t *testing.T) {
 	database := setupWeComServiceTestDB(t)
 	_ = NewWeComService()
 
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID:     "test_corp_id",
 		CorpSecret: "test_secret",
 		AgentID:    1001,

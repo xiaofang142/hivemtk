@@ -121,14 +121,20 @@ func batchKQQGroupEvent(evtID, content string) []byte {
 func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	ctx := customEditionContext(tenant.ContextWithDefault(context.Background()))
-	db := inboundfixture.NewTestDB(t, &model.QQAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{},
+	db := inboundfixture.NewTestDB(t, &model.AdapterAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{},
 		&model.IntegrationAccount{}, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{},
 		&model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.DelayedOutboundReply{}, &model.FeedbackRecordORM{}).WithContext(ctx)
-	account := &model.QQAccount{
-		TenantID:    tenant.DefaultTenantID,
-		AccountName: "批K双触发号", AppID: "app-k-dup", AppSecret: "sec-k-dup",
-		WebhookSecret: "wh-k-dup", Status: 1, WebhookEnabled: true, AIAgentEnabled: true,
+	account := &model.AdapterAccount{
+		TenantID:       tenant.DefaultTenantID,
+		GroupCode:      "sagex",
+		AccountName:    "批K双触发号",
+		AppID:          "app-k-dup",
+		AppSecret:      "sec-k-dup",
+		WebhookSecret:  "wh-k-dup",
+		Status:         1,
+		WebhookEnabled: true,
+		AIAgentEnabled: true,
 	}
 	if err := db.Create(account).Error; err != nil {
 		t.Fatalf("seed qq account: %v", err)

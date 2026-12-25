@@ -55,10 +55,10 @@ func n08EnvelopeXML(encrypt string) []byte {
 }
 
 // n08Seed 建一个开了回调的企微账号（显式大主键：本包多用例共享库，自增 id 会撞）。
-func n08Seed(t *testing.T, db *gorm.DB, id uint) (*model.WeComAccount, string) {
+func n08Seed(t *testing.T, db *gorm.DB, id uint) (*model.AdapterAccount, string) {
 	t.Helper()
 	aesKey := newWecomEncodingAESKey(t)
-	acc := &model.WeComAccount{
+	acc := &model.AdapterAccount{
 		ID: id, CorpID: "ww_n08_corp", CorpSecret: "s",
 		AgentID: 1000002, CallbackToken: "n08_token", EncodingAESKey: aesKey,
 		WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
@@ -115,10 +115,10 @@ func TestN08_VerifyWeCom_XMLEnvelopeSignature(t *testing.T) {
 }
 
 // n08SeedNoDB 只用到账号的 token/AESKey，不碰库（验签与解密是纯函数）。
-func n08SeedNoDB(t *testing.T) (*model.WeComAccount, string) {
+func n08SeedNoDB(t *testing.T) (*model.AdapterAccount, string) {
 	t.Helper()
 	aesKey := newWecomEncodingAESKey(t)
-	return &model.WeComAccount{
+	return &model.AdapterAccount{
 		ID: 90413002, CorpID: "ww_n08_corp", AgentID: 1000002,
 		CallbackToken: "n08_token", EncodingAESKey: aesKey, WebhookEnabled: true,
 	}, aesKey

@@ -68,7 +68,7 @@ type whatsAppCloudAccountVO struct {
 	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
-func toWhatsAppCloudVO(a *model.WhatsAppCloudAccount) *whatsAppCloudAccountVO {
+func toWhatsAppCloudVO(a *model.AdapterAccount) *whatsAppCloudAccountVO {
 	return &whatsAppCloudAccountVO{
 		ID:                 a.ID,
 		AccountName:        a.AccountName,
@@ -148,7 +148,7 @@ func (ctrl *WhatsAppCloudAccountController) Create(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "参数错误: "+err.Error())
 		return
 	}
-	acc := &model.WhatsAppCloudAccount{
+	acc := &model.AdapterAccount{
 		AccountName:        req.AccountName,
 		PhoneNumberID:      req.PhoneNumberID,
 		WhatsAppBusinessID: req.WhatsAppBusinessID,

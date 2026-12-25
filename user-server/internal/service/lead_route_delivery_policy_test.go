@@ -38,7 +38,7 @@ func newLeadRouteDeliveryFixture(t *testing.T, route model.LeadMiningNotifyRoute
 	fixture.addUser(t, 12, 11, true, 1)
 	require.NoError(t, database.Model(&model.SystemUser{}).Where("id = ?", 12).
 		Update("feishu_open_id", "ou_current").Error, "配置现任负责人飞书身份失败")
-	require.NoError(t, database.Create(&[]model.FeishuAccount{
+	require.NoError(t, database.Create(&[]model.AdapterAccount{
 		{TenantID: 11, ID: 41, AccountName: "与来源同号的应用", AppID: "app_other", AppSecret: "test_other", Status: 1},
 		{TenantID: 11, ID: 52, AccountName: "线索通知应用", AppID: "app_leads", AppSecret: "secret_leads", Status: 1},
 		{TenantID: 11, ID: 53, AccountName: "未配置密钥的应用", AppID: "app_incomplete", Status: 1},
@@ -149,10 +149,10 @@ func TestLeadRouteDeliveryPolicy_SenderMustMatchChannelAndTenant(t *testing.T) {
 	route := douyinLeadFeishuRoute("61")
 	route.NotifyTypes = append(route.NotifyTypes, model.LeadNotifyChannelInApp)
 	fixture, input := newLeadRouteDeliveryFixture(t, route)
-	require.NoError(t, fixture.db.WithContext(tenant.OnlyTenant(fixture.ctx, 22)).Create(&model.FeishuAccount{
+	require.NoError(t, fixture.db.WithContext(tenant.OnlyTenant(fixture.ctx, 22)).Create(&model.AdapterAccount{
 		TenantID: 22, ID: 61, AccountName: "其他租户的飞书应用", AppID: "other_app", AppSecret: "other_secret", Status: 1,
 	}).Error)
-	require.NoError(t, fixture.db.WithContext(fixture.ctx).Create(&model.WeComAccount{
+	require.NoError(t, fixture.db.WithContext(fixture.ctx).Create(&model.AdapterAccount{
 		TenantID: 11, ID: 61, CorpID: "test_corp", CorpSecret: "test_secret", AgentID: 9, Status: 1,
 	}).Error)
 	require.NoError(t, fixture.db.WithContext(fixture.ctx).Model(&model.SystemUser{}).Where("id = ?", 12).
@@ -295,7 +295,7 @@ func TestLeadRouteDeliveryPolicy_ReadinessRequiresSenderAndActiveOwner(t *testin
 					Where("id = ?", 12).Update("enabled", false).Error, "停用负责人失败")
 			}
 			if scenario.disableSender {
-				require.NoError(t, fixture.db.WithContext(fixture.ctx).Model(&model.FeishuAccount{}).
+				require.NoError(t, fixture.db.WithContext(fixture.ctx).Model(&model.AdapterAccount{}).
 					Where("id = ?", 52).Update("status", 0).Error, "停用飞书应用失败")
 			}
 			views, err := NewLeadMiningNotifyRouteService().ListWithReadiness(fixture.ctx, "douyin", "41")

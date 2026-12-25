@@ -91,16 +91,16 @@ func (s *r65GateStub) reset() {
 // 扫到，于是"本格零处置"量的是别人的数据，最坏还会拿别人账号的假 token 去打真 Bot API。
 // 只清本族专用的那个 chat，别人用例的夹具一律不碰。
 func r65PurgeGateRows(db *gorm.DB) error {
-	return db.Where("chat_id = ?", r65ChatID).Delete(&model.TelegramGroupMember{}).Error
+	return db.Where("chat_id = ?", r65ChatID).Delete(&model.GroupGateMember{}).Error
 }
 
 // r65SetupGate 起一个启用的 mute_unlock 门控群 + Bot 账号，API 基址指向 stub。
 func r65SetupGate(t *testing.T, stub *r65GateStub) (*TelegramGateService, *gorm.DB, uint) {
 	t.Helper()
 	db := testutil.NewTestDB(t,
-		&model.TelegramGroupGate{},
-		&model.TelegramGroupMember{},
-		&model.TelegramAccount{},
+		&model.GroupGatePolicy{},
+		&model.GroupGateMember{},
+		&model.AdapterAccount{},
 	)
 	if err := r65PurgeGateRows(db); err != nil {
 		t.Fatalf("清理门控台账: %v", err)
@@ -110,11 +110,11 @@ func r65SetupGate(t *testing.T, stub *r65GateStub) (*TelegramGateService, *gorm.
 			t.Errorf("用例结束后未清掉门控台账（下一格的清扫器会把它当自己的数据）: %v", err)
 		}
 	})
-	acc := &model.TelegramAccount{AccountName: "门控号", BotToken: "1:fake", BotUsername: "gate_test_bot", Status: 1}
+	acc := &model.AdapterAccount{AccountName: "门控号", BotToken: "1:fake", BotUsername: "gate_test_bot", Status: 1}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("种 TG 账号: %v", err)
 	}
-	gate := &model.TelegramGroupGate{
+	gate := &model.GroupGatePolicy{
 		AccountID:    acc.ID,
 		ChatID:       r65ChatID,
 		Mode:         TGGateModeMuteUnlock,
@@ -134,7 +134,7 @@ func r65SetupGate(t *testing.T, stub *r65GateStub) (*TelegramGateService, *gorm.
 func r65SeedMember(t *testing.T, db *gorm.DB, accID uint, userID string, sentAt *time.Time, resends int, expiresAt time.Time) {
 	t.Helper()
 	exp := expiresAt
-	m := &model.TelegramGroupMember{
+	m := &model.GroupGateMember{
 		AccountID:      accID,
 		ChatID:         r65ChatID,
 		UserID:         userID,
@@ -152,9 +152,9 @@ func r65SeedMember(t *testing.T, db *gorm.DB, accID uint, userID string, sentAt 
 }
 
 // r65ReadMember 读回台账。每次用独立零值 struct：复用已填充的 dest 会把旧字段并进 WHERE。
-func r65ReadMember(t *testing.T, db *gorm.DB, accID uint, userID string) model.TelegramGroupMember {
+func r65ReadMember(t *testing.T, db *gorm.DB, accID uint, userID string) model.GroupGateMember {
 	t.Helper()
-	var m model.TelegramGroupMember
+	var m model.GroupGateMember
 	if err := db.Where("account_id = ? AND chat_id = ? AND user_id = ?", accID, r65ChatID, userID).
 		First(&m).Error; err != nil {
 		t.Fatalf("读回台账 %s: %v", userID, err)
@@ -166,7 +166,7 @@ func r65ReadMember(t *testing.T, db *gorm.DB, accID uint, userID string) model.T
 //
 // 用等值而不是"After(now+9min)"：新口径下已送达的人不进补偿集合，计时必须**一动不动**；
 // 只断言"没超过 10 分钟"会放过"续到 3 分钟"这类半吊子实现。PG 的时间列只到微秒，比前先对齐。
-func r65AssertNotRetimed(t *testing.T, m model.TelegramGroupMember, want time.Time) {
+func r65AssertNotRetimed(t *testing.T, m model.GroupGateMember, want time.Time) {
 	t.Helper()
 	if m.ExpiresAt == nil || !m.ExpiresAt.Equal(want.Truncate(time.Microsecond)) {
 		t.Fatalf("expires_at 不该被动过, 期望仍为 %v, 实际=%v", want, m.ExpiresAt)
@@ -281,7 +281,7 @@ func TestRecoverStalledCountsFailedAttemptsAndStopsAtCap(t *testing.T) {
 			}
 
 			// 计数打到上限后彻底停手：不再有该方法的调用。
-			if err := db.Model(&model.TelegramGroupMember{}).
+			if err := db.Model(&model.GroupGateMember{}).
 				Where("user_id = ?", userID).
 				Update("welcome_resends", tgGateWelcomeResendMax).Error; err != nil {
 				t.Fatalf("抬到上限失败: %v", err)
@@ -318,7 +318,7 @@ func TestHandleNewMembersRecordsDeliveryOutcome(t *testing.T) {
 
 	// 把 TTL 推到"再有 1 分钟就到期"（正是历史上触发重播的那个时刻），清扫器接手后
 	// 仍不该有任何追加播报。不推这一步的话新人根本不在清扫窗口里，这条判据是空的。
-	if err := db.Model(&model.TelegramGroupMember{}).
+	if err := db.Model(&model.GroupGateMember{}).
 		Where("account_id = ? AND chat_id = ? AND user_id = ?", accID, r65ChatID, "4001").
 		Update("expires_at", time.Now().Add(time.Minute)).Error; err != nil {
 		t.Fatalf("把 TTL 推到临近到期失败: %v", err)

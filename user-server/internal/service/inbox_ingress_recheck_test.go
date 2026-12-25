@@ -40,7 +40,7 @@ func newReplyIngressFixtureWithDB(t *testing.T, openDB func(testing.TB, ...any) 
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.DelayedOutboundReply{}, &model.TenantConfigParam{})
 	if platform == "telegram" {
-		models = append(models, &model.TelegramAccount{})
+		models = append(models, &model.AdapterAccount{})
 	}
 	database := openDB(t, inboundfixture.Models(models...)...)
 	memCache := cache.NewMemoryCache()
@@ -79,7 +79,7 @@ func (f *replyIngressFixture) addReplyAccount(t *testing.T, platform, accountID 
 			t.Fatalf("解析 %s 平台账号 %q 失败，错误 %v", platform, accountID, err)
 		}
 		if platform == "telegram" {
-			telegram := model.TelegramAccount{ID: uint(platformID), TenantID: account.TenantID, AccountName: account.Name, Status: 1}
+			telegram := model.AdapterAccount{GroupCode: "telegram", ID: uint(platformID), TenantID: account.TenantID, AccountName: account.Name, Status: 1}
 			if err := database.WithContext(ctx).Create(&telegram).Error; err != nil {
 				t.Fatalf("创建 Telegram 账号失败，错误 %v", err)
 			}

@@ -80,5 +80,5 @@ func TestQQCallbackSelfCheckResult_Fields(t *testing.T) {
 	if !strings.Contains("plain_token event_ts signature", "signature") {
 		t.Error("unexpected field naming")
 	}
-	_ = model.QQAccount{} // 引用 model 包防 import 漂移
+	_ = model.AdapterAccount{} // 引用 model 包防 import 漂移
 }

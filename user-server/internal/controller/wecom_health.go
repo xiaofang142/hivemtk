@@ -16,11 +16,11 @@ import (
 
 // WeComHealthController 企微账号健康度控制器
 type WeComHealthController struct {
-	svc   *service.WeComAccountHealthService
+	svc   *service.AdapterAccountHealthService
 	integ *service.WeComIntegrationService
 }
 
-func maskWeComHealthAccount(account *model.WeComAccount) {
+func maskWeComHealthAccount(account *model.AdapterAccount) {
 	if account == nil {
 		return
 	}
@@ -29,7 +29,7 @@ func maskWeComHealthAccount(account *model.WeComAccount) {
 }
 
 // NewWeComHealthController 创建企微健康度控制器
-func NewWeComHealthController(svc *service.WeComAccountHealthService, integ *service.WeComIntegrationService) *WeComHealthController {
+func NewWeComHealthController(svc *service.AdapterAccountHealthService, integ *service.WeComIntegrationService) *WeComHealthController {
 	return &WeComHealthController{
 		svc:   svc,
 		integ: integ,

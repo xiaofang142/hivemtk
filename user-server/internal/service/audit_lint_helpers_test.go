@@ -273,7 +273,7 @@ func (s *WebhookService) getWechatSecrets(ctx context.Context, accountID string)
 		}
 		s.wechatIntegration = s.integrations.wechat()
 	}
-	var acc *model.WechatAccount
+	var acc *model.AdapterAccount
 	if id, err := strconv.ParseUint(accountID, 10, 64); err == nil && id > 0 {
 		if a, gerr := s.wechatIntegration.GetAccount(ctx, uint(id)); gerr == nil {
 			acc = a

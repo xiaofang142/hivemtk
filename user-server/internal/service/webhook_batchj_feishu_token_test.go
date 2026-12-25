@@ -39,9 +39,9 @@ func (tr *batchJFeishuTokenTransport) RoundTrip(r *http.Request) (*http.Response
 	}, nil
 }
 
-func batchJFeishuAccount(t *testing.T, database *gorm.DB, label string) *model.FeishuAccount {
+func batchJFeishuAccount(t *testing.T, database *gorm.DB, label string) *model.AdapterAccount {
 	t.Helper()
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName: label + "-" + time.Now().Format("150405.000000"),
 		AppID:       "cli-" + label + "-" + time.Now().Format("150405.000000"),
 		AppSecret:   "sec-" + label,
@@ -63,7 +63,7 @@ func batchJFeishuAccount(t *testing.T, database *gorm.DB, label string) *model.F
 //     只看 calls 数是抓不住的，必须看 TokenExpires）。
 func TestBatchJ_FeishuTokenLegShapes(t *testing.T) {
 	database := setupFeishuTestDB(t)
-	svc := NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(database), repository.NewFeishuMessageRepositoryWithDB(database))
+	svc := NewFeishuIntegrationService(repository.NewAdapterAccountRepositoryWithDB("feishu", database))
 	orig := httpclient.Client
 	t.Cleanup(func() { httpclient.Client = orig })
 
@@ -93,7 +93,7 @@ func TestBatchJ_FeishuTokenLegShapes(t *testing.T) {
 		if acc.TokenExpires != nil {
 			t.Errorf("内存里的账号不得被写入未来过期时间（那是「这串凭证可用到几点」的意思），got %v", *acc.TokenExpires)
 		}
-		var row model.FeishuAccount
+		var row model.AdapterAccount
 		if err := database.Where("id = ?", acc.ID).First(&row).Error; err != nil {
 			t.Fatalf("读回账号行: %v", err)
 		}

@@ -261,7 +261,7 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	// 禁用 AI 回复静默时段(23:00-7:00 延迟队列会拦截出站,干扰测试断言)
 
 	database := inboundfixture.NewTestDB(t,
-		&model.QQAccount{},
+		&model.AdapterAccount{},
 		&model.DelayedOutboundReply{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
@@ -298,7 +298,8 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	t.Cleanup(service.QQAPIBaseURLOverrideForTest(botAPI.URL))
 
 	// 种子 QQ 账号（webhook 验签 secret = 模拟平台 BotSecret）
-	acc := &model.QQAccount{
+	acc := &model.AdapterAccount{
+		GroupCode:   "sagex",
 		AccountName: "全链路模拟号", AppID: "sim-appid", AppSecret: "sim-app-secret",
 		WebhookSecret: secret, Status: 1, AIAgentEnabled: true,
 	}
@@ -583,7 +584,7 @@ func TestQQFullchain_IdentifyCodeRejected(t *testing.T) {
 func TestQQFullchain_IdentifyCodeAcceptsWithoutProviderSignature(t *testing.T) {
 	env := setupQQFullchain(t)
 	defer env.webhook.Stop(context.Background())
-	if err := env.db.Model(&model.QQAccount{}).Where("id = ?", env.accountID).Update("ai_agent_enabled", false).Error; err != nil {
+	if err := env.db.Model(&model.AdapterAccount{}).Where("id = ?", env.accountID).Update("ai_agent_enabled", false).Error; err != nil {
 		t.Fatal(err)
 	}
 	for i, headers := range []map[string]string{
@@ -739,7 +740,7 @@ func TestQQFullchain_AIDisabled_NoOutbound(t *testing.T) {
 	defer env.webhook.Stop(context.Background())
 
 	// 关闭 AI 开关
-	env.db.Model(&model.QQAccount{}).Where("id = ?", env.accountID).Update("ai_agent_enabled", false)
+	env.db.Model(&model.AdapterAccount{}).Where("id = ?", env.accountID).Update("ai_agent_enabled", false)
 
 	body := env.platform.GroupAtMessageBody("m-noai-1", "G0NOAI", "M0NOAI", "价格是多少")
 	rec, resp := env.platform.PostWebhook(env.engine, env.accountID, body)

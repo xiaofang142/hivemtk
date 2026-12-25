@@ -33,7 +33,7 @@ func TestWhatsAppMissingReceiptSettlesUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := outboundTestContext()
-	account := &model.WhatsAppCloudAccount{AccountName: "mock", PhoneNumberID: "1234", WhatsAppBusinessID: "5678", AccessToken: "mock", Status: 1}
+	account := &model.AdapterAccount{AccountName: "mock", PhoneNumberID: "1234", WhatsAppBusinessID: "5678", AccessToken: "mock", Status: 1}
 	if err := database.WithContext(ctx).Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -72,12 +72,12 @@ func TestWhatsAppMissingReceiptStopsDelayedReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	account := &model.WhatsAppCloudAccount{ID: uint(accountID), TenantID: reply.TenantID, AccountName: "mock", PhoneNumberID: "1234", WhatsAppBusinessID: "5678", AccessToken: "mock", Status: 1}
+	account := &model.AdapterAccount{ID: uint(accountID), TenantID: reply.TenantID, AccountName: "mock", PhoneNumberID: "1234", WhatsAppBusinessID: "5678", AccessToken: "mock", Status: 1}
 	if err := database.WithContext(ctx).Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
 	calls := mockEmptyWhatsAppReceipt(t)
-	fixture.service.waIntegration = NewWhatsAppCloudIntegrationService(repository.NewWhatsAppCloudAccountRepositoryWithDB(database))
+	fixture.service.waIntegration = NewWhatsAppCloudIntegrationService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", database))
 	fixture.service.senders[ChannelWhatsapp] = &WhatsappOutboundSender{svc: fixture.service}
 	fixture.service.replayDelayedOutbound(ctx, reply)
 	updated := fixture.storedTask(t)

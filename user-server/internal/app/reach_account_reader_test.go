@@ -24,13 +24,13 @@ func newReachAccountDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t,
 		&model.BridgeAccount{},
-		&model.TelegramAccount{},
-		&model.WhatsAppCloudAccount{},
-		&model.FeishuAccount{},
-		&model.DingTalkAppAccount{},
-		&model.WechatAccount{},
-		&model.WeComAccount{},
-		&model.WeComAccountHealth{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccountHealth{},
 	)
 }
 
@@ -39,7 +39,7 @@ func newReachAccountDB(t *testing.T) *gorm.DB {
 func readAccountStatusRow(t *testing.T, db *gorm.DB, id uint) int {
 	t.Helper()
 	var got int
-	if err := db.Model(&model.TelegramAccount{}).Where("id = ?", id).Select("status").Scan(&got).Error; err != nil {
+	if err := db.Model(&model.AdapterAccount{}).Where("id = ?", id).Select("status").Scan(&got).Error; err != nil {
 		t.Fatalf("读回 telegram.status 失败: %v", err)
 	}
 	return got
@@ -111,17 +111,17 @@ func TestListAccounts_ChannelAliasReadsSameTable(t *testing.T) {
 
 func TestListAccounts_IntStatusChannelsMapEnabledFlag(t *testing.T) {
 	db := newReachAccountDB(t)
-	if err := db.Create(&model.TelegramAccount{AccountName: "开着的bot", Status: 1}).Error; err != nil {
+	if err := db.Create(&model.AdapterAccount{GroupCode: "telegram", AccountName: "开着的bot", Status: 1}).Error; err != nil {
 		t.Fatalf("telegram 夹具失败: %v", err)
 	}
 	// status 列带 gorm:"default:1"：Create 时 Go 零值会被 GORM 跳过、由列默认值补成 1，
 	// 所以"停用"这一行必须显式 Update 落 0，且要在落库那一行读回确认——否则夹具根本没停用
 	// 任何账号，本用例断言的 enabled/disabled 就量错了对象。
-	off := model.TelegramAccount{AccountName: "停用的bot", Status: 1}
+	off := model.AdapterAccount{GroupCode: "telegram", AccountName: "停用的bot", Status: 1}
 	if err := db.Create(&off).Error; err != nil {
 		t.Fatalf("telegram 夹具失败: %v", err)
 	}
-	if err := db.Model(&model.TelegramAccount{}).Where("id = ?", off.ID).Update("status", 0).Error; err != nil {
+	if err := db.Model(&model.AdapterAccount{}).Where("group_code = ? AND id = ?", "telegram", off.ID).Update("status", 0).Error; err != nil {
 		t.Fatalf("telegram 停用夹具失败: %v", err)
 	}
 	if got := readAccountStatusRow(t, db, off.ID); got != 0 {
@@ -160,19 +160,19 @@ func TestListAccounts_IntStatusChannelsMapEnabledFlag(t *testing.T) {
 func TestListAccounts_EmptyChannelCoversEveryAccountBearingChannel(t *testing.T) {
 	db := newReachAccountDB(t)
 	now := time.Now()
-	if err := db.Create(&model.TelegramAccount{AccountName: "tg", Status: 1}).Error; err != nil {
+	if err := db.Create(&model.AdapterAccount{GroupCode: "telegram", AccountName: "tg", Status: 1}).Error; err != nil {
 		t.Fatalf("夹具失败: %v", err)
 	}
-	if err := db.Create(&model.WhatsAppCloudAccount{AccountName: "wa", Status: 1}).Error; err != nil {
+	if err := db.Create(&model.AdapterAccount{GroupCode: "whatsapp", AccountName: "wa", Status: 1}).Error; err != nil {
 		t.Fatalf("夹具失败: %v", err)
 	}
-	if err := db.Create(&model.FeishuAccount{AccountName: "fs", Status: 1}).Error; err != nil {
+	if err := db.Create(&model.AdapterAccount{GroupCode: "feishu", AccountName: "fs", Status: 1}).Error; err != nil {
 		t.Fatalf("夹具失败: %v", err)
 	}
-	if err := db.Create(&model.DingTalkAppAccount{AccountName: "dt", AppKey: "k", AppSecret: "s", Status: 1}).Error; err != nil {
+	if err := db.Create(&model.AdapterAccount{GroupCode: "dingtalk", AccountName: "dt", AppKey: "k", AppSecret: "s", Status: 1}).Error; err != nil {
 		t.Fatalf("夹具失败: %v", err)
 	}
-	if err := db.Create(&model.WechatAccount{AppID: "wx-appid", Status: "active"}).Error; err != nil {
+	if err := db.Create(&model.AdapterAccount{GroupCode: "wechat_official", AppID: "wx-appid", Status: 1, LifecycleStatus: "active"}).Error; err != nil {
 		t.Fatalf("夹具失败: %v", err)
 	}
 	if err := db.Create(&model.BridgeAccount{GroupCode: "douyin", AccountID: "dy-1", Status: "online", LastSyncAt: &now}).Error; err != nil {
@@ -223,7 +223,8 @@ func TestListAccounts_NilDBFailsLoud(t *testing.T) {
 
 func TestAccountHealth_WecomCarriesQuotaAndRisk(t *testing.T) {
 	db := newReachAccountDB(t)
-	acc := model.WeComAccount{
+	acc := model.AdapterAccount{
+		GroupCode:     "wecom",
 		CorpID:        "corp-1",
 		CorpSecret:    "secret",
 		Status:        1,
@@ -235,7 +236,7 @@ func TestAccountHealth_WecomCarriesQuotaAndRisk(t *testing.T) {
 	if err := db.Create(&acc).Error; err != nil {
 		t.Fatalf("企微账号夹具失败: %v", err)
 	}
-	if err := db.Create(&model.WeComAccountHealth{
+	if err := db.Create(&model.AdapterAccountHealth{
 		AccountID: acc.ID, RiskLevel: "warning", QuotaUsed: 400, QuotaTotal: 500,
 		ReportedAt: time.Now().UTC(),
 	}).Error; err != nil {

@@ -33,14 +33,14 @@ import (
 )
 
 type FeishuService struct {
-	accountRepo *repository.FeishuAccountRepository
+	accountRepo *repository.AdapterAccountRepository
 }
 
-func NewFeishuService(accountRepo *repository.FeishuAccountRepository) *FeishuService {
+func NewFeishuService(accountRepo *repository.AdapterAccountRepository) *FeishuService {
 	return &FeishuService{accountRepo: accountRepo}
 }
 
-func (s *FeishuService) CreateAccount(ctx context.Context, input *model.FeishuAccount) (*model.FeishuAccount, error) {
+func (s *FeishuService) CreateAccount(ctx context.Context, input *model.AdapterAccount) (*model.AdapterAccount, error) {
 	if input.AccountName == "" || input.AppID == "" || input.AppSecret == "" {
 		return nil, errors.New("account_name, app_id, app_secret are required")
 	}
@@ -53,15 +53,15 @@ func (s *FeishuService) CreateAccount(ctx context.Context, input *model.FeishuAc
 	return input, nil
 }
 
-func (s *FeishuService) UpdateAccount(ctx context.Context, acc *model.FeishuAccount) error {
+func (s *FeishuService) UpdateAccount(ctx context.Context, acc *model.AdapterAccount) error {
 	return s.accountRepo.Update(ctx, acc)
 }
 
-func (s *FeishuService) GetAccount(ctx context.Context, id uint) (*model.FeishuAccount, error) {
+func (s *FeishuService) GetAccount(ctx context.Context, id uint) (*model.AdapterAccount, error) {
 	return s.accountRepo.GetByID(ctx, id)
 }
 
-func (s *FeishuService) ListAccounts(ctx context.Context) ([]*model.FeishuAccount, error) {
+func (s *FeishuService) ListAccounts(ctx context.Context) ([]*model.AdapterAccount, error) {
 	return s.accountRepo.GetAll(ctx)
 }
 
@@ -85,7 +85,7 @@ func (s *FeishuService) GetSecretsByAccountID(ctx context.Context, accountID str
 //
 // 不回落「取第一个启用账号」：那是跨账号串号 —— A 的回调会用 B 的 AppSecret 去验签，
 // 多租户下更是跨租户。查不到就报错，让上层的 401/404 如实暴露配置问题。
-func (s *FeishuService) accountByID(ctx context.Context, accountID string) (*model.FeishuAccount, error) {
+func (s *FeishuService) accountByID(ctx context.Context, accountID string) (*model.AdapterAccount, error) {
 	var id uint
 	if _, scanErr := fmt.Sscanf(accountID, "%d", &id); scanErr != nil || id == 0 {
 		return nil, fmt.Errorf("%w: feishu account id %q", ErrChannelAccountNotFoundById, accountID)
@@ -108,22 +108,20 @@ func (s *FeishuService) accountByID(ctx context.Context, accountID string) (*mod
 var ErrChannelAccountNotFoundById = errors.New("平台账号不存在")
 
 type FeishuIntegrationService struct {
-	feishu        *FeishuService
-	hub           *MessageHubService
-	inbox         *InboxService
-	ingress       *InboxIngressService
-	hubRepo       *repository.MessageHubRepository
-	feishuMsgRepo *repository.FeishuMessageRepository
+	feishu  *FeishuService
+	hub     *MessageHubService
+	inbox   *InboxService
+	ingress *InboxIngressService
+	hubRepo *repository.MessageHubRepository
 }
 
-func NewFeishuIntegrationService(accountRepo *repository.FeishuAccountRepository, msgRepo *repository.FeishuMessageRepository) *FeishuIntegrationService {
+func NewFeishuIntegrationService(accountRepo *repository.AdapterAccountRepository) *FeishuIntegrationService {
 	svc := &FeishuIntegrationService{
-		feishu:        NewFeishuService(accountRepo),
-		hub:           NewMessageHubService(),
-		inbox:         NewInboxService(),
-		ingress:       NewInboxIngressService(),
-		hubRepo:       repository.NewMessageHubRepository(),
-		feishuMsgRepo: msgRepo,
+		feishu:  NewFeishuService(accountRepo),
+		hub:     NewMessageHubService(),
+		inbox:   NewInboxService(),
+		ingress: NewInboxIngressService(),
+		hubRepo: repository.NewMessageHubRepository(),
 	}
 	svc.ingress.SetInboxService(svc.inbox)
 	return svc
@@ -143,9 +141,6 @@ type FeishuIngestRequest struct {
 }
 
 func (s *FeishuIntegrationService) IngestMessage(ctx context.Context, req *FeishuIngestRequest) (*model.MessageHub, *model.InboxConversation, error) {
-	if s.feishuMsgRepo == nil {
-		return nil, nil, errors.New("db nil")
-	}
 	if req.MsgType == "" {
 		req.MsgType = "text"
 	}
@@ -264,9 +259,6 @@ func (s *FeishuIntegrationService) SendMessageWithReceipt(ctx context.Context, a
 }
 
 func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accountID uint, openID, msgType, content, receiveIDType, conversationID string) (string, error) {
-	if s.feishuMsgRepo == nil {
-		return "", errors.New("db nil")
-	}
 	acc, err := s.feishu.GetAccount(ctx, accountID)
 	if err != nil {
 		return "", fmt.Errorf("get feishu account: %w", err)
@@ -366,7 +358,7 @@ func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accou
 	return outMsgID, nil
 }
 
-func (s *FeishuIntegrationService) getAccessToken(ctx context.Context, acc *model.FeishuAccount) (string, error) {
+func (s *FeishuIntegrationService) getAccessToken(ctx context.Context, acc *model.AdapterAccount) (string, error) {
 	if acc.AccessToken != "" && acc.TokenExpires != nil && time.Now().Before(*acc.TokenExpires) {
 		return acc.AccessToken, nil
 	}
@@ -414,7 +406,7 @@ func (s *FeishuIntegrationService) getAccessToken(ctx context.Context, acc *mode
 	return out.TenantAccessToken, nil
 }
 
-func (s *FeishuIntegrationService) RefreshAccessToken(ctx context.Context, acc *model.FeishuAccount) error {
+func (s *FeishuIntegrationService) RefreshAccessToken(ctx context.Context, acc *model.AdapterAccount) error {
 	if acc == nil {
 		return errors.New("account nil")
 	}
@@ -425,12 +417,12 @@ func (s *FeishuIntegrationService) RefreshAccessToken(ctx context.Context, acc *
 }
 
 type TelegramService struct {
-	accRepo *repository.TelegramAccountRepository
+	accRepo *repository.AdapterAccountRepository
 }
 
-func NewTelegramService(accRepo *repository.TelegramAccountRepository) *TelegramService {
+func NewTelegramService(accRepo *repository.AdapterAccountRepository) *TelegramService {
 	if accRepo == nil {
-		accRepo = repository.NewTelegramAccountRepository()
+		accRepo = repository.NewAdapterAccountRepository("telegram")
 	}
 	return &TelegramService{accRepo: accRepo}
 }
@@ -440,7 +432,7 @@ var (
 	tgSetWebhookFn     = tgbot.SetWebhook
 )
 
-func (s *TelegramService) CreateAccount(ctx context.Context, acc *model.TelegramAccount) (*model.TelegramAccount, error) {
+func (s *TelegramService) CreateAccount(ctx context.Context, acc *model.AdapterAccount) (*model.AdapterAccount, error) {
 	if acc.AccountName == "" || acc.BotToken == "" {
 		return nil, errors.New("account_name and bot_token are required")
 	}
@@ -501,15 +493,15 @@ func (s *TelegramService) CreateAccount(ctx context.Context, acc *model.Telegram
 	return acc, nil
 }
 
-func (s *TelegramService) GetAccount(ctx context.Context, id uint) (*model.TelegramAccount, error) {
+func (s *TelegramService) GetAccount(ctx context.Context, id uint) (*model.AdapterAccount, error) {
 	return s.accRepo.GetByID(ctx, id)
 }
 
-func (s *TelegramService) ListAccounts(ctx context.Context) ([]*model.TelegramAccount, error) {
+func (s *TelegramService) ListAccounts(ctx context.Context) ([]*model.AdapterAccount, error) {
 	return s.accRepo.GetAll(ctx)
 }
 
-func (s *TelegramService) UpdateAccount(ctx context.Context, acc *model.TelegramAccount) error {
+func (s *TelegramService) UpdateAccount(ctx context.Context, acc *model.AdapterAccount) error {
 	return s.accRepo.Update(ctx, acc)
 }
 
@@ -543,7 +535,7 @@ type TelegramIntegrationService struct {
 	hubRepo *repository.MessageHubRepository
 }
 
-func NewTelegramIntegrationService(accRepo *repository.TelegramAccountRepository) *TelegramIntegrationService {
+func NewTelegramIntegrationService(accRepo *repository.AdapterAccountRepository) *TelegramIntegrationService {
 	svc := &TelegramIntegrationService{
 		tg:      NewTelegramService(accRepo),
 		hub:     NewMessageHubService(),
@@ -838,14 +830,14 @@ func subtleConstantTimeEqual(a, b string) bool {
 }
 
 type WhatsAppCloudService struct {
-	accRepo *repository.WhatsAppCloudAccountRepository
+	accRepo *repository.AdapterAccountRepository
 }
 
-func NewWhatsAppCloudService(accRepo *repository.WhatsAppCloudAccountRepository) *WhatsAppCloudService {
+func NewWhatsAppCloudService(accRepo *repository.AdapterAccountRepository) *WhatsAppCloudService {
 	return &WhatsAppCloudService{accRepo: accRepo}
 }
 
-func (s *WhatsAppCloudService) CreateAccount(ctx context.Context, acc *model.WhatsAppCloudAccount) (*model.WhatsAppCloudAccount, error) {
+func (s *WhatsAppCloudService) CreateAccount(ctx context.Context, acc *model.AdapterAccount) (*model.AdapterAccount, error) {
 	if acc.AccountName == "" || acc.PhoneNumberID == "" || acc.AccessToken == "" {
 		return nil, errors.New("account_name, phone_number_id, access_token are required")
 	}
@@ -858,19 +850,19 @@ func (s *WhatsAppCloudService) CreateAccount(ctx context.Context, acc *model.Wha
 	return acc, nil
 }
 
-func (s *WhatsAppCloudService) GetAccount(ctx context.Context, id uint) (*model.WhatsAppCloudAccount, error) {
+func (s *WhatsAppCloudService) GetAccount(ctx context.Context, id uint) (*model.AdapterAccount, error) {
 	return s.accRepo.GetByID(ctx, id)
 }
 
-func (s *WhatsAppCloudService) GetAccountByPhone(ctx context.Context, phoneID string) (*model.WhatsAppCloudAccount, error) {
+func (s *WhatsAppCloudService) GetAccountByPhone(ctx context.Context, phoneID string) (*model.AdapterAccount, error) {
 	return s.accRepo.GetByPhoneNumberID(ctx, phoneID)
 }
 
-func (s *WhatsAppCloudService) ListAccounts(ctx context.Context) ([]*model.WhatsAppCloudAccount, error) {
+func (s *WhatsAppCloudService) ListAccounts(ctx context.Context) ([]*model.AdapterAccount, error) {
 	return s.accRepo.GetAll(ctx)
 }
 
-func (s *WhatsAppCloudService) UpdateAccount(ctx context.Context, acc *model.WhatsAppCloudAccount) error {
+func (s *WhatsAppCloudService) UpdateAccount(ctx context.Context, acc *model.AdapterAccount) error {
 	return s.accRepo.Update(ctx, acc)
 }
 
@@ -915,7 +907,7 @@ type WhatsAppCloudIntegrationService struct {
 	hubRepo *repository.MessageHubRepository
 }
 
-func NewWhatsAppCloudIntegrationService(accRepo *repository.WhatsAppCloudAccountRepository) *WhatsAppCloudIntegrationService {
+func NewWhatsAppCloudIntegrationService(accRepo *repository.AdapterAccountRepository) *WhatsAppCloudIntegrationService {
 	svc := &WhatsAppCloudIntegrationService{
 		wa:      NewWhatsAppCloudService(accRepo),
 		hub:     NewMessageHubService(),

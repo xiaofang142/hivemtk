@@ -50,7 +50,7 @@ type telegramGateVO struct {
 	AIAgentEnabled bool   `json:"ai_agent_enabled"`
 }
 
-func toTelegramGateVO(g *model.TelegramGroupGate) telegramGateVO {
+func toTelegramGateVO(g *model.GroupGatePolicy) telegramGateVO {
 	return telegramGateVO{
 		ID:             g.ID,
 		AccountID:      g.AccountID,
@@ -113,7 +113,7 @@ func (ctrl *TelegramGateController) Create(c *gin.Context) {
 		response.Error(c, 400, "参数错误: "+err.Error())
 		return
 	}
-	gate := &model.TelegramGroupGate{
+	gate := &model.GroupGatePolicy{
 		AccountID:      req.AccountID,
 		ChatID:         strings.TrimSpace(req.ChatID),
 		ChatTitle:      req.ChatTitle,

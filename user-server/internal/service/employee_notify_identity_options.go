@@ -86,12 +86,12 @@ func (s *EmployeeNotifyService) GetIdentityOptionsWithSenders(ctx context.Contex
 	return result, nil
 }
 
-func (s *EmployeeNotifyService) selectWeComAccount(ctx context.Context, overrideID uint, sender *model.TenantNotifySender) (*model.WeComAccount, error) {
+func (s *EmployeeNotifyService) selectWeComAccount(ctx context.Context, overrideID uint, sender *model.TenantNotifySender) (*model.AdapterAccount, error) {
 	accounts, err := s.prefs.ListWeComAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var fallback *model.WeComAccount
+	var fallback *model.AdapterAccount
 	for i := range accounts {
 		account := &accounts[i]
 		if !leadNotifyWeComCredentialReady(account) || account.Status != 1 {
@@ -113,12 +113,12 @@ func (s *EmployeeNotifyService) selectWeComAccount(ctx context.Context, override
 	return fallback, nil
 }
 
-func (s *EmployeeNotifyService) selectFeishuAccount(ctx context.Context, overrideID uint, sender *model.TenantNotifySender) (*model.FeishuAccount, error) {
+func (s *EmployeeNotifyService) selectFeishuAccount(ctx context.Context, overrideID uint, sender *model.TenantNotifySender) (*model.AdapterAccount, error) {
 	accounts, err := s.prefs.ListFeishuAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var fallback *model.FeishuAccount
+	var fallback *model.AdapterAccount
 	for i := range accounts {
 		account := &accounts[i]
 		if !leadNotifyFeishuCredentialReady(account) || account.Status != 1 {
@@ -159,7 +159,7 @@ func (s *EmployeeNotifyService) weComIdentityOptions(ctx context.Context, overri
 	return NotifyIdentityChannelOptions{Options: options, Available: true}
 }
 
-func fetchWeComDirectoryOptions(ctx context.Context, account *model.WeComAccount) ([]NotifyIdentityOption, error) {
+func fetchWeComDirectoryOptions(ctx context.Context, account *model.AdapterAccount) ([]NotifyIdentityOption, error) {
 	if strings.TrimSpace(account.CorpID) == "" {
 		return nil, fmt.Errorf("corp_id empty")
 	}
@@ -256,7 +256,7 @@ func (s *EmployeeNotifyService) feishuIdentityOptions(ctx context.Context, overr
 	return NotifyIdentityChannelOptions{Options: options, Available: true}
 }
 
-func fetchFeishuDirectoryOptions(ctx context.Context, account *model.FeishuAccount, userNames map[string]string) ([]NotifyIdentityOption, error) {
+func fetchFeishuDirectoryOptions(ctx context.Context, account *model.AdapterAccount, userNames map[string]string) ([]NotifyIdentityOption, error) {
 	if strings.TrimSpace(account.AppID) == "" || strings.TrimSpace(account.AppSecret) == "" {
 		return nil, fmt.Errorf("feishu credential empty")
 	}
@@ -274,7 +274,7 @@ func fetchFeishuDirectoryOptions(ctx context.Context, account *model.FeishuAccou
 	return fetchFeishuContactOptions(ctx, token, userNames)
 }
 
-func fetchFeishuTenantToken(ctx context.Context, account *model.FeishuAccount) (string, error) {
+func fetchFeishuTenantToken(ctx context.Context, account *model.AdapterAccount) (string, error) {
 	body, err := json.Marshal(map[string]string{
 		"app_id":     strings.TrimSpace(account.AppID),
 		"app_secret": strings.TrimSpace(account.AppSecret),
@@ -369,11 +369,11 @@ func fetchFeishuContactOptions(ctx context.Context, token string, userNames map[
 }
 
 func (s *EmployeeNotifyService) telegramIdentityOptions(ctx context.Context) (NotifyIdentityChannelOptions, error) {
-	gates, err := s.prefs.ListTelegramGroupGates(ctx)
+	gates, err := s.prefs.ListGroupGatePolicys(ctx)
 	if err != nil {
 		return NotifyIdentityChannelOptions{}, err
 	}
-	members, err := s.prefs.ListAuthorizedTelegramGroupMembers(ctx)
+	members, err := s.prefs.ListAuthorizedGroupGateMembers(ctx)
 	if err != nil {
 		return NotifyIdentityChannelOptions{}, err
 	}

@@ -61,7 +61,7 @@ func TestCapabilityRuntime_BridgeConfiguredDoesNotMeanSendReady(t *testing.T) {
 			return
 		}
 		switch tx.Statement.Table {
-		case "bridge_accounts", "telegram_accounts":
+		case "bridge_accounts", "adapter_accounts":
 			*count = 1
 			tx.RowsAffected = 1
 		}
@@ -173,7 +173,7 @@ func TestCapabilityRuntime_ResolveCellRejectsUnusableBridgeEvidence(t *testing.T
 func TestCapabilityRuntime_ConfiguredSemantics(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.ExternalKBConnector{},
-		&model.TelegramAccount{},
+		&model.AdapterAccount{},
 	)
 	_ = database
 	svc := NewCapabilityRuntimeService(
@@ -213,7 +213,7 @@ func TestCapabilityRuntime_ConfiguredSemantics(t *testing.T) {
 	}
 
 	// 播种一条 telegram 账号后 ready
-	if err := database.Exec("INSERT INTO telegram_accounts (tenant_id, account_name, bot_token, status) VALUES (1, 't1', 'tok', 1)").Error; err != nil {
+	if err := database.Exec("INSERT INTO adapter_accounts (tenant_id, group_code, id, account_name, config, status) VALUES (1, 'telegram', 1, 't1', '{\"bot_token\":\"tok\"}'::jsonb, 1)").Error; err != nil {
 		t.Fatalf("seed telegram account: %v", err)
 	}
 	view2 := svc.Describe(ctx)

@@ -59,7 +59,7 @@ func newDurableLeadNotifyFixture(t *testing.T) *durableLeadNotifyFixture {
 	db := testutil.NewTestDB(t,
 		&model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{}, &model.LeadMiningNotifyRoute{},
 		&model.SystemUser{}, &model.ChannelAccount{}, &model.Channel{},
-		&model.TelegramAccount{}, &model.FeishuAccount{}, &model.WeComAccount{},
+		&model.AdapterAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{},
 		&model.LeadNoticeEvent{},
 	)
 	outbox := repository.NewLeadNotifyRepository(db)
@@ -240,7 +240,7 @@ func TestLeadNotifyDurableCrossTenantRecipientAndDisabledExternalAccountFailClos
 	if err := f.db.WithContext(f.ctx).Model(&model.LeadMiningNotifyRoute{}).Where("route_id = ?", "route-cross").Update("enabled", false).Error; err != nil {
 		t.Fatalf("停用跨租户测试路由失败：%v", err)
 	}
-	telegramAccount := &model.TelegramAccount{TenantID: 11, AccountName: "disabled", BotToken: "test-token", Status: 1}
+	telegramAccount := &model.AdapterAccount{TenantID: 11, AccountName: "disabled", BotToken: "test-token", Status: 1}
 	if err := f.db.WithContext(f.ctx).Create(telegramAccount).Error; err != nil {
 		t.Fatalf("创建 Telegram 应用失败：%v", err)
 	}
@@ -279,7 +279,7 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	if err := f.db.WithContext(f.ctx).Create(account).Error; err != nil {
 		t.Fatalf("创建渠道账号失败：%v", err)
 	}
-	tgAccount := &model.TelegramAccount{TenantID: 11, ID: 52, AccountName: "tg-external", BotToken: "test-token", Status: 1}
+	tgAccount := &model.AdapterAccount{TenantID: 11, ID: 52, AccountName: "tg-external", BotToken: "test-token", Status: 1}
 	if err := f.db.WithContext(f.ctx).Create(tgAccount).Error; err != nil {
 		t.Fatalf("创建 TG 凭据行失败：%v", err)
 	}

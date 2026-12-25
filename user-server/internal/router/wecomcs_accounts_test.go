@@ -34,7 +34,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	defer platform.Close()
 	service.SetWeComCSAccountClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
 	t.Cleanup(func() { service.SetWeComCSAccountClientFactoryForTest(nil) })
-	database := testutil.NewTestDB(t, &model.WeComCSAccount{}, &model.Channel{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
+	database := testutil.NewTestDB(t, &model.AdapterAccount{}, &model.Channel{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
 	for _, group := range []*model.ChannelGroup{
 		{Code: "wecom", Name: "企业微信", Enabled: true},
 		{Code: "wecomcs", Name: "微信客服", Enabled: true},
@@ -118,7 +118,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	if strings.Contains(request(8, "GET", "", "", 200), "kf1") {
 		t.Fatal("其他租户可见")
 	}
-	if err := database.Model(&model.WeComCSAccount{}).Where("id = ?", account.ID).Update("sync_cursor", "cursor-value").Error; err != nil {
+	if err := database.Model(&model.AdapterAccount{}).Where("id = ?", account.ID).Update("sync_cursor", "cursor-value").Error; err != nil {
 		t.Fatal(err)
 	}
 	if list := request(7, "GET", "", "", 200); !strings.Contains(list, `"ai_agent_enabled":false`) || !strings.Contains(list, linked.IdentifyCode) {
@@ -148,7 +148,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	}
 	request(7, "PUT", suffix, `{"open_kfid":"changed","status":0}`, 400)
 	request(7, "PUT", suffix, `{"secret":"sim-private-new","ai_agent_enabled":true}`, 200)
-	var stored model.WeComCSAccount
+	var stored model.AdapterAccount
 	if err := database.First(&stored, account.ID).Error; err != nil || stored.Status != 1 || !stored.AIAgentEnabled || stored.Secret != "sim-private-new" || stored.Token != "sim-callback" || stored.SyncCursor != "cursor-value" {
 		t.Fatalf("轮换密钥后配置或游标不符 %v", err)
 	}

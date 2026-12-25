@@ -25,7 +25,7 @@ import (
 
 func setupTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
-		&model.WeComAccount{},
+		&model.AdapterAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
@@ -150,7 +150,7 @@ func TestWeCom_Verify_BadSig(t *testing.T) {
 // TestWeCom_Dispatch_Ingest 入站分发到消息中台
 func TestWeCom_Dispatch_Ingest(t *testing.T) {
 	db := setupTestDB(t)
-	acc := &model.WeComAccount{
+	acc := &model.AdapterAccount{
 		CorpID:         "wxcorpid",
 		CorpSecret:     "secret",
 		CallbackToken:  "T",
@@ -197,7 +197,7 @@ func TestWeCom_Dispatch_Ingest(t *testing.T) {
 // TestWeCom_Dispatch_GroupMsg 群消息入站
 func TestWeCom_Dispatch_GroupMsg(t *testing.T) {
 	db := setupTestDB(t)
-	acc := &model.WeComAccount{
+	acc := &model.AdapterAccount{
 		CorpID:         "wx",
 		CorpSecret:     "s",
 		CallbackToken:  "T",
@@ -232,7 +232,7 @@ func TestWeCom_Dispatch_GroupMsg(t *testing.T) {
 // TestWeCom_GetWeComSecrets_FromDB 从数据库读取 token
 func TestWeCom_GetWeComSecrets_FromDB(t *testing.T) {
 	db := setupTestDB(t)
-	acc := &model.WeComAccount{
+	acc := &model.AdapterAccount{
 		CorpID:         "wx",
 		CorpSecret:     "s",
 		CallbackToken:  "T_test",
@@ -263,7 +263,7 @@ func TestWeCom_GetWeComSecrets_FromDB(t *testing.T) {
 // TestWeCom_ReceiveCallback 完整回调流程
 func TestWeCom_ReceiveCallback(t *testing.T) {
 	db := setupTestDB(t)
-	acc := &model.WeComAccount{
+	acc := &model.AdapterAccount{
 		CorpID:         "wx",
 		CorpSecret:     "s",
 		CallbackToken:  "T",

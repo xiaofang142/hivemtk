@@ -75,9 +75,9 @@ func f2MediaBody() []byte {
 
 func TestN10_WhatsAppInboundMediaBackfillsEveryHubRow(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.AdapterAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
-	if err := db.Create(&model.WhatsAppCloudAccount{
+	if err := db.Create(&model.AdapterAccount{
 		ID: 90112, AccountName: "f2-acc", PhoneNumberID: "pn-f2",
 		WhatsAppBusinessID: "wb-f2", AccessToken: "tok-f2", Status: 1,
 	}).Error; err != nil {

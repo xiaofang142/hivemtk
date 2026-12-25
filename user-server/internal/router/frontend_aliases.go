@@ -322,16 +322,15 @@ func setupFrontendAliases(auth, systemAdmin *gin.RouterGroup, engine *gin.Engine
 	// 换个 URL 就掉一级守卫"。这两个口回的是对端渠道的账号清单（app_id、同步状态、
 	// 错误详情），属于运营配置面，不是坐席工作数据；前端零消费点（全仓 grep user-web 无引用）。
 	feishuCtrl := controller.NewFeishuAccountController(
-		service.NewFeishuService(repository.NewFeishuAccountRepositoryWithDB(gormDB)),
+		service.NewFeishuService(repository.NewAdapterAccountRepositoryWithDB("feishu", gormDB)),
 		service.NewFeishuIntegrationService(
-			repository.NewFeishuAccountRepositoryWithDB(gormDB),
-			repository.NewFeishuMessageRepositoryWithDB(gormDB),
+			repository.NewAdapterAccountRepositoryWithDB("feishu", gormDB),
 		),
 	)
 	doRegAdmin("GET", "/feishu/accounts/list", feishuCtrl.List)
 
 	tgCtrl := controller.NewTelegramAccountController(
-		service.NewTelegramService(repository.NewTelegramAccountRepositoryWithDB(gormDB)),
+		service.NewTelegramService(repository.NewAdapterAccountRepositoryWithDB("telegram", gormDB)),
 	)
 	doRegAdmin("GET", "/telegram/accounts/list", tgCtrl.List)
 

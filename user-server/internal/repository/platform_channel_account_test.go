@@ -13,14 +13,14 @@ import (
 )
 
 func TestPlatformChannelAccount_PersistentNamespaceIsolation(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.QQAccount{}, &model.FeishuAccount{})
+	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{})
 	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
 	for _, row := range []any{
 		&model.Channel{ID: 3, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true},
 		&model.Channel{ID: 4, TenantID: 7, Code: "feishu", Name: "Feishu", Enabled: true},
 		&model.ChannelAccount{ID: 41, TenantID: 7, Name: "same", IdentifyCode: "cid_existing", Status: 1, DataScope: "{}"},
-		&model.QQAccount{ID: 41, TenantID: 7, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1},
-		&model.FeishuAccount{ID: 41, TenantID: 7, AccountName: "same", AppID: "feishu", AppSecret: "test", Status: 1},
+		&model.AdapterAccount{GroupCode: "sagex", ID: 41, TenantID: 7, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1},
+		&model.AdapterAccount{GroupCode: "feishu", ID: 41, TenantID: 7, AccountName: "same", AppID: "feishu", AppSecret: "test", Status: 1},
 	} {
 		if err := db.WithContext(ctx).Create(row).Error; err != nil {
 			t.Fatal(err)
@@ -66,12 +66,12 @@ func TestPlatformChannelAccount_PersistentNamespaceIsolation(t *testing.T) {
 }
 
 func TestPlatformChannelAccount_SynchronizeHealsDanglingMapping(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.QQAccount{})
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AdapterAccount{})
 	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
 	if err := database.WithContext(ctx).Create(&model.Channel{ID: 3, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.WithContext(ctx).Create(&model.QQAccount{ID: 41, TenantID: 7, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1}).Error; err != nil {
+	if err := database.WithContext(ctx).Create(&model.AdapterAccount{GroupCode: "sagex", ID: 41, TenantID: 7, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.WithContext(ctx).Create(&model.PlatformChannelAccount{TenantID: 7, GroupCode: "qq", PlatformAccountID: 41, ChannelAccountID: 999}).Error; err != nil {

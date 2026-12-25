@@ -65,7 +65,7 @@ func f4QQLoadHub(t *testing.T, db *gorm.DB, msgID string, waitMediaURL bool) f4Q
 func f4QQSetup(t *testing.T) (*WebhookService, *gorm.DB) {
 	t.Helper()
 	db := setupQQDB(t)
-	if err := db.Create(&model.QQAccount{
+	if err := db.Create(&model.AdapterAccount{
 		AccountName: "媒体号", AppID: "app-f4", AppSecret: "sec-f4",
 		WebhookSecret: "wh-f4", Status: 1, AIAgentEnabled: true,
 	}).Error; err != nil {

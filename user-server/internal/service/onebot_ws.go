@@ -19,10 +19,10 @@ import (
 
 // oneBotAccountRepo OneBot 账号仓储的最小读写入口。
 // 收口成接口仅为让上线回调可被 fake 注入验证 ctx 归属；生产装配仍是
-// repository.OneBotAccountRepository，方法与签名保持不变。
+// repository.AdapterAccountRepository，方法与签名保持不变。
 type oneBotAccountRepo interface {
-	GetByID(ctx context.Context, id uint) (*model.OneBotAccount, error)
-	Update(ctx context.Context, acc *model.OneBotAccount) error
+	GetByID(ctx context.Context, id uint) (*model.AdapterAccount, error)
+	Update(ctx context.Context, acc *model.AdapterAccount) error
 }
 
 // onebot_ws.go OneBot v11 反向 WebSocket 连接表。
@@ -314,6 +314,6 @@ func (s *WebhookService) oneBotOnlineHook() func(accountID uint, online bool) {
 }
 
 // OneBotAccountForWS 反向 WS 握手取账号（不存在返回 nil）。
-func (s *WebhookService) OneBotAccountForWS(ctx context.Context, accountID string) *model.OneBotAccount {
+func (s *WebhookService) OneBotAccountForWS(ctx context.Context, accountID string) *model.AdapterAccount {
 	return s.oneBotAccount(ctx, accountID)
 }

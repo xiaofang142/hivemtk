@@ -80,7 +80,7 @@ func ValidateTelegramWebhookURL(raw string) error {
 // 返回值：(url, hasPublicBase)
 //   - url: 最终 webhook URL；账号未启用 / 未配置 时返回空串
 //   - hasPublicBase: 解析过程中是否命中了 public_base_url（用于决定是否走 polling fallback）
-func ResolveTelegramWebhookURLFor(ctx context.Context, acc *model.TelegramAccount) (string, bool) {
+func ResolveTelegramWebhookURLFor(ctx context.Context, acc *model.AdapterAccount) (string, bool) {
 	if acc == nil {
 		return "", false
 	}
@@ -98,11 +98,11 @@ func ResolveTelegramWebhookURLFor(ctx context.Context, acc *model.TelegramAccoun
 }
 
 // ResolveTelegramWebhookURL 无 ctx 形态：平台级调用（无租户归属）等价于未绑定租户读取。
-func ResolveTelegramWebhookURL(acc *model.TelegramAccount) (string, bool) {
+func ResolveTelegramWebhookURL(acc *model.AdapterAccount) (string, bool) {
 	return ResolveTelegramWebhookURLFor(context.Background(), acc)
 }
 
-func verifyWebhookInfo(acc *model.TelegramAccount) {
+func verifyWebhookInfo(acc *model.AdapterAccount) {
 	if acc == nil || acc.BotToken == "" {
 		return
 	}

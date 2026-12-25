@@ -118,7 +118,7 @@ func setupDingTalkFullchain(t *testing.T) *dtFullchainEnv {
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
 
 	database := inboundfixture.NewTestDB(t,
-		&model.DingTalkAppAccount{},
+		&model.AdapterAccount{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
 		&model.DelayedOutboundReply{},
@@ -133,7 +133,7 @@ func setupDingTalkFullchain(t *testing.T) *dtFullchainEnv {
 	// 43 位官方 EncodingAESKey：32 随机字节 base64 后去掉填充的 "="
 	aesKey := strings.TrimRight(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x5A}, 32)), "=")
 
-	acc := &model.DingTalkAppAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "钉钉全链路模拟号", AppKey: "sim-app-key", AppSecret: appSecret,
 		Token: token, AESKey: aesKey, InboundEnabled: true, Status: 1,
 	}

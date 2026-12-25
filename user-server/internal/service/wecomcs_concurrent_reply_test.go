@@ -25,7 +25,7 @@ func TestWeComCSInterruptedSettlementBlocksReplay(t *testing.T) {
 	svc := acceptanceDB(t)
 	ctx := outboundTestContext()
 	database := dbutil.GetDB().WithContext(ctx)
-	account := &model.WeComCSAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
+	account := &model.AdapterAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestWeComCSOutboundClaimAndSettlement(t *testing.T) {
 	svc := acceptanceDB(t)
 	ctx := outboundTestContext()
 	database := dbutil.GetDB().WithContext(ctx)
-	account := &model.WeComCSAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
+	account := &model.AdapterAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestWeComCSConcurrentLastReply(t *testing.T) {
 	svc := acceptanceDB(t)
 	ctx := outboundTestContext()
 	database := dbutil.GetDB().WithContext(ctx)
-	account := &model.WeComCSAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
+	account := &model.AdapterAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}

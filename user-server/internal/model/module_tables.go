@@ -39,7 +39,7 @@ var coreOwnedTables = []string{
 	"session_messages", "message_trace", "msg_hourly_summary",
 	"notifications", "notification_reads", "web_vital_records", "help_center_test_records",
 	"cron_job_leases", "account", "user", "order",
-	"channels", "channel_groups", "channel_accounts", "platform_channel_accounts", "channel_account_authorizations",
+	"channels", "channel_groups", "channel_accounts", "platform_channel_accounts", "channel_account_authorizations", "adapter_accounts",
 	"sagex_installations", "sagex_event_receipts",
 	"conversation_contexts", "conversation_memberships", "conversation_message_dispositions",
 	"message_tombstones", "llm_session_states", "scenario_transcripts", "tool_invocations",
@@ -162,7 +162,6 @@ var reachEmailOwnedTables = []string{
 
 var reachSocialOwnedTables = []string{
 	"cards", "card_activities",
-	"wechat_accounts",
 }
 
 var reachLinkOwnedTables = []string{
@@ -172,15 +171,11 @@ var reachLinkOwnedTables = []string{
 }
 
 var imWecomOwnedTables = []string{
-	"wecom_accounts", "wecom_account_health",
+	"adapter_account_health",
 }
 
 var imIntlOwnedTables = []string{
-	"telegram_accounts", "telegram_group_gates", "telegram_group_members",
-	"qq_accounts", "feishu_accounts",
-	"dingtalk_app_accounts", "whatsapp_cloud_accounts",
-	"wecom_cs_accounts", "onebot_accounts", "slack_accounts",
-	"wecombot_accounts", "custom_accounts",
+	"group_gate_policies", "group_gate_members",
 }
 
 var analyticsOwnedTables = []string{

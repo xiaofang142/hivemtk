@@ -67,7 +67,7 @@ func (r *ProactiveReachRepository) FindActiveAccountID(ctx context.Context, chan
 		var acc struct {
 			ID uint
 		}
-		if err := r.db.WithContext(ctx).Table("telegram_accounts").Where("status = ?", 1).Order("id ASC").First(&acc).Error; err != nil {
+		if err := r.db.WithContext(ctx).Table(model.AdapterAccount{}.TableName()).Where("group_code = ? AND status = ?", "telegram", 1).Order("id ASC").First(&acc).Error; err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("%d", acc.ID), nil
@@ -75,7 +75,7 @@ func (r *ProactiveReachRepository) FindActiveAccountID(ctx context.Context, chan
 		var acc struct {
 			ID uint
 		}
-		if err := r.db.WithContext(ctx).Table("whatsapp_cloud_accounts").Where("status = ?", 1).Order("id ASC").First(&acc).Error; err != nil {
+		if err := r.db.WithContext(ctx).Table(model.AdapterAccount{}.TableName()).Where("group_code = ? AND status = ?", "whatsapp", 1).Order("id ASC").First(&acc).Error; err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("%d", acc.ID), nil
@@ -83,7 +83,7 @@ func (r *ProactiveReachRepository) FindActiveAccountID(ctx context.Context, chan
 		var acc struct {
 			ID uint
 		}
-		if err := r.db.WithContext(ctx).Table("feishu_accounts").Where("status = ?", 1).Order("id ASC").First(&acc).Error; err != nil {
+		if err := r.db.WithContext(ctx).Table(model.AdapterAccount{}.TableName()).Where("group_code = ? AND status = ?", "feishu", 1).Order("id ASC").First(&acc).Error; err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("%d", acc.ID), nil
@@ -91,7 +91,7 @@ func (r *ProactiveReachRepository) FindActiveAccountID(ctx context.Context, chan
 		var acc struct {
 			ID uint
 		}
-		if err := r.db.WithContext(ctx).Table("wecom_accounts").Where("login_state = ?", "online").Order("id ASC").First(&acc).Error; err != nil {
+		if err := r.db.WithContext(ctx).Table(model.AdapterAccount{}.TableName()).Where("group_code = ? AND login_state = ?", "wecom", "online").Order("id ASC").First(&acc).Error; err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("%d", acc.ID), nil
@@ -111,9 +111,9 @@ func (r *ProactiveReachRepository) FindActiveAccountID(ctx context.Context, chan
 		var acc struct {
 			ID uint
 		}
-		if err := r.db.WithContext(ctx).Table("wechat_accounts").
-			Where("status = ?", "active").
-			Where("app_id <> ? AND app_secret <> ?", "", "").
+		if err := r.db.WithContext(ctx).Table(model.AdapterAccount{}.TableName()).
+			Where("group_code = ? AND status = ?", "wechat_official", 1).
+			Where("COALESCE(config ->> 'app_id', '') <> '' AND COALESCE(config ->> 'app_secret', '') <> ''").
 			Order("id ASC").First(&acc).Error; err != nil {
 			return "", err
 		}

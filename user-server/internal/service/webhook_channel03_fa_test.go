@@ -17,10 +17,10 @@ import (
 func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 	database := inboundfixture.NewTestDB(t, &model.WebhookEvent{}, &model.InboxConversation{},
-		&model.CustomAccount{}, &model.AIAgent{}, &model.ReplyMessageScope{},
+		&model.AdapterAccount{}, &model.AIAgent{}, &model.ReplyMessageScope{},
 		&model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}).WithContext(ctx)
-	account := &model.CustomAccount{
-		TenantID: tenant.DefaultTenantID, AccountName: "fa-c03-recovery", AIAgentEnabled: true, Status: 1,
+	account := &model.AdapterAccount{
+		TenantID: tenant.DefaultTenantID, GroupCode: "custom", AccountName: "fa-c03-recovery", AIAgentEnabled: true, Status: 1,
 	}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatalf("创建恢复测试账号失败，错误 %v", err)

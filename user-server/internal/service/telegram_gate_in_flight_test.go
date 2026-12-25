@@ -32,7 +32,7 @@ import (
 // 不是用例的期望值。UpdateColumn 而非 Update：后者会被 autoUpdateTime 顶回 now。
 func gateMakeRowIdle(t *testing.T, db *gorm.DB, userID string, olderThan time.Duration) {
 	t.Helper()
-	res := db.Model(&model.TelegramGroupMember{}).
+	res := db.Model(&model.GroupGateMember{}).
 		Where("chat_id = ? AND user_id = ?", r65ChatID, userID).
 		UpdateColumn("updated_at", time.Now().Add(-olderThan))
 	if res.Error != nil {
@@ -151,7 +151,7 @@ func TestRecoverStalledStillPicksRowsWithoutUpdatedAt(t *testing.T) {
 
 	exp := time.Now().Add(10 * time.Minute)
 	r65SeedMember(t, db, accID, "8004", nil, 0, exp)
-	res := db.Model(&model.TelegramGroupMember{}).
+	res := db.Model(&model.GroupGateMember{}).
 		Where("chat_id = ? AND user_id = ?", r65ChatID, "8004").
 		UpdateColumn("updated_at", gorm.Expr("NULL"))
 	if res.Error != nil || res.RowsAffected != 1 {

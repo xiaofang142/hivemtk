@@ -37,7 +37,7 @@ func TestWeComOutboundRouting_MemberFailureCannotBecomeExternalContact(t *testin
 		t.Run(scenario.name, func(t *testing.T) {
 			database := senderTestDB(t)
 			ctx := tenant.WithTenantID(context.Background(), 1)
-			account := &model.WeComAccount{ID: 104, TenantID: 1, CorpID: "local-corp", AgentID: 42, AgentSecret: "local-secret", Status: 1, WebhookEnabled: true, AIAgentEnabled: true, DailyMsgUsed: 3, TotalSent: 9}
+			account := &model.AdapterAccount{ID: 104, TenantID: 1, CorpID: "local-corp", AgentID: 42, AgentSecret: "local-secret", Status: 1, WebhookEnabled: true, AIAgentEnabled: true, DailyMsgUsed: 3, TotalSent: 9}
 			if err := database.WithContext(ctx).Create(account).Error; err != nil {
 				t.Fatal(err)
 			}

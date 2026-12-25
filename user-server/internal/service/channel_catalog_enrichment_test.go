@@ -13,7 +13,7 @@ import (
 func TestChannelCatalogEnrichesPlatformMappingAndCredentialReadiness(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.Channel{}, &model.SystemConfigKV{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
-		&model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{},
+		&model.AdapterAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{},
 	)
 	channel := model.Channel{TenantID: 1, Code: "wecom", Name: "企业微信", Type: "dm", Enabled: true}
 	if err := database.Create(&channel).Error; err != nil {
@@ -27,7 +27,7 @@ func TestChannelCatalogEnrichesPlatformMappingAndCredentialReadiness(t *testing.
 	if err := database.Create(&unmappedAccount).Error; err != nil {
 		t.Fatalf("创建未关联账号失败：%v", err)
 	}
-	application := model.WeComAccount{TenantID: 1, ID: 7, CorpID: "corp", AgentID: 9, AgentSecret: "agent-secret", Status: 1}
+	application := model.AdapterAccount{TenantID: 1, ID: 7, CorpID: "corp", AgentID: 9, AgentSecret: "agent-secret", Status: 1}
 	if err := database.Create(&application).Error; err != nil {
 		t.Fatalf("创建企微应用失败：%v", err)
 	}

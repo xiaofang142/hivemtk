@@ -17,7 +17,7 @@ import (
 func TestWeComApplicationTokenScopeAndRotation(t *testing.T) {
 	database := senderTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	account := &model.WeComAccount{TenantID: 7, CorpID: "ww-team", AgentID: 42, AgentSecret: "initial", Status: 1, AccessToken: "cached", TokenExpires: time.Now().Add(time.Hour)}
+	account := &model.AdapterAccount{TenantID: 7, CorpID: "ww-team", AgentID: 42, AgentSecret: "initial", Status: 1, AccessToken: "cached", TokenExpires: func() *time.Time { t := time.Now().Add(time.Hour); return &t }()}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestWeComApplicationTokenScopeAndRotation(t *testing.T) {
 
 func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "")
-	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeCom, "41", &model.WeComAccount{}, &model.WebhookEvent{}, &model.ChannelRouteRule{}, &model.CustomerSession{}, &model.AIAgent{})
+	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeCom, "41", &model.AdapterAccount{}, &model.WebhookEvent{}, &model.ChannelRouteRule{}, &model.CustomerSession{}, &model.AIAgent{})
 	globalConfigParamMu.RLock()
 	previousParams := globalConfigParam
 	globalConfigParamMu.RUnlock()
@@ -88,7 +88,7 @@ func TestWeComApplicationMemberReplyAndTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := &WebhookService{
-		eventRepo: repository.NewWebhookEventRepository(), wecomRepo: repository.NewWeComAccountRepository(), ingressSvc: f.svc,
+		eventRepo: repository.NewWebhookEventRepository(), wecomRepo: repository.NewAdapterAccountRepository("wecom"), ingressSvc: f.svc,
 	}
 	if !ws.connected() {
 		t.Fatal("企微回调夹具必须装配真实连接的事件仓储")
@@ -223,7 +223,7 @@ func TestWeComApplicationRejectsUnconfirmedDelivery(t *testing.T) {
 	t.Setenv("WECOM_ALLOW_OUTBOUND", "1")
 	t.Setenv("WECOM_DISABLE_OUTBOUND", "0")
 	database := senderTestDB(t)
-	account := &model.WeComAccount{ID: 24, TenantID: 1, CorpID: "corp", AgentID: 42, CorpSecret: "sim", Status: 1, WebhookEnabled: true, AIAgentEnabled: true}
+	account := &model.AdapterAccount{ID: 24, TenantID: 1, CorpID: "corp", AgentID: 42, CorpSecret: "sim", Status: 1, WebhookEnabled: true, AIAgentEnabled: true}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestWeComApplicationMissingCredentialsCannotSucceed(t *testing.T) {
 	t.Setenv("WECOM_ALLOW_OUTBOUND", "1")
 	t.Setenv("WECOM_DISABLE_OUTBOUND", "0")
 	database := senderTestDB(t)
-	account := &model.WeComAccount{ID: 25, TenantID: 1, CorpID: "corp", AgentID: 42, Status: 1, WebhookEnabled: true, AIAgentEnabled: true}
+	account := &model.AdapterAccount{ID: 25, TenantID: 1, CorpID: "corp", AgentID: 42, Status: 1, WebhookEnabled: true, AIAgentEnabled: true}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestWeComApplicationTakeoverBeforeSend(t *testing.T) {
 	t.Setenv("WECOM_ALLOW_OUTBOUND", "1")
 	t.Setenv("WECOM_DISABLE_OUTBOUND", "0")
 	database := senderTestDB(t)
-	account := &model.WeComAccount{ID: 27, TenantID: 7, CorpID: "corp", AgentID: 42, AgentSecret: "sim", Status: 1, WebhookEnabled: true, AIAgentEnabled: true}
+	account := &model.AdapterAccount{ID: 27, TenantID: 7, CorpID: "corp", AgentID: 42, AgentSecret: "sim", Status: 1, WebhookEnabled: true, AIAgentEnabled: true}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestWeComApplicationSettlementSurvivesCancellation(t *testing.T) {
 	} {
 		t.Run(receipt.name, func(t *testing.T) {
 			database := senderTestDB(t)
-			account := &model.WeComAccount{ID: 26, TenantID: 7, CorpID: "corp", AgentID: 42, AgentSecret: "sim", Status: 1, WebhookEnabled: true, AIAgentEnabled: true}
+			account := &model.AdapterAccount{ID: 26, TenantID: 7, CorpID: "corp", AgentID: 42, AgentSecret: "sim", Status: 1, WebhookEnabled: true, AIAgentEnabled: true}
 			if err := database.Create(account).Error; err != nil {
 				t.Fatal(err)
 			}

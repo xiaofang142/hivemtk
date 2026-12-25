@@ -30,7 +30,7 @@ func wxSetupDB(t *testing.T) *gorm.DB {
 		tenant.ResetRegistryForTest()
 		tenant.SetMode(tenant.ModeOff)
 	})
-	db := testutil.NewTestDB(t, &model.WechatAccount{})
+	db := testutil.NewTestDB(t, &model.AdapterAccount{})
 	if db == nil {
 		t.Fatal("测试库不可达：租户遮挡与 0 行语义都判不了（不 Skip，跳过等于没锁）")
 	}
@@ -38,14 +38,16 @@ func wxSetupDB(t *testing.T) *gorm.DB {
 }
 
 // wxSeed 用 SystemScope 直插，好让用例自己决定这行属于哪个租户。
-func wxSeed(t *testing.T, db *gorm.DB, tenantID uint, appID string) *model.WechatAccount {
+func wxSeed(t *testing.T, db *gorm.DB, tenantID uint, appID string) *model.AdapterAccount {
 	t.Helper()
-	row := &model.WechatAccount{
-		TenantID:  tenantID,
-		AppID:     appID,
-		AppSecret: "secret-" + appID,
-		Token:     "tok" + "en-" + appID,
-		Status:    "active",
+	row := &model.AdapterAccount{
+		TenantID:        tenantID,
+		GroupCode:       "wechat_official",
+		AppID:           appID,
+		AppSecret:       "secret-" + appID,
+		Token:           "tok" + "en-" + appID,
+		Status:          1,
+		LifecycleStatus: "active",
 	}
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(row).Error; err != nil {
 		t.Fatalf("预置租户 %d 的公众号账号失败: %v", tenantID, err)
@@ -53,10 +55,10 @@ func wxSeed(t *testing.T, db *gorm.DB, tenantID uint, appID string) *model.Wecha
 	return row
 }
 
-func wxPhysical(t *testing.T, db *gorm.DB, id uint) *model.WechatAccount {
+func wxPhysical(t *testing.T, db *gorm.DB, id uint) *model.AdapterAccount {
 	t.Helper()
-	var row model.WechatAccount
-	err := db.WithContext(tenant.WithSystemScope(context.Background())).First(&row, id).Error
+	var row model.AdapterAccount
+	err := db.WithContext(tenant.WithSystemScope(context.Background())).Where("group_code = ? AND id = ?", "wechat_official", id).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
@@ -71,26 +73,26 @@ func TestWechatAccountUpdate_CrossTenantReportsNotFound(t *testing.T) {
 	mine := wxSeed(t, db, wxTenantA, "wx_mine_a")
 	theirs := wxSeed(t, db, wxTenantB, "wx_theirs_b")
 
-	repo := NewWechatAccountRepositoryWithDB(db)
+	repo := NewAdapterAccountRepositoryWithDB("wechat_official", db)
 	ctxA := tenant.WithTenantID(context.Background(), wxTenantA)
 
-	err := repo.UpdateCredentials(ctxA, &model.WechatAccount{
-		ID: theirs.ID, AppID: "wx_hijacked", AppSecret: "hijacked", Token: "hija" + "cked", Status: "active",
+	err := repo.UpdateCredentials(ctxA, &model.AdapterAccount{
+		ID: theirs.ID, AppID: "wx_hijacked", AppSecret: "hijacked", Token: "hija" + "cked", Status: 1, LifecycleStatus: "active",
 	})
-	if !errors.Is(err, ErrWechatAccountNotFound) {
-		t.Fatalf("跨租户更新返回 err=%v，期望 ErrWechatAccountNotFound（改前这里返回 nil）", err)
+	if !errors.Is(err, ErrAdapterAccountNotFound) {
+		t.Fatalf("跨租户更新返回 err=%v，期望 ErrAdapterAccountNotFound（改前这里返回 nil）", err)
 	}
 	if got := wxPhysical(t, db, theirs.ID); got == nil || got.AppID != "wx_theirs_b" || got.AppSecret != "secret-wx_theirs_b" {
 		t.Fatalf("租户 %d 的账号被跨租户改写：%+v", wxTenantB, got)
 	}
 
 	// 本租户改自己那行必须成功——否则上面的断言只是「永远报错」的假阳性。
-	if err := repo.UpdateCredentials(ctxA, &model.WechatAccount{
-		ID: mine.ID, AppID: "wx_mine_a2", AppSecret: "secret2", Token: "tok" + "en2", Status: "inactive",
+	if err := repo.UpdateCredentials(ctxA, &model.AdapterAccount{
+		ID: mine.ID, AppID: "wx_mine_a2", AppSecret: "secret2", Token: "tok" + "en2", Status: 0, LifecycleStatus: "inactive",
 	}); err != nil {
 		t.Fatalf("租户 %d 更新自己的账号失败: %v", wxTenantA, err)
 	}
-	if got := wxPhysical(t, db, mine.ID); got == nil || got.AppID != "wx_mine_a2" || got.Status != "inactive" {
+	if got := wxPhysical(t, db, mine.ID); got == nil || got.AppID != "wx_mine_a2" || got.Status != 0 || got.LifecycleStatus != "inactive" {
 		t.Fatalf("本租户更新没落库：%+v", got)
 	}
 }
@@ -100,11 +102,11 @@ func TestWechatAccountDelete_CrossTenantReportsNotFound(t *testing.T) {
 	mine := wxSeed(t, db, wxTenantA, "wx_del_mine")
 	theirs := wxSeed(t, db, wxTenantB, "wx_del_theirs")
 
-	repo := NewWechatAccountRepositoryWithDB(db)
+	repo := NewAdapterAccountRepositoryWithDB("wechat_official", db)
 	ctxA := tenant.WithTenantID(context.Background(), wxTenantA)
 
-	if err := repo.Delete(ctxA, theirs.ID); !errors.Is(err, ErrWechatAccountNotFound) {
-		t.Fatalf("跨租户删除返回 err=%v，期望 ErrWechatAccountNotFound（改前这里返回 nil）", err)
+	if err := repo.Delete(ctxA, theirs.ID); !errors.Is(err, ErrAdapterAccountNotFound) {
+		t.Fatalf("跨租户删除返回 err=%v，期望 ErrAdapterAccountNotFound（改前这里返回 nil）", err)
 	}
 	if wxPhysical(t, db, theirs.ID) == nil {
 		t.Fatal("租户 B 的公众号账号被租户 A 删掉了")
@@ -118,20 +120,20 @@ func TestWechatAccountDelete_CrossTenantReportsNotFound(t *testing.T) {
 	}
 
 	// 再删一次（行已不存在）同样要报不存在，而不是成功。
-	if err := repo.Delete(ctxA, mine.ID); !errors.Is(err, ErrWechatAccountNotFound) {
-		t.Fatalf("删除不存在的账号返回 err=%v，期望 ErrWechatAccountNotFound", err)
+	if err := repo.Delete(ctxA, mine.ID); !errors.Is(err, ErrAdapterAccountNotFound) {
+		t.Fatalf("删除不存在的账号返回 err=%v，期望 ErrAdapterAccountNotFound", err)
 	}
 }
 
 func TestWechatAccountUpdate_MissingRowReportsNotFound(t *testing.T) {
 	db := wxSetupDB(t)
-	repo := NewWechatAccountRepositoryWithDB(db)
+	repo := NewAdapterAccountRepositoryWithDB("wechat_official", db)
 
-	err := repo.UpdateCredentials(tenant.WithTenantID(context.Background(), wxTenantA), &model.WechatAccount{
-		ID: 999999, AppID: "wx_ghost", AppSecret: "s", Token: "t", Status: "active",
+	err := repo.UpdateCredentials(tenant.WithTenantID(context.Background(), wxTenantA), &model.AdapterAccount{
+		ID: 999999, AppID: "wx_ghost", AppSecret: "s", Token: "t", Status: 1, LifecycleStatus: "active",
 	})
-	if !errors.Is(err, ErrWechatAccountNotFound) {
-		t.Fatalf("更新不存在的账号返回 err=%v，期望 ErrWechatAccountNotFound", err)
+	if !errors.Is(err, ErrAdapterAccountNotFound) {
+		t.Fatalf("更新不存在的账号返回 err=%v，期望 ErrAdapterAccountNotFound", err)
 	}
 }
 
@@ -142,8 +144,8 @@ func TestWechatAccount_AppIDUniqueIsPerTenant(t *testing.T) {
 	wxSeed(t, db, wxTenantA, "wx_same_app")
 	wxSeed(t, db, wxTenantB, "wx_same_app")
 
-	dup := &model.WechatAccount{
-		TenantID: wxTenantA, AppID: "wx_same_app", AppSecret: "s", Token: "t", Status: "active",
+	dup := &model.AdapterAccount{
+		TenantID: wxTenantA, AppID: "wx_same_app", AppSecret: "s", Token: "t", Status: 1, LifecycleStatus: "active",
 	}
 	if err := db.WithContext(tenant.WithTenantID(context.Background(), wxTenantA)).Create(dup).Error; err == nil {
 		t.Fatal("同一租户内重复的 app_id 没被唯一键挡住 ⇒ 唯一键没复合到 (tenant_id, app_id)")

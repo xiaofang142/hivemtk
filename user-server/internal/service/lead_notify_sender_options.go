@@ -119,16 +119,16 @@ func notifySenderAccountName(name, fallback string, id uint) string {
 	return fmt.Sprintf("%s #%d", fallback, id)
 }
 
-func leadNotifyWeComCredentialReady(account *model.WeComAccount) bool {
+func leadNotifyWeComCredentialReady(account *model.AdapterAccount) bool {
 	return account != nil && account.Status == 1 && strings.TrimSpace(account.CorpID) != "" &&
 		(strings.TrimSpace(account.AgentSecret) != "" || strings.TrimSpace(account.CorpSecret) != "") && account.AgentID > 0
 }
 
-func leadNotifyFeishuCredentialReady(account *model.FeishuAccount) bool {
+func leadNotifyFeishuCredentialReady(account *model.AdapterAccount) bool {
 	return account != nil && account.Status == 1 && strings.TrimSpace(account.AppID) != "" &&
 		strings.TrimSpace(account.AppSecret) != ""
 }
 
-func leadNotifyTelegramCredentialReady(account *model.TelegramAccount) bool {
+func leadNotifyTelegramCredentialReady(account *model.AdapterAccount) bool {
 	return account != nil && account.Status == 1 && strings.TrimSpace(account.BotToken) != ""
 }

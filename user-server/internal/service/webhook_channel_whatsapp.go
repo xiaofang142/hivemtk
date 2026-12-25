@@ -224,7 +224,7 @@ func (s *WebhookService) waCloudSecrets(ctx context.Context, accountID string) (
 }
 
 // waCloudAccount 取 WA Cloud 账号（需要 PhoneNumberID 拼下载 URL）。
-func (s *WebhookService) waCloudAccount(ctx context.Context, id uint64) (*model.WhatsAppCloudAccount, error) {
+func (s *WebhookService) waCloudAccount(ctx context.Context, id uint64) (*model.AdapterAccount, error) {
 	svc := s.integrations.waCloud()
 	return svc.GetAccount(ctx, uint(id))
 }

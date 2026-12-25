@@ -278,7 +278,7 @@ func TestSeamGuard_IntentEnabledIsLocked(t *testing.T) {
 }
 
 func TestSeamGuard_PollingLockRepoIsLocked(t *testing.T) {
-	probe := repository.NewTelegramPollingLockRepositoryWithDB(&gorm.DB{})
+	probe := repository.NewAdapterPollingLockRepositoryWithDB("telegram", &gorm.DB{})
 	restore := resetPollingLockRepoForTest(probe)
 	t.Cleanup(restore)
 	hammerSeam(t, "pollingLockRepo/pollingLockRepoOnce",

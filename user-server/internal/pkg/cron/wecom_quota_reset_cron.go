@@ -14,7 +14,7 @@ import (
 
 // WeComQuotaResetCron 企微账号日配额每日重置定时任务。
 type WeComQuotaResetCron struct {
-	svc *service.WeComAccountHealthService
+	svc *service.AdapterAccountHealthService
 
 	executeFn func(ctx context.Context) (int64, error)
 
@@ -25,9 +25,9 @@ type WeComQuotaResetCron struct {
 }
 
 // NewWeComQuotaResetCron 构造（svc 为 nil 时回退全局实例）
-func NewWeComQuotaResetCron(svc *service.WeComAccountHealthService) *WeComQuotaResetCron {
+func NewWeComQuotaResetCron(svc *service.AdapterAccountHealthService) *WeComQuotaResetCron {
 	if svc == nil {
-		svc = service.GetWeComAccountHealthService()
+		svc = service.GetAdapterAccountHealthService()
 	}
 	return &WeComQuotaResetCron{svc: svc, stop: make(chan struct{})}
 }

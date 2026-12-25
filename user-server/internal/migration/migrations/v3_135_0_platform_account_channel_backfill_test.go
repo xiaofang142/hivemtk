@@ -19,22 +19,14 @@ import (
 func TestPlatformAccountChannelBackfillMigration(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
-		&model.FeishuAccount{}, &model.WeComAccount{},
 	)
 	ctx := tenant.WithSystemScope(context.Background())
 	db := database.WithContext(ctx)
-
-	// 两个开启回调的飞书账号 + 一个没开的（不该被回填）
-	feishuOn1 := model.FeishuAccount{AccountName: "飞书A", AppID: "cli_a", AppSecret: "s", WebhookEnabled: true, Status: 1}
-	feishuOn2 := model.FeishuAccount{AccountName: "飞书B", AppID: "cli_b", AppSecret: "s", WebhookEnabled: true, Status: 1}
-	feishuOff := model.FeishuAccount{AccountName: "飞书C", AppID: "cli_c", AppSecret: "s", WebhookEnabled: false, Status: 1}
-	require.NoError(t, db.Create(&feishuOn1).Error)
-	require.NoError(t, db.Create(&feishuOn2).Error)
-	require.NoError(t, db.Create(&feishuOff).Error)
-
-	// 企微的业务名在 corp_id 列，验证 nameColumn 选择正确
-	wecom := model.WeComAccount{CorpID: "ww_corp_1", CorpSecret: "s", WebhookEnabled: true, Status: 1}
-	require.NoError(t, db.Create(&wecom).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE feishu_accounts (id bigserial primary key, tenant_id bigint default 1, account_name varchar(100), webhook_enabled boolean default false)`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE wecom_accounts (id bigserial primary key, tenant_id bigint default 1, corp_id varchar(100), webhook_enabled boolean default false)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO feishu_accounts (account_name, webhook_enabled) VALUES ('飞书A', true), ('飞书B', true), ('飞书C', false)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO wecom_accounts (corp_id, webhook_enabled) VALUES ('ww_corp_1', true)`).Error)
+	const tenantID uint = 1
 
 	registry := migration.NewMigrationRegistry()
 	RegisterMigrations(registry, database)
@@ -43,7 +35,7 @@ func TestPlatformAccountChannelBackfillMigration(t *testing.T) {
 	require.NoError(t, m.Up(ctx))
 
 	var accounts []model.ChannelAccount
-	require.NoError(t, db.Where("tenant_id = ?", feishuOn1.TenantID).Find(&accounts).Error)
+	require.NoError(t, db.Where("tenant_id = ?", tenantID).Find(&accounts).Error)
 	require.Len(t, accounts, 3, "两个飞书 + 一个企微，未开回调的不该有渠道账号")
 
 	codes := map[string]bool{}
@@ -74,13 +66,16 @@ func TestPlatformAccountChannelBackfillMigration(t *testing.T) {
 func TestPlatformAccountChannelBackfillSkipsMappedAccounts(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
-		&model.TelegramAccount{},
 	)
 	ctx := tenant.WithSystemScope(context.Background())
 	db := database.WithContext(ctx)
-
-	acc := model.TelegramAccount{AccountName: "已有号", BotToken: "1:a", WebhookEnabled: true, Status: 1}
-	require.NoError(t, db.Create(&acc).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE telegram_accounts (id bigserial primary key, tenant_id bigint default 1, account_name varchar(100), webhook_enabled boolean default false)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO telegram_accounts (account_name, webhook_enabled) VALUES ('已有号', true)`).Error)
+	const tenantID uint = 1
+	acc := struct {
+		TenantID uint
+		ID       uint
+	}{TenantID: tenantID, ID: 1}
 
 	// 手工建好渠道行与映射，模拟「新代码建的号」
 	ch := model.Channel{Code: "telegram", Name: "Telegram", Type: "group", Enabled: true}

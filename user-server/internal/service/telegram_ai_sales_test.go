@@ -17,7 +17,7 @@ func setupTelegramTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
 		&model.MessageHub{},
 		&model.InboxConversation{},
-		&model.TelegramAccount{},
+		&model.AdapterAccount{},
 		&model.WebhookEvent{},
 		&model.Customer{},
 		&model.IntegrationAccount{},
@@ -264,19 +264,19 @@ func TestDispatchTelegram_SystemNotification_Skipped(t *testing.T) {
 // TestShouldTriggerAI_TelegramAccountStates 验证不同状态的 TG 账号触发判定
 func TestShouldTriggerAI_TelegramAccountStates(t *testing.T) {
 	db := setupTelegramTestDB(t)
-	tgRepo := repository.NewTelegramAccountRepository()
+	tgRepo := repository.NewAdapterAccountRepository("telegram")
 	tgRepo.SetDB(context.Background(), db)
 
 	cases := []struct {
 		name            string
-		account         *model.TelegramAccount
+		account         *model.AdapterAccount
 		accountID       string
 		salesEngineNil  bool
 		expectedTrigger bool
 	}{
 		{
 			name: "enabled_and_active",
-			account: &model.TelegramAccount{
+			account: &model.AdapterAccount{
 				AccountName:    "active-bot",
 				BotToken:       "token-1",
 				AIAgentEnabled: true,
@@ -287,7 +287,7 @@ func TestShouldTriggerAI_TelegramAccountStates(t *testing.T) {
 		},
 		{
 			name: "ai_disabled",
-			account: &model.TelegramAccount{
+			account: &model.AdapterAccount{
 				AccountName:    "ai-off-bot",
 				BotToken:       "token-2",
 				AIAgentEnabled: false,
@@ -298,7 +298,7 @@ func TestShouldTriggerAI_TelegramAccountStates(t *testing.T) {
 		},
 		{
 			name: "account_disabled",
-			account: &model.TelegramAccount{
+			account: &model.AdapterAccount{
 				AccountName:    "disabled-bot",
 				BotToken:       "token-3",
 				AIAgentEnabled: true,
@@ -309,7 +309,7 @@ func TestShouldTriggerAI_TelegramAccountStates(t *testing.T) {
 		},
 		{
 			name: "nonexistent_account",
-			account: &model.TelegramAccount{
+			account: &model.AdapterAccount{
 				AccountName:    "will-not-be-used",
 				BotToken:       "token-4",
 				AIAgentEnabled: true,
@@ -346,9 +346,9 @@ func TestShouldTriggerAI_TelegramAccountStates(t *testing.T) {
 // TestShouldTriggerAI_NilSalesEngineReturnsFalse 验证 salesEngine 为 nil 时不触发
 func TestShouldTriggerAI_NilSalesEngineReturnsFalse(t *testing.T) {
 	db := setupTelegramTestDB(t)
-	tgRepo := repository.NewTelegramAccountRepository()
+	tgRepo := repository.NewAdapterAccountRepository("telegram")
 	tgRepo.SetDB(context.Background(), db)
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    "test-bot",
 		BotToken:       "tok",
 		AIAgentEnabled: true,
@@ -370,7 +370,7 @@ func TestShouldTriggerAI_NilSalesEngineReturnsFalse(t *testing.T) {
 // TestShouldTriggerAI_InvalidAccountIDReturnsFalse 验证非法 accountID 不触发
 func TestShouldTriggerAI_InvalidAccountIDReturnsFalse(t *testing.T) {
 	db := setupTelegramTestDB(t)
-	tgRepo := repository.NewTelegramAccountRepository()
+	tgRepo := repository.NewAdapterAccountRepository("telegram")
 	tgRepo.SetDB(context.Background(), db)
 
 	svc := &WebhookService{
@@ -397,9 +397,9 @@ func TestTriggerTelegramJoinSales_NilSalesEngineNoCrash(t *testing.T) {
 // TestTriggerTelegramJoinSales_ShouldNotTriggerWhenAIDisabled 验证 AI 关闭时不触发
 func TestTriggerTelegramJoinSales_ShouldNotTriggerWhenAIDisabled(t *testing.T) {
 	db := setupTelegramTestDB(t)
-	tgRepo := repository.NewTelegramAccountRepository()
+	tgRepo := repository.NewAdapterAccountRepository("telegram")
 	tgRepo.SetDB(context.Background(), db)
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    "ai-off",
 		BotToken:       "tok",
 		AIAgentEnabled: false,
@@ -454,13 +454,13 @@ func TestWebhookService_Receive_TelegramJoinEvent(t *testing.T) {
 	}
 }
 
-// TestTelegramAccountRepository_CRUD 验证 TG 账号仓库 CRUD 操作
-func TestTelegramAccountRepository_CRUD(t *testing.T) {
+// TestAdapterAccountRepository_CRUD 验证 TG 账号仓库 CRUD 操作
+func TestAdapterAccountRepository_CRUD(t *testing.T) {
 	db := setupTelegramTestDB(t)
-	repo := repository.NewTelegramAccountRepository()
+	repo := repository.NewAdapterAccountRepository("telegram")
 	repo.SetDB(context.Background(), db)
 
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    "crud-test-bot",
 		BotToken:       "123456:ABC-DEF",
 		WebhookURL:     "https://example.com/api/webhook/telegram/1",

@@ -30,11 +30,11 @@ func faWecombotSetup(t *testing.T) (*WebhookService, string, string) {
 	t.Helper()
 	database := testutil.NewTestDBOrSkip(t,
 		&model.MessageHub{}, &model.ChannelInteraction{}, &model.ChannelEventAudit{},
-		&model.WeCombBotAccount{},
+		&model.AdapterAccount{},
 	)
 	db.SetTestDB(database)
 	key := faWecombotTestKey()
-	acc := &model.WeCombBotAccount{AccountName: "fa-wecombot", AESKey: key, Status: 1}
+	acc := &model.AdapterAccount{GroupCode: "wecombot", AccountName: "fa-wecombot", AESKey: key, Status: 1}
 	if err := database.Create(acc).Error; err != nil {
 		t.Fatalf("create wecombot account: %v", err)
 	}

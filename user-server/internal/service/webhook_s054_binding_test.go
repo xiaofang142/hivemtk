@@ -30,16 +30,16 @@ func waSignedBody(t *testing.T, secret, phoneID, wamid string) ([]byte, map[stri
 }
 
 func TestVerifyWhatsApp_RejectsPhoneNumberOfOtherAccount(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.WhatsAppCloudAccount{}, &model.SlackAccount{})
-	accA := &model.WhatsAppCloudAccount{AccountName: "wa-a", PhoneNumberID: "PN-A", AppSecret: "sec-a", Status: 1}
-	accB := &model.WhatsAppCloudAccount{AccountName: "wa-b", PhoneNumberID: "PN-B", AppSecret: "sec-b", Status: 1}
+	db := testutil.NewTestDBOrSkip(t, &model.AdapterAccount{}, &model.AdapterAccount{})
+	accA := &model.AdapterAccount{AccountName: "wa-a", PhoneNumberID: "PN-A", AppSecret: "sec-a", Status: 1}
+	accB := &model.AdapterAccount{AccountName: "wa-b", PhoneNumberID: "PN-B", AppSecret: "sec-b", Status: 1}
 	if err := db.Create(accA).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(accB).Error; err != nil {
 		t.Fatal(err)
 	}
-	svc := &WebhookService{waRepo: repository.NewWhatsAppCloudAccountRepositoryWithDB(db)}
+	svc := &WebhookService{waRepo: repository.NewAdapterAccountRepositoryWithDB("whatsapp", db)}
 
 	body, headers := waSignedBody(t, "sec-a", "PN-A", "wamid.s054a")
 
@@ -100,11 +100,11 @@ func slackSignedBody(t *testing.T, secret, teamID string) ([]byte, map[string]st
 }
 
 func TestVerifySlack_RejectsTeamIDMismatch(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.SlackAccount{}, &model.WhatsAppCloudAccount{})
-	repo := repository.NewSlackAccountRepository()
+	db := testutil.NewTestDBOrSkip(t, &model.AdapterAccount{}, &model.AdapterAccount{})
+	repo := repository.NewAdapterAccountRepository("slack")
 	repo.SetDB(context.Background(), db)
-	accA := &model.SlackAccount{AccountName: "slack-a", TeamID: "T-A", SigningSecret: "ss-a", Status: 1}
-	accB := &model.SlackAccount{AccountName: "slack-b", TeamID: "T-B", SigningSecret: "ss-b", Status: 1}
+	accA := &model.AdapterAccount{GroupCode: "slack", AccountName: "slack-a", TeamID: "T-A", SigningSecret: "ss-a", Status: 1}
+	accB := &model.AdapterAccount{GroupCode: "slack", AccountName: "slack-b", TeamID: "T-B", SigningSecret: "ss-b", Status: 1}
 	if err := db.Create(accA).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestVerifySlack_RejectsTeamIDMismatch(t *testing.T) {
 	}
 	assertReceiveAccountBindingRejected(t, svc, ChannelSlack, strconv.FormatUint(uint64(accA.ID), 10), noTeam)
 	// 账号未配置 team_id 时不得放行。
-	accNoTeam := &model.SlackAccount{AccountName: "slack-c", SigningSecret: "ss-c", Status: 1}
+	accNoTeam := &model.AdapterAccount{GroupCode: "slack", AccountName: "slack-c", SigningSecret: "ss-c", Status: 1}
 	if err := db.Create(accNoTeam).Error; err != nil {
 		t.Fatal(err)
 	}

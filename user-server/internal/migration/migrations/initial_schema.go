@@ -180,7 +180,7 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewHandoffOutcomeMigration(db))
 	register(NewAgentCheckpointMigration(db))
 	register(NewChurnScoreMigration(db))
-	register(NewTelegramGroupGateMigration(db))
+	register(NewGroupGatePolicyMigration(db))
 	register(NewAdminPasswordGuardMigration(db))
 	register(NewBrowserAutomationMigration(db))
 	register(NewBrowserCommandLogMigration(db))
@@ -491,4 +491,6 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewLegacyBrandTablesDropMigration(db))
 	register(NewNotificationIdentityStorageMigration(db))
 	register(NewLegacyBrandCardTablesMigration(db))
+	register(NewAdapterAccountsMigration(db))
+	register(NewGroupGateTablesMigration(db))
 }

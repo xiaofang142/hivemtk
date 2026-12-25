@@ -16,7 +16,7 @@ func newAuthorizedReplyIngressFixture(t *testing.T, platform, accountID string, 
 	t.Helper()
 	models = append(models, &model.AIAgent{}, &model.ChannelRouteRule{})
 	if platform == model.ChannelWhatsApp {
-		models = append(models, &model.WhatsAppCloudAccount{})
+		models = append(models, &model.AdapterAccount{})
 	}
 	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, platform, accountID, models...)
 	if platform == model.ChannelWhatsApp {
@@ -24,7 +24,7 @@ func newAuthorizedReplyIngressFixture(t *testing.T, platform, accountID string, 
 		if err != nil || id == 0 {
 			t.Fatalf("WhatsApp 平台账号必须为有效主键，实际 %q", accountID)
 		}
-		account := model.WhatsAppCloudAccount{ID: uint(id), TenantID: tenant.WriteTenantID(fixture.ctx), AccountName: accountID, Status: 1}
+		account := model.AdapterAccount{GroupCode: "whatsapp", ID: uint(id), TenantID: tenant.WriteTenantID(fixture.ctx), AccountName: accountID, Status: 1}
 		if err := fixture.database.WithContext(fixture.ctx).Create(&account).Error; err != nil {
 			t.Fatalf("创建 WhatsApp 平台账号失败，错误 %v", err)
 		}

@@ -23,13 +23,13 @@ func TestLeadNotifySenderOptionsRouteRequiresAdminAndReturnsUnifiedOptions(t *te
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(previousTenantMode) })
 	database := testutil.NewTestDB(t,
-		&model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{},
+		&model.AdapterAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{},
 		&model.PlatformChannelAccount{}, &model.LeadMiningNotifyRoute{}, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{},
 	)
 	accounts := []any{
-		&model.WeComAccount{TenantID: 1, ID: 52, CorpID: "corp-private", CorpSecret: "wecom-secret", AgentID: 9, Status: 1},
-		&model.FeishuAccount{TenantID: 1, ID: 65, AccountName: "线索飞书", AppID: "app-id", AppSecret: "feishu-secret", Status: 1},
-		&model.TelegramAccount{TenantID: 1, ID: 72, AccountName: "线索 Telegram", BotToken: "telegram-secret", Status: 1},
+		&model.AdapterAccount{TenantID: 1, ID: 52, CorpID: "corp-private", CorpSecret: "wecom-secret", AgentID: 9, Status: 1},
+		&model.AdapterAccount{TenantID: 1, ID: 65, AccountName: "线索飞书", AppID: "app-id", AppSecret: "feishu-secret", Status: 1},
+		&model.AdapterAccount{TenantID: 1, ID: 72, AccountName: "线索 Telegram", BotToken: "telegram-secret", Status: 1},
 	}
 	for _, account := range accounts {
 		if err := database.Create(account).Error; err != nil {
@@ -93,7 +93,7 @@ func TestLeadNotifySenderOptionsRouteRejectsUnsupportedChannel(t *testing.T) {
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(previousTenantMode) })
 	testutil.NewTestDB(t,
-		&model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{},
+		&model.AdapterAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{},
 		&model.LeadMiningNotifyRoute{}, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{},
 	)
 	router := gin.New()

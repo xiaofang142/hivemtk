@@ -117,7 +117,7 @@ func TestWeComCSPullerMapsMessages(t *testing.T) {
 	defer srv.Close()
 	svc := &WebhookService{}
 	w := &wecomCSMessagePuller{svc: svc, clients: map[uint]*wecomcs.Client{}, pulling: map[uint]struct{}{}}
-	acc := &model.WeComCSAccount{ID: 7, CorpID: "corp", Secret: "sec", Token: "cb", OpenKfID: "kf"}
+	acc := &model.AdapterAccount{ID: 7, CorpID: "corp", Secret: "sec", Token: "cb", OpenKfID: "kf"}
 	if err := w.pullPages(context.Background(), acc, wecomcs.NewClient(core.WithBaseURL(srv.URL)), ""); err != nil {
 		t.Fatalf("pullAccount: %v", err)
 	}

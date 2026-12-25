@@ -81,13 +81,13 @@ type telegramAccountVO struct {
 //
 // webhook_url 必须带 identify_code：注册到 Telegram 的地址没有码，每次回调都被
 // 401 拒绝。库里的历史值可能是不带码的旧地址，展示/复制前统一补齐。
-func telegramAccountVOWithCode(ctx context.Context, acc *model.TelegramAccount) telegramAccountVO {
+func telegramAccountVOWithCode(ctx context.Context, acc *model.AdapterAccount) telegramAccountVO {
 	vo := toTelegramAccountVO(acc)
 	vo.WebhookURL = service.WithIdentifyCode(vo.WebhookURL, service.TelegramIdentifyCodeFor(ctx, acc.ID))
 	return vo
 }
 
-func toTelegramAccountVO(acc *model.TelegramAccount) telegramAccountVO {
+func toTelegramAccountVO(acc *model.AdapterAccount) telegramAccountVO {
 	return telegramAccountVO{
 		ID:             acc.ID,
 		AccountName:    acc.AccountName,
@@ -181,7 +181,7 @@ func (ctrl *TelegramAccountController) Create(c *gin.Context) {
 	}
 
 	// 只取用户显式传入的字段；webhook/webhook_secret/webhook_enabled/ai_agent_enabled/bot_username 均由 service 自动填充
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName: req.AccountName,
 		BotToken:    req.BotToken,
 		OwnerUserID: currentStaffUserID(c),
