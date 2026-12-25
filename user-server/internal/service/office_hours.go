@@ -178,7 +178,7 @@ func (s *OfficeHoursService) SendAwayReplyIfClosed(ctx context.Context, sessionI
 	}
 	now := time.Now()
 	rec := &model.MessageHub{
-		GroupCode:      platform,
+		GroupCode:      normalizeServiceGroupCode(platform),
 		MsgID:          fmt.Sprintf("away_%s_%d", sessionID, now.Unix()),
 		AccountID:      accountID,
 		Direction:      "outbound",

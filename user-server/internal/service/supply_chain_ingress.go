@@ -24,7 +24,7 @@ func supplyChainIngressEligible(
 		return false
 	}
 	if hub.Direction != "inbound" || hub.AccountID == "" || hub.AccountID == "default" ||
-		hub.MsgID != event.EventID || hub.GroupCode != event.GroupCode ||
+		hub.MsgID != event.EventID || !sameServiceGroupCode(hub.GroupCode, event.GroupCode) ||
 		hub.ConversationID != event.ConversationID || hub.Content != event.Content ||
 		hub.Visibility == model.VisibilityUnknown || hubIsBridgeHistoryRow(hub) {
 		return false

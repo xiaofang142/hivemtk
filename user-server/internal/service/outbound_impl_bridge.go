@@ -45,7 +45,7 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 	if hubMsg != nil {
 		outMsg := &model.MessageHub{
 			MsgID:          ContentHashMsgID(string(channel), hubMsg.ConversationID, content),
-			GroupCode:      string(channel),
+			GroupCode:      normalizeServiceGroupCode(string(channel)),
 			AccountID:      accountID,
 			Direction:      "outbound",
 			Status:         "pending",
@@ -211,7 +211,7 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 			dupRow := &model.MessageHub{
 				TenantID:  persisted.TenantID,
 				MsgID:     persisted.MsgID + ":dup",
-				GroupCode: string(channel),
+				GroupCode: normalizeServiceGroupCode(string(channel)),
 				AccountID: accountID,
 				Direction: "outbound",
 				// 2026-11-19 口径修正：同会话同文案已 delivered/pending = 买家已收到过，

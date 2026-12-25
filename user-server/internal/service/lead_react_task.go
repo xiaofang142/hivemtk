@@ -129,16 +129,16 @@ func buildLeadReactTask(ctx context.Context, hub *model.MessageHub, jctx *LeadJu
 	if scope.tenantID != tid || (hub.TenantID != 0 && hub.TenantID != tid) {
 		return task
 	}
-	platform := strings.TrimSpace(scope.GroupCode)
+	platform := normalizeServiceGroupCode(scope.GroupCode)
 	sourceRef := strings.TrimSpace(scope.sourceRef)
-	if platform == "" || sourceRef == "" || !strings.EqualFold(strings.TrimSpace(hub.GroupCode), platform) || strings.TrimSpace(hub.AccountID) != sourceRef {
+	if platform == "" || sourceRef == "" || !sameServiceGroupCode(hub.GroupCode, platform) || strings.TrimSpace(hub.AccountID) != sourceRef {
 		return task
 	}
 	if scope.IsGroup != hub.IsGroup {
 		return task
 	}
 	if jctx != nil {
-		if jctx.GroupCode != "" && !strings.EqualFold(strings.TrimSpace(jctx.GroupCode), platform) {
+		if jctx.GroupCode != "" && !sameServiceGroupCode(jctx.GroupCode, platform) {
 			return task
 		}
 		if jctx.AccountID != "" && strings.TrimSpace(jctx.AccountID) != sourceRef {

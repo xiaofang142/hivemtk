@@ -80,9 +80,10 @@ func (r *MessageHistoryReader) List(ctx context.Context, query MessageHistoryQue
 	if r == nil || r.hubRepo == nil || r.sessionRepo == nil {
 		return nil, ErrMessageHistoryUnavailable
 	}
+	query.GroupCode = normalizeServiceGroupCode(query.GroupCode)
 
 	scope := repository.MessageHubHistoryScope{
-		GroupCode:  strings.TrimSpace(query.GroupCode),
+		GroupCode:  query.GroupCode,
 		AccountIDs: normalizedAccountIDs(query.AccountIDs),
 		IsGroup:    query.IsGroup,
 	}
@@ -183,7 +184,7 @@ func normalizedAccountIDs(accountIDs []string) []string {
 
 func hubMatchesMessageHistoryQuery(hub model.MessageHub, query MessageHistoryQuery) bool {
 	if hub.TenantID != query.TenantID ||
-		hub.GroupCode != strings.TrimSpace(query.GroupCode) ||
+		!sameServiceGroupCode(hub.GroupCode, query.GroupCode) ||
 		hub.IsGroup != query.IsGroup ||
 		!accountIDInScope(hub.AccountID, normalizedAccountIDs(query.AccountIDs)) {
 		return false
@@ -422,7 +423,7 @@ func compatibleHistoryDuplicate(left HistoryMessage, right HistoryMessage) bool 
 	if left.TenantID != 0 && right.TenantID != 0 && left.TenantID != right.TenantID {
 		return false
 	}
-	if left.GroupCode != "" && right.GroupCode != "" && left.GroupCode != right.GroupCode {
+	if left.GroupCode != "" && right.GroupCode != "" && !sameServiceGroupCode(left.GroupCode, right.GroupCode) {
 		return false
 	}
 	if left.AccountID != "" && right.AccountID != "" && left.AccountID != right.AccountID {

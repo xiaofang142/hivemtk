@@ -727,7 +727,7 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 	}
 	evt := &model.WebhookEvent{
 		TenantID:  requestTenantID,
-		GroupCode: string(req.Channel),
+		GroupCode: normalizeServiceGroupCode(string(req.Channel)),
 		EventID:   payload.EventID,
 		EventType: payload.EventType,
 		AccountID: req.AccountID,

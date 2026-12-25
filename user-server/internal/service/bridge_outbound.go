@@ -138,7 +138,7 @@ func DeliverBridgeOutboundMedia(ctx context.Context, channel, accountID, convers
 		// （上一段只对「ctx 无租户」做了反查，有租户时反而没落到行上）。
 		TenantID:       tenant.WriteTenantID(ctx),
 		MsgID:          msgID,
-		GroupCode:      channel,
+		GroupCode:      normalizeServiceGroupCode(channel),
 		AccountID:      accountID,
 		Direction:      "outbound",
 		Status:         "pending",

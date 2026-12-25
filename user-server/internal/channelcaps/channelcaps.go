@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 )
 
@@ -171,25 +172,48 @@ func All() []Manifest {
 
 // Get 返回渠道 manifest（未知渠道 ok=false）。
 func Get(channel string) (Manifest, bool) {
-	m, ok := manifests[channel]
-	return m, ok
+	return manifestFor(channel)
+}
+
+func manifestFor(channel string) (Manifest, bool) {
+	if m, ok := manifests[channel]; ok {
+		return m, true
+	}
+	mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(channel)
+	if !ok {
+		return Manifest{}, false
+	}
+	if m, ok := manifests[mapped]; ok {
+		return m, true
+	}
+	names := make([]string, 0, 1)
+	for name := range manifests {
+		if channelgroup.LegacyChannelGroupCode(name) == mapped {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return Manifest{}, false
+	}
+	sort.Strings(names)
+	return manifests[names[0]], true
 }
 
 // Known 报告渠道是否已登记。
 func Known(channel string) bool {
-	_, ok := manifests[channel]
+	_, ok := manifestFor(channel)
 	return ok
 }
 
 // SupportsInbound 该渠道是否能把该消息类型交进来。
 func SupportsInbound(channel, msgType string) bool {
-	m, ok := manifests[channel]
+	m, ok := manifestFor(channel)
 	return ok && contains(m.Inbound, msgType)
 }
 
 // SupportsOutbound 该渠道是否能以该消息类型发出去。
 func SupportsOutbound(channel, msgType string) bool {
-	m, ok := manifests[channel]
+	m, ok := manifestFor(channel)
 	return ok && contains(m.Outbound, msgType)
 }
 
@@ -203,7 +227,7 @@ func SupportsRichCards(channel string) bool {
 
 // OutboundFormatOf 该渠道出站正文的目标格式；未知渠道返回空串（调用方必须报错）。
 func OutboundFormatOf(channel string) string {
-	if m, ok := manifests[channel]; ok {
+	if m, ok := manifestFor(channel); ok {
 		return m.OutboundFormat
 	}
 	return ""
@@ -217,7 +241,7 @@ type AttachmentLimit struct {
 
 // AttachmentLimitOf 该渠道的附件上限；未知渠道返回零值。
 func AttachmentLimitOf(channel string) AttachmentLimit {
-	if m, ok := manifests[channel]; ok {
+	if m, ok := manifestFor(channel); ok {
 		return AttachmentLimit{MaxCount: m.MaxAttachments, MaxBytes: m.MaxAttachmentBytes}
 	}
 	return AttachmentLimit{}
@@ -225,7 +249,7 @@ func AttachmentLimitOf(channel string) AttachmentLimit {
 
 // MaxTextLenOf 该渠道单条正文上限；未知渠道或未设上限返回 0。
 func MaxTextLenOf(channel string) int {
-	if m, ok := manifests[channel]; ok {
+	if m, ok := manifestFor(channel); ok {
 		return m.MaxTextLen
 	}
 	return 0
@@ -233,7 +257,7 @@ func MaxTextLenOf(channel string) int {
 
 // Has 该渠道是否具备某交互特征（未知渠道恒 false：不认识的渠道不许宣称能力）。
 func Has(channel string, f Feature) bool {
-	m, ok := manifests[channel]
+	m, ok := manifestFor(channel)
 	if !ok {
 		return false
 	}
