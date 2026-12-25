@@ -39,6 +39,9 @@ func (f fixedAccountGroupStub) List(context.Context, uint, string, *bool) ([]dto
 func (f fixedAccountGroupStub) GetByCode(context.Context, string) (*dto.ChannelGroupOption, error) {
 	return &dto.ChannelGroupOption{GroupCode: f.code}, nil
 }
+func (f fixedAccountGroupStub) GetByCodeForTenant(context.Context, uint, string) (*dto.ChannelGroupOption, error) {
+	return &dto.ChannelGroupOption{GroupCode: f.code}, nil
+}
 func (f fixedAccountGroupStub) ListOptions(context.Context, uint, dto.ChannelListQuery) ([]dto.ChannelOption, error) {
 	return nil, nil
 }
@@ -52,6 +55,16 @@ func (f fixedAccountGroupStub) IsEnabledForTenant(context.Context, uint, string)
 	return true, nil
 }
 func (f fixedAccountGroupStub) SetTenantEnabled(context.Context, uint, uint, bool) error { return nil }
+func (f fixedAccountGroupStub) SetTenantEnabledByCode(context.Context, uint, string, bool) error {
+	return nil
+}
+func (f fixedAccountGroupStub) Create(context.Context, *dto.ChannelGroupSave) (*dto.ChannelGroupOption, error) {
+	return &dto.ChannelGroupOption{GroupCode: f.code}, nil
+}
+func (f fixedAccountGroupStub) Update(context.Context, string, *dto.ChannelGroupSave) (*dto.ChannelGroupOption, error) {
+	return &dto.ChannelGroupOption{GroupCode: f.code}, nil
+}
+func (f fixedAccountGroupStub) Delete(context.Context, string) error { return nil }
 
 func TestChannelAccountUpdate_OmittedTypePreservesLegacyValue(t *testing.T) {
 	repo := &channelAccountUpdateRecorder{memAccountRepo: memAccountRepo{rows: []model.ChannelAccount{{ID: 1, TenantID: 18, GroupCode: "custom", Name: "业务账号", Type: "group"}}}}

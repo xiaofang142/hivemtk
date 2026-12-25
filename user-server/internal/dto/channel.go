@@ -30,8 +30,8 @@ type ChannelGroupOption struct {
 
 // ChannelGroupSave 分组新增/编辑入参。
 type ChannelGroupSave struct {
-	GroupCode    string         `json:"group_code" binding:"required"`
-	Name         string         `json:"name" binding:"required"`
+	GroupCode    string         `json:"group_code"`
+	Name         string         `json:"name"`
 	Direction    string         `json:"direction"`
 	OutboundPath string         `json:"outbound_path"`
 	MineMode     string         `json:"mine_mode"`

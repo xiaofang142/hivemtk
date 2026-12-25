@@ -12,6 +12,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 type EmployeeNotifyRepository struct {
@@ -160,33 +161,73 @@ func (r *EmployeeNotifyRepository) DeleteTenantSender(ctx context.Context, chann
 	return db.Scopes(groupCodeScope(strings.ToLower(strings.TrimSpace(channel)))).Where("tenant_id = ?", tid).Delete(&model.TenantNotifySender{}).Error
 }
 
-func notificationGroupSupportsSender(code string) bool {
+func notificationCapabilityBool(raw any) (bool, bool) {
+	switch value := raw.(type) {
+	case bool:
+		return value, true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "true", "1":
+			return true, true
+		case "false", "0":
+			return false, true
+		default:
+			return false, false
+		}
+	default:
+		return false, false
+	}
+}
+
+func (r *EmployeeNotifyRepository) notificationGroupSupportsSender(ctx context.Context, code string) (bool, error) {
+	db, err := r.dbFor(ctx)
+	if err != nil {
+		return false, err
+	}
+	scoped := db.WithContext(tenant.WithSystemScope(ctx))
+	if scoped.Migrator().HasTable(&model.ChannelGroup{}) {
+		var group model.ChannelGroup
+		takeErr := scoped.Where("code = ?", code).Take(&group).Error
+		if takeErr == nil {
+			if raw, exists := group.Capabilities[channelgroup.CapabilityNotifySender]; exists {
+				if value, ok := notificationCapabilityBool(raw); ok {
+					return value, nil
+				}
+			}
+		} else if !errors.Is(takeErr, gorm.ErrRecordNotFound) {
+			return false, takeErr
+		}
+	}
 	seed, ok := channelgroup.SeedByCode(code)
 	if !ok {
-		return false
+		return false, nil
 	}
 	raw, ok := seed.Capabilities[channelgroup.CapabilityNotifySender]
 	if !ok {
-		return false
+		return false, nil
 	}
-	switch value := raw.(type) {
-	case bool:
-		return value
-	case string:
-		return strings.EqualFold(strings.TrimSpace(value), "true")
-	default:
-		return false
+	value, ok := notificationCapabilityBool(raw)
+	if !ok {
+		return false, nil
 	}
+	return value, nil
 }
 
 func (r *EmployeeNotifyRepository) ClearSenderReferences(ctx context.Context, channel string, accountID uint) error {
 	normalized, ok := channelgroup.ResolveLegacyChannelGroupCode(channel)
-	if !ok || !notificationGroupSupportsSender(normalized) || accountID == 0 {
+	if !ok || accountID == 0 {
 		return errors.New("employee notify sender reference invalid")
 	}
 	db, err := r.dbFor(ctx)
 	if err != nil {
 		return err
+	}
+	supported, err := r.notificationGroupSupportsSender(ctx, normalized)
+	if err != nil {
+		return err
+	}
+	if !supported {
+		return errors.New("employee notify sender reference invalid")
 	}
 	tid, err := leadNotifyTenantID(ctx)
 	if err != nil {

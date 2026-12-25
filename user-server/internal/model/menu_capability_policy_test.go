@@ -7,7 +7,7 @@ import (
 )
 
 func TestChannelPolicySurvivesGeneratedCallGraphChanges(t *testing.T) {
-	for _, path := range []string{"/api/channels", "/api/channels/42", "/api/channel-accounts", "/api/channel-accounts/42", "/api/channel-accounts/options", "/api/conversation-context"} {
+	for _, path := range []string{"/api/channels", "/api/channels/42", "/api/channel-groups", "/api/channel-groups/sagex", "/api/channel-groups/options", "/api/channel-accounts", "/api/channel-accounts/42", "/api/channel-accounts/options", "/api/conversation-context"} {
 		t.Run(path, func(t *testing.T) {
 			keys := map[string]bool{}
 			for _, rule := range MenuCapabilitySupplement {

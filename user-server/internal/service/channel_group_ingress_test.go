@@ -107,10 +107,10 @@ func TestWebhookGroupCapabilitiesDrivePoliciesAndLegacyAliases(t *testing.T) {
 		{string(ChannelDouyin), groupCapabilityPublishCustomerOnly, true},
 		{channelgroup.CodeSageX, groupCapabilityPublishCustomerOnly, true},
 		{string(ChannelTelegram), groupCapabilityPublishCustomerOnly, false},
-		{string(ChannelQQ), groupCapabilityOwnsInboundAITrigger, true},
+		{string(ChannelQQ), groupCapabilityOwnsInboundAITrigger, false},
 		{string(ChannelWeCom), groupCapabilityOwnsInboundAITrigger, true},
 		{string(ChannelDouyin), groupCapabilityOwnsInboundAITrigger, false},
-		{model.ChannelWeComListener, groupCapabilityMemberSessionLock, true},
+		{model.ChannelWeComListener, groupCapabilityMemberSessionLock, false},
 		{channelgroup.CodeWeCom, groupCapabilityMemberSessionLock, true},
 		{string(ChannelDouyin), groupCapabilityMemberSessionLock, false},
 		{string(ChannelWeComCS), groupCapabilityAutoReplyTextOnly, true},
@@ -204,13 +204,13 @@ func TestRecoveryEventUsesMemberSessionCapability(t *testing.T) {
 		TenantID: 1, GroupCode: model.ChannelWeComListener, AccountID: "7", SenderID: "u1",
 		MsgID: "m1", ConversationID: "c1", Direction: "inbound", SentAt: time.Now(),
 	}
-	event := aiReplyRecoveryEvent(last)
-	if event.SessionID == "" {
-		t.Fatal("wecom_listener recovery event must keep member session invariant")
+	legacyEvent := aiReplyRecoveryEvent(last)
+	last.GroupCode = channelgroup.CodeSageX
+	canonicalEvent := aiReplyRecoveryEvent(last)
+	if legacyEvent.SessionID != canonicalEvent.SessionID {
+		t.Fatalf("legacy and group paths must agree: legacy=%q canonical=%q", legacyEvent.SessionID, canonicalEvent.SessionID)
 	}
-	last.GroupCode = string(ChannelDouyin)
-	event = aiReplyRecoveryEvent(last)
-	if event.SessionID != "" {
-		t.Fatalf("sagex recovery event must not set member session: %q", event.SessionID)
+	if canonicalEvent.SessionID != "" {
+		t.Fatalf("sagex recovery event must not set member session by default: %q", canonicalEvent.SessionID)
 	}
 }

@@ -42,12 +42,14 @@ type ChannelIdentity struct {
 type ChannelAccountResolver struct {
 	accountRepo repository.ChannelAccountRepository
 	groupRepo   repository.ChannelGroupRepository
+	states      repository.ChannelGroupStateRepository
 }
 
 func NewChannelAccountResolver() *ChannelAccountResolver {
 	return &ChannelAccountResolver{
 		accountRepo: repository.NewChannelAccountRepository(),
 		groupRepo:   repository.NewChannelGroupRepository(),
+		states:      repository.NewChannelGroupStateRepository(),
 	}
 }
 
@@ -55,22 +57,19 @@ func NewChannelAccountResolverWithRepos(acc repository.ChannelAccountRepository,
 	return &ChannelAccountResolver{accountRepo: acc, groupRepo: groups}
 }
 
+func NewChannelAccountResolverWithDeps(acc repository.ChannelAccountRepository, groups repository.ChannelGroupRepository, states repository.ChannelGroupStateRepository) *ChannelAccountResolver {
+	return &ChannelAccountResolver{accountRepo: acc, groupRepo: groups, states: states}
+}
+
 func (r *ChannelAccountResolver) GroupEnabled(ctx context.Context, groupCode string) (bool, error) {
-	groupCode = strings.ToLower(strings.TrimSpace(groupCode))
-	if groupCode == "" {
+	normalized := channelgroup.Normalize(groupCode)
+	if normalized == "" {
 		return false, ErrChannelIdentityInvalid
 	}
-	if r != nil && r.groupRepo != nil && r.groupRepo.Available() {
-		group, err := r.groupRepo.GetByCode(ctx, groupCode)
-		if err != nil {
-			return false, err
-		}
-		if group != nil {
-			return group.Enabled, nil
-		}
-		return channelgroup.KnownGroupCode(groupCode), nil
+	if r == nil {
+		return channelgroup.KnownGroupCode(normalized), nil
 	}
-	return channelgroup.KnownGroupCode(groupCode), nil
+	return channelGroupEffectiveEnabled(ctx, r.groupRepo, r.states, channelGroupStateTenantID(ctx), normalized)
 }
 
 func (r *ChannelAccountResolver) ResolveByIdentifyCode(ctx context.Context, code string) (*ResolvedChannelAccount, error) {
@@ -130,7 +129,10 @@ func (r *ChannelAccountResolver) AccountPlatformMatches(ctx context.Context, ten
 	if groupCode == "" {
 		return false, nil
 	}
-	enabled, err := r.GroupEnabled(ctx, groupCode)
+	if tenant.IsSystemScope(ctx) {
+		tenantID = 0
+	}
+	enabled, err := channelGroupEffectiveEnabled(ctx, r.groupRepo, r.states, tenantID, groupCode)
 	if err != nil {
 		return false, err
 	}

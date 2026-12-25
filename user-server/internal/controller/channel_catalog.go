@@ -77,7 +77,9 @@ func (c *ChannelOperationsController) SetTenantEnabled(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
-	if err := c.catalogSvc.SetChannelEnabledForTenant(ctx.Request.Context(), tid, id, *in.Enabled); err != nil {
+	err := c.catalogSvc.SetChannelEnabledForTenant(ctx.Request.Context(), tid, id, *in.Enabled)
+	recordGrantAction(ctx, "tenant_enabled", "channel_group", strconv.FormatUint(uint64(id), 10), err == nil, "enabled="+strconv.FormatBool(in.Enabled != nil && *in.Enabled))
+	if err != nil {
 		if errors.Is(err, service.ErrChannelGroupNotFound) {
 			response.Error(ctx, http.StatusNotFound, "渠道不存在")
 			return
