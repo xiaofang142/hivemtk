@@ -52,7 +52,7 @@ func newIMPlatformEnv(t *testing.T) *imPlatformEnv {
 	useWebhookCustomEdition(t)
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
 	database := testutil.NewTestDB(t,
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.ChannelRouteRule{},
 		&model.DelayedOutboundReply{},

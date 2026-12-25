@@ -162,7 +162,7 @@ func saveWithAccountBindings(ctx context.Context, agents accountBindingStore, te
 
 func toAccountDetail(acc *model.ChannelAccount) dto.ChannelAccountDetail {
 	return dto.ChannelAccountDetail{
-		ID: acc.ID, ChannelID: 0, GroupCode: acc.GroupCode, Name: acc.Name, Remark: acc.Remark,
+		ID: acc.ID, GroupCode: acc.GroupCode, Name: acc.Name, Remark: acc.Remark,
 		SelfIdentifyName: acc.SelfIdentifyName, Type: acc.Type,
 		AutoReplyAgentID: acc.AutoReplyAgentID, LeadMiningAgentID: acc.LeadMiningAgentID,
 		CustomerProfileAgentID:         acc.CustomerProfileAgentID,
@@ -208,7 +208,6 @@ type channelAccountDisplayProvisioner interface {
 
 type channelAccountService struct {
 	repo             repository.ChannelAccountRepository
-	channels         ChannelMasterService
 	groups           ChannelGroupService
 	identify         ChannelIdentifyService
 	agents           accountBindingStore
@@ -227,7 +226,7 @@ func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) 
 }
 
 func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepository, agents *repository.AIAgentRepository) ChannelAccountService {
-	svc := &channelAccountService{repo: repo, channels: NewChannelMasterService(), groups: NewChannelGroupService(), identify: NewChannelIdentifyService(), agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
+	svc := &channelAccountService{repo: repo, groups: NewChannelGroupService(), identify: NewChannelIdentifyService(), agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
 	if chatRepo := repository.NewChatChannelRepositoryForAccounts(repo); chatRepo != nil {
 		if chatSvc, err := NewChatChannelService(chatRepo); err == nil {
 			svc.displayChannels = chatSvc
@@ -237,6 +236,7 @@ func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepo
 }
 
 var errPlatformAccountIdentity = fmt.Errorf("%w：该渠道账号请在对应的平台账号配置中创建，以自动生成识别码与账号映射", ErrChannelAccountInvalid)
+var errWeComManagedIdentity = fmt.Errorf("%w：请在对应的企业微信自建应用或企业微信客服配置中添加或停用账号，保留原私聊渠道及关联", ErrChannelAccountInvalid)
 
 var errPlatformLinkedChannelAccount = fmt.Errorf("%w：该渠道账号已关联平台账号，请在对应的平台账号配置中停用或删除", ErrChannelAccountInvalid)
 
@@ -255,43 +255,6 @@ func ensureChannelAccountNotPlatformMapped(ctx context.Context, mappings reposit
 		return errPlatformLinkedChannelAccount
 	}
 	return nil
-}
-
-func channelAccountRequiresDisplay(ctx context.Context, channels ChannelMasterService, tenantID, channelID uint) (bool, error) {
-	if channels == nil {
-		return false, repository.ErrChannelStoreUnavailable
-	}
-	channel, err := channels.Get(ctx, tenantID, channelID)
-	if err != nil {
-		return false, err
-	}
-	if channel == nil {
-		return false, ErrChannelNotFound
-	}
-	code := strings.ToLower(strings.TrimSpace(channel.Code))
-	return code == "web" || code == string(model.PlatformWebEmbed), nil
-}
-
-func validateChannelAccountProvisioning(ctx context.Context, channels ChannelMasterService, tenantID, channelID uint) error {
-	if channels == nil {
-		return repository.ErrChannelStoreUnavailable
-	}
-	channel, err := channels.Get(ctx, tenantID, channelID)
-	if err != nil {
-		return err
-	}
-	if channel == nil {
-		return ErrChannelNotFound
-	}
-	code := strings.ToLower(strings.TrimSpace(channel.Code))
-	switch code {
-	case model.ChannelWeCom, model.ChannelWeComCS:
-		return errWeComManagedIdentity
-	case model.ChannelTelegram, model.ChannelFeishu:
-		return errPlatformAccountIdentity
-	default:
-		return nil
-	}
 }
 
 func validateChannelGroupProvisioning(groupCode string) error {
@@ -314,38 +277,9 @@ func channelGroupRequiresDisplay(groupCode string) bool {
 	return strings.ToLower(strings.TrimSpace(groupCode)) == channelgroup.CodeWeb
 }
 
-func validateAccountChannelChange(ctx context.Context, channels ChannelMasterService, tenantID, previousID, nextID uint, accountType *string) error {
-	if previousID == nextID && (accountType == nil || *accountType == "dm") {
-		return nil
-	}
-	if channels == nil {
-		return repository.ErrChannelStoreUnavailable
-	}
-	check := func(id uint) error {
-		channel, err := channels.Get(ctx, tenantID, id)
-		if err != nil {
-			return err
-		}
-		if IsWeComManagedChannel(channel.Code) {
-			return errWeComManagedIdentity
-		}
-		return nil
-	}
-	if previousID != 0 {
-		if err := check(previousID); err != nil {
-			return err
-		}
-	}
-	if nextID != 0 && nextID != previousID {
-		return check(nextID)
-	}
-	return nil
-}
-
 func toAccountOption(acc *model.ChannelAccount) dto.ChannelAccountOption {
 	return dto.ChannelAccountOption{
 		ID:                             acc.ID,
-		ChannelID:                      0,
 		GroupCode:                      acc.GroupCode,
 		Name:                           acc.Name,
 		IdentifyCode:                   acc.IdentifyCode,
@@ -396,10 +330,17 @@ func (s *channelAccountService) ListOptions(ctx context.Context, tenantID uint, 
 		on := 1
 		status = &on
 	}
+	groupCode := q.GroupCode
+	if groupCode == "" && q.ChannelID != 0 {
+		resolved, err := s.resolveAccountGroup(ctx, tenantID, "", q.ChannelID)
+		if err != nil {
+			return nil, err
+		}
+		groupCode = resolved
+	}
 	rows, err := s.ListAccounts(ctx, repository.ChannelAccountListOptions{
 		TenantID:  tenantID,
-		ChannelID: q.ChannelID,
-		GroupCode: q.GroupCode,
+		GroupCode: groupCode,
 		Status:    status,
 		Keyword:   q.Keyword,
 		IDs:       q.IDs,
@@ -446,41 +387,11 @@ func (s *channelAccountService) GetDetail(ctx context.Context, tenantID, id uint
 	return &detail, nil
 }
 
-func (s *channelAccountService) resolveAccountGroup(ctx context.Context, tenantID uint, groupCode string, legacyChannelID uint) (string, error) {
-	normalized := strings.ToLower(strings.TrimSpace(groupCode))
-	if normalized != "" {
-		if s.groups != nil {
-			resolved, err := s.groups.ResolveAccountGroup(ctx, tenantID, normalized, 0)
-			if err != nil {
-				return "", err
-			}
-			normalized = resolved
-		}
-		if legacyChannelID != 0 && s.channels != nil {
-			channel, err := s.channels.Get(ctx, tenantID, legacyChannelID)
-			if err != nil {
-				return "", err
-			}
-			if channelgroup.LegacyChannelGroupCode(channel.Code) != normalized {
-				return "", ErrChannelAccountInvalid
-			}
-		}
-		return normalized, nil
+func (s *channelAccountService) resolveAccountGroup(ctx context.Context, tenantID uint, groupCode string, channelGroupID uint) (string, error) {
+	if s.groups == nil {
+		return "", repository.ErrChannelGroupStoreUnavailable
 	}
-	if legacyChannelID == 0 {
-		return "", ErrChannelAccountInvalid
-	}
-	if s.channels != nil {
-		channel, err := s.channels.Get(ctx, tenantID, legacyChannelID)
-		if err != nil {
-			return "", err
-		}
-		return channelgroup.LegacyChannelGroupCode(channel.Code), nil
-	}
-	if s.groups != nil {
-		return s.groups.ResolveAccountGroup(ctx, tenantID, "", legacyChannelID)
-	}
-	return channelgroup.CodeCustom, nil
+	return s.groups.ResolveAccountGroup(ctx, tenantID, groupCode, channelGroupID)
 }
 
 func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *dto.ChannelAccountSave) (*dto.ChannelAccountOption, error) {

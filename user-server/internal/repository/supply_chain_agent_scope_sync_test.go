@@ -30,7 +30,6 @@ func newSupplyChainAgentScopeFixture(t *testing.T) *supplyChainAgentScopeFixture
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
 		&model.EmployeeNotifyPreference{},
-		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAgentRevision{},
@@ -49,7 +48,7 @@ func newSupplyChainAgentScopeFixture(t *testing.T) *supplyChainAgentScopeFixture
 		&model.SupplyChainOutboxDeliveryHistory{},
 	).WithContext(ctx)
 	t.Cleanup(func() {
-		_ = database.WithContext(tenant.WithSystemScope(context.Background())).Exec("TRUNCATE TABLE supply_chain_match_scope_audit_events, supply_chain_match_scope_authorizations, supply_chain_notification_recipients, supply_chain_notification_events, supply_chain_outbox_deliveries, supply_chain_outbox_delivery_history, supply_chain_match_pairs, supply_chain_tasks, supply_chain_account_group_assignments, supply_chain_account_notification_groups, supply_chain_account_bindings, supply_chain_agents, supply_chain_config_audits, employee_notify_preferences, channel_accounts, channels, system_users RESTART IDENTITY CASCADE").Error
+		_ = database.WithContext(tenant.WithSystemScope(context.Background())).Exec("TRUNCATE TABLE supply_chain_match_scope_audit_events, supply_chain_match_scope_authorizations, supply_chain_notification_recipients, supply_chain_notification_events, supply_chain_outbox_deliveries, supply_chain_outbox_delivery_history, supply_chain_match_pairs, supply_chain_tasks, supply_chain_account_group_assignments, supply_chain_account_notification_groups, supply_chain_account_bindings, supply_chain_agents, supply_chain_config_audits, employee_notify_preferences, channel_accounts, system_users RESTART IDENTITY CASCADE").Error
 	})
 	admin := model.SystemUser{TenantID: 7, Username: "agent-scope-admin", Password: "x", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true}
 	owner := model.SystemUser{TenantID: 7, Username: "agent-scope-owner", Password: "x", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "agent-scope-wecom"}
@@ -59,10 +58,6 @@ func newSupplyChainAgentScopeFixture(t *testing.T) *supplyChainAgentScopeFixture
 		}
 	}
 	if err := database.Create(&model.EmployeeNotifyPreference{TenantID: 7, UserID: owner.ID, Channels: model.JSONStrings{model.LeadNotifyChannelWeCom}}).Error; err != nil {
-		t.Fatal(err)
-	}
-	channel := model.Channel{TenantID: 7, Name: "wecom", Code: "wecom", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, spec := range []struct {

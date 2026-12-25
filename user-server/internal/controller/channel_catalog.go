@@ -16,20 +16,20 @@ import (
 // ChannelOperationsController 统一渠道目录与租户级运营操作。
 // 只做参数绑定/错误映射，业务口径全部下沉 Service。
 type ChannelOperationsController struct {
-	catalogSvc service.ChannelCatalogService
+	catalogSvc service.ChannelDirectoryService
 	manageSvc  service.ChannelAccountManageService
 	authSvc    *service.AccountAuthorizationService
 }
 
 func NewChannelOperationsController() *ChannelOperationsController {
 	return &ChannelOperationsController{
-		catalogSvc: service.NewChannelCatalogService(),
+		catalogSvc: service.NewChannelDirectoryService(),
 		manageSvc:  service.NewChannelAccountManageService(),
 		authSvc:    service.NewAccountAuthorizationService(),
 	}
 }
 
-func NewChannelOperationsControllerWithDeps(catalogSvc service.ChannelCatalogService, manageSvc service.ChannelAccountManageService, authSvc *service.AccountAuthorizationService) *ChannelOperationsController {
+func NewChannelOperationsControllerWithDeps(catalogSvc service.ChannelDirectoryService, manageSvc service.ChannelAccountManageService, authSvc *service.AccountAuthorizationService) *ChannelOperationsController {
 	return &ChannelOperationsController{catalogSvc: catalogSvc, manageSvc: manageSvc, authSvc: authSvc}
 }
 
@@ -49,7 +49,7 @@ func (c *ChannelOperationsController) Catalog(ctx *gin.Context) {
 	if !currentUserIsAdmin(ctx) {
 		for i := range rows.Accounts {
 			account := &rows.Accounts[i]
-			if service.IsWeComManagedChannel(account.ChannelCode) {
+			if service.IsWeComManagedGroup(account.GroupCode) {
 				if account.Label == account.IdentifyCode {
 					account.Label = account.ChannelCode
 				}
@@ -78,7 +78,7 @@ func (c *ChannelOperationsController) SetTenantEnabled(ctx *gin.Context) {
 		return
 	}
 	if err := c.catalogSvc.SetChannelEnabledForTenant(ctx.Request.Context(), tid, id, *in.Enabled); err != nil {
-		if errors.Is(err, service.ErrChannelNotFound) || errors.Is(err, service.ErrPresetChannelNotFound) {
+		if errors.Is(err, service.ErrChannelGroupNotFound) {
 			response.Error(ctx, http.StatusNotFound, "渠道不存在")
 			return
 		}
@@ -139,7 +139,7 @@ func (c *ChannelOperationsController) ManagedGet(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "查询账号详情失败")
 		return
 	}
-	if !currentUserIsAdmin(ctx) && !service.MemberIdentifyCodeChannels(ctx.Request.Context(), tid)[row.ChannelID] {
+	if !currentUserIsAdmin(ctx) && !service.MemberIdentifyCodeGroups(ctx.Request.Context(), tid)[row.GroupCode] {
 		row.IdentifyCode = ""
 	}
 	response.Success(ctx, row, "ok")
@@ -161,7 +161,7 @@ func (c *ChannelOperationsController) ManagedUpdate(ctx *gin.Context) {
 		return
 	}
 	err = c.manageSvc.UpdateManaged(ctx.Request.Context(), tid, uint(id), &service.ChannelAccountManagedSave{
-		ChannelID: in.ChannelID, Name: in.Name, Remark: in.Remark,
+		ChannelID: in.ChannelID, GroupCode: in.GroupCode, Name: in.Name, Remark: in.Remark,
 		SelfIdentifyName: in.SelfIdentifyName, Type: in.Type,
 		GroupReplyEnabled: in.GroupReplyEnabled, GroupLeadEnabled: in.GroupLeadEnabled,
 		GroupReplyMessageThreshold: in.GroupReplyMessageThreshold,

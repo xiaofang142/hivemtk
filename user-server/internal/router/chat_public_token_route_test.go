@@ -41,7 +41,6 @@ func newChatTokenTestEngine(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 		&model.AgentStatus{},
 		&model.AISuggestion{},
 		&model.ChatChannel{},
-		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.QuickReply{},
 		&model.SessionTag{},
@@ -51,11 +50,6 @@ func newChatTokenTestEngine(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
 
-	// 渠道主数据、展示配置、账号是三张独立表，主键刻意不同，禁止靠碰巧同号认身份。
-	channel := &model.Channel{ID: 101, TenantID: 1, Name: "网页客服", Code: "web_embed", Enabled: true}
-	if err := database.Create(channel).Error; err != nil {
-		t.Fatalf("建渠道主数据失败: %v", err)
-	}
 	// 直接建展示渠道 + 关联账号：GetOrCreateDefaultChannel 已随「default 回落」一起移除。
 	// 生产口径下 web_embed 的身份是 chat_channels.linked_account_id（channel_accounts.id），
 	// 所以这里返回账号 ID，而不是 chat_channels.channel_id。

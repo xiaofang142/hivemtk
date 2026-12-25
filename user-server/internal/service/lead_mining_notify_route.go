@@ -119,7 +119,6 @@ func notifyChannelLabel(channel string) string {
 type LeadMiningNotifyRouteService struct {
 	repo     *repository.LeadMiningNotifyRouteRepository
 	accounts repository.ChannelAccountRepository
-	channels repository.ChannelRepository
 	mappings repository.PlatformChannelAccountRepository
 	users    leadNotifyUserStore
 }
@@ -128,7 +127,6 @@ func NewLeadMiningNotifyRouteService() *LeadMiningNotifyRouteService {
 	return &LeadMiningNotifyRouteService{
 		repo:     repository.NewLeadMiningNotifyRouteRepository(),
 		accounts: repository.NewChannelAccountRepository(),
-		channels: repository.NewChannelRepository(),
 		mappings: repository.NewPlatformChannelAccountRepository(),
 		users:    repository.NewLeadNotifyUserRepository(nil),
 	}
@@ -140,7 +138,7 @@ func NewLeadMiningNotifyRouteServiceWithDeps(
 	users leadNotifyUserStore,
 ) *LeadMiningNotifyRouteService {
 	return &LeadMiningNotifyRouteService{
-		repo: repo, accounts: accounts, channels: repository.NewChannelRepository(),
+		repo: repo, accounts: accounts,
 		mappings: repository.NewPlatformChannelAccountRepository(), users: users,
 	}
 }
@@ -220,26 +218,6 @@ func (s *LeadMiningNotifyRouteService) validateCreate(ctx context.Context, m *mo
 		}
 	}
 	return nil
-}
-
-func (s *LeadMiningNotifyRouteService) channelCode(ctx context.Context, tenantID, channelID uint) (string, error) {
-	if s.channels == nil {
-		return "", nil
-	}
-	channel, err := s.channels.GetByID(ctx, tenantID, channelID)
-	if err != nil {
-		return "", err
-	}
-	if channel == nil {
-		channel, err = s.channels.GetByID(tenant.WithSystemScope(ctx), 0, channelID)
-		if err != nil {
-			return "", err
-		}
-	}
-	if channel == nil {
-		return "", fmt.Errorf("%w: 渠道账号所属渠道不存在", utils.ErrInvalidInput)
-	}
-	return strings.ToLower(strings.TrimSpace(channel.Code)), nil
 }
 
 func (s *LeadMiningNotifyRouteService) Create(ctx context.Context, m *model.LeadMiningNotifyRoute) error {

@@ -30,7 +30,7 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 		{"installation_is_not_source", "douyin", "douyin", `,"extra":{"sagex":true,"installation_id":"device"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+			db := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 			modeOn(t)
 			fixture := seedCanonicalBridgeFixture(t, db, 18, tc.accountChannel, "source-"+tc.name)
 			var got *model.MessageEvent
@@ -77,7 +77,7 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 }
 
 func TestGatewaySageXInstallation_RejectsOverlongID(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex-t18", "installation-too-long")
 	called := false
@@ -100,7 +100,7 @@ func TestGatewaySageXInstallation_RejectsOverlongID(t *testing.T) {
 }
 
 func TestGatewaySageXSource_InvalidCredentialNeverReachesIngress(t *testing.T) {
-	testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	modeOn(t)
 	called := false
 	h := &BridgeIngestHandler{mockHandle: func(context.Context, *model.MessageEvent) (*service.InboxIngressResult, error) {
@@ -119,7 +119,7 @@ func TestGatewaySageXSource_InvalidCredentialNeverReachesIngress(t *testing.T) {
 }
 
 func TestGatewaySageXInstallation_PropagatesOnlyAfterServiceBinding(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex-t18", "installation-bound")
 	var got *model.MessageEvent

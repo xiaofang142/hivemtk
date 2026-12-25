@@ -1233,7 +1233,7 @@ func resolveLeadNotifyAccountID(ctx context.Context, channel, external string) u
 	if strings.TrimSpace(external) == "" {
 		return 0
 	}
-	if resolved, err := NewChannelResolver().ResolveByAccountRef(ctx, channel, external); err == nil && resolved != nil && resolved.TenantID == tenant.WriteTenantID(ctx) {
+	if resolved, err := NewChannelAccountResolver().ResolveByAccountRef(ctx, channel, external); err == nil && resolved != nil && resolved.TenantID == tenant.WriteTenantID(ctx) {
 		return resolved.AccountID
 	}
 	return 0

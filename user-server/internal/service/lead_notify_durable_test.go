@@ -58,7 +58,7 @@ func newDurableLeadNotifyFixture(t *testing.T) *durableLeadNotifyFixture {
 	ctx := tenant.WithTenantID(context.Background(), 11)
 	db := testutil.NewTestDB(t,
 		&model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{}, &model.LeadMiningNotifyRoute{},
-		&model.SystemUser{}, &model.ChannelAccount{}, &model.Channel{},
+		&model.SystemUser{}, &model.ChannelAccount{}, &model.ChannelGroup{},
 		&model.TelegramAccount{}, &model.FeishuAccount{}, &model.WeComAccount{},
 		&model.LeadNoticeEvent{},
 	)
@@ -263,10 +263,6 @@ func TestLeadNotifyDurableCrossTenantRecipientAndDisabledExternalAccountFailClos
 
 func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	f := newDurableLeadNotifyFixture(t)
-	channel := &model.Channel{TenantID: 11, Name: "telegram", Code: "telegram", Type: "dm", Enabled: true}
-	if err := f.db.WithContext(f.ctx).Create(channel).Error; err != nil {
-		t.Fatalf("创建渠道失败：%v", err)
-	}
 	f.addUser(t, 77, 11, true, 1)
 	if err := f.db.WithContext(f.ctx).Model(&model.SystemUser{}).
 		Where("id = ?", 77).Update("telegram_chat_id", "778899").Error; err != nil {

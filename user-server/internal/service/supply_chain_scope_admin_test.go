@@ -40,10 +40,10 @@ func (fake matchScopeAccountRepositoryFake) Update(context.Context, uint, uint, 
 	return nil
 }
 func (fake matchScopeAccountRepositoryFake) Delete(context.Context, uint, uint) error { return nil }
-func (fake matchScopeAccountRepositoryFake) DeleteByChannel(context.Context, uint, uint) error {
+func (fake matchScopeAccountRepositoryFake) DeleteByGroup(context.Context, uint, string) error {
 	return nil
 }
-func (fake matchScopeAccountRepositoryFake) SetIdentifyCodeByChannel(context.Context, uint, uint, string) error {
+func (fake matchScopeAccountRepositoryFake) SetIdentifyCodeByGroup(context.Context, uint, string, string) error {
 	return nil
 }
 

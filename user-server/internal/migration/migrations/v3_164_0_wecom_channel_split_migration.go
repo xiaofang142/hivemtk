@@ -8,7 +8,6 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/migration"
-	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 )
 
@@ -37,11 +36,11 @@ func (m *WeComChannelSplitMigration) Up(ctx context.Context) error {
 		return fmt.Errorf("wecom channel split migration: db is nil")
 	}
 	db := m.db.WithContext(tenant.WithSystemScope(ctx))
-	if !db.Migrator().HasTable(&model.Channel{}) || !db.Migrator().HasTable(&model.ChannelAccount{}) {
+	if !db.Migrator().HasTable("channels") || !db.Migrator().HasTable("channel_accounts") {
 		return nil
 	}
 	var listenerCount int64
-	if err := db.Model(&model.Channel{}).Where("code = ?", model.ChannelWeComListener).Count(&listenerCount).Error; err != nil {
+	if err := db.Table("channels").Where("code = ?", "wecom_listener").Count(&listenerCount).Error; err != nil {
 		return fmt.Errorf("wecom channel split migration: query listener channel: %w", err)
 	}
 	if listenerCount == 0 {
@@ -50,7 +49,7 @@ func (m *WeComChannelSplitMigration) Up(ctx context.Context) error {
 			`INSERT INTO channels (tenant_id, name, code, type, enabled, created_at, updated_at)
 			 VALUES (0, ?, ?, ?, true, ?, ?)`,
 			"企业微信",
-			model.ChannelWeComListener,
+			"wecom_listener",
 			"dm",
 			now,
 			now,
@@ -62,12 +61,12 @@ func (m *WeComChannelSplitMigration) Up(ctx context.Context) error {
 		code string
 		name string
 	}{
-		{model.ChannelWeCom, "企业微信自建应用"},
-		{model.ChannelWeComCS, "企业微信客服"},
-		{model.ChannelWeComListener, "企业微信"},
+		{"wecom", "企业微信自建应用"},
+		{"wecomcs", "企业微信客服"},
+		{"wecom_listener", "企业微信"},
 	}
 	for _, item := range names {
-		if err := db.Model(&model.Channel{}).Where("code = ?", item.code).Update("name", item.name).Error; err != nil {
+		if err := db.Table("channels").Where("code = ?", item.code).Update("name", item.name).Error; err != nil {
 			return fmt.Errorf("wecom channel split migration: rename %s: %w", item.code, err)
 		}
 	}
@@ -77,8 +76,8 @@ func (m *WeComChannelSplitMigration) Up(ctx context.Context) error {
 			 SET channel_id = (SELECT id FROM channels WHERE code = ? LIMIT 1), updated_at = NOW()
 			 WHERE channel_id = (SELECT id FROM channels WHERE code = ? LIMIT 1)
 			   AND (remark LIKE ? OR identify_code = ?)`,
-			model.ChannelWeComListener,
-			model.ChannelWeCom,
+			"wecom_listener",
+			"wecom",
 			"%SageX 企业微信监听%",
 			"cid_t18_wecom_hivemtk",
 		).Error; err != nil {
@@ -114,8 +113,8 @@ func (m *WeComChannelSplitMigration) Up(ctx context.Context) error {
 				   AND old_channel.id = target.channel_id
 				   AND old_channel.code = ?
 				   AND target.remark LIKE 'wecom_accounts.id=' || pca.platform_account_id::text || ';%'`,
-				model.ChannelWeComListener,
-				model.ChannelWeCom,
+				"wecom_listener",
+				"wecom",
 			).Error; err != nil {
 				return fmt.Errorf("wecom channel split migration: repair platform mappings: %w", err)
 			}

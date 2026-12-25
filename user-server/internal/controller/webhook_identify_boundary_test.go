@@ -22,14 +22,10 @@ import (
 func TestWebhookIdentifyCodeBinding(t *testing.T) {
 	previousMode := tenant.CurrentMode()
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
-	channel := model.Channel{TenantID: 41, Code: "telegram", Name: "识别码测试", Enabled: true}
-	if err := system.Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	deadline := time.Now().Add(time.Minute)
 	account := model.ChannelAccount{TenantID: 41, GroupCode: "telegram", Name: "识别码账号", DataScope: "{}", IdentifyCode: "cid_webhook_synthetic_current", PrevCode: "cid_webhook_synthetic_previous", PrevValidUntil: &deadline, Status: 1}
 	if err := system.Create(&account).Error; err != nil {

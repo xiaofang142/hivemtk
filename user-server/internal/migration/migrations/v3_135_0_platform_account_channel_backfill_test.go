@@ -18,7 +18,7 @@ import (
 //  3. 重跑幂等（迁移可能被重复执行，不能每次多建一批行）。
 func TestPlatformAccountChannelBackfillMigration(t *testing.T) {
 	database := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
+		&model.ChannelAccount{}, &model.PlatformChannelAccount{},
 		&model.FeishuAccount{}, &model.WeComAccount{},
 	)
 	ctx := tenant.WithSystemScope(context.Background())
@@ -73,7 +73,7 @@ func TestPlatformAccountChannelBackfillMigration(t *testing.T) {
 // TestPlatformAccountChannelBackfillSkipsMappedAccounts 已关联的账号重跑时不再补一行。
 func TestPlatformAccountChannelBackfillSkipsMappedAccounts(t *testing.T) {
 	database := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
+		&model.ChannelAccount{}, &model.PlatformChannelAccount{},
 		&model.TelegramAccount{},
 	)
 	ctx := tenant.WithSystemScope(context.Background())
@@ -83,8 +83,6 @@ func TestPlatformAccountChannelBackfillSkipsMappedAccounts(t *testing.T) {
 	require.NoError(t, db.Create(&acc).Error)
 
 	// 手工建好渠道行与映射，模拟「新代码建的号」
-	ch := model.Channel{Code: "telegram", Name: "Telegram", Type: "group", Enabled: true}
-	require.NoError(t, db.Create(&ch).Error)
 	existing := model.ChannelAccount{TenantID: acc.TenantID, GroupCode: "telegram", Name: "已有号", IdentifyCode: "cid_already", Status: 1, DataScope: "{}"}
 	require.NoError(t, db.Create(&existing).Error)
 	require.NoError(t, db.Create(&model.PlatformChannelAccount{

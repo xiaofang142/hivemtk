@@ -42,7 +42,7 @@ func newSupplyChainLeadMarkRoutesFixture(t *testing.T) *supplyChainLeadMarkRoute
 	const adminID = uint(9102)
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.BusinessAccountAuthorization{},
 		&model.ChannelAccountAuthorization{},
@@ -70,7 +70,7 @@ func newSupplyChainLeadMarkRoutesFixture(t *testing.T) *supplyChainLeadMarkRoute
 		TenantID: tid, ID: adminID, Username: "lead-routes-admin-91", Password: "x",
 		Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Enabled: true, Status: 1,
 	})
-	mustCreate(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
+	mustCreate(&model.ChannelGroup{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Enabled: true})
 	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 101, Name: "账号甲", IdentifyCode: "lead-routes-code-a", DataScope: "{}", Status: 1})
 	mustCreate(&model.ChannelAccount{TenantID: tid, ID: 102, Name: "账号乙", IdentifyCode: "lead-routes-code-b", DataScope: "{}", Status: 1})
 	mustCreate(&model.BusinessAccountAuthorization{TenantID: tid, UserID: viewerID, GroupCode: "wecom", AccountID: "101", Scope: "read"})

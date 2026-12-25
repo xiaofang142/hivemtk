@@ -65,7 +65,7 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 		tenant.SetMode(previous)
 	})
 	database := testutil.NewTestDB(t,
-		&model.SystemUser{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.SystemUser{}, &model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.BusinessAccountAuthorization{}, &model.ChannelAccountAuthorization{},
 		&model.Customer{}, &model.MessageHub{},
 	)
@@ -88,7 +88,7 @@ func newSupplyChainQueryProofFixture(t *testing.T) *supplyChainQueryProofFixture
 	create(ctx71, &model.SystemUser{TenantID: tid, ID: adminID, Username: "supply-admin", Password: "x", Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Enabled: true, Status: 1})
 	create(ctx71, &model.SystemUser{TenantID: tid, ID: staffID, Username: "supply-staff", Password: "x", Role: "staff", DataScope: model.DataScopeSelf, Enabled: true, Status: 1})
 	create(ctx71, &model.SystemUser{TenantID: tid, ID: otherStaffID, Username: "supply-other-staff", Password: "x", Role: "staff", DataScope: model.DataScopeSelf, Enabled: true, Status: 1})
-	create(ctx71, &model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
+	create(ctx71, &model.ChannelGroup{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Enabled: true})
 	create(ctx71, &model.ChannelAccount{TenantID: tid, ID: 101, Name: "账号甲", IdentifyCode: "code-a", DataScope: "{}", Status: 1})
 	create(ctx71, &model.ChannelAccount{TenantID: tid, ID: 102, Name: "账号乙", IdentifyCode: "code-b", DataScope: "{}", Status: 1})
 	create(ctx71, &model.BusinessAccountAuthorization{TenantID: tid, UserID: staffID, GroupCode: "wecom", AccountID: "101", Scope: "read"})
@@ -224,7 +224,7 @@ func TestSupplyChainQueryRouteExecutorPushesCanonicalCustomerIDIntoRepository(t 
 		tenant.SetMode(previous)
 	})
 	database := testutil.NewTestDB(t,
-		&model.SystemUser{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.SystemUser{}, &model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.BusinessAccountAuthorization{}, &model.ChannelAccountAuthorization{},
 		&model.Customer{}, &model.MessageHub{},
 		&model.SupplyChainItem{}, &model.SupplyChainItemRevision{}, &model.SupplyChainItemEvidence{},
@@ -244,7 +244,7 @@ func TestSupplyChainQueryRouteExecutorPushesCanonicalCustomerIDIntoRepository(t 
 		}
 	}
 	create(&model.SystemUser{TenantID: tid, ID: adminID, Username: "query-route-admin", Password: "x", Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Enabled: true, Status: 1})
-	create(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
+	create(&model.ChannelGroup{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Enabled: true})
 	create(&model.ChannelAccount{TenantID: tid, ID: 101, Name: "账号甲", IdentifyCode: "route-code-a", DataScope: "{}", Status: 1})
 	create(&model.BusinessAccountAuthorization{TenantID: tid, UserID: adminID, GroupCode: "wecom", AccountID: "101", Scope: "read"})
 	primary := model.Customer{TenantID: tid, ID: "route-customer-a", UnifiedID: "qq:route-a", Name: "路由客户甲", SourceAccountID: "101", Industry: "广告", CRMOrigins: "[]"}

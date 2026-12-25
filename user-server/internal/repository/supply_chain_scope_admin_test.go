@@ -347,7 +347,7 @@ func TestSupplyChainScopeAdminRepository_RejectsDisabledChannelAccount(t *testin
 
 func TestSupplyChainWorkerRuntimeRejectsDisabledChannelAccountContext(t *testing.T) {
 	database := testutil.NewTestDB(t,
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAccountBinding{},
@@ -357,11 +357,8 @@ func TestSupplyChainWorkerRuntimeRejectsDisabledChannelAccountContext(t *testing
 	)
 	ctx := tenant.OnlyTenant(context.Background(), 41)
 	t.Cleanup(func() {
-		_ = database.WithContext(tenant.WithSystemScope(context.Background())).Exec("TRUNCATE TABLE channel_accounts, channels, supply_chain_agents, supply_chain_account_bindings, supply_chain_account_notification_groups, supply_chain_account_group_assignments, supply_chain_account_group_snapshots").Error
+		_ = database.WithContext(tenant.WithSystemScope(context.Background())).Exec("TRUNCATE TABLE channel_accounts, supply_chain_agents, supply_chain_account_bindings, supply_chain_account_notification_groups, supply_chain_account_group_assignments, supply_chain_account_group_snapshots").Error
 	})
-	if err := database.Create(&model.Channel{ID: 1, TenantID: 41, Name: "wecom", Code: "wecom", Enabled: true}).Error; err != nil {
-		t.Fatal(err)
-	}
 	if err := database.Create(&model.ChannelAccount{ID: 31, TenantID: 41, Name: "disabled-31", Type: "dm", Status: 0, IdentifyCode: "synthetic-runtime-disabled-31", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatal(err)
 	}

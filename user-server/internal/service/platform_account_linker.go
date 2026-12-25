@@ -25,7 +25,6 @@ import (
 //
 // 桥接族不走这里：它们的账号直接建在 channel_accounts，本来就是一个对象。
 type PlatformAccountLinker struct {
-	channels repository.ChannelRepository
 	accounts repository.ChannelAccountRepository
 	mappings repository.PlatformChannelAccountRepository
 	identify ChannelIdentifyService
@@ -34,7 +33,6 @@ type PlatformAccountLinker struct {
 // NewPlatformAccountLinker 生产装配（取全局库）。
 func NewPlatformAccountLinker() *PlatformAccountLinker {
 	return NewPlatformAccountLinkerWithDeps(
-		repository.NewChannelRepository(),
 		repository.NewChannelAccountRepository(),
 		repository.NewPlatformChannelAccountRepository(),
 		NewChannelIdentifyService(),
@@ -43,12 +41,11 @@ func NewPlatformAccountLinker() *PlatformAccountLinker {
 
 // NewPlatformAccountLinkerWithDeps 显式依赖构造（测试/装配用）。
 func NewPlatformAccountLinkerWithDeps(
-	channels repository.ChannelRepository,
 	accounts repository.ChannelAccountRepository,
 	mappings repository.PlatformChannelAccountRepository,
 	identify ChannelIdentifyService,
 ) *PlatformAccountLinker {
-	return &PlatformAccountLinker{channels: channels, accounts: accounts, mappings: mappings, identify: identify}
+	return &PlatformAccountLinker{accounts: accounts, mappings: mappings, identify: identify}
 }
 
 // LinkResult 一次关联的结果。识别码与渠道账号 ID 都要回给前端展示。
@@ -70,7 +67,7 @@ var ErrPlatformAccountLink = fmt.Errorf("平台账号与渠道账号关联失败
 // 而不是留下一个「有凭据、无识别码、回调必 401」的账号。历史上正是这种半成品
 // 让飞书 18 个账号全部无法接入。
 func (l *PlatformAccountLinker) LinkOnCreate(ctx context.Context, tenantID uint, platform, accountName string, platformAccountID uint) (*LinkResult, error) {
-	if l == nil || l.channels == nil || l.accounts == nil || l.mappings == nil || l.identify == nil {
+	if l == nil || l.accounts == nil || l.mappings == nil || l.identify == nil {
 		return nil, ErrPlatformAccountLink
 	}
 	platform = strings.ToLower(strings.TrimSpace(platform))
@@ -141,57 +138,6 @@ func (l *PlatformAccountLinker) LinkOnCreate(ctx context.Context, tenantID uint,
 		IdentifyCode:      view.Code,
 		PlatformAccountID: platformAccountID,
 	}, nil
-}
-
-// ensureChannelRow 缺渠道行时就地补一行。
-//
-// 必须在「GetByCode 返回 nil」之后仍然按 code 直查一次：GetByCode 会按版本类型
-// 把国内渠道（wecom/qq/feishu/dingtalk…）过滤成 nil，但 channels.code 是**全局唯一**
-// （global_uniq_channel_code），行其实还在。直接 Create 会撞唯一键，把「渠道被当前
-// 版本隐藏」误报成「建渠道失败」，建账号跟着整体失败。
-//
-// 不走 ChannelService.EnsurePresets：那是启动期/租户级播种，会按版本类型过滤国内
-// 渠道、还要写租户 KV，在建账号这条同步路径上副作用太多。
-func (l *PlatformAccountLinker) ensureChannelRow(ctx context.Context, tenantID uint, platform string) (*model.Channel, error) {
-	if existing, err := l.findChannelByCodeIgnoringEdition(ctx, platform); err != nil {
-		return nil, err
-	} else if existing != nil {
-		return existing, nil
-	}
-
-	channel := &model.Channel{
-		TenantID: tenantID,
-		Code:     platform,
-		Name:     platform,
-		Type:     channelTypeForPlatform(platform),
-		Enabled:  true,
-	}
-	if err := l.channels.Create(ctx, channel); err != nil {
-		// 并发下另一个请求刚建好，重新读一次；仍读不到才如实报错。
-		if again, findErr := l.findChannelByCodeIgnoringEdition(ctx, platform); findErr == nil && again != nil {
-			return again, nil
-		}
-		return nil, fmt.Errorf("%w: 补建渠道 %q: %v", ErrPlatformAccountLink, platform, err)
-	}
-	return channel, nil
-}
-
-// findChannelByCodeIgnoringEdition 绕过版本门按 code 直查渠道行。
-//
-// 只用于「补建前确认行是否已存在」，不用于业务读取：版本门过滤掉的渠道不应被
-// 当成可用渠道对外暴露，但它的物理行确实占着全局唯一的 code。
-func (l *PlatformAccountLinker) findChannelByCodeIgnoringEdition(ctx context.Context, platform string) (*model.Channel, error) {
-	return l.channels.FindByCodeAnyEdition(ctx, platform)
-}
-
-// channelTypeForPlatform 渠道类型的默认值（与预设清单同口径）。
-func channelTypeForPlatform(platform string) string {
-	switch platform {
-	case "feishu", "wecombot", "slack", "dingtalk":
-		return "group"
-	default:
-		return "dm"
-	}
 }
 
 // IdentityFor 读平台账号对应的渠道账号 ID 与识别码（列表回填用）。

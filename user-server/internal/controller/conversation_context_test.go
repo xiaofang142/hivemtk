@@ -67,7 +67,7 @@ func TestConversationContext_EmployeeAccountScope(t *testing.T) {
 			tenant.SetMode(tenant.ModeOn)
 			t.Cleanup(func() { tenant.SetMode(oldMode) })
 			database := testutil.NewTestDB(t, &model.SystemUser{}, &model.BusinessAccountAuthorization{},
-				&model.ChannelAccountAuthorization{}, &model.Channel{}, &model.ChannelAccount{},
+				&model.ChannelAccountAuthorization{}, &model.ChannelGroup{}, &model.ChannelAccount{},
 				&model.MessageHub{}, &model.ConversationContext{})
 			if err := database.Exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_conv_ctx_tenant_account_conv ON conversation_contexts (tenant_id, channel_account_id, external_conversation_id)").Error; err != nil {
 				t.Fatal(err)
@@ -100,8 +100,6 @@ func TestConversationContext_EmployeeAccountScope(t *testing.T) {
 				if name == "foreign" {
 					tid = 8502
 				}
-				channel := &model.Channel{TenantID: tid, Code: "telegram-" + name, Type: "telegram", Name: "TG " + name}
-				create(channel, tid)
 				account := &model.ChannelAccount{TenantID: tid, GroupCode: "telegram", Name: "account-" + name, IdentifyCode: "cid_context_" + name, DataScope: "{}", Status: 1}
 				create(account, tid)
 				accounts[name] = account

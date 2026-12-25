@@ -454,12 +454,12 @@ func loadSupplyChainNotificationAccountContext(ctx context.Context, database *go
 	accountContext.ChannelCode = accountContext.Account.GroupCode
 	accountContext.ChannelName = accountContext.Account.Name
 	if groupCode := strings.TrimSpace(accountContext.Account.GroupCode); groupCode != "" {
-		var channel model.Channel
-		if err := database.Where("code = ? AND tenant_id IN ?", groupCode, []uint{0, tenantID}).Order("tenant_id DESC").First(&channel).Error; err == nil && channel.ID != 0 {
-			accountContext.ChannelCode = channel.Code
-			accountContext.ChannelName = channel.Name
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		var group model.ChannelGroup
+		if err := database.WithContext(tenant.WithSystemScope(ctx)).Where("code = ?", groupCode).Limit(1).Find(&group).Error; err != nil {
 			return nil, ErrSupplyChainWorkerRuntimeUnavailable
+		} else if group.ID != 0 {
+			accountContext.ChannelCode = group.Code
+			accountContext.ChannelName = group.Name
 		}
 	}
 	if IsSupplyChainAutoGroupIDForTenant(tenantID, accountContext.Binding.AccountGroupID) && accountContext.Binding.AccountGroupVersion > 0 {

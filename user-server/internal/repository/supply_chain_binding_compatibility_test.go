@@ -14,7 +14,7 @@ import (
 func TestSupplyChainConfigRepository_RepeatedSaveIsIdempotentAndLegacyUpsertReenablesAutoBinding(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	database := testutil.NewTestDB(t,
-		&model.SystemUser{}, &model.EmployeeNotifyPreference{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.SystemUser{}, &model.EmployeeNotifyPreference{}, &model.ChannelAccount{},
 		&model.SupplyChainAgent{}, &model.SupplyChainAgentRevision{}, &model.SupplyChainAccountBinding{},
 		&model.SupplyChainAccountNotificationGroup{}, &model.SupplyChainAccountGroupAssignment{},
 		&model.SupplyChainAccountGroupSnapshot{}, &model.SupplyChainConfigAudit{},
@@ -29,10 +29,6 @@ func TestSupplyChainConfigRepository_RepeatedSaveIsIdempotentAndLegacyUpsertReen
 		}
 	}
 	if err := database.Create(&model.EmployeeNotifyPreference{TenantID: 7, UserID: owner.ID, Channels: model.JSONStrings{model.LeadNotifyChannelWeCom}}).Error; err != nil {
-		t.Fatal(err)
-	}
-	channel := model.Channel{TenantID: 7, Name: "wecom", Code: "wecom", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
 	account := model.ChannelAccount{TenantID: 7, Name: "compat-account", Type: "dm", Status: 1, DataScope: "{}",

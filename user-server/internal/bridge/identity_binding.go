@@ -81,7 +81,7 @@ func bridgeAccountRefConflicts(ctx context.Context, tenantID, accountID uint, re
 	if ref == strconv.FormatUint(uint64(accountID), 10) {
 		return true, false
 	}
-	other, err := service.NewChannelResolver().ResolveByAccountRef(tenant.WithTenantID(ctx, tenantID), "", ref)
+	other, err := service.NewChannelAccountResolver().ResolveByAccountRef(tenant.WithTenantID(ctx, tenantID), "", ref)
 	switch {
 	case err == nil && other != nil:
 		if other.AccountID == accountID {

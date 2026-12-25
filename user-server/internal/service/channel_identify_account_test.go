@@ -12,14 +12,10 @@ import (
 )
 
 func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelAccount{})
 	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
-	ch := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
-	if err := database.WithContext(ctx).Create(&ch).Error; err != nil {
-		t.Fatalf("seed channel: %v", err)
-	}
-	accA := model.ChannelAccount{TenantID: 1, Name: "a", IdentifyCode: "code-a", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
-	accB := model.ChannelAccount{TenantID: 1, Name: "b", IdentifyCode: "code-b", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	accA := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "a", IdentifyCode: "code-a", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	accB := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "b", IdentifyCode: "code-b", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	for _, a := range []*model.ChannelAccount{&accA, &accB} {
 		if err := database.WithContext(ctx).Create(a).Error; err != nil {
 			t.Fatalf("seed account: %v", err)
@@ -28,7 +24,7 @@ func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 	acctRepo := repository.NewChannelAccountRepositoryWithDB(database)
 	svc := NewChannelIdentifyServiceWithRepos(acctRepo)
 
-	view, err := svc.CreateOrRotateForAccount(ctx, 1, ch.ID, accA.ID)
+	view, err := svc.CreateOrRotateForAccount(ctx, 1, 0, accA.ID)
 	if err != nil {
 		t.Fatalf("rotate account A: %v", err)
 	}

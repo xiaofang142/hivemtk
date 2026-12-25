@@ -11,18 +11,9 @@ import (
 )
 
 func TestEditionChannelAccountRepositoryMatrix(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	channelRepo := NewChannelRepositoryWithDB(database)
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	accountRepo := NewChannelAccountRepositoryWithDB(database)
 
-	domestic := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
-	foreign := model.Channel{TenantID: 1, Name: "Telegram", Code: "telegram", Type: "group", Enabled: true}
-	authorityDomestic := model.Channel{TenantID: 1, Name: "QQ", Code: "qq", Type: "group", Enabled: true}
-	for _, row := range []*model.Channel{&domestic, &foreign, &authorityDomestic} {
-		if err := channelRepo.Create(context.Background(), row); err != nil {
-			t.Fatalf("seed channel: %v", err)
-		}
-	}
 	accounts := []model.ChannelAccount{
 		{TenantID: 1, GroupCode: "sagex", Name: "domestic", IdentifyCode: "edition-domestic-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 		{TenantID: 1, GroupCode: "telegram", Name: "foreign", IdentifyCode: "edition-foreign-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
@@ -40,7 +31,6 @@ func TestEditionChannelAccountRepositoryMatrix(t *testing.T) {
 		}
 	}
 	// 渠道级码表已废弃（一账号一码）。账号行自带 IdentifyCode，无需额外权威码种子。
-	_ = authorityDomestic
 
 	for _, tc := range []struct {
 		name    string
@@ -120,17 +110,13 @@ func TestEditionChannelAccountGateDoesNotInheritAccountPredicates(t *testing.T) 
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	channelRepo := NewChannelRepositoryWithDB(database)
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	accountRepo := NewChannelAccountRepositoryWithDB(database)
 
-	channel := model.Channel{TenantID: 6201, Name: "Telegram", Code: "telegram", Type: "dm", Enabled: true}
-	if err := channelRepo.Create(context.Background(), &channel); err != nil {
-		t.Fatalf("seed channel: %v", err)
-	}
 	account := model.ChannelAccount{
 		TenantID:     6201,
 		ID:           620101,
+		GroupCode:    "telegram",
 		Name:         "distinct-id-account",
 		IdentifyCode: "distinct-id-account-code",
 		Status:       1,

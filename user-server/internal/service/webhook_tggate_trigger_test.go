@@ -59,7 +59,7 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 			defer restoreHTTP()
 
 			db := setupChannelFullDB(t)
-			testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
+			testutil.ResetSchema(t, db, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
 			ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 			tag := fmt.Sprintf("tggate-%d", time.Now().UnixNano())
 			accountID := tgGateTestAccount(t, db, tag)

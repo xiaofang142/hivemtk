@@ -9,7 +9,7 @@ import (
 
 // LeadScopedListService 配置人员权限内的消息/客户列表（FR-010）。
 //
-// 复用 Phase 2 ChannelResolver/fail-closed 口径与 Phase 3 CustomerPermissionService：
+// 复用 Phase 2 ChannelAccountResolver/fail-closed 口径与 Phase 3 CustomerPermissionService：
 // 数据权限在 Service 层叠加，不改原 RBAC 表、不碰 RoutePolicyGuard / TenantMiddleware
 // 挂载顺序。userID=0 或权限解析失败一律返回空列表（拒绝全部），绝不 fail-open。
 type LeadScopedListService struct {

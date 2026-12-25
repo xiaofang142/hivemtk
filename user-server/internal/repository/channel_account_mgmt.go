@@ -61,13 +61,6 @@ func (r *channelAccountManageRepo) Available() bool { return r != nil && r.db !=
 func (r *channelAccountManageRepo) managedBase(ctx context.Context, opts ChannelAccountListOptions) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&model.ChannelAccount{})
 	q = applyChannelEditionGate(ctx, q.Where("tenant_id = ?", opts.TenantID).Where("group_code NOT IN ?", managedHiddenGroupCodes()))
-	if opts.ChannelID > 0 {
-		groupCode, err := channelGroupCodeByID(ctx, r.db, opts.TenantID, opts.ChannelID)
-		if err != nil {
-			return r.db.WithContext(ctx).Model(&model.ChannelAccount{}).Where("1 = 0")
-		}
-		q = q.Where("group_code = ?", groupCode)
-	}
 	if opts.GroupCode != "" {
 		q = q.Where("group_code = ?", opts.GroupCode)
 	}

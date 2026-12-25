@@ -12,7 +12,6 @@ import (
 
 func TestChannelLegacyBrandCleanupMigrationCleansHistoryAndIsIdempotent(t *testing.T) {
 	models := []any{
-		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.MessageHub{},
 		&model.ChannelAgentBinding{},
@@ -22,6 +21,7 @@ func TestChannelLegacyBrandCleanupMigrationCleansHistoryAndIsIdempotent(t *testi
 	database := testutil.NewTestDB(t, models...)
 	ctx := context.Background()
 	t.Cleanup(func() {
+		_ = database.Exec(`DROP TABLE IF EXISTS channels`).Error
 		_ = database.Exec(`DROP TABLE IF EXISTS channel_migration_audits`).Error
 		_ = database.Exec(`DROP TYPE IF EXISTS channel_type_enum`).Error
 		_ = database.Exec(`DROP TYPE IF EXISTS platform_type_enum`).Error
@@ -50,13 +50,22 @@ func TestChannelLegacyBrandCleanupMigrationCleansHistoryAndIsIdempotent(t *testi
 		t.Fatalf("reset platform_type_enum: %v", err)
 	}
 
-	douyin := model.Channel{TenantID: 0, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
-	telegram := model.Channel{TenantID: 0, Name: "Telegram", Code: "telegram", Type: "dm", Enabled: true}
-	for _, channel := range []*model.Channel{&douyin, &telegram} {
-		if err := database.WithContext(ctx).Create(channel).Error; err != nil {
-			t.Fatalf("seed channel %s: %v", channel.Code, err)
-		}
+	if err := database.Exec(`CREATE TABLE channels (
+		id BIGSERIAL PRIMARY KEY,
+		tenant_id BIGINT NOT NULL DEFAULT 0,
+		name VARCHAR(100) NOT NULL DEFAULT '',
+		code VARCHAR(64) NOT NULL,
+		type VARCHAR(32) NOT NULL DEFAULT '',
+		enabled BOOLEAN NOT NULL DEFAULT TRUE
+	)`).Error; err != nil {
+		t.Fatalf("create legacy channels table: %v", err)
 	}
+	if err := database.Exec(`INSERT INTO channels (id, tenant_id, name, code, type, enabled) VALUES
+		(1, 0, '抖音', 'douyin', 'dm', true),
+		(2, 0, 'Telegram', 'telegram', 'dm', true)`).Error; err != nil {
+		t.Fatalf("seed legacy channels: %v", err)
+	}
+	douyinID := uint(1)
 	accountOne := model.ChannelAccount{TenantID: 77, Name: "account-one", IdentifyCode: "cid-d-204-1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	accountTwo := model.ChannelAccount{TenantID: 77, GroupCode: "wechat", Name: "account-two", IdentifyCode: "cid-d-204-2", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	for _, account := range []*model.ChannelAccount{&accountOne, &accountTwo} {
@@ -64,7 +73,7 @@ func TestChannelLegacyBrandCleanupMigrationCleansHistoryAndIsIdempotent(t *testi
 			t.Fatalf("seed account %s: %v", account.Name, err)
 		}
 	}
-	if err := database.Exec(`UPDATE channel_accounts SET channel_id = ?, group_code = '' WHERE id = ?`, douyin.ID, accountOne.ID).Error; err != nil {
+	if err := database.Exec(`UPDATE channel_accounts SET channel_id = ?, group_code = '' WHERE id = ?`, douyinID, accountOne.ID).Error; err != nil {
 		t.Fatalf("seed legacy account channel_id: %v", err)
 	}
 	messageOne := model.MessageHub{TenantID: 77, GroupCode: "xhs_web", MsgID: "msg-d-204-1", Direction: "inbound", AccountID: "m-account-1", ConversationID: "m-conv-1", Status: "pending", MsgType: "text"}

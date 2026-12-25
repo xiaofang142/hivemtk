@@ -89,7 +89,7 @@ func TestNextSendRetryAt_BackoffAndQuietHours(t *testing.T) {
 }
 
 func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
 	releaseReplyClaimForTest(t, "evt-retry-live")

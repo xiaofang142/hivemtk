@@ -36,7 +36,7 @@ func TestInboxPolicyBridgeHTTPAcceptance(t *testing.T) {
 		}
 		accounts = append(accounts, account)
 		row := model.MessageHub{
-			TenantID: tenantID, Platform: "douyin", AccountID: strconv.FormatUint(uint64(account.ID), 10),
+			TenantID: tenantID, GroupCode: "sagex", AccountID: strconv.FormatUint(uint64(account.ID), 10),
 			MsgID: "029-bridge-http-outbound", ConversationID: "029-bridge-http-outbound-thread",
 			Direction: "outbound", MsgType: "text", Content: "029隔离下发🙂", Status: "pending",
 		}

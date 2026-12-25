@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"reflect"
-	"strconv"
 	"testing"
 	"time"
 
@@ -21,7 +20,7 @@ import (
 //  3. 已过期的在途旧码**不可用**（fail-closed）
 //  4. 纯数字形式的码被拒绝（与账号 ID 同形，无法消歧）
 func TestCRMAccountSourceReferences_CurrentInFlightAndExpired(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDB(t, &model.ChannelAccount{})
 	ctx := edition.WithContext(tenant.WithSystemScope(context.Background()), edition.TypeCustom)
 
 	past, future := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
@@ -32,13 +31,6 @@ func TestCRMAccountSourceReferences_CurrentInFlightAndExpired(t *testing.T) {
 		{ID: 63002, TenantID: 63, IdentifyCode: "b-current", PrevCode: "b-expired", PrevValidUntil: &past, DataScope: "{}"},
 		// C：识别码是纯数字 → 与账号 ID 同形，必须拒绝
 		{ID: 63003, TenantID: 63, IdentifyCode: "63003", DataScope: "{}"},
-	}
-	for _, id := range []uint{631, 632, 633} {
-		if err := db.WithContext(ctx).Create(&model.Channel{
-			ID: id, TenantID: 63, Code: "crm-ref-" + strconv.FormatUint(uint64(id), 10), Name: "CRM", Type: "web",
-		}).Error; err != nil {
-			t.Fatal(err)
-		}
 	}
 	if err := db.WithContext(ctx).Create(&accounts).Error; err != nil {
 		t.Fatal(err)
@@ -61,20 +53,13 @@ func TestCRMAccountSourceReferences_CurrentInFlightAndExpired(t *testing.T) {
 
 // 跨租户同名码：别的租户账号持有同一个码时，不能把该码当作本租户账号的别名。
 func TestCRMAccountSourceReferences_CrossTenantSameCodeRejected(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDB(t, &model.ChannelAccount{})
 	ctx := edition.WithContext(tenant.WithSystemScope(context.Background()), edition.TypeCustom)
 
 	future := time.Now().Add(time.Hour)
 	rows := []model.ChannelAccount{
 		{ID: 63001, TenantID: 63, GroupCode: "sagex", IdentifyCode: "shared-code", DataScope: "{}"},
 		{ID: 64001, TenantID: 64, GroupCode: "sagex", IdentifyCode: "other-current-code", PrevCode: "shared-code", PrevValidUntil: &future, DataScope: "{}"},
-	}
-	for _, account := range rows {
-		if err := db.WithContext(ctx).Create(&model.Channel{
-			ID: account.ID, TenantID: account.TenantID, Code: "xt-" + strconv.FormatUint(uint64(account.ID), 10), Name: "CRM", Type: "web",
-		}).Error; err != nil {
-			t.Fatal(err)
-		}
 	}
 	if err := db.WithContext(ctx).Create(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -94,18 +79,12 @@ func TestCRMAccountSourceReferences_CrossTenantSameCodeRejected(t *testing.T) {
 // 一账号一码：同渠道的两个账号必须各自拿到自己的码，不能共用。
 // 这是本次改造的核心断言——旧渠道级码会让同渠道多账号共用一个码。
 func TestCRMAccountSourceReferences_SameChannelAccountsDoNotShare(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDB(t, &model.ChannelAccount{})
 	ctx := edition.WithContext(tenant.WithSystemScope(context.Background()), edition.TypeCustom)
 
-	if err := db.WithContext(ctx).Create(&model.Channel{
-		ID: 631, TenantID: 63, Code: "douyin", Name: "抖音", Type: "dm",
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
-	// 同渠道下两个账号
 	accounts := []model.ChannelAccount{
-		{ID: 63001, TenantID: 63, IdentifyCode: "code-acc-1", DataScope: "{}"},
-		{ID: 63002, TenantID: 63, IdentifyCode: "code-acc-2", DataScope: "{}"},
+		{ID: 63001, TenantID: 63, GroupCode: "sagex", IdentifyCode: "code-acc-1", DataScope: "{}"},
+		{ID: 63002, TenantID: 63, GroupCode: "sagex", IdentifyCode: "code-acc-2", DataScope: "{}"},
 	}
 	if err := db.WithContext(ctx).Create(&accounts).Error; err != nil {
 		t.Fatal(err)

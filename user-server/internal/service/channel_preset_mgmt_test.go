@@ -3,268 +3,221 @@ package service
 import (
 	"context"
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/repository"
 )
 
-// ---------- 纯函数反例：CH-01 启用值解析 ----------
-
-func TestChannelPreset_ParseEnabledValue(t *testing.T) {
-	cases := []struct {
+func TestParseEnabledState(t *testing.T) {
+	for _, c := range []struct {
 		value string
 		want  bool
-		err   bool
 	}{
-		{"", true, false}, // 未配置默认启用
-		{"1", true, false},
-		{"0", false, false},
-		{" true ", true, false},
-		{"garbage", false, true}, // 脏数据 fail-closed
-	}
-	for _, c := range cases {
-		got, err := ParseEnabledValue(c.value)
-		if (err != nil) != c.err || got != c.want {
-			t.Fatalf("ParseEnabledValue(%q) = %v,%v，期望 %v,err=%v", c.value, got, err, c.want, c.err)
-		}
-		if c.err && !errors.Is(err, strconv.ErrSyntax) {
-			t.Fatalf("脏值应返回 strconv.ErrSyntax，实得 %v", err)
+		{"", true},
+		{"1", true},
+		{" true ", true},
+		{"0", false},
+		{"false", false},
+		{"garbage", false},
+	} {
+		if got := parseEnabledState(c.value); got != c.want {
+			t.Fatalf("parseEnabledState(%q) = %v，期望 %v", c.value, got, c.want)
 		}
 	}
 }
 
-// ---------- 内存仓储替身（CH-01 两租户隔离 / 幂等） ----------
-
-type memChannelRepo struct {
-	repository.ChannelRepository
-	byCode map[string]*model.Channel
-	byID   map[uint]*model.Channel
-	rows   []model.Channel
-	nextID uint
+type memChannelGroupRepo struct {
+	repository.ChannelGroupRepository
+	rows []model.ChannelGroup
 }
 
-func newMemChannelRepo() *memChannelRepo {
-	return &memChannelRepo{byCode: map[string]*model.Channel{}, byID: map[uint]*model.Channel{}, nextID: 1}
-}
+func (m *memChannelGroupRepo) Available() bool { return true }
 
-func (m *memChannelRepo) Available() bool { return true }
-
-func (m *memChannelRepo) GetByCode(_ context.Context, code string) (*model.Channel, error) {
-	return m.byCode[strings.ToLower(code)], nil
-}
-
-func (m *memChannelRepo) GetByTenantAndCode(_ context.Context, tid uint, code string) (*model.Channel, error) {
+func (m *memChannelGroupRepo) GetByCode(_ context.Context, code string) (*model.ChannelGroup, error) {
+	normalized := strings.ToLower(strings.TrimSpace(code))
 	for i := range m.rows {
-		if m.rows[i].TenantID == tid && m.rows[i].Code == code {
-			c := m.rows[i]
-			return &c, nil
+		if strings.ToLower(m.rows[i].Code) == normalized {
+			row := m.rows[i]
+			return &row, nil
 		}
 	}
 	return nil, nil
 }
 
-func (m *memChannelRepo) GetByID(_ context.Context, tid, id uint) (*model.Channel, error) {
-	ch := m.byID[id]
-	if ch == nil || ch.TenantID != tid {
-		return nil, nil
+func (m *memChannelGroupRepo) GetByID(_ context.Context, id uint) (*model.ChannelGroup, error) {
+	for i := range m.rows {
+		if m.rows[i].ID == id {
+			row := m.rows[i]
+			return &row, nil
+		}
 	}
-	return ch, nil
+	return nil, nil
 }
 
-func (m *memChannelRepo) Create(_ context.Context, ch *model.Channel) error {
-	if m.byCode[ch.Code] != nil {
-		return errors.New("duplicate code")
-	}
-	ch.ID = m.nextID
-	m.nextID++
-	copyCh := *ch
-	m.byCode[ch.Code] = &copyCh
-	m.byID[ch.ID] = &copyCh
-	m.rows = append(m.rows, copyCh)
-	return nil
-}
-
-func (m *memChannelRepo) List(_ context.Context, opts repository.ChannelListOptions) ([]model.Channel, error) {
-	var out []model.Channel
+func (m *memChannelGroupRepo) List(_ context.Context, opts repository.ChannelGroupListOptions) ([]model.ChannelGroup, error) {
+	keyword := strings.ToLower(strings.TrimSpace(opts.Keyword))
+	out := make([]model.ChannelGroup, 0, len(m.rows))
 	for _, row := range m.rows {
-		if row.TenantID != opts.TenantID && !(opts.IncludeGlobal && row.TenantID == repository.ChannelGlobalTenantID) {
+		if opts.Enabled != nil && row.Enabled != *opts.Enabled {
 			continue
 		}
-		if opts.Enabled != nil && row.Enabled != *opts.Enabled {
+		if keyword != "" && !strings.Contains(strings.ToLower(row.Name), keyword) && !strings.Contains(strings.ToLower(row.Code), keyword) {
 			continue
 		}
 		out = append(out, row)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SortOrder != out[j].SortOrder {
+			return out[i].SortOrder < out[j].SortOrder
+		}
+		return out[i].ID < out[j].ID
+	})
+	if opts.Offset > 0 {
+		if opts.Offset >= len(out) {
+			return []model.ChannelGroup{}, nil
+		}
+		out = out[opts.Offset:]
+	}
+	if opts.Limit > 0 && opts.Limit < len(out) {
+		out = out[:opts.Limit]
+	}
 	return out, nil
 }
 
-func (m *memChannelRepo) Update(_ context.Context, tid, id uint, updates map[string]any) error {
-	ch := m.byID[id]
-	if ch == nil || ch.TenantID != tid {
-		return nil
-	}
-	if v, ok := updates["enabled"].(bool); ok {
-		ch.Enabled = v
-	}
-	return nil
-}
-
-type memPresetState struct {
-	repository.ChannelPresetStateRepository
+type memChannelGroupState struct {
+	repository.ChannelGroupStateRepository
 	values map[string]string
+	err    error
 }
 
-func newMemPresetState() *memPresetState {
-	return &memPresetState{values: map[string]string{}}
+func newMemChannelGroupState() *memChannelGroupState {
+	return &memChannelGroupState{values: map[string]string{}}
 }
 
-func (m *memPresetState) Available() bool { return true }
+func (m *memChannelGroupState) Available() bool { return true }
 
-func (m *memPresetState) Get(_ context.Context, tid uint, code string) (string, error) {
+func (m *memChannelGroupState) Get(_ context.Context, tid uint, code string) (string, error) {
+	if m.err != nil {
+		return "", m.err
+	}
 	return m.values[strconv.FormatUint(uint64(tid), 10)+":"+code], nil
 }
 
-func (m *memPresetState) Set(_ context.Context, tid uint, code, value string) error {
+func (m *memChannelGroupState) Set(_ context.Context, tid uint, code, value string) error {
+	if m.err != nil {
+		return m.err
+	}
 	m.values[strconv.FormatUint(uint64(tid), 10)+":"+code] = value
 	return nil
+}
+
+func seedPresetGroups() *memChannelGroupRepo {
+	return &memChannelGroupRepo{rows: []model.ChannelGroup{
+		{ID: 1, Code: "telegram", Name: "Telegram", Enabled: true, SortOrder: 1},
+		{ID: 2, Code: "sagex", Name: "SageX", Enabled: true, SortOrder: 2},
+		{ID: 3, Code: "custom", Name: "Custom", Enabled: true, SortOrder: 3},
+		{ID: 4, Code: "disabled_group", Name: "Disabled", Enabled: false, SortOrder: 4},
+	}}
 }
 
 func customEditionTestCtx() context.Context {
 	return edition.WithContext(context.Background(), edition.TypeCustom)
 }
 
-// 空库启动：全局模板只建一次；重复播种幂等；两租户启停互不影响。
-func TestChannelPreset_EmptyBootstrapAndTenantIsolation(t *testing.T) {
+func TestChannelGroupService_TenantStateIsolation(t *testing.T) {
 	ctx := customEditionTestCtx()
-	chRepo := newMemChannelRepo()
-	state := newMemPresetState()
-	svc := NewChannelServiceWithDeps(chRepo, state)
+	groups := seedPresetGroups()
+	state := newMemChannelGroupState()
+	svc := NewChannelGroupServiceWithDeps(groups, state)
 
-	created, err := svc.EnsurePresets(ctx, 1)
-	if err != nil || created == 0 {
-		t.Fatalf("空库播种应建全局模板，created=%d err=%v", created, err)
+	enabled := true
+	rows, err := svc.List(ctx, 1, "", &enabled)
+	if err != nil || len(rows) != 3 || rows[0].GroupCode != "telegram" {
+		t.Fatalf("List default rows=%+v err=%v", rows, err)
 	}
-	if got := len(chRepo.byCode); got != len(PresetChannelCodes) {
-		t.Fatalf("全局模板行数应=%d，实得 %d", len(PresetChannelCodes), got)
+	if err := svc.SetTenantEnabled(ctx, 1, 2, false); err != nil {
+		t.Fatalf("关闭租户 1 的 sagex 失败: %v", err)
 	}
-	// 模板必须落库（TenantID=0 表示全局），不能以常量代替
-	for _, ch := range chRepo.byCode {
-		if ch.TenantID != repository.ChannelGlobalTenantID {
-			t.Fatalf("预设模板应落全局租户行，实得 tenant=%d", ch.TenantID)
-		}
+	ok1, err1 := svc.IsEnabledForTenant(ctx, 1, "sagex")
+	ok2, err2 := svc.IsEnabledForTenant(ctx, 2, "sagex")
+	if err1 != nil || err2 != nil || ok1 || !ok2 {
+		t.Fatalf("两租户启停应互不影响，tenant1=%v/%v tenant2=%v/%v", ok1, err1, ok2, err2)
 	}
-	created2, err := svc.EnsurePresets(ctx, 2)
-	if err != nil || created2 != 0 {
-		t.Fatalf("重复播种应幂等零新建，created=%d err=%v", created2, err)
-	}
-	// EnsurePresets(ctx,2) 已顺手初始化 tenant 2；再次调用应幂等零新建。
-	if n, err := svc.EnsureTenantPresets(ctx, 2); err != nil || n != 0 {
-		t.Fatalf("租户初始化应幂等零新建，n=%d err=%v", n, err)
-	}
-	// 反例：未初始化的新租户 3 首次调用应新建
-	if n, err := svc.EnsureTenantPresets(ctx, 3); err != nil || n == 0 {
-		t.Fatalf("新租户应初始化启用配置，n=%d err=%v", n, err)
-	}
-	// 租户 2 关闭 telegram 不影响租户 1
-	if err := svc.SetPresetEnabledForTenant(ctx, 2, "telegram", false); err != nil {
-		t.Fatalf("设置租户 2 关闭失败: %v", err)
-	}
-	ok1, _ := svc.IsEnabledForTenant(ctx, 1, "telegram")
-	ok2, _ := svc.IsEnabledForTenant(ctx, 2, "telegram")
-	if !ok1 || ok2 {
-		t.Fatalf("两租户启停应互不影响，tenant1=%v tenant2=%v", ok1, ok2)
-	}
-	// 选项列表对应排除/包含
-	opts1, err := svc.EnabledOptions(ctx, 1)
+	opts1, err := svc.ListOptions(ctx, 1, dto.ChannelListQuery{Enabled: &enabled})
 	if err != nil {
 		t.Fatalf("选项列表失败: %v", err)
 	}
-	opts2, err := svc.EnabledOptions(ctx, 2)
+	opts2, err := svc.ListOptions(ctx, 2, dto.ChannelListQuery{Enabled: &enabled})
 	if err != nil {
 		t.Fatalf("选项列表失败: %v", err)
 	}
-	has := func(list []struct{ Code string }, code string) bool { return false }
-	_ = has
 	found1, found2 := false, false
 	for _, o := range opts1 {
-		if o.Code == "telegram" {
-			found1 = true
-		}
+		found1 = found1 || o.Code == "sagex"
 	}
 	for _, o := range opts2 {
-		if o.Code == "telegram" {
-			found2 = true
-		}
+		found2 = found2 || o.Code == "sagex"
 	}
-	if !found1 || found2 {
+	if found1 || !found2 {
 		t.Fatalf("选项列表应反映租户启停，t1=%v t2=%v", found1, found2)
 	}
-}
-
-// 自定义渠道（不在预设常量）对租户可见、不影响预设，且受租户隔离。
-func TestChannelPreset_CustomChannelVisibleInOptions(t *testing.T) {
-	ctx := customEditionTestCtx()
-	chRepo := newMemChannelRepo()
-	state := newMemPresetState()
-	svc := NewChannelServiceWithDeps(chRepo, state)
-	if _, err := svc.EnsurePresets(ctx, 1); err != nil {
-		t.Fatalf("播种失败: %v", err)
+	if err := svc.SetTenantEnabled(ctx, 1, 2, true); err != nil {
+		t.Fatalf("恢复租户 1 的 sagex 失败: %v", err)
 	}
-	// 租户 1 新增自定义渠道
-	if err := chRepo.Create(ctx, &model.Channel{TenantID: 1, Name: "自建 IM", Code: "custom-im", Type: "dm", Enabled: true}); err != nil {
-		t.Fatalf("新建自定义渠道失败: %v", err)
+	if ok, err := svc.IsEnabledForTenant(ctx, 1, "sagex"); err != nil || !ok {
+		t.Fatalf("恢复后 sagex 应启用: ok=%v err=%v", ok, err)
 	}
-	opts, err := svc.EnabledOptions(ctx, 1)
-	if err != nil {
-		t.Fatalf("选项失败: %v", err)
-	}
-	found := false
-	for _, o := range opts {
-		if o.Code == "custom-im" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("自定义渠道应在租户 1 选项可见")
-	}
-	// 租户 2 看不到（租户隔离）
-	opts2, err := svc.EnabledOptions(ctx, 2)
-	if err != nil {
-		t.Fatalf("选项失败: %v", err)
-	}
-	for _, o := range opts2 {
-		if o.Code == "custom-im" {
-			t.Fatalf("自定义渠道不得跨租户可见")
-		}
-	}
-	// 自定义渠道的行停用生效
-	if err := chRepo.Update(ctx, 1, chRepo.byCode["custom-im"].ID, map[string]any{"enabled": false}); err != nil {
-		t.Fatalf("停用失败: %v", err)
-	}
-	ok, err := svc.IsEnabledForTenant(ctx, 1, "custom-im")
-	if err != nil || ok {
-		t.Fatalf("停用自定义渠道应不可启用，ok=%v err=%v", ok, err)
+	if _, err := svc.ResolveAccountGroup(ctx, 1, "disabled_group", 0); !errors.Is(err, ErrChannelGroupNotFound) {
+		t.Fatalf("停用分组应拒绝解析: err=%v", err)
 	}
 }
 
-// 脏数据/仓储故障 fail-closed（不静默放行）
-func TestChannelPreset_DirtyStateFailClosed(t *testing.T) {
+func TestChannelGroupService_DirtyStateFailClosed(t *testing.T) {
 	ctx := customEditionTestCtx()
-	chRepo := newMemChannelRepo()
-	state := newMemPresetState()
-	svc := NewChannelServiceWithDeps(chRepo, state)
-	if _, err := svc.EnsurePresets(ctx, 1); err != nil {
-		t.Fatalf("播种失败: %v", err)
-	}
+	groups := seedPresetGroups()
+	state := newMemChannelGroupState()
+	svc := NewChannelGroupServiceWithDeps(groups, state)
 	if err := state.Set(ctx, 1, "telegram", "garbage"); err != nil {
 		t.Fatalf("写脏值失败: %v", err)
 	}
-	ok, err := svc.IsEnabledForTenant(ctx, 1, "telegram")
-	if err != nil || ok {
-		t.Fatalf("脏值应 fail-closed（ok=false,err=nil 或显式错），实得 ok=%v err=%v", ok, err)
+	if ok, err := svc.IsEnabledForTenant(ctx, 1, "telegram"); err != nil || ok {
+		t.Fatalf("脏值应视为停用: ok=%v err=%v", ok, err)
+	}
+	enabled := true
+	rows, err := svc.List(ctx, 1, "", &enabled)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("脏值分组不得进入启用列表: rows=%+v err=%v", rows, err)
+	}
+	for _, row := range rows {
+		if row.GroupCode == "telegram" {
+			t.Fatalf("脏值分组不应启用: %+v", row)
+		}
+	}
+}
+
+func TestChannelGroupService_StateStoreFailureFailClosed(t *testing.T) {
+	ctx := customEditionTestCtx()
+	groups := seedPresetGroups()
+	storeErr := errors.New("kv down")
+	state := newMemChannelGroupState()
+	svc := NewChannelGroupServiceWithDeps(groups, state)
+	state.err = storeErr
+	if ok, err := svc.IsEnabledForTenant(ctx, 1, "telegram"); !errors.Is(err, storeErr) || ok {
+		t.Fatalf("状态仓储故障必须上抛: ok=%v err=%v", ok, err)
+	}
+	if _, err := svc.List(ctx, 1, "", nil); !errors.Is(err, storeErr) {
+		t.Fatalf("List 必须上抛状态仓储故障: %v", err)
+	}
+	if _, err := svc.ListOptions(ctx, 1, dto.ChannelListQuery{}); !errors.Is(err, storeErr) {
+		t.Fatalf("ListOptions 必须上抛状态仓储故障: %v", err)
+	}
+	if err := svc.SetTenantEnabled(ctx, 1, 1, false); !errors.Is(err, storeErr) {
+		t.Fatalf("SetTenantEnabled 必须上抛状态仓储故障: %v", err)
 	}
 }

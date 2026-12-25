@@ -30,20 +30,16 @@ func setupCRMWriteFixture(t *testing.T) crmWriteFixture {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 
-	db := testutil.NewTestDB(t, &model.Customer{}, &model.ChannelAccount{}, &model.Channel{},
+	db := testutil.NewTestDB(t, &model.Customer{}, &model.ChannelAccount{}, &model.ChannelGroup{},
 		&model.Contact{}, &model.Supplier{}, &model.ServiceProvider{})
 	if db == nil {
 		t.Fatal("真实 PostgreSQL 测试库不可达：写入权限行为不能跳过")
 	}
 	sysCtx := tenant.WithSystemScope(context.Background())
-	channel := &model.Channel{TenantID: crmWriteTenantA, ID: 1, Name: "telegram", Code: "telegram", Type: "dm", Enabled: true}
-	if err := db.WithContext(sysCtx).Create(channel).Error; err != nil {
-		t.Fatalf("准备渠道夹具失败: %v", err)
-	}
 	accounts := []*model.ChannelAccount{
-		{TenantID: crmWriteTenantA, ID: 62001, Name: "allowed", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62001", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: crmWriteTenantA, ID: 62002, Name: "forbidden", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62002", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
-		{TenantID: crmWriteTenantB, ID: 62003, Name: "other-tenant", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62003", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: crmWriteTenantA, ID: 62001, GroupCode: "telegram", Name: "allowed", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62001", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: crmWriteTenantA, ID: 62002, GroupCode: "telegram", Name: "forbidden", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62002", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: crmWriteTenantB, ID: 62003, GroupCode: "telegram", Name: "other-tenant", Type: "telegram", Status: 1, IdentifyCode: "crm-write-62003", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	}
 	if err := db.WithContext(sysCtx).Create(&accounts).Error; err != nil {
 		t.Fatalf("准备渠道账号夹具失败: %v", err)

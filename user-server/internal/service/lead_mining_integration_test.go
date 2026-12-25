@@ -42,22 +42,18 @@ func newLeadIntegrationDB(t *testing.T, platform string) *gorm.DB {
 	setupLeadHistoryTest(t)
 	database := testutil.NewTestDB(t, &model.LeadMiningConfig{}, &model.MessageHub{},
 		&model.Customer{}, &model.Clue{}, &model.LeadMiningJudgement{}, &model.LeadMiningHit{},
-		&model.LeadMiningRule{}, &model.Channel{}, &model.ChannelAccount{}, &model.ConversationContext{},
+		&model.LeadMiningRule{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.ConversationContext{},
 		&model.LeadAnalysisScope{}, &model.LeadAnalysisReceipt{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisEffect{}, &model.LeadNotifyOutbox{})
 	if err := database.Exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_conv_ctx_tenant_account_conv ON conversation_contexts (tenant_id, channel_account_id, external_conversation_id)").Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-	channel := model.Channel{TenantID: tenant.DefaultTenantID, Code: platform, Type: platform, Name: platform, Enabled: true}
-	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	account := model.ChannelAccount{ID: 91, TenantID: tenant.DefaultTenantID, GroupCode: platform, Name: "integration-account", Status: 1, DataScope: "{}",
 		PrivateLeadEnabled: true, GroupLeadEnabled: true, PrivateLeadMessageThreshold: 2, GroupLeadMessageThreshold: 2, LeadMiningAgentID: uintPtr(9)}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
-	svc := &Service{channelResolver: NewChannelResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelRepositoryWithDB(database))}
+	svc := &Service{channelResolver: NewChannelAccountResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelGroupRepositoryWithDB(database))}
 	hub := seedHub(platform, "fixture-peer", "夹具", "消息", 1)
 	if scope, err := svc.historyScope(ctx, &hub); err != nil || scope == nil || scope.accountID != account.ID || scope.channelID != account.ID || scope.channelID == 0 {
 		t.Fatalf("集成账号必须自证到真实账号：%+v err=%v", scope, err)
@@ -65,8 +61,8 @@ func newLeadIntegrationDB(t *testing.T, platform string) *gorm.DB {
 	return database
 }
 
-func leadIntegrationResolver(database *gorm.DB) *ChannelResolver {
-	return NewChannelResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelRepositoryWithDB(database))
+func leadIntegrationResolver(database *gorm.DB) *ChannelAccountResolver {
+	return NewChannelAccountResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelGroupRepositoryWithDB(database))
 }
 
 func integrationRuleService(keywords model.JSONStrings) *LeadRuleService {

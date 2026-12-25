@@ -10,18 +10,9 @@ import (
 )
 
 func TestEditionChannelAccountBoundaryMatrix(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	channelRepo := NewChannelRepositoryWithDB(database)
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	accountRepo := NewChannelAccountRepositoryWithDB(database)
 
-	domestic := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
-	foreign := model.Channel{TenantID: 1, Name: "Telegram", Code: "telegram", Type: "group", Enabled: true}
-	mixedForeign := model.Channel{TenantID: 1, Name: "WhatsApp", Code: "whatsapp", Type: "dm", Enabled: true}
-	for _, row := range []*model.Channel{&domestic, &foreign, &mixedForeign} {
-		if err := channelRepo.Create(context.Background(), row); err != nil {
-			t.Fatalf("seed channel: %v", err)
-		}
-	}
 	accounts := []model.ChannelAccount{
 		{TenantID: 1, GroupCode: "telegram", Name: "foreign-1", IdentifyCode: "boundary-f1", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 		{TenantID: 1, GroupCode: "sagex", Name: "domestic-1", IdentifyCode: "boundary-mixed", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},

@@ -69,13 +69,8 @@ func TestSupplyChainQueryDataProviderNormalizesAccountFilterAliasesWithinTenant(
 	database := supplyChainQueryTestDatabase(t)
 	createSupplyChainQueryFixture(t, database)
 	ctx := tenant.WithTenantID(context.Background(), 71)
-	if err := database.WithContext(ctx).Create(&model.Channel{
-		ID: 50, TenantID: 71, Name: "别名渠道", Code: "custom", Type: "web",
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
 	if err := database.WithContext(ctx).Create(&model.ChannelAccount{
-		ID: 501, TenantID: 71, Name: "别名账号", IdentifyCode: "crm-alias-501", DataScope: "{}", Status: 1,
+		ID: 501, TenantID: 71, GroupCode: "custom", Name: "别名账号", IdentifyCode: "crm-alias-501", DataScope: "{}", Status: 1,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -108,11 +108,11 @@ func newRouterInboxAcceptance(t *testing.T) *routerInboxAcceptance {
 		}
 	}
 	f := &routerInboxAcceptance{database: systemDB, tokens: make(map[uint]string), password: rand.Text()}
-	var channel model.Channel
-	if err := systemDB.Where("code = ? AND tenant_id = ?", "douyin", 0).First(&channel).Error; err != nil {
-		t.Fatalf("生产版本迁移未创建规范渠道：%v", err)
+	var group model.ChannelGroup
+	if err := systemDB.Where("code = ? AND tenant_id = ?", "sagex", 0).First(&group).Error; err != nil {
+		t.Fatalf("生产版本迁移未创建规范渠道分组：%v", err)
 	}
-	f.channelID = channel.ID
+	f.channelID = group.ID
 	end := time.Now().Add(24 * time.Hour)
 	for id := uint(1); id <= 2; id++ {
 		tenantRow := model.Tenant{ID: id, Code: fmt.Sprintf("029-router-%d", id), Name: "029隔离租户", Status: model.TenantStatusActive}
@@ -282,7 +282,7 @@ func TestInboxPolicyRouterAcceptance_ProductionAssembly(t *testing.T) {
 				t.Fatalf("管理页真实列表数量不符：tenant=%d total=%d list=%d", tenantID, page.Total, len(page.List))
 			}
 			for _, row := range page.List {
-				if row.ChannelID != f.channelID || !strings.HasPrefix(row.Name, "029完整路由账号") {
+				if row.GroupCode != "sagex" || !strings.HasPrefix(row.Name, "029完整路由账号") {
 					t.Fatal("管理页列表出现非本租户验收账号")
 				}
 			}
@@ -435,7 +435,7 @@ func (f *routerInboxAcceptance) assertInbox(t *testing.T, tenantID, accountID ui
 			t.Fatal("生产收件箱列表跨租户或跨账号")
 		}
 		if conversation.IsGroup {
-			query := url.Values{"platform": {conversation.Platform}, "account_id": {account}, "group_key": {conversation.GroupKey}, "group_name": {conversation.GroupName}, "page_size": {"200"}}
+			query := url.Values{"platform": {conversation.GroupCode}, "account_id": {account}, "group_key": {conversation.GroupKey}, "group_name": {conversation.GroupName}, "page_size": {"200"}}
 			response, _, _ := f.request(t, http.MethodGet, "/api/inbox/group-thread?"+query.Encode(), tenantID, nil, "", http.StatusOK, "0")
 			group := decodeRouterAcceptance[struct {
 				List []struct {

@@ -34,7 +34,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	defer platform.Close()
 	service.SetWeComCSAccountClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
 	t.Cleanup(func() { service.SetWeComCSAccountClientFactoryForTest(nil) })
-	database := testutil.NewTestDB(t, &model.WeComCSAccount{}, &model.Channel{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
+	database := testutil.NewTestDB(t, &model.WeComCSAccount{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
 	for _, group := range []*model.ChannelGroup{
 		{Code: "wecom", Name: "企业微信", Enabled: true},
 		{Code: "wecomcs", Name: "微信客服", Enabled: true},
@@ -92,7 +92,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 		t.Fatal("未创建对应的私聊账号及识别码回调地址")
 	}
 	request(7, "POST", "", create, 409)
-	other := model.Channel{TenantID: 7, Name: "普通渠道", Code: "other", Enabled: true, Type: "dm"}
+	other := model.ChannelGroup{TenantID: 0, Name: "普通渠道", Code: "other", Enabled: true}
 	if err := database.Create(&other).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -100,13 +100,19 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	privatePolicy := fmt.Sprintf(`{"group_code":%q,"name":"售后","private_reply_message_threshold":1}`, linked.GroupCode)
 	move := fmt.Sprintf(`{"channel_id":%d,"name":"售后"}`, other.ID)
 	call(7, "POST", "/channel-accounts", privatePolicy, 400)
-	call(7, "POST", "/channels", `{"name":"重名","code":"wecomcs"}`, 400)
-	call(7, "PUT", fmt.Sprintf("/channels/%d", other.ID), `{"name":"改绑","code":"wecomcs"}`, 400)
+	call(7, "POST", "/channels", `{"name":"重名","code":"wecomcs"}`, 200)
+	call(7, "PUT", fmt.Sprintf("/channels/%d", other.ID), `{"name":"改绑","code":"wecomcs"}`, 200)
 	call(7, "PUT", linkedPath, move, 400)
 	call(7, "PUT", linkedPath+"/managed", move, 400)
 	call(7, "PUT", linkedPath+"/managed", `{"type":"group"}`, 400)
 	call(7, "DELETE", linkedPath, "", 400)
-	call(7, "DELETE", "/channels/0", "", 400)
+	call(7, "DELETE", "/channels/0", "", 200)
+	for _, path := range []string{"/channels", "/channels/options", "/channels/catalog"} {
+		body := call(7, "GET", path, "", 200)
+		if path == "/channels/catalog" && !strings.Contains(body, linked.IdentifyCode) {
+			t.Fatal("渠道目录未返回已启用的微信客服账号")
+		}
+	}
 	call(7, "PUT", linkedPath, privatePolicy, 200)
 	call(7, "PUT", linkedPath+"/managed", `{"remark":"私聊"}`, 200)
 	var updated model.ChannelAccount
@@ -127,7 +133,7 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	rotatePath := func(channelID, accountID uint) string {
 		return fmt.Sprintf("/identify-codes/%d/rotate-for-account?account_id=%d", channelID, accountID)
 	}
-	ordinary := model.ChannelAccount{TenantID: 7, Name: "普通账号", Type: "dm", DataScope: "{}"}
+	ordinary := model.ChannelAccount{TenantID: 7, GroupCode: "custom", Name: "普通账号", Type: "dm", DataScope: "{}"}
 	if err := database.Create(&ordinary).Error; err != nil {
 		t.Fatal(err)
 	}

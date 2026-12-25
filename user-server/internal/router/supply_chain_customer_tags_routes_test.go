@@ -47,7 +47,7 @@ func newSupplyChainCustomerTagsRoutesFixture(t *testing.T) *supplyChainCustomerT
 	const viewerID = uint(7401)
 	const outsiderID = uint(7402)
 	database := testutil.NewTestDB(t,
-		&model.SystemUser{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.SystemUser{}, &model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.BusinessAccountAuthorization{}, &model.ChannelAccountAuthorization{},
 		&model.Customer{}, &model.MessageHub{},
 		&model.SupplyChainAgent{}, &model.SupplyChainAccountBinding{},
@@ -67,7 +67,7 @@ func newSupplyChainCustomerTagsRoutesFixture(t *testing.T) *supplyChainCustomerT
 	}
 	create(&model.SystemUser{TenantID: tid, ID: viewerID, Username: "tags-viewer-741", Password: "x", Role: "staff", DataScope: model.DataScopeSelf, Enabled: true, Status: 1})
 	create(&model.SystemUser{TenantID: tid, ID: outsiderID, Username: "tags-outsider-741", Password: "x", Role: "staff", DataScope: model.DataScopeSelf, Enabled: true, Status: 1})
-	create(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
+	create(&model.ChannelGroup{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Enabled: true})
 	create(&model.ChannelAccount{TenantID: tid, ID: 201, Name: "账号甲", IdentifyCode: "tags-code-201", DataScope: "{}", Status: 1})
 	create(&model.ChannelAccount{TenantID: tid, ID: 202, Name: "账号乙", IdentifyCode: "tags-code-202", DataScope: "{}", Status: 1})
 	create(&model.BusinessAccountAuthorization{TenantID: tid, UserID: viewerID, GroupCode: "wecom", AccountID: "201", Scope: "read"})

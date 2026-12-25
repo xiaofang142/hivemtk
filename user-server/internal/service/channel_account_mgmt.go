@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/dto"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -40,7 +39,7 @@ type ChannelAccountManagedSave struct {
 
 type channelAccountManageService struct {
 	repo             repository.ChannelAccountRepository
-	channels         ChannelMasterService
+	groups           ChannelGroupService
 	agents           accountBindingStore
 	mgmt             repository.ChannelAccountManageRepository
 	platformMappings repository.PlatformChannelAccountRepository
@@ -49,7 +48,7 @@ type channelAccountManageService struct {
 func NewChannelAccountManageService() ChannelAccountManageService {
 	return &channelAccountManageService{
 		repo:             repository.NewChannelAccountRepository(),
-		channels:         NewChannelMasterService(),
+		groups:           NewChannelGroupService(),
 		agents:           repository.NewAIAgentRepository(),
 		mgmt:             repository.NewChannelAccountManageRepository(),
 		platformMappings: repository.NewPlatformChannelAccountRepository(),
@@ -61,7 +60,7 @@ func NewChannelAccountManageServiceWithRepos(repo repository.ChannelAccountRepos
 }
 
 func NewChannelAccountManageServiceWithRepositories(repo repository.ChannelAccountRepository, mgmt repository.ChannelAccountManageRepository, agents *repository.AIAgentRepository) ChannelAccountManageService {
-	return &channelAccountManageService{repo: repo, channels: NewChannelMasterService(), mgmt: mgmt, agents: agents}
+	return &channelAccountManageService{repo: repo, groups: NewChannelGroupService(), mgmt: mgmt, agents: agents}
 }
 
 func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID uint, q dto.ChannelAccountListQuery) ([]dto.ChannelAccountDetail, int64, error) {
@@ -79,8 +78,16 @@ func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID 
 			return nil, 0, err
 		}
 	}
+	groupCode := strings.TrimSpace(q.GroupCode)
+	if groupCode == "" && q.ChannelID != 0 {
+		resolved, err := s.groups.ResolveAccountGroup(ctx, tenantID, "", q.ChannelID)
+		if err != nil {
+			return nil, 0, err
+		}
+		groupCode = resolved
+	}
 	opts := repository.ChannelAccountListOptions{
-		TenantID: tenantID, ChannelID: q.ChannelID, GroupCode: q.GroupCode, Status: q.Status,
+		TenantID: tenantID, GroupCode: groupCode, Status: q.Status,
 		Keyword: q.Keyword, IDs: q.IDs, Limit: q.Limit, Offset: q.Offset,
 	}
 	rows, err := s.mgmt.ListManaged(ctx, opts)
@@ -135,27 +142,26 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 	}
 	updates := map[string]any{}
 	groupCode := existing.GroupCode
-	if in.ChannelID != nil && *in.ChannelID != 0 && in.GroupCode == nil {
-		if s.channels == nil {
-			return ErrChannelAccountInvalid
-		}
-		channel, legacyErr := s.channels.Get(ctx, tenantID, *in.ChannelID)
-		if legacyErr != nil {
-			return legacyErr
-		}
-		if channel == nil {
-			return ErrChannelNotFound
-		}
-		groupCode = channelgroup.LegacyChannelGroupCode(channel.Code)
-		updates["group_code"] = groupCode
-	}
+	var requestedGroupCode string
+	var requestedGroupID uint
 	if in.GroupCode != nil {
-		resolved, err := NewChannelGroupService().ResolveAccountGroup(ctx, tenantID, *in.GroupCode, 0)
+		requestedGroupCode = strings.TrimSpace(*in.GroupCode)
+	}
+	if in.ChannelID != nil {
+		requestedGroupID = *in.ChannelID
+	}
+	if requestedGroupCode != "" || requestedGroupID != 0 {
+		if s.groups == nil {
+			return repository.ErrChannelGroupStoreUnavailable
+		}
+		resolved, err := s.groups.ResolveAccountGroup(ctx, tenantID, requestedGroupCode, requestedGroupID)
 		if err != nil {
 			return err
 		}
 		groupCode = resolved
-		updates["group_code"] = resolved
+		if groupCode != existing.GroupCode || (in.GroupCode != nil && requestedGroupCode != "") || in.ChannelID != nil {
+			updates["group_code"] = resolved
+		}
 	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)

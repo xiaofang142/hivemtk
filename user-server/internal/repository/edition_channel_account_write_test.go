@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -12,18 +13,11 @@ import (
 )
 
 func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
-	newDB := func(t *testing.T) (*gorm.DB, ChannelAccountRepository, model.Channel, model.Channel, model.ChannelAccount, model.ChannelAccount) {
+	newDB := func(t *testing.T) (*gorm.DB, ChannelAccountRepository, model.ChannelAccount, model.ChannelAccount) {
 		t.Helper()
-		database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-		channelRepo := NewChannelRepositoryWithDB(database)
+		database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
+		seedChannelGroupsForRepositoryTest(t, database)
 		accountRepo := NewChannelAccountRepositoryWithDB(database)
-		domestic := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
-		foreign := model.Channel{TenantID: 1, Name: "Telegram", Code: "telegram", Type: "group", Enabled: true}
-		for _, row := range []*model.Channel{&domestic, &foreign} {
-			if err := channelRepo.Create(context.Background(), row); err != nil {
-				t.Fatal(err)
-			}
-		}
 		domesticAccount := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "domestic", IdentifyCode: "write-domestic", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 		foreignAccount := model.ChannelAccount{TenantID: 1, GroupCode: "telegram", Name: "foreign", IdentifyCode: "write-foreign", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 		seedCtx := edition.WithContext(context.Background(), edition.TypeCustom)
@@ -32,7 +26,7 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return database, accountRepo, domestic, foreign, domesticAccount, foreignAccount
+		return database, accountRepo, domesticAccount, foreignAccount
 	}
 
 	for _, tc := range []struct {
@@ -45,7 +39,7 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 		{name: "unknown", version: "bogus", allow: false},
 	} {
 		t.Run(tc.name+"/create", func(t *testing.T) {
-			database, repo, _, _, _, _ := newDB(t)
+			database, repo, _, _ := newDB(t)
 			ctx := edition.WithContext(context.Background(), tc.version)
 			domesticNew := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "new-domestic", IdentifyCode: "write-new-domestic", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 			err := repo.Create(ctx, &domesticNew)
@@ -64,13 +58,13 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 				t.Fatalf("国外渠道 Create 不得误伤: %v", err)
 			}
 			orphan := model.ChannelAccount{TenantID: 1, Name: "orphan", IdentifyCode: "write-orphan", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
-			if err := repo.Create(ctx, &orphan); err == nil {
-				t.Fatal("孤儿渠道 Create 必须拒绝")
+			if err := repo.Create(ctx, &orphan); !errors.Is(err, ErrChannelAccountChannelUnavailable) {
+				t.Fatalf("孤儿渠道 Create 必须拒绝: err=%v", err)
 			}
 		})
 
-		t.Run(tc.name+"/update-target-and-migration", func(t *testing.T) {
-			database, repo, domestic, _, domesticAccount, foreignAccount := newDB(t)
+		t.Run(tc.name+"/update-target-and-group-code", func(t *testing.T) {
+			database, repo, domesticAccount, foreignAccount := newDB(t)
 			ctx := edition.WithContext(context.Background(), tc.version)
 			err := repo.Update(ctx, 1, domesticAccount.ID, map[string]any{"name": "hacked"})
 			if tc.allow {
@@ -88,9 +82,13 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 				}
 			}
 
-			err = repo.Update(ctx, 1, foreignAccount.ID, map[string]any{"channel_id": domestic.ID})
-			if (err == nil) != tc.allow {
-				t.Fatalf("Update channel_id 迁移门错误: err=%v allow=%v", err, tc.allow)
+			err = repo.Update(ctx, 1, foreignAccount.ID, map[string]any{"group_code": "sagex"})
+			if tc.allow {
+				if err != nil {
+					t.Fatalf("custom 迁移 group_code 应允许: %v", err)
+				}
+			} else if !errors.Is(err, ErrChannelAccountChannelUnavailable) {
+				t.Fatalf("禁用 group_code 迁移应被版本门拒绝: err=%v", err)
 			}
 			var got model.ChannelAccount
 			database.First(&got, foreignAccount.ID)
@@ -101,10 +99,18 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 			} else if got.GroupCode != foreignAccount.GroupCode {
 				t.Fatalf("禁用迁移不得改变数据: %+v", got)
 			}
+			err = repo.Update(ctx, 1, foreignAccount.ID, map[string]any{"group_code": "disabled_group"})
+			if !errors.Is(err, ErrChannelAccountChannelUnavailable) {
+				t.Fatalf("停用分组不可写入账号: err=%v", err)
+			}
+			err = repo.Update(ctx, 1, foreignAccount.ID, map[string]any{"group_code": " "})
+			if !errors.Is(err, ErrChannelAccountChannelUnavailable) {
+				t.Fatalf("空分组不可写入账号: err=%v", err)
+			}
 		})
 
 		t.Run(tc.name+"/delete-and-bulk-write", func(t *testing.T) {
-			database, repo, domestic, _, domesticAccount, foreignAccount := newDB(t)
+			database, repo, domesticAccount, foreignAccount := newDB(t)
 			ctx := edition.WithContext(context.Background(), tc.version)
 			deleteTarget := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "delete-target", IdentifyCode: "write-delete-target", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 			if err := repo.Create(edition.WithContext(context.Background(), edition.TypeCustom), &deleteTarget); err != nil {
@@ -119,8 +125,8 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 				t.Fatalf("Delete domestic gate wrong: count=%d allow=%v", count, tc.allow)
 			}
 
-			if err := repo.SetIdentifyCodeByChannel(ctx, 1, domestic.ID, "write-reset-domestic"); err != nil {
-				t.Fatalf("SetIdentifyCodeByChannel error: %v", err)
+			if err := repo.SetIdentifyCodeByGroup(ctx, 1, "sagex", "write-reset-domestic"); err != nil {
+				t.Fatalf("SetIdentifyCodeByGroup error: %v", err)
 			}
 			var domesticGot model.ChannelAccount
 			database.First(&domesticGot, domesticAccount.ID)
@@ -140,12 +146,12 @@ func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 				t.Fatalf("国外账号 Delete 未生效: count=%d", count)
 			}
 
-			if err := repo.DeleteByChannel(ctx, 1, domestic.ID); err != nil {
-				t.Fatalf("DeleteByChannel error: %v", err)
+			if err := repo.DeleteByGroup(ctx, 1, "sagex"); err != nil {
+				t.Fatalf("DeleteByGroup error: %v", err)
 			}
 			database.Model(&model.ChannelAccount{}).Where("id = ?", domesticAccount.ID).Count(&count)
 			if (count == 0) != tc.allow {
-				t.Fatalf("DeleteByChannel domestic gate wrong: count=%d allow=%v", count, tc.allow)
+				t.Fatalf("DeleteByGroup domestic gate wrong: count=%d allow=%v", count, tc.allow)
 			}
 		})
 	}

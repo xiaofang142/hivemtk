@@ -16,8 +16,8 @@ import (
 )
 
 func TestWeComCSPrivateAccountDefaults(t *testing.T) {
-	if channelTypeForPlatform(model.ChannelWeComCS) != "dm" || platformAccountType(model.ChannelWeComCS) != "dm" {
-		t.Fatal("微信客服的渠道与账号均应按私聊创建")
+	if platformAccountType(model.ChannelWeComCS) != "dm" {
+		t.Fatal("微信客服账号应按私聊创建")
 	}
 }
 

@@ -21,37 +21,30 @@ import (
 // 策略：会话粘性优先（已有会话绑定账号）-> 启用账号 round-robin。
 // 五层纪律：数据访问全部经 repository，本层不持有 *gorm.DB。
 type ChannelDispatchService struct {
-	channelRepo repository.ChannelRepository
-	convRepo    ChannelDispatchConversationReader
-	accRepo     repository.ChannelAccountRepository
-	groupRepo   repository.ChannelGroupRepository
-	// gate CH-05/CH-10：真实运行入口的启停闸门。
-	// 默认生产构造注入「行状态闸门」（渠道主表 + 账号状态）；需要租户 KV 启停
-	// 的入口用 WithGate 显式注入完整 RequireRunnable 口径（见 channelRowStatusGate 注释）。
-	// WithRepos 构造保持 nil，兼容既有只测选号语义的用例。
-	gate ChannelRunnableGate
-	rr   atomic.Uint64
+	convRepo  ChannelDispatchConversationReader
+	accRepo   repository.ChannelAccountRepository
+	groupRepo repository.ChannelGroupRepository
+	gate      ChannelRunnableGate
+	rr        atomic.Uint64
 }
 
-// channelRowStatusGate 是默认生产构造使用的轻量闸门：只校验渠道主表 Enabled + 账号 Status。
-//
-// 为何不默认注入完整 RequireRunnable（租户 KV）：租户 KV 依赖 system_config_kv 表，
-// 存量/夹具环境可能尚未初始化该表；若默认 fail-closed，会把「未配置 KV」误判为停用，
-// 直接拦断既有 AI 出站（CS06 全链回归实证：system_config_kv 不存在 ⇒ 出站 leg 静默失败）。
-// 因此默认闸门只守两行状态，租户 KV 启停由显式 WithGate 装配到已完成预设初始化的入口。
+type ChannelRunnableGate interface {
+	RequireRunnable(ctx context.Context, tenantID, accountID uint) (*ResolvedChannelAccount, error)
+}
+
 type channelRowStatusGate struct {
-	reader ChannelStatusReader
-	groups repository.ChannelGroupRepository
+	accounts repository.ChannelAccountRepository
+	groups   repository.ChannelGroupRepository
 }
 
-func (g *channelRowStatusGate) RequireRunnable(ctx context.Context, tenantID, channelID, accountID uint) (*ResolvedChannelAccount, error) {
+func (g *channelRowStatusGate) RequireRunnable(ctx context.Context, tenantID, accountID uint) (*ResolvedChannelAccount, error) {
 	if tenantID == 0 || accountID == 0 {
 		return nil, ErrChannelAccountInvalid
 	}
-	if g == nil || g.reader == nil || !g.reader.Available() {
+	if g == nil || g.accounts == nil || !g.accounts.Available() {
 		return nil, repository.ErrChannelStoreUnavailable
 	}
-	acc, err := g.reader.AccountByID(ctx, tenantID, accountID)
+	acc, err := g.accounts.GetByID(ctx, tenantID, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -59,32 +52,18 @@ func (g *channelRowStatusGate) RequireRunnable(ctx context.Context, tenantID, ch
 		return nil, ErrChannelAccountDisabled
 	}
 	groupCode := normalizeServiceGroupCode(acc.GroupCode)
-	if channelID != 0 {
-		ch, channelErr := g.reader.ChannelByID(ctx, tenantID, channelID)
-		if channelErr != nil {
-			return nil, channelErr
-		}
-		if ch == nil || !ch.Enabled {
-			return nil, ErrChannelDisabled
-		}
-		legacyGroup := channelgroup.LegacyChannelGroupCode(ch.Code)
-		if groupCode != "" && groupCode != legacyGroup {
-			return nil, ErrChannelAccountDisabled
-		}
-		if groupCode == "" {
-			groupCode = legacyGroup
-		}
-	} else {
-		enabled, groupErr := groupEnabledForRunnable(ctx, g.groups, groupCode)
-		if groupErr != nil {
-			return nil, groupErr
-		}
-		if !enabled {
-			return nil, ErrChannelDisabled
-		}
+	if groupCode == "" {
+		return nil, ErrChannelIdentityInvalid
+	}
+	enabled, groupErr := groupEnabledForRunnable(ctx, g.groups, groupCode)
+	if groupErr != nil {
+		return nil, groupErr
+	}
+	if !enabled {
+		return nil, ErrChannelDisabled
 	}
 	return &ResolvedChannelAccount{
-		TenantID: tenantID, ChannelID: channelID, AccountID: accountID,
+		TenantID: tenantID, AccountID: accountID,
 		GroupCode: groupCode, IdentifyCode: acc.IdentifyCode,
 	}, nil
 }
@@ -101,62 +80,56 @@ type ChannelDispatchConversationReader interface {
 }
 
 // NewChannelDispatchService 使用全局 DB 对应的默认仓储构造。
-// 生产口默认装配 CH-05 行状态闸门：停用渠道/账号在 bridge 出站、主动触达、
-// 宏、webhook 出站等各调用方自动生效，无需各入口各自接线；租户 KV 启停
-// 通过 WithGate 显式装配到预设已初始化的入口（见 channelRowStatusGate）。
 func NewChannelDispatchService() *ChannelDispatchService {
-	chRepo := repository.NewChannelRepository()
 	accRepo := repository.NewChannelAccountRepository()
-	svc := NewChannelDispatchServiceWithGate(
-		chRepo,
+	groupRepo := repository.NewChannelGroupRepository()
+	return NewChannelDispatchServiceWithGate(
+		groupRepo,
 		repository.NewInboxConversationRepository(),
 		accRepo,
-		&channelRowStatusGate{reader: NewChannelStatusReader(chRepo, accRepo), groups: repository.NewChannelGroupRepository()},
+		&channelRowStatusGate{accounts: accRepo, groups: groupRepo},
 	)
-	svc.groupRepo = repository.NewChannelGroupRepository()
-	return svc
 }
 
 // NewChannelDispatchServiceWithRepos 用显式仓储构造（装配点/测试用）。
 // 不注入闸门，保留纯选号语义（粘性/分页/轮转）的既有契约。
 func NewChannelDispatchServiceWithRepos(
-	channelRepo repository.ChannelRepository,
+	groupRepo repository.ChannelGroupRepository,
 	convRepo ChannelDispatchConversationReader,
 	accRepo repository.ChannelAccountRepository,
 ) *ChannelDispatchService {
-	return NewChannelDispatchServiceWithGate(channelRepo, convRepo, accRepo, nil)
+	return NewChannelDispatchServiceWithGate(groupRepo, convRepo, accRepo, nil)
 }
 
 // NewChannelDispatchServiceWithGate 注入显式仓储 + 运行闸门（装配点/测试用）。
 func NewChannelDispatchServiceWithGate(
-	channelRepo repository.ChannelRepository,
+	groupRepo repository.ChannelGroupRepository,
 	convRepo ChannelDispatchConversationReader,
 	accRepo repository.ChannelAccountRepository,
 	gate ChannelRunnableGate,
 ) *ChannelDispatchService {
+	if groupRepo == nil {
+		groupRepo = repository.NewChannelGroupRepository()
+	}
 	return &ChannelDispatchService{
-		channelRepo: channelRepo,
-		convRepo:    convRepo,
-		accRepo:     accRepo,
-		groupRepo:   repository.NewChannelGroupRepository(),
-		gate:        gate,
+		convRepo:  convRepo,
+		accRepo:   accRepo,
+		groupRepo: groupRepo,
+		gate:      gate,
 	}
 }
 
-// runnable CH-05：闸门命中即按注入口径校验渠道/账号（默认行状态，WithGate 可含租户 KV）；
-// 闸门缺席为纯选号模式。
-func (s *ChannelDispatchService) runnable(ctx context.Context, tenantID, channelID, accountID uint) error {
+func (s *ChannelDispatchService) runnable(ctx context.Context, tenantID, accountID uint) error {
 	if s == nil || s.gate == nil {
 		return nil
 	}
-	_, err := s.gate.RequireRunnable(ctx, tenantID, channelID, accountID)
+	_, err := s.gate.RequireRunnable(ctx, tenantID, accountID)
 	return err
 }
 
 type DispatchPickInput struct {
 	TenantID           uint
-	Channel            string // platform code, e.g. wechat
-	ChannelID          uint
+	Channel            string
 	ConversationID     string
 	CustomerID         string
 	PreferredAccountID uint
@@ -180,21 +153,6 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 		return nil, fmt.Errorf("tenant required")
 	}
 	groupCode := normalizeServiceGroupCode(in.Channel)
-	if groupCode == "" && in.ChannelID != 0 && s.channelRepo != nil {
-		ch, err := s.channelRepo.GetByID(ctx, in.TenantID, in.ChannelID)
-		if err != nil {
-			return nil, fmt.Errorf("resolve dispatch channel: %w", err)
-		}
-		if ch == nil {
-			ch, err = s.channelRepo.GetByID(tenant.WithSystemScope(ctx), repository.ChannelGlobalTenantID, in.ChannelID)
-			if err != nil {
-				return nil, fmt.Errorf("resolve dispatch channel: %w", err)
-			}
-		}
-		if ch != nil {
-			groupCode = channelgroup.LegacyChannelGroupCode(ch.Code)
-		}
-	}
 	if groupCode == "" {
 		return nil, fmt.Errorf("channel required")
 	}
@@ -223,7 +181,7 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 					return nil, fmt.Errorf("sticky account %d belongs to group %s, expected %s", aid, acc.GroupCode, groupCode)
 				}
 				if acc != nil && acc.Status == 1 {
-					if err := s.runnable(ctx, in.TenantID, in.ChannelID, acc.ID); err != nil {
+					if err := s.runnable(ctx, in.TenantID, acc.ID); err != nil {
 						return nil, fmt.Errorf("sticky account %d not runnable: %w", acc.ID, err)
 					}
 					return &DispatchPickResult{AccountID: acc.ID, AccountName: acc.Name, IdentifyCode: acc.IdentifyCode, Reason: "sticky"}, nil
@@ -238,7 +196,7 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 			return nil, fmt.Errorf("query preferred account: %w", err)
 		}
 		if acc != nil && acc.Status == 1 && accountMatchesGroup(acc) {
-			if err := s.runnable(ctx, in.TenantID, in.ChannelID, acc.ID); err != nil {
+			if err := s.runnable(ctx, in.TenantID, acc.ID); err != nil {
 				return nil, fmt.Errorf("preferred account %d not runnable: %w", acc.ID, err)
 			}
 			return &DispatchPickResult{AccountID: acc.ID, AccountName: acc.Name, IdentifyCode: acc.IdentifyCode, Reason: "preferred"}, nil
@@ -272,7 +230,7 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 	}
 	for k := 0; k < len(accs); k++ {
 		acc := accs[(start+k)%len(accs)]
-		if err := s.runnable(ctx, in.TenantID, in.ChannelID, acc.ID); err != nil {
+		if err := s.runnable(ctx, in.TenantID, acc.ID); err != nil {
 			continue
 		}
 		return &DispatchPickResult{AccountID: acc.ID, AccountName: acc.Name, IdentifyCode: acc.IdentifyCode, Reason: "round_robin"}, nil
@@ -379,7 +337,7 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 	if _, err := s.resolveGroupOnlyOutboundAccount(ctx, acc, accountRef); err != nil {
 		return "", err
 	}
-	if err := s.runnable(ctx, tenantID, 0, acc.ID); err != nil {
+	if err := s.runnable(ctx, tenantID, acc.ID); err != nil {
 		return "", fmt.Errorf("explicit outbound account %s not runnable: %w", accountID, err)
 	}
 	return strconv.FormatUint(uint64(acc.ID), 10), nil

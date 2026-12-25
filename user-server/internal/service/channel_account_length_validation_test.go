@@ -11,11 +11,9 @@ import (
 )
 
 func TestChannelAccountCreateRejectsLongNameAndSelfIdentifyName(t *testing.T) {
-	channels := newMemChannelRepo()
-	channels.byID[3] = &model.Channel{ID: 3, TenantID: 7, Code: "custom"}
-	svc := &channelAccountService{repo: &policyAccountRepository{}, channels: NewChannelMasterServiceWithRepo(channels)}
+	svc := &channelAccountService{repo: &policyAccountRepository{}, groups: fixedAccountGroupStub{code: "custom"}}
 
-	_, err := svc.Create(context.Background(), 7, &dto.ChannelAccountSave{ChannelID: 3, Name: strings.Repeat("名", 101)})
+	_, err := svc.Create(context.Background(), 7, &dto.ChannelAccountSave{GroupCode: "custom", Name: strings.Repeat("名", 101)})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -23,7 +21,7 @@ func TestChannelAccountCreateRejectsLongNameAndSelfIdentifyName(t *testing.T) {
 		t.Fatalf("expected ErrChannelAccountInvalid, got %v", err)
 	}
 
-	_, err = svc.Create(context.Background(), 7, &dto.ChannelAccountSave{ChannelID: 3, Name: "ok", SelfIdentifyName: strings.Repeat("标", 101)})
+	_, err = svc.Create(context.Background(), 7, &dto.ChannelAccountSave{GroupCode: "custom", Name: "ok", SelfIdentifyName: strings.Repeat("标", 101)})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -34,11 +32,9 @@ func TestChannelAccountCreateRejectsLongNameAndSelfIdentifyName(t *testing.T) {
 
 func TestChannelAccountUpdateRejectsLongNameAndSelfIdentifyName(t *testing.T) {
 	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, Name: "old"}}
-	channels := newMemChannelRepo()
-	channels.byID[3] = &model.Channel{ID: 3, TenantID: 7, Code: "custom"}
-	svc := &channelAccountService{repo: repo, channels: NewChannelMasterServiceWithRepo(channels)}
+	svc := &channelAccountService{repo: repo, groups: fixedAccountGroupStub{code: "custom"}}
 
-	err := svc.Update(context.Background(), 7, 41, &dto.ChannelAccountSave{ChannelID: 3, Name: strings.Repeat("名", 101)})
+	err := svc.Update(context.Background(), 7, 41, &dto.ChannelAccountSave{GroupCode: "custom", Name: strings.Repeat("名", 101)})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -46,7 +42,7 @@ func TestChannelAccountUpdateRejectsLongNameAndSelfIdentifyName(t *testing.T) {
 		t.Fatalf("expected ErrChannelAccountInvalid, got %v", err)
 	}
 
-	err = svc.Update(context.Background(), 7, 41, &dto.ChannelAccountSave{ChannelID: 3, Name: "ok", SelfIdentifyName: strings.Repeat("标", 101)})
+	err = svc.Update(context.Background(), 7, 41, &dto.ChannelAccountSave{GroupCode: "custom", Name: "ok", SelfIdentifyName: strings.Repeat("标", 101)})
 	if err == nil {
 		t.Fatal("expected error")
 	}

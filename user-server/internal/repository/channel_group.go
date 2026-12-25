@@ -12,6 +12,7 @@ import (
 )
 
 var ErrChannelGroupStoreUnavailable = errors.New("channel groups: 未装配数据库句柄")
+var ErrChannelStoreUnavailable = errors.New("channels: 未装配数据库句柄")
 
 type ChannelGroupRepository interface {
 	Available() bool

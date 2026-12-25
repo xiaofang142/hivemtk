@@ -276,7 +276,7 @@ type scAcceptanceFixture struct {
 	tenantID        uint
 	otherTenant     uint
 	now             time.Time
-	channels        map[string]model.Channel
+	channels        map[string]bool
 	accounts        map[string]model.ChannelAccount
 	accountIDs      map[string]string
 	otherAccount    model.ChannelAccount
@@ -327,7 +327,7 @@ func scAcceptanceNewBaseFixture(t *testing.T) *scAcceptanceFixture {
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
 		&model.EmployeeNotifyPreference{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.Customer{},
 		&model.MessageHub{},
@@ -366,7 +366,7 @@ func scAcceptanceNewBaseFixture(t *testing.T) *scAcceptanceFixture {
 		t: t, db: database,
 		tenantID: scAcceptanceTenantOne, otherTenant: scAcceptanceTenantTwo,
 		now:             time.Now().UTC(),
-		channels:        map[string]model.Channel{},
+		channels:        map[string]bool{},
 		accounts:        map[string]model.ChannelAccount{},
 		accountIDs:      map[string]string{},
 		users:           map[string]model.SystemUser{},
@@ -400,14 +400,8 @@ func (fixture *scAcceptanceFixture) create(ctx context.Context, value any) {
 
 func (fixture *scAcceptanceFixture) seedChannelsAccountsUsers() {
 	fixture.t.Helper()
-	for _, spec := range []struct{ code, name string }{
-		{"wecom", "合成企业微信渠道"},
-		{"feishu", "合成飞书渠道"},
-		{"telegram", "合成电报渠道"},
-	} {
-		channel := model.Channel{TenantID: fixture.tenantID, Name: spec.name, Code: spec.code, Type: "dm", Enabled: true}
-		fixture.create(fixture.ctx, &channel)
-		fixture.channels[spec.code] = channel
+	for _, spec := range []string{"wecom", "feishu", "telegram"} {
+		fixture.channels[spec] = true
 	}
 	for _, spec := range []struct{ key, channel, name string }{
 		{"A", "wecom", "合成渠道账号A"},
@@ -1086,10 +1080,8 @@ func (fixture *scAcceptanceFixture) employeeActionService(authorizer *scAcceptan
 
 func (fixture *scAcceptanceFixture) accountChannelCode(accountKey string) string {
 	account := fixture.accounts[accountKey]
-	for code, channel := range fixture.channels {
-		if channel.Code == account.GroupCode {
-			return code
-		}
+	if fixture.channels[account.GroupCode] {
+		return account.GroupCode
 	}
 	fixture.t.Fatalf("unknown synthetic channel for account %s", accountKey)
 	return ""

@@ -17,7 +17,7 @@ func TestSupplyChainConfigRepository_SaveAccountBindingUsesOwnerGroupAndNoManual
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
 		&model.EmployeeNotifyPreference{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAgentRevision{},
@@ -44,10 +44,6 @@ func TestSupplyChainConfigRepository_SaveAccountBindingUsesOwnerGroupAndNoManual
 		Channels:   model.JSONStrings{model.LeadNotifyChannelWeCom, model.LeadNotifyChannelInApp},
 		EventTypes: model.JSONStrings{model.EmployeeNotifyEventLeadDiscovery},
 	}).Error; err != nil {
-		t.Fatal(err)
-	}
-	channel := model.Channel{TenantID: 7, Name: "wecom", Code: "wecom", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
 	account := model.ChannelAccount{

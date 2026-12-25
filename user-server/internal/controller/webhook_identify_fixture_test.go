@@ -58,10 +58,6 @@ func seedWebhookIdentifyTenantAccountWithPlatformID(t *testing.T, database *gorm
 		t.Fatal("识别码夹具必须显式提供正整数账号和租户 ID")
 	}
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
-	ch := model.Channel{TenantID: tenantID, Code: channel, Name: channel + " 回调测试", Enabled: true}
-	if err := system.Create(&ch).Error; err != nil {
-		t.Fatalf("创建 %s 渠道身份失败: %v", channel, err)
-	}
 	account := &model.ChannelAccount{
 		ID: channelAccountID, TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channel), Name: channel + " 回调账号",
 		DataScope: "{}", IdentifyCode: fmt.Sprintf("cid_controller_%s_%d", channel, channelAccountID), Status: 1,

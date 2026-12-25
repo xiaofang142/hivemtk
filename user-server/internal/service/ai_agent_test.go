@@ -9,7 +9,8 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-
+	"hivemtk-user/internal/pkg/edition"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 
 	"github.com/lib/pq"
@@ -23,7 +24,6 @@ func setupAgentTestDB(t *testing.T) *gorm.DB {
 		&model.CustomerServiceAgent{},
 		&model.AgentStatus{},
 		&model.ChannelAccount{},
-		&model.Channel{},
 	)
 	db.SetTestDB(database)
 	return database
@@ -785,18 +785,16 @@ func TestChannelBinding_LoadAgentForChannel_AccountAutoReplyAgentFallback(t *tes
 	if err := agentSvc.Create(context.Background(), agent); err != nil {
 		t.Fatalf("创建智能体失败: %v", err)
 	}
-	if err := db.Create(&model.Channel{ID: 13, TenantID: 1, Name: "TikTok", Code: "tiktok", Type: "dm", Enabled: true}).Error; err != nil {
-		t.Fatalf("创建渠道失败: %v", err)
-	}
 	acc := &model.ChannelAccount{
-		TenantID: 1, Name: "tiktok-e2e", Status: 1, DataScope: "{}",
+		TenantID: 1, GroupCode: "sagex", Name: "tiktok-e2e", Status: 1, DataScope: "{}",
 		AutoReplyAgentID: &agent.ID,
 	}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("创建渠道账号失败: %v", err)
 	}
 
-	got, err := bindSvc.LoadAgentForChannel(context.Background(), "tiktok", fmt.Sprint(acc.ID))
+	loadCtx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), 1)
+	got, err := bindSvc.LoadAgentForChannel(loadCtx, "tiktok", fmt.Sprint(acc.ID))
 	if err != nil {
 		t.Fatalf("加载账号级智能体失败: %v", err)
 	}

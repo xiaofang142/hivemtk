@@ -34,10 +34,10 @@ func (c *ChannelIdentifyCodeController) List(ctx *gin.Context) {
 		return
 	}
 	if !currentUserIsAdmin(ctx) && len(rows) > 0 {
-		visible := service.MemberIdentifyCodeChannels(ctx.Request.Context(), tid)
+		visible := service.MemberIdentifyCodeGroups(ctx.Request.Context(), tid)
 		filtered := rows[:0]
 		for _, row := range rows {
-			if visible[row.ChannelID] {
+			if visible[row.GroupCode] {
 				filtered = append(filtered, row)
 			}
 		}
@@ -52,7 +52,7 @@ func (c *ChannelIdentifyCodeController) RotateForAccount(ctx *gin.Context) {
 		return
 	}
 	channelID, err := strconv.ParseUint(ctx.Param("channel_id"), 10, 32)
-	if err != nil || channelID == 0 {
+	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, "无效的渠道 ID")
 		return
 	}

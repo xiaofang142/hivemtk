@@ -144,10 +144,6 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 	svc.SetLeadDiscovery(discovery)
 	accounts := make(map[WebhookChannel]string)
 	for _, platform := range []WebhookChannel{ChannelDouyin, ChannelTiktok} {
-		channel := &model.Channel{TenantID: 501, Name: string(platform), Code: string(platform), Type: "dm", Enabled: true}
-		if err := database.WithContext(ctx).Create(channel).Error; err != nil {
-			t.Fatal(err)
-		}
 		agentID := uint(19)
 		account := &model.ChannelAccount{
 			TenantID: 501, Name: "lead-" + string(platform), Type: "dm", Status: 1,

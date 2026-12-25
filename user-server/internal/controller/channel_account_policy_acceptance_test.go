@@ -61,12 +61,12 @@ func newAccountPolicyAcceptance(t *testing.T) *accountPolicyAcceptance {
 		edition.ResetForTest(previousEdition)
 		middleware.IsTestMode = previousTestMode
 	})
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.SystemUser{}, &model.RoleMenuPermission{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.SystemUser{}, &model.RoleMenuPermission{})
 	tenant.SetMode(tenant.ModeOn)
 	systemDB := database.WithContext(tenant.WithSystemScope(context.Background()))
-	channel := model.Channel{TenantID: 1, Name: "029策略验收", Code: "douyin", Type: "dm", Enabled: true}
+	channel := model.ChannelGroup{TenantID: 0, Name: "029策略验收", Code: "sagex", Enabled: true}
 	if err := systemDB.Create(&channel).Error; err != nil {
-		t.Fatalf("创建隔离渠道失败：%v", err)
+		t.Fatalf("创建隔离渠道分组失败：%v", err)
 	}
 	users := []model.SystemUser{
 		{ID: 290001, TenantID: 1, Username: "029-policy-admin", Password: "unused", Role: "admin", DataScope: "all", Status: 1, Enabled: true},

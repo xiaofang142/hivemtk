@@ -89,13 +89,9 @@ func newChannelReplyPipeline(
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.DelayedOutboundReply{},
 	)
-	channel := model.Channel{TenantID: tenant.DefaultTenantID, Name: channelCode, Code: channelCode, Enabled: true}
-	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
-		t.Fatalf("创建渠道 %s 失败，错误 %v", channelCode, err)
-	}
 	agentID := uint(8)
 	if err := database.WithContext(ctx).Create(&model.ChannelAccount{
-		TenantID: channel.TenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channelCode),
+		TenantID: tenant.DefaultTenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channelCode),
 		Name: accountName, IdentifyCode: "cid_" + accountName, DataScope: "{}",
 		Status: 1, AutoReplyAgentID: &agentID, PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1,
 	}).Error; err != nil {

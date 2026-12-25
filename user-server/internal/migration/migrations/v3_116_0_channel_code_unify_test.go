@@ -25,7 +25,7 @@ func TestChannelCodeUnifyMigration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("需要测试库")
 	}
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAgentBinding{})
+	database := testutil.NewTestDB(t, &model.ChannelAgentBinding{})
 	if database == nil {
 		t.Fatal("测试库不可达：v3.116.0 枚举列归一是否收口无法判定（不 Skip，跳过等于没锁）")
 	}
@@ -35,11 +35,29 @@ func TestChannelCodeUnifyMigration(t *testing.T) {
 	if err := database.Exec(`DROP TABLE IF EXISTS channel_agent_bindings`).Error; err != nil {
 		t.Fatalf("重置 channel_agent_bindings 失败: %v", err)
 	}
+	if err := database.Exec(`DROP TABLE IF EXISTS channels`).Error; err != nil {
+		t.Fatalf("重置 channels 失败: %v", err)
+	}
+	if err := database.Exec(`CREATE TABLE channels (
+		id BIGSERIAL PRIMARY KEY,
+		tenant_id BIGINT NOT NULL DEFAULT 0,
+		name VARCHAR(100) NOT NULL DEFAULT '',
+		code VARCHAR(64) NOT NULL,
+		type VARCHAR(32) NOT NULL DEFAULT '',
+		enabled BOOLEAN NOT NULL DEFAULT TRUE,
+		remark VARCHAR(500) NOT NULL DEFAULT '',
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		CONSTRAINT uniq_channels_code UNIQUE (code)
+	)`).Error; err != nil {
+		t.Fatalf("重建旧 channels 表失败: %v", err)
+	}
 	if err := database.Exec(`DROP TYPE IF EXISTS channel_type_enum`).Error; err != nil {
 		t.Fatalf("重置 channel_type_enum 失败（存在未预期依赖，需人工核查）: %v", err)
 	}
 	t.Cleanup(func() {
 		// 恢复 AutoMigrate 默认形态，避免把 ENUM 列留给同进程后续用例。
+		_ = database.Exec(`DROP TABLE IF EXISTS channels`).Error
 		if err := database.Exec(`DROP TABLE IF EXISTS channel_agent_bindings`).Error; err != nil {
 			t.Logf("清理 channel_agent_bindings 失败: %v", err)
 			return

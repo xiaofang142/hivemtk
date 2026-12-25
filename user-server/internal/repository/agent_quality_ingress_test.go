@@ -11,9 +11,8 @@ import (
 
 func TestInboundQualityAccountUsesUnambiguousChannelReferences(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 7)
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}).WithContext(ctx)
+	database := testutil.NewTestDB(t, &model.ChannelAccount{}).WithContext(ctx)
 	rows := []any{
-		&model.Channel{ID: 8, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true},
 		&model.ChannelAccount{ID: 92, TenantID: 7, GroupCode: "sagex", Name: "91", IdentifyCode: "source-92", DataScope: "{}", Status: 1},
 		&model.ChannelAccount{ID: 93, TenantID: 7, GroupCode: "sagex", Name: "Display", IdentifyCode: "source-93", DataScope: "{}", Status: 1},
 		&model.ChannelAccount{ID: 94, TenantID: 7, GroupCode: "sagex", Name: "display", IdentifyCode: "source-94", DataScope: "{}", Status: 1},
@@ -62,28 +61,23 @@ func TestInboundQualityAccountUsesUnambiguousChannelReferences(t *testing.T) {
 
 func TestInboundQualityAccountGlobalChannelIsolation(t *testing.T) {
 	ctx := tenant.OnlyTenant(context.Background(), 7)
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}).WithContext(ctx)
+	database := testutil.NewTestDB(t, &model.ChannelAccount{}, &model.PlatformChannelAccount{}).WithContext(ctx)
 	previous := tenant.CurrentMode()
 	t.Cleanup(func() { tenant.SetMode(previous) })
 	tenant.SetMode(tenant.ModeOn)
 	seed := database.WithContext(tenant.WithSystemScope(ctx))
 	for _, row := range []any{
-		&model.Channel{ID: 8, TenantID: 7, Code: "qq", Name: "QQ", Enabled: true},
-		&model.Channel{ID: 9, TenantID: 9, Code: "other", Name: "other", Type: "qq", Enabled: true},
 		&model.ChannelAccount{ID: 91, TenantID: 7, GroupCode: "sagex", IdentifyCode: "source-91", DataScope: "{}", Status: 1},
 		&model.ChannelAccount{ID: 92, TenantID: 9, GroupCode: "sagex", IdentifyCode: "source-92", DataScope: "{}", Status: 1},
 		&model.ChannelAccount{ID: 93, TenantID: 7, GroupCode: "wecom", IdentifyCode: "source-93", DataScope: "{}", Status: 1},
 		&model.ChannelAccount{ID: 94, TenantID: 7, GroupCode: "sagex", IdentifyCode: "source-94", DataScope: "{}", Status: 1},
-		&model.PlatformChannelAccount{TenantID: 7, GroupCode: "qq", PlatformAccountID: 41, ChannelAccountID: 91},
-		&model.PlatformChannelAccount{TenantID: 9, GroupCode: "qq", PlatformAccountID: 42, ChannelAccountID: 94},
-		&model.PlatformChannelAccount{TenantID: 7, GroupCode: "qq", PlatformAccountID: 43, ChannelAccountID: 92},
+		&model.PlatformChannelAccount{TenantID: 7, GroupCode: "sagex", PlatformAccountID: 41, ChannelAccountID: 91},
+		&model.PlatformChannelAccount{TenantID: 9, GroupCode: "sagex", PlatformAccountID: 42, ChannelAccountID: 94},
+		&model.PlatformChannelAccount{TenantID: 7, GroupCode: "sagex", PlatformAccountID: 43, ChannelAccountID: 92},
 	} {
 		if err := seed.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := seed.Model(&model.Channel{}).Where("id = ?", 8).Update("tenant_id", ChannelGlobalTenantID).Error; err != nil {
-		t.Fatal(err)
 	}
 	for _, scenario := range []struct {
 		name, namespace, ref string

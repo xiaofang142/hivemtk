@@ -107,7 +107,7 @@ func (c *WebhookController) bindCallbackTenant(ctx *gin.Context, reqCtx context.
 		return reqCtx, "", false
 	}
 	// T059：TG hook / 三方上报可在 query（或 X-Channel-Identify-Code 头）携带渠道识别码，
-	// 由 ChannelResolver 全局唯一反查租户/账号；歧义/未命中 fail-closed，不回落默认租户。
+	// 由 ChannelAccountResolver 全局唯一反查租户/账号；歧义/未命中 fail-closed，不回落默认租户。
 	code := strings.TrimSpace(ctx.Query("identify_code"))
 	if code == "" {
 		code = strings.TrimSpace(ctx.GetHeader("X-Channel-Identify-Code"))

@@ -22,10 +22,6 @@ func TestResolvedAccountMatchesWebhookChannel(t *testing.T) {
 		{"group matches legacy brand", &ResolvedChannelAccount{GroupCode: "sagex"}, ChannelDouyin, true},
 		{"group matches group code", &ResolvedChannelAccount{GroupCode: "sagex"}, WebhookChannel("sagex"), true},
 		{"group rejects other group", &ResolvedChannelAccount{GroupCode: "sagex"}, ChannelTelegram, false},
-		{"legacy channel matches", &ResolvedChannelAccount{ChannelCode: "telegram", GroupCode: "telegram"}, ChannelTelegram, true},
-		{"legacy channel code wins", &ResolvedChannelAccount{ChannelCode: "qq", GroupCode: "sagex"}, ChannelQQ, true},
-		{"legacy channel rejects mismatch", &ResolvedChannelAccount{ChannelCode: "telegram", GroupCode: "telegram"}, ChannelSlack, false},
-		{"legacy channel same-group matches by group code", &ResolvedChannelAccount{ChannelCode: "tiktok", GroupCode: "sagex"}, ChannelDouyin, true},
 		{"nil resolved rejected", nil, ChannelTelegram, false},
 	}
 	for _, tc := range cases {
@@ -38,14 +34,10 @@ func TestResolvedAccountMatchesWebhookChannel(t *testing.T) {
 }
 
 func TestGroupCodeByAccountIDSupportsGroupOnlyAndLegacyAccounts(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	_db.SetTestDB(database)
 	t.Cleanup(func() { _db.SetTestDB(nil) })
 	ctx := context.Background()
-	channel := model.Channel{TenantID: 1, Name: "telegram", Code: "telegram", Type: "dm", Enabled: true}
-	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
-		t.Fatalf("seed channel: %v", err)
-	}
 	groupAccount := model.ChannelAccount{
 		TenantID: 1, Name: "group account", GroupCode: "feishu",
 		IdentifyCode: "cid_group_dispatch_914", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
@@ -59,9 +51,9 @@ func TestGroupCodeByAccountIDSupportsGroupOnlyAndLegacyAccounts(t *testing.T) {
 			t.Fatalf("seed account: %v", err)
 		}
 	}
-	resolver := NewChannelResolverWithRepos(
+	resolver := NewChannelAccountResolverWithRepos(
 		repository.NewChannelAccountRepository(),
-		repository.NewChannelRepository(),
+		repository.NewChannelGroupRepository(),
 	)
 	got, err := resolver.GroupCodeByAccountID(ctx, groupAccount.ID)
 	if err != nil || got != "feishu" {
@@ -77,7 +69,7 @@ func TestGroupCodeByAccountIDSupportsGroupOnlyAndLegacyAccounts(t *testing.T) {
 }
 
 func TestDispatchToChannelPrefersGroupAdapter(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	_db.SetTestDB(database)
 	t.Cleanup(func() { _db.SetTestDB(nil) })
 	ctx := context.Background()

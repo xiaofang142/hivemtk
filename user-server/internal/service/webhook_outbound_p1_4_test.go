@@ -11,7 +11,7 @@ import (
 )
 
 func TestSendOutbound_BridgeChannel_ExtraMetadata_P1_4(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	releaseReplyClaimForTest(t, "evt-p14-1")
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -138,7 +138,7 @@ func TestSendOutbound_PlaceholderAccount_Undeliverable_P1_4(t *testing.T) {
 }
 
 func TestSendOutbound_NoCtxResult_StillFillsStableFields_P1_4(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	releaseReplyClaimForTest(t, "evt-p14-noctx")
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())

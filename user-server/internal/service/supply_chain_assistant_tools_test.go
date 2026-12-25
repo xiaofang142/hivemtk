@@ -99,7 +99,7 @@ func setupSupplyChainAssistantFixture(t *testing.T) *supplyChainAssistantFixture
 		&model.SupplyChainNotificationEvent{}, &model.SupplyChainNotificationRecipient{},
 		&model.SupplyChainOutboxDelivery{}, &model.SupplyChainEmployeeAction{},
 		&model.OperationLog{}, &model.SystemUser{}, &model.BusinessAccountAuthorization{},
-		&model.Channel{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{}, &model.AIInsightDraft{},
+		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{}, &model.AIInsightDraft{},
 		&model.FollowUpReminder{}, &model.FollowupRecord{}, &model.Company{},
 		&model.CustomerCompanyRelation{}, &model.Contact{}, &model.Opportunity{},
 	)
@@ -135,12 +135,9 @@ func setupSupplyChainAssistantFixture(t *testing.T) *supplyChainAssistantFixture
 			t.Fatalf("准备个人对象授权失败: %v", err)
 		}
 	}
-	if err := db.WithContext(sys).Create(&model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true}).Error; err != nil {
-		t.Fatalf("准备渠道失败: %v", err)
-	}
 	for _, accountID := range []uint{101, 102} {
 		if err := db.WithContext(sys).Create(&model.ChannelAccount{
-			TenantID: tid, ID: accountID, Name: "账号", IdentifyCode: "sc-assistant-" + strconv.FormatUint(uint64(accountID), 10), DataScope: "{}", Status: 1,
+			TenantID: tid, ID: accountID, GroupCode: "wecom", Name: "账号", IdentifyCode: "sc-assistant-" + strconv.FormatUint(uint64(accountID), 10), DataScope: "{}", Status: 1,
 		}).Error; err != nil {
 			t.Fatalf("准备渠道账号失败: %v", err)
 		}
@@ -210,7 +207,7 @@ func setupSupplyChainAssistantFixture(t *testing.T) *supplyChainAssistantFixture
 	if err := db.WithContext(sys).Create(&model.SupplyChainAgent{ID: 9311, TenantID: tid, Name: "assistant-agent", Status: model.SupplyChainStatusActive, Version: 1}).Error; err != nil {
 		t.Fatalf("准备供应链智能体失败: %v", err)
 	}
-	if err := db.WithContext(sys).Create(&model.ChannelAccount{ID: 93110, TenantID: tid, Name: "assistant-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
+	if err := db.WithContext(sys).Create(&model.ChannelAccount{ID: 93110, TenantID: tid, GroupCode: "wecom", Name: "assistant-channel", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}).Error; err != nil {
 		t.Fatalf("准备渠道账号失败: %v", err)
 	}
 	if err := db.WithContext(sys).Create(&model.SupplyChainAccountBinding{

@@ -184,7 +184,7 @@ func TestWebhookAIResultProvenance_CountedMessagesDifferFromGeneration(t *testin
 		{name: "nil_result", namespace: AccountNamespaceChannel, outcome: "nil_result"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			database := testutil.NewTestDB(t, &model.MessageTrace{}, &model.MessageHub{}, &model.Channel{}, &model.ChannelAccount{},
+			database := testutil.NewTestDB(t, &model.MessageTrace{}, &model.MessageHub{}, &model.ChannelGroup{}, &model.ChannelAccount{},
 				&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
 			ctx, req, claim, gate := aiResultProvenanceFixture(t, database, context.Background(), scenario.namespace, scenario.group)
 			service := &WebhookService{ingressSvc: &InboxIngressService{}, messageGate: gate}
@@ -287,7 +287,7 @@ func TestWebhookAIResultProvenance_AcceptedIsNotPlatformDelivery(t *testing.T) {
 func TestWebhookAIResultProvenance_MismatchedBatchIsNotAttributed(t *testing.T) {
 	for _, mismatch := range []string{"tenant", "namespace", "account", "conversation", "group"} {
 		t.Run(mismatch, func(t *testing.T) {
-			database := testutil.NewTestDB(t, &model.MessageTrace{}, &model.MessageHub{}, &model.Channel{}, &model.ChannelAccount{},
+			database := testutil.NewTestDB(t, &model.MessageTrace{}, &model.MessageHub{}, &model.ChannelGroup{}, &model.ChannelAccount{},
 				&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
 			ctx, req, claim, gate := aiResultProvenanceFixture(t, database, context.Background(), AccountNamespaceChannel, false)
 			switch mismatch {

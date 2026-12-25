@@ -23,18 +23,6 @@ const defaultIdentifyGraceSeconds = 60
 var ErrIdentifyAccountRequired = errors.New("识别码定位需要明确的账号 ID")
 var ErrWeComRotationForbidden = errors.New("仅管理员可重置企业微信应用或微信客服识别码")
 
-func MemberIdentifyCodeChannels(ctx context.Context, tenantID uint) map[uint]bool {
-	channels, err := repository.NewChannelRepository().List(ctx, repository.ChannelListOptions{TenantID: tenantID, IncludeGlobal: true})
-	if err != nil {
-		return nil
-	}
-	visible := make(map[uint]bool, len(channels))
-	for _, channel := range channels {
-		visible[channel.ID] = !IsWeComManagedChannel(channel.Code)
-	}
-	return visible
-}
-
 func MemberIdentifyCodeGroups(ctx context.Context, tenantID uint) map[string]bool {
 	enabled := true
 	groups, err := repository.NewChannelGroupRepository().List(ctx, repository.ChannelGroupListOptions{Enabled: &enabled})
@@ -56,7 +44,6 @@ type ChannelIdentifyService interface {
 
 type channelIdentifyService struct {
 	accountRepo repository.ChannelAccountRepository
-	channels    ChannelMasterService
 }
 
 func NewChannelIdentifyService() ChannelIdentifyService {
@@ -64,7 +51,7 @@ func NewChannelIdentifyService() ChannelIdentifyService {
 }
 
 func NewChannelIdentifyServiceWithRepos(accounts repository.ChannelAccountRepository) ChannelIdentifyService {
-	return &channelIdentifyService{accountRepo: accounts, channels: NewChannelMasterService()}
+	return &channelIdentifyService{accountRepo: accounts}
 }
 
 func generateIdentifyCode() (string, error) {
@@ -108,7 +95,7 @@ func (s *channelIdentifyService) List(ctx context.Context, tenantID uint) ([]dto
 		}
 		seen[code] = true
 		out = append(out, dto.ChannelIdentifyCodeView{
-			ID: acc.ID, ChannelID: 0, GroupCode: acc.GroupCode,
+			ID: acc.ID, GroupCode: acc.GroupCode,
 			AccountID: acc.ID, AccountName: acc.Name,
 			Code: code, Version: 1,
 		})
@@ -129,18 +116,6 @@ func (s *channelIdentifyService) RotateForUser(ctx context.Context, tenantID, ch
 		}
 		if IsWeComManagedGroup(acc.GroupCode) {
 			return nil, ErrWeComRotationForbidden
-		}
-		if acc.GroupCode == "" && channelID != 0 && s.channels != nil {
-			channel, legacyErr := s.channels.Get(ctx, tenantID, channelID)
-			if errors.Is(legacyErr, ErrChannelNotFound) {
-				return nil, ErrIdentifyAccountRequired
-			}
-			if legacyErr != nil {
-				return nil, legacyErr
-			}
-			if IsWeComManagedChannel(channel.Code) {
-				return nil, ErrWeComRotationForbidden
-			}
 		}
 	}
 	return s.CreateOrRotateForAccount(ctx, tenantID, channelID, accountID)
@@ -181,7 +156,7 @@ func (s *channelIdentifyService) rotateAccount(ctx context.Context, tenantID, ch
 		return nil, err
 	}
 	return &dto.ChannelIdentifyCodeView{
-		ID: acc.ID, ChannelID: 0, GroupCode: acc.GroupCode,
+		ID: acc.ID, GroupCode: acc.GroupCode,
 		AccountID: acc.ID, AccountName: acc.Name,
 		Code: code, Version: 1,
 	}, nil

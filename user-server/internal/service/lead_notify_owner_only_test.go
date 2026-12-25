@@ -20,7 +20,7 @@ func TestLeadNotifyOwnerOnlyUsesOwnerPreferredChannels(t *testing.T) {
 	baseCtx := tenant.WithTenantID(context.Background(), 11)
 	db := testutil.NewTestDB(t,
 		&model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{}, &model.LeadMiningNotifyRoute{},
-		&model.SystemUser{}, &model.EmployeeNotifyPreference{}, &model.ChannelAccount{}, &model.Channel{},
+		&model.SystemUser{}, &model.EmployeeNotifyPreference{}, &model.ChannelAccount{}, &model.ChannelGroup{},
 		&model.LeadNoticeEvent{},
 	)
 	owner := model.SystemUser{TenantID: 11, Username: "owner-42", Password: "x", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, DataScope: model.DataScopeSelf}
@@ -39,12 +39,8 @@ func TestLeadNotifyOwnerOnlyUsesOwnerPreferredChannels(t *testing.T) {
 			t.Fatalf("创建通知偏好失败: %v", err)
 		}
 	}
-	channel := model.Channel{TenantID: 11, Name: "telegram", Code: "telegram", Type: "dm", Enabled: true}
-	if err := db.WithContext(baseCtx).Create(&channel).Error; err != nil {
-		t.Fatalf("创建渠道失败: %v", err)
-	}
 	account := model.ChannelAccount{
-		TenantID: 11, Name: "owner-notify-account", Status: 1, DataScope: "{}",
+		TenantID: 11, GroupCode: "telegram", Name: "owner-notify-account", Status: 1, DataScope: "{}",
 		OwnerUserIDs: model.JSONStrings{strconv.FormatUint(uint64(owner.ID), 10)},
 		IdentifyCode: "owner-notify-account-11",
 	}

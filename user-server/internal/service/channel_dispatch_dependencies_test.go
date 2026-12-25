@@ -35,7 +35,7 @@ func TestChannelDispatchService_WithReposUsesInjectedDependencies(t *testing.T) 
 		Status:       1,
 	}
 	svc := NewChannelDispatchServiceWithRepos(
-		&dispatchChannelRepoStub{},
+		&dispatchGroupRepoStub{},
 		&dispatchConversationRepoStub{
 			conv: &model.InboxConversation{
 				TenantID:       1,
@@ -49,7 +49,6 @@ func TestChannelDispatchService_WithReposUsesInjectedDependencies(t *testing.T) 
 
 	got, err := svc.PickAccount(context.Background(), DispatchPickInput{
 		TenantID:       1,
-		ChannelID:      1,
 		Channel:        "wecom",
 		ConversationID: "conv-injected",
 	})
@@ -63,7 +62,7 @@ func TestChannelDispatchService_WithReposUsesInjectedDependencies(t *testing.T) 
 
 func TestChannelDispatchService_NilDatabaseRepositoriesFailClosed(t *testing.T) {
 	svc := NewChannelDispatchServiceWithRepos(
-		repository.NewChannelRepositoryWithDB(nil),
+		repository.NewChannelGroupRepositoryWithDB(nil),
 		repository.NewInboxConversationRepositoryWithDB(nil),
 		repository.NewChannelAccountRepositoryWithDB(nil),
 	)

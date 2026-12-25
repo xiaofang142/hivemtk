@@ -58,12 +58,8 @@ func newReplyIngressFixtureWithDB(t *testing.T, openDB func(testing.TB, ...any) 
 func (f *replyIngressFixture) addReplyAccount(t *testing.T, platform, accountID string) {
 	t.Helper()
 	database, ctx := f.database, f.ctx
-	channel := model.Channel{TenantID: tenant.DefaultTenantID, Name: platform, Code: platform, Enabled: true}
-	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
-		t.Fatalf("创建回复渠道失败，错误 %v", err)
-	}
 	account := model.ChannelAccount{
-		TenantID: channel.TenantID, GroupCode: channelgroup.LegacyChannelGroupCode(platform), Name: accountID, IdentifyCode: "cid_" + platform, DataScope: "{}",
+		TenantID: tenant.DefaultTenantID, GroupCode: channelgroup.LegacyChannelGroupCode(platform), Name: accountID, IdentifyCode: "cid_" + platform, DataScope: "{}",
 		Status: 1, AutoReplyAgentID: uintPtr(8), PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1,
 		GroupReplyEnabled: true, GroupReplyMessageThreshold: 1,
 	}

@@ -55,11 +55,10 @@ func TestXCRM03ReopeningAndRevokingGrantsPreservesOnlyRemainingAccess(t *testing
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
-	database := testutil.NewTestDB(t, &model.SystemUser{}, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{}, &model.BusinessAccountAuthorization{}, &model.Dictionary{}, &model.DictionaryTransition{})
+	database := testutil.NewTestDB(t, &model.SystemUser{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{}, &model.BusinessAccountAuthorization{}, &model.Dictionary{}, &model.DictionaryTransition{})
 	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
 	for _, record := range []any{
 		&model.SystemUser{ID: 3, TenantID: 7, Username: "xcrm03-staff", Role: "staff", DataScope: model.DataScopeSelf},
-		&model.Channel{ID: 10, TenantID: 7, Code: "whatsapp", Name: "业务渠道"},
 		&model.ChannelAccount{ID: 11, TenantID: 7, GroupCode: "whatsapp", IdentifyCode: "code-a", DataScope: "{}", Status: 1},
 		&model.ChannelAccount{ID: 12, TenantID: 7, GroupCode: "whatsapp", IdentifyCode: "code-b", DataScope: "{}", Status: 1},
 	} {

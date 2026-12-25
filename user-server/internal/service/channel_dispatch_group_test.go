@@ -12,7 +12,7 @@ import (
 )
 
 func TestResolveExplicitOutboundAccountSupportsGroupOnlyAccounts(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	context := edition.WithContext(context.Background(), edition.TypeCustom)
 	groups := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true},
@@ -43,8 +43,7 @@ func TestResolveExplicitOutboundAccountSupportsGroupOnlyAccounts(t *testing.T) {
 		t.Fatalf("create disabled group account: %v", err)
 	}
 	SetBridgeOutboxGroups([]string{"sagex"})
-	svc := NewChannelDispatchServiceWithGate(repository.NewChannelRepositoryWithDB(database), nil, accountRepo, nil)
-	svc.groupRepo = repository.NewChannelGroupRepositoryWithDB(database)
+	svc := NewChannelDispatchServiceWithGate(repository.NewChannelGroupRepositoryWithDB(database), nil, accountRepo, nil)
 
 	accountID := strconv.FormatUint(uint64(account.ID), 10)
 	resolved, err := svc.ResolveExplicitOutboundAccount(context, 7, "sagex", accountID)

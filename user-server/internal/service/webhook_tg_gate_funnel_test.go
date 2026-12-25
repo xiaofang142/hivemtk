@@ -130,7 +130,7 @@ func TestRecheck_SystemEventRowDoesNotTriggerAI(t *testing.T) {
 func TestTriggerInboundAIGateGuardForTelegramGroups(t *testing.T) {
 	const token = "560:AAA-funnel-token"
 	ws, db := r49TGSetup(t, token, "gatebot")
-	testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
+	testutil.ResetSchema(t, db, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
 	seedPlatformReplyPolicy(t, db, 1, "telegram", "1", true, true)
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	r49SeverTGAPI(t, ws)

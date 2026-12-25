@@ -45,7 +45,7 @@ func bridgeCardsTestHub(platform, account, conv, sender string) *model.MessageHu
 // TestSendOutbound_Bridge_CardsFallbackRecordedOnRow 验证实际载荷与替代计数一致。
 func TestSendOutbound_Bridge_CardsFallbackRecordedOnRow(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
@@ -94,7 +94,7 @@ func TestSendOutbound_Bridge_CardsFallbackRecordedOnRow(t *testing.T) {
 // 否则"每单都丢了卡"与"这单本来没卡"在同一个字段上分不开。
 func TestSendOutbound_Bridge_NoCardsNoDroppedKey(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
@@ -135,7 +135,7 @@ func TestSendOutbound_Bridge_NoCardsNoDroppedKey(t *testing.T) {
 // 的行，一条真丢弃都没发生过也能拼出绿。
 func TestSendOutbound_Bridge_CardsFallbackLogsOnce(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)

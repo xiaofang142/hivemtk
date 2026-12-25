@@ -17,7 +17,7 @@ import (
 
 func TestOutboundFailureMetricDimensions(t *testing.T) {
 	allowAnyDingtalkHostForTest(t)
-	testutil.NewTestDB(t, &model.MessageHub{}, &model.SessionMessage{}, &model.Channel{}, &model.ChannelAccount{}, &model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{})
+	testutil.NewTestDB(t, &model.MessageHub{}, &model.SessionMessage{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{})
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	ctx := outboundTestContext()
@@ -78,7 +78,7 @@ func TestOutboundFailureMetricDimensions(t *testing.T) {
 
 func TestRenderOverflowMetric(t *testing.T) {
 	allowAnyDingtalkHostForTest(t)
-	testutil.NewTestDB(t, &model.MessageHub{}, &model.SessionMessage{}, &model.Channel{}, &model.ChannelAccount{}, &model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{})
+	testutil.NewTestDB(t, &model.MessageHub{}, &model.SessionMessage{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{})
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	releaseReplyClaimForTest(t, "evt-metric-overflow")

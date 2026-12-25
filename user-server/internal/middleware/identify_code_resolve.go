@@ -38,7 +38,7 @@ type ChannelAccountView struct {
 
 // IdentifyCodeResolver 识别码 → 渠道账号 的窄接口。
 //
-// 装配层（router）用 service.ChannelResolver 适配。做成接口而非直接 import service，
+// 装配层（router）用 service.ChannelAccountResolver 适配。做成接口而非直接 import service，
 // 是因为 service 已 import middleware，反向依赖会成环。
 //
 // 唯一实现必须是「识别码全局唯一 → 单一账号 → 状态 fail-closed」，

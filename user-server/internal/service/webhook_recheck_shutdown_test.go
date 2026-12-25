@@ -18,7 +18,7 @@ import (
 type outboundRecheckQueryContextKey struct{}
 
 func TestWebhookService_StopWaitsForOutboundRecheck(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	releaseReplyClaimForTest(t, "evt-recheck-shutdown")
 	useLegacyBridgeFixture(t)
 	account := seedCanonicalOutboundAccount(t, db, 1, "douyin", "acct-recheck-shutdown")
@@ -103,7 +103,7 @@ func TestWebhookService_StopWaitsForOutboundRecheck(t *testing.T) {
 }
 
 func TestWebhookService_StoppedRejectsOutboundRecheck(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	releaseReplyClaimForTest(t, "evt-recheck-already-stopped")
 	useLegacyBridgeFixture(t)
 	account := seedCanonicalOutboundAccount(t, db, 1, "douyin", "acct-recheck-already-stopped")

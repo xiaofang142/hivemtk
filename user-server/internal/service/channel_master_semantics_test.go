@@ -10,7 +10,7 @@ import (
 )
 
 func TestChannelOption_PreservesRemark(t *testing.T) {
-	view := toChannelOption(&model.Channel{ID: 1, Name: "QQ", Code: "qq", Remark: "业务账号接入"})
+	view := toChannelOption(&model.ChannelGroup{ID: 1, Name: "QQ", Code: "qq", Remark: "业务账号接入"}, true)
 	raw, err := json.Marshal(view)
 	if err != nil {
 		t.Fatal(err)
@@ -31,21 +31,31 @@ func (r *channelAccountUpdateRecorder) Update(_ context.Context, _, _ uint, upda
 	return nil
 }
 
-type fixedAccountGroupService struct{ code string }
+type fixedAccountGroupStub struct{ code string }
 
-func (f fixedAccountGroupService) List(context.Context, uint, string, *bool) ([]dto.ChannelGroupOption, error) {
+func (f fixedAccountGroupStub) List(context.Context, uint, string, *bool) ([]dto.ChannelGroupOption, error) {
 	return nil, nil
 }
-func (f fixedAccountGroupService) GetByCode(context.Context, string) (*dto.ChannelGroupOption, error) {
+func (f fixedAccountGroupStub) GetByCode(context.Context, string) (*dto.ChannelGroupOption, error) {
 	return &dto.ChannelGroupOption{GroupCode: f.code}, nil
 }
-func (f fixedAccountGroupService) ResolveAccountGroup(context.Context, uint, string, uint) (string, error) {
+func (f fixedAccountGroupStub) ListOptions(context.Context, uint, dto.ChannelListQuery) ([]dto.ChannelOption, error) {
+	return nil, nil
+}
+func (f fixedAccountGroupStub) GetOption(context.Context, uint, uint) (*dto.ChannelOption, error) {
+	return nil, nil
+}
+func (f fixedAccountGroupStub) ResolveAccountGroup(context.Context, uint, string, uint) (string, error) {
 	return f.code, nil
 }
+func (f fixedAccountGroupStub) IsEnabledForTenant(context.Context, uint, string) (bool, error) {
+	return true, nil
+}
+func (f fixedAccountGroupStub) SetTenantEnabled(context.Context, uint, uint, bool) error { return nil }
 
 func TestChannelAccountUpdate_OmittedTypePreservesLegacyValue(t *testing.T) {
 	repo := &channelAccountUpdateRecorder{memAccountRepo: memAccountRepo{rows: []model.ChannelAccount{{ID: 1, TenantID: 18, GroupCode: "custom", Name: "业务账号", Type: "group"}}}}
-	svc := &channelAccountService{repo: repo, groups: fixedAccountGroupService{code: "custom"}}
+	svc := &channelAccountService{repo: repo, groups: fixedAccountGroupStub{code: "custom"}}
 	if err := svc.Update(context.Background(), 18, 1, &dto.ChannelAccountSave{GroupCode: "custom", Name: "业务账号"}); err != nil {
 		t.Fatal(err)
 	}
@@ -54,12 +64,24 @@ func TestChannelAccountUpdate_OmittedTypePreservesLegacyValue(t *testing.T) {
 	}
 }
 
-func TestChannelPresets_PlatformsExcludeConnectionServices(t *testing.T) {
-	codes := map[string]bool{}
-	for _, row := range PresetChannelCodes {
-		codes[row.Code] = true
-	}
-	if !codes[model.ChannelQQ] || !codes[model.ChannelPersonalWX] || codes["sagex"] || codes["magex"] {
-		t.Fatalf("预设应包含 QQ 和个人微信，接入服务不是渠道：%v", codes)
+func TestNormalizeServiceGroupCode_LegacyPlatformsMapToCanonicalGroups(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"sagex", "sagex"},
+		{" SageX ", "sagex"},
+		{"douyin", "sagex"},
+		{model.ChannelQQ, "sagex"},
+		{model.ChannelPersonalWX, "sagex"},
+		{"telegram", "telegram"},
+		{"wecom", "wecom"},
+		{"custom", "custom"},
+		{"unknown_group", "unknown_group"},
+		{"", ""},
+	} {
+		if got := normalizeServiceGroupCode(tc.input); got != tc.want {
+			t.Fatalf("normalizeServiceGroupCode(%q) = %q, want %q", tc.input, got, tc.want)
+		}
 	}
 }

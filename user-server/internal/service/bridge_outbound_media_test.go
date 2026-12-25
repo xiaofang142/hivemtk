@@ -61,7 +61,7 @@ func TestHTTPAfterSaleClient_RejectsWithoutCapabilityEvidenceBeforeHTTPDo(t *tes
 // DeliverBridgeOutboundMedia 并直接写 message_hub；必须在该独立边界裁决。
 func TestWebhookBridgeSender_RejectsBeforeDirectOutboxWrite(t *testing.T) {
 	const channel WebhookChannel = "douyin_shop"
-	database := testutil.NewTestDB(t, &model.CapabilitySourceBinding{}, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.CapabilitySourceBinding{}, &model.ChannelAccount{})
 	accountID := seedCanonicalBridgeOutboundAccount(t, database, 501, string(channel), "no-shop-mapping")
 	setupBridgeOutboxForTest(t, string(channel))
 	svc := &WebhookService{}

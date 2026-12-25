@@ -38,14 +38,10 @@ func (s *outboundCommitRecorder) CommitOutboundClaim(ctx context.Context, platfo
 }
 
 func TestBridgeOutboundCommit_HTTPContract(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}).WithContext(tenant.WithTenantID(t.Context(), 1))
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}).WithContext(tenant.WithTenantID(t.Context(), 1))
 	previousEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
-	channel := model.Channel{TenantID: 1, Name: "douyin", Code: "douyin", Type: "dm", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	account := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "commit-http", IdentifyCode: "outbound-commit-http", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)
@@ -99,16 +95,12 @@ func TestBridgeOutboundCommit_HTTPContract(t *testing.T) {
 }
 
 func TestBridgeOutboundCommit_HTTPRoundTrip(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}).
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}).
 		WithContext(tenant.WithTenantID(t.Context(), 1))
 	outboundfixture.Migrate(t, database)
 	previousEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
-	channel := model.Channel{TenantID: 1, Name: "douyin", Code: "douyin", Type: "dm", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	account := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "round-trip", IdentifyCode: "outbound-round-trip", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)

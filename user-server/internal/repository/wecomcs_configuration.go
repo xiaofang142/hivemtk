@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 )
 
 var ErrWeComCSAccountExists = errors.New("该企业的微信客服账号已配置")
@@ -24,17 +22,6 @@ func (r *WeComCSAccountRepository) CreateLinked(ctx context.Context, account *mo
 	account.TenantID = tenantID
 	var linked *model.ChannelAccount
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		catalog := tx.WithContext(tenant.WithSystemScope(ctx))
-		now := time.Now()
-		if err := catalog.Model(&model.Channel{}).Clauses(clause.OnConflict{DoNothing: true}).Create(map[string]any{
-			"tenant_id": ChannelGlobalTenantID, "code": model.ChannelWeComCS, "type": "dm", "enabled": true, "name": "企业微信客服", "created_at": now, "updated_at": now,
-		}).Error; err != nil {
-			return err
-		}
-		var channel model.Channel
-		if err := catalog.Clauses(clause.Locking{Strength: "UPDATE"}).Where("code = ? AND tenant_id IN ?", model.ChannelWeComCS, []uint{ChannelGlobalTenantID, tenantID}).Take(&channel).Error; err != nil {
-			return err
-		}
 		var existing int64
 		if err := tx.Model(&model.WeComCSAccount{}).Where("tenant_id = ? AND corp_id = ? AND open_kfid = ?", tenantID, account.CorpID, account.OpenKfID).Count(&existing).Error; err != nil {
 			return err

@@ -61,7 +61,7 @@ func TestAuthorizeNewOutboundRow_PreservesExplicitTenantForCapabilityCheck(t *te
 }
 
 func TestSendOutbound_BindsSourceTenantBeforeAccountAndCapabilityChecks(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	accountID := seedCanonicalOutboundAccount(t, database, 42, "douyin", "source-tenant-boundary")
 	previousIngress := GlobalInboxIngressService()
 	t.Cleanup(func() { SetGlobalInboxIngressService(previousIngress) })

@@ -60,10 +60,8 @@ func policyJSON(t *testing.T, value any) map[string]any {
 
 func TestChannelAccountPolicy_CreateDefaultsAndReadback(t *testing.T) {
 	repo := &policyAccountRepository{}
-	channels := newMemChannelRepo()
-	channels.byID[3] = &model.Channel{ID: 3, TenantID: 7, Code: "custom"}
-	svc := &channelAccountService{repo: repo, channels: NewChannelMasterServiceWithRepo(channels)}
-	option, err := svc.Create(context.Background(), 7, &dto.ChannelAccountSave{ChannelID: 3, Name: "account"})
+	svc := &channelAccountService{repo: repo, groups: fixedAccountGroupStub{code: "custom"}}
+	option, err := svc.Create(context.Background(), 7, &dto.ChannelAccountSave{GroupCode: "custom", Name: "account"})
 	require.NoError(t, err)
 	detail, err := svc.GetDetail(context.Background(), 7, option.ID)
 	require.NoError(t, err)
@@ -82,7 +80,7 @@ func TestChannelAccountPolicy_CreateDefaultsAndReadback(t *testing.T) {
 
 func TestChannelAccountPolicy_UpdatePreservesOmittedAndWritesFalse(t *testing.T) {
 	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7}}
-	svc := &channelAccountService{repo: repo, agents: policyLeadAgentStore{}}
+	svc := &channelAccountService{repo: repo, groups: fixedAccountGroupStub{code: "sagex"}, agents: policyLeadAgentStore{}}
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	var input dto.ChannelAccountSave
 	require.NoError(t, json.Unmarshal([]byte(`{"channel_id":3,"name":"account","group_reply_enabled":false,"group_reply_message_threshold":4,"group_lead_enabled":true,"lead_mining_agent_id":51,"group_lead_message_threshold":37,"private_reply_message_threshold":7,"private_lead_message_threshold":5}`), &input))
@@ -146,11 +144,11 @@ func (f policyMappedPlatformAccounts) ChannelAccountMapped(context.Context, uint
 
 func TestChannelAccountPolicy_PlatformLinkedAccountProtection(t *testing.T) {
 	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7}}
-	svc := &channelAccountService{repo: repo, platformMappings: policyMappedPlatformAccounts{mapped: true}}
+	svc := &channelAccountService{repo: repo, groups: fixedAccountGroupStub{code: "custom"}, platformMappings: policyMappedPlatformAccounts{mapped: true}}
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	require.ErrorIs(t, svc.Delete(ctx, 7, 41), ErrChannelAccountInvalid)
 	require.ErrorIs(t, svc.Update(ctx, 7, 41, &dto.ChannelAccountSave{ChannelID: 4, Name: "account"}), ErrChannelAccountInvalid)
-	managed := &channelAccountManageService{repo: repo, platformMappings: policyMappedPlatformAccounts{mapped: true}}
+	managed := &channelAccountManageService{repo: repo, groups: fixedAccountGroupStub{code: "custom"}, platformMappings: policyMappedPlatformAccounts{mapped: true}}
 	newChannelID := uint(4)
 	require.ErrorIs(t, managed.UpdateManaged(ctx, 7, 41, &ChannelAccountManagedSave{ChannelID: &newChannelID}), ErrChannelAccountInvalid)
 }

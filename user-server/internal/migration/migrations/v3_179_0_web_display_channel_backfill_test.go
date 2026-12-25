@@ -9,16 +9,8 @@ import (
 )
 
 func TestWebDisplayChannelBackfillMigrationCreatesMissingBindings(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChatChannel{})
+	database := testutil.NewTestDB(t, &model.ChannelAccount{}, &model.ChatChannel{})
 	ctx := tenant.WithTenantID(t.Context(), 912175)
-	web := model.Channel{Code: "web", Name: "Web Widget", Type: "dm", Enabled: true}
-	embed := model.Channel{Code: "web_embed", Name: "Web Embed", Type: "dm", Enabled: true}
-	other := model.Channel{Code: "other_test_912175", Name: "Other", Type: "dm", Enabled: true}
-	for _, channel := range []*model.Channel{&web, &embed, &other} {
-		if err := database.Create(channel).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
 	webAccount := model.ChannelAccount{TenantID: 912175, GroupCode: "web", Name: "Web Account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "code-web-912175"}
 	embedAccount := model.ChannelAccount{TenantID: 912175, GroupCode: "web", Name: "Embed Account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "code-embed-912175"}
 	otherAccount := model.ChannelAccount{TenantID: 912175, GroupCode: "sagex", Name: "Other Account", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "code-other-912175"}

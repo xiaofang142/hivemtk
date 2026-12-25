@@ -22,7 +22,7 @@ func TestLeadChain_GroupDemandProducesClueAndMaskedNotification(t *testing.T) {
 
 	ctx := tenant.OnlyTenant(context.Background(), 7)
 	svc := &Service{
-		channelResolver: NewChannelResolverWithRepos(nil, nil),
+		channelResolver: NewChannelAccountResolverWithRepos(nil, nil),
 		judge: &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 88, Confidence: 0.9,
 			Reason: "明确求购", LeadRole: "demand", Summary: "求购帐篷 电话13812345678"}},
 		cycleRepo: repository.NewLeadAnalysisCycleRepositoryWithDB(database),

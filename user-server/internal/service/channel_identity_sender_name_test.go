@@ -81,7 +81,7 @@ func TestT03_SenderNameMark_Identity(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ir := NewChannelIdentityResolver(NewChannelResolverWithRepos(&senderNameAccountRepo{rows: tc.rows}, nil))
+			ir := NewChannelIdentityResolver(NewChannelAccountResolverWithRepos(&senderNameAccountRepo{rows: tc.rows}, nil))
 			got, err := ir.IdentifySpeakerWithSenderName(
 				ctx, 18, 10, "dm", tc.speakerID, tc.senderName, tc.selfID, nil,
 			)

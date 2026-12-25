@@ -304,7 +304,6 @@ type supplyChainRuntimeFixture struct {
 	now             time.Time
 	admin           model.SystemUser
 	employee        model.SystemUser
-	channel         model.Channel
 	buyerAccount    model.ChannelAccount
 	sellerAccount   model.ChannelAccount
 	buyerAccountID  string
@@ -338,7 +337,7 @@ func newSupplyChainRuntimeFixture(t *testing.T) *supplyChainRuntimeFixture {
 		&model.EmployeeNotifyPreference{},
 		&model.BusinessAccountAuthorization{},
 		&model.ChannelAccountAuthorization{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.Customer{},
 		&model.CustomerTag{},
@@ -407,8 +406,11 @@ func (fixture *supplyChainRuntimeFixture) seed() {
 	fixture.employee = model.SystemUser{TenantID: fixture.tenantID, Username: "worker-employee", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "worker-employee-wecom", FeishuOpenID: "worker-employee-feishu"}
 	fixture.create(&fixture.admin)
 	fixture.create(&fixture.employee)
-	fixture.channel = model.Channel{TenantID: fixture.tenantID, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true}
-	fixture.create(&fixture.channel)
+	fixture.create(&model.ChannelGroup{
+		TenantID: fixture.tenantID, Code: "wecom", Name: "企业微信", Enabled: true,
+		Direction: "both", OutboundPath: "direct_api", MineMode: "direct",
+		Transports: model.JSONStrings{"http"}, Capabilities: model.JSONMap{"webhook": true},
+	})
 	fixture.buyerAccount = model.ChannelAccount{TenantID: fixture.tenantID, GroupCode: "wecom", Name: "买方账号", Type: "dm", Status: 1, IdentifyCode: "worker-buyer-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)}}
 	fixture.sellerAccount = model.ChannelAccount{TenantID: fixture.tenantID, GroupCode: "wecom", Name: "卖方账号", Type: "dm", Status: 1, IdentifyCode: "worker-seller-account", DataScope: "{}", OwnerUserIDs: model.JSONStrings{fmt.Sprintf("%d", fixture.employee.ID)}}
 	fixture.create(&fixture.buyerAccount)

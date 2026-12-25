@@ -9,14 +9,11 @@ import (
 )
 
 func TestResolveConversationContextID_GlobalChannelCatalog(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	if err := db.Create(&model.Channel{
-		ID: 13, TenantID: 0, Code: "tiktok", Name: "TikTok", Type: "dm", Enabled: true,
+	db := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
+	if err := db.Create(&model.ChannelGroup{
+		ID: 13, TenantID: 0, Code: "tiktok", Name: "TikTok", Enabled: true,
 	}).Error; err != nil {
-		t.Fatalf("种全局渠道失败: %v", err)
-	}
-	if err := db.Model(&model.Channel{}).Where("id = ?", 13).Update("tenant_id", 0).Error; err != nil {
-		t.Fatalf("置全局租户失败: %v", err)
+		t.Fatalf("种全局渠道分组失败: %v", err)
 	}
 	if err := db.Create(&model.ChannelAccount{
 		ID: 1, TenantID: 1, GroupCode: "tiktok", Name: "tiktok-acc", Status: 1, DataScope: "{}",

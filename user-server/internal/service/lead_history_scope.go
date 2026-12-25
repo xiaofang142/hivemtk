@@ -47,7 +47,7 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 	}, tenantID: tid, namespace: namespace, sourceRef: hub.AccountID, accountKey: "raw:" + hub.AccountID}
 	r := s.channelResolver
 	if r == nil {
-		r = NewChannelResolver()
+		r = NewChannelAccountResolver()
 	}
 	if strings.EqualFold(namespace, AccountNamespacePlatform) {
 		return s.platformHistoryScope(ctx, hub, scope, r)
@@ -108,7 +108,7 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 	return scope, nil
 }
 
-func (s *Service) platformHistoryScope(ctx context.Context, hub *model.MessageHub, scope *leadHistoryScope, resolver *ChannelResolver) (*leadHistoryScope, error) {
+func (s *Service) platformHistoryScope(ctx context.Context, hub *model.MessageHub, scope *leadHistoryScope, resolver *ChannelAccountResolver) (*leadHistoryScope, error) {
 	accountID, resolveErr := s.platformHistoryAccountID(ctx, hub)
 	if accountID == 0 || resolver.accountRepo == nil {
 		logger.Ctx(ctx).Warn().Err(resolveErr).Str("account", hub.AccountID).Msg("[lead-mining] 账号解析降级：仅精确来源账号历史，禁用共享摘要")
@@ -157,7 +157,7 @@ func (s *Service) platformHistoryAccountID(ctx context.Context, hub *model.Messa
 	return 0, mappingErr
 }
 
-func leadHistoryRefUnique(ctx context.Context, resolver *ChannelResolver, scope *leadHistoryScope, accountID uint, ref string) error {
+func leadHistoryRefUnique(ctx context.Context, resolver *ChannelAccountResolver, scope *leadHistoryScope, accountID uint, ref string) error {
 	rows, err := listChannelAccounts(ctx, resolver.accountRepo, repository.ChannelAccountListOptions{
 		TenantID: scope.tenantID, Keyword: strings.TrimSpace(ref),
 	})

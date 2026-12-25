@@ -100,7 +100,7 @@ type Service struct {
 	clueRepo         repository.ClueRepository
 	cfgRepo          repository.LeadMiningConfigRepository
 	hubRepo          *repository.MessageHubRepository
-	channelResolver  *ChannelResolver
+	channelResolver  *ChannelAccountResolver
 	platformAccounts repository.PlatformChannelAccountRepository
 	mu               sync.Mutex
 	lastJudge        map[string]time.Time

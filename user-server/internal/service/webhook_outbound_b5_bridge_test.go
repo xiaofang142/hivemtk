@@ -121,7 +121,7 @@ func TestBridgeOutboxChannels_EmptyInjectionIgnored(t *testing.T) {
 // 出站拒绝路径不变（宁可明确拒绝，也不静默收下），不落任何出站行。
 func TestSendOutbound_Bridge_UnknownChannelRejected(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
@@ -166,7 +166,7 @@ func TestSendOutbound_Bridge_UnknownChannelRejected(t *testing.T) {
 func TestSendOutbound_Bridge_SenderIDEqualsAccountID_NineChannels(t *testing.T) {
 	useLegacyBridgeFixture(t)
 	db := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
@@ -256,7 +256,7 @@ func TestSendOutbound_Bridge_SenderIDEqualsAccountID_NineChannels(t *testing.T) 
 // accountID，且与首发行一致。
 func TestSendOutbound_Bridge_ReplayKeepsSender(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
@@ -329,7 +329,7 @@ func TestSendOutbound_Bridge_ReplayKeepsSender(t *testing.T) {
 func TestSendOutbound_Bridge_MarkdownAlignedWithManualPath(t *testing.T) {
 	setupBridgeWhitelistForTest(t, "douyin")
 	db := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)

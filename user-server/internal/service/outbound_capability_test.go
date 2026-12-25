@@ -181,7 +181,7 @@ func TestBridgeSubmit_CapabilityDenialsHaveNoOutboxOrRetry(t *testing.T) {
 	prevEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(prevEdition) })
-	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	localAccountID := seedCanonicalOutboundAccount(t, db, 501, "douyin_shop", "local-account")
 	setupBridgeWhitelistForTest(t, "douyin_shop")
 	setupBridgeOutboxForTest(t, "douyin_shop")
@@ -284,7 +284,7 @@ func TestAfterSaleSubmit_CapabilityDenialsHaveNoPersistenceOrHTTP(t *testing.T) 
 
 // 已识别的任何桥接渠道（包括未来新增渠道）都不因缺少 cell 而走旧放行路径。
 func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.CapabilitySourceBinding{}, &model.MerchantConnection{}, &model.CapabilityEvidence{}, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.CapabilitySourceBinding{}, &model.MerchantConnection{}, &model.CapabilityEvidence{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	var writes atomic.Int32
 	if err := db.Callback().Create().Before("gorm:create").Register("ec01-count-unknown-cell", func(tx *gorm.DB) {
 		if tx.Statement.Schema == nil || (tx.Statement.Schema.Table != "message_hub" && tx.Statement.Schema.Table != (&model.DelayedOutboundReply{}).TableName()) {
@@ -371,7 +371,7 @@ func TestWebhookBridgeSubmit_HubTenantMismatchHasNoPersistence(t *testing.T) {
 	prevEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(prevEdition) })
-	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.Channel{}, &model.ChannelAccount{})
+	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	localAccountID := seedCanonicalOutboundAccount(t, db, 502, "douyin_shop", "local-account")
 	setupBridgeOutboxForTest(t, "douyin_shop")
 	binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceBridge, "douyin_shop", localAccountID, "message.text.send", capregistry.ModeBridge)

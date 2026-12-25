@@ -220,7 +220,7 @@ func newLeadNotifyDeliveryTestService(t *testing.T, store *leadNotifyRouteStoreS
 	t.Helper()
 	db := testutil.NewTestDB(t,
 		&model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{}, &model.SystemUser{},
-		&model.ChannelAccount{}, &model.Channel{},
+		&model.ChannelAccount{}, &model.ChannelGroup{},
 	)
 	outbox := repository.NewLeadNotifyRepository(db)
 	svc := NewLeadNotifyServiceWithDeps(
