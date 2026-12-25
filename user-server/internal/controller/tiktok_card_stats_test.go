@@ -54,13 +54,13 @@ func TestTikTokCardStats_ShanghaiWindowAndGrouping(t *testing.T) {
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	ctx := tenant.WithTenantID(context.Background(), 17)
 	otherTenant := tenant.WithTenantID(context.Background(), 18)
-	if err := database.WithContext(ctx).Create(&[]model.TikTokCard{
+	if err := database.WithContext(ctx).Create(&[]model.Card{
 		{Platform: model.CardPlatformTiktok, ID: 41, Title: "A", ViewCount: 80},
 		{Platform: model.CardPlatformTiktok, ID: 42, Title: "B", ViewCount: 19},
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.WithContext(otherTenant).Create(&model.TikTokCard{Platform: model.CardPlatformTiktok, ID: 43, Title: "C", ViewCount: 100}).Error; err != nil {
+	if err := database.WithContext(otherTenant).Create(&model.Card{Platform: model.CardPlatformTiktok, ID: 43, Title: "C", ViewCount: 100}).Error; err != nil {
 		t.Fatal(err)
 	}
 	addActivity := func(owner context.Context, id uint, action, timestamp string) {
@@ -69,7 +69,7 @@ func TestTikTokCardStats_ShanghaiWindowAndGrouping(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := database.WithContext(owner).Create(&model.TikTokCardActivity{Platform: model.CardPlatformTiktok, CardID: id, ActivityType: action, CreatedAt: at}).Error; err != nil {
+		if err := database.WithContext(owner).Create(&model.CardActivity{Platform: model.CardPlatformTiktok, CardID: id, ActivityType: action, CreatedAt: at}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -137,7 +137,7 @@ func TestTikTokCardStats_ShanghaiWindowAndGrouping(t *testing.T) {
 func TestTikTokCardStats_DefaultsAndInvalidFilters(t *testing.T) {
 	database := setupTikTokCardTestDB(t)
 	ctx := tenant.ContextWithDefault(context.Background())
-	if err := database.WithContext(ctx).Create(&model.TikTokCard{Platform: model.CardPlatformTiktok, ID: 41, Title: "A"}).Error; err != nil {
+	if err := database.WithContext(ctx).Create(&model.Card{Platform: model.CardPlatformTiktok, ID: 41, Title: "A"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"stats/overall", "41/stats"} {
@@ -156,7 +156,7 @@ func TestTikTokCardStats_DefaultsAndInvalidFilters(t *testing.T) {
 func TestTikTokCardStats_ActivityQueryBudgetAndFailures(t *testing.T) {
 	database := setupTikTokCardTestDB(t)
 	ctx := tenant.ContextWithDefault(context.Background())
-	if err := database.WithContext(ctx).Create(&model.TikTokCard{Platform: model.CardPlatformTiktok, ID: 41, Title: "A"}).Error; err != nil {
+	if err := database.WithContext(ctx).Create(&model.Card{Platform: model.CardPlatformTiktok, ID: 41, Title: "A"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	var reads int

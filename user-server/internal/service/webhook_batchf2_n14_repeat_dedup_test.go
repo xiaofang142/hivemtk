@@ -40,7 +40,7 @@ func n14Body(nonce, wamid1, wamid2 string) []byte {
 
 func TestN14_RepeatedContentWithDistinctWAMIDsIsNotDropped(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.AdapterAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -75,7 +75,7 @@ func TestN14_RepeatedContentWithDistinctWAMIDsIsNotDropped(t *testing.T) {
 // 去重，否则平台重投会双份入库、双份触发 AI。
 func TestN14_IDLessEventStillDedupsByContent(t *testing.T) {
 	_ = testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.AdapterAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	mc := cache.NewMemoryCache()
 	t.Cleanup(mc.Close)
@@ -157,8 +157,8 @@ func TestN14_DingTalkRepeatedTextIsNotDropped(t *testing.T) {
 func n14SetupDingTalk(t *testing.T) (*DingTalkAppService, uint, *gorm.DB) {
 	t.Helper()
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
-	db := testutil.NewTestDBOrSkip(t, &model.DingTalkAppAccount{}, &model.MessageHub{})
-	acc := &model.DingTalkAppAccount{
+	db := testutil.NewTestDBOrSkip(t, &model.AdapterAccount{}, &model.MessageHub{})
+	acc := &model.AdapterAccount{
 		AppKey: fmt.Sprintf("ak-n14-%d", time.Now().UnixNano()), AppSecret: "SECn14",
 		InboundEnabled: true, Status: 1,
 	}

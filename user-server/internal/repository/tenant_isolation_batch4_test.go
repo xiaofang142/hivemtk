@@ -58,22 +58,22 @@ func TestAIAgentRepository_List_IsolatesTenant(t *testing.T) {
 }
 
 // feishu_accounts：租户1 16 条，接口返回 18（泄漏 2）；同模式四个账号仓储。
-func TestFeishuAccountRepository_GetAll_IsolatesTenant(t *testing.T) {
+func TestAdapterAccountRepository_GetAll_IsolatesTenant(t *testing.T) {
 	setupTenantDB(t)
-	db := testutil.NewTestDB(t, &model.FeishuAccount{})
-	repo := NewFeishuAccountRepositoryWithDB(db)
+	db := testutil.NewTestDB(t, &model.AdapterAccount{})
+	repo := NewAdapterAccountRepositoryWithDB("feishu", db)
 	ctxA := tenant.WithTenantID(context.Background(), 741)
 	ctxB := tenant.WithTenantID(context.Background(), 742)
 
 	for i := 0; i < 2; i++ {
-		if err := db.WithContext(ctxA).Create(&model.FeishuAccount{
+		if err := db.WithContext(ctxA).Create(&model.AdapterAccount{
 			AppID: "own-app-" + strconv.Itoa(i), AppSecret: "s",
 		}).Error; err != nil {
 			t.Fatalf("create A %d: %v", i, err)
 		}
 	}
 	for i := 0; i < 3; i++ {
-		if err := db.WithContext(ctxB).Create(&model.FeishuAccount{
+		if err := db.WithContext(ctxB).Create(&model.AdapterAccount{
 			AppID: "oth-app-" + strconv.Itoa(i), AppSecret: "s",
 		}).Error; err != nil {
 			t.Fatalf("create B %d: %v", i, err)
@@ -305,20 +305,20 @@ func TestAgentStatusRepository_ListsAreTenantScoped(t *testing.T) {
 }
 
 // wecom_accounts：租户1 1 条，接口返回 3（泄漏 2）。
-func TestWeComAccountRepository_GetByMerchant_IsolatesTenant(t *testing.T) {
+func TestAdapterAccountRepository_GetByMerchant_IsolatesTenant(t *testing.T) {
 	setupTenantDB(t)
-	db := testutil.NewTestDB(t, &model.WeComAccount{})
-	repo := &WeComAccountRepository{db: db}
+	db := testutil.NewTestDB(t, &model.AdapterAccount{})
+	repo := &AdapterAccountRepository{db: db}
 	ctxA := tenant.WithTenantID(context.Background(), 811)
 	ctxB := tenant.WithTenantID(context.Background(), 812)
 
-	if err := db.WithContext(ctxA).Create(&model.WeComAccount{
+	if err := db.WithContext(ctxA).Create(&model.AdapterAccount{
 		CorpID: "own-corp", AgentID: 1,
 	}).Error; err != nil {
 		t.Fatalf("create A: %v", err)
 	}
 	for i := 0; i < 3; i++ {
-		if err := db.WithContext(ctxB).Create(&model.WeComAccount{
+		if err := db.WithContext(ctxB).Create(&model.AdapterAccount{
 			CorpID: "oth-corp-" + strconv.Itoa(i), AgentID: 2,
 		}).Error; err != nil {
 			t.Fatalf("create B %d: %v", i, err)

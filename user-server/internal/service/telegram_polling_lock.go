@@ -4,7 +4,7 @@
 //   - Telegram Bot API 同一 token 全局只允许一个进程做 getUpdates long polling
 //   - 多实例同时 polling 立即触发 409 Conflict，本地只能退避但无法消除
 //   - 通过 telegram_accounts.polling_owner / polling_heartbeat_at 字段实现
-//     （实际 SQL 由 repository.TelegramPollingLockRepository 负责，本文件仅做
+//     （实际 SQL 由 repository.AdapterPollingLockRepository 负责，本文件仅做
 //     service 层门面 + workerID 解析 + 调用转发）
 //
 // 五层架构：
@@ -71,22 +71,22 @@ func GetPollingWorkerID() string {
 var (
 	pollingLockMu sync.Mutex
 
-	pollingLockRepo     *repository.TelegramPollingLockRepository
+	pollingLockRepo     *repository.AdapterPollingLockRepository
 	pollingLockRepoOnce = &sync.Once{}
 )
 
-func getPollingLockRepo() *repository.TelegramPollingLockRepository {
+func getPollingLockRepo() *repository.AdapterPollingLockRepository {
 	pollingLockMu.Lock()
 	defer pollingLockMu.Unlock()
 	pollingLockRepoOnce.Do(func() {
-		pollingLockRepo = repository.NewTelegramPollingLockRepository()
+		pollingLockRepo = repository.NewAdapterPollingLockRepository("telegram")
 	})
 	return pollingLockRepo
 }
 
 // TryAcquirePollingLock 原子抢占 Telegram 账号的 polling 锁（service 门面）
 //
-// 转发到 repository.TelegramPollingLockRepository.TryAcquirePollingLock。
+// 转发到 repository.AdapterPollingLockRepository.TryAcquirePollingLock。
 //
 // 返回值：
 //   - acquired=true → 抢占成功，调用方应启动 worker 并周期性调用 HeartbeatPollingLock
@@ -105,7 +105,7 @@ func TryAcquirePollingLock(ctx context.Context, _ interface{}, accountID uint) (
 
 // HeartbeatPollingLock 续约锁：仅当 owner 仍是本进程时才更新心跳（service 门面）
 //
-// 转发到 repository.TelegramPollingLockRepository.HeartbeatPollingLock。
+// 转发到 repository.AdapterPollingLockRepository.HeartbeatPollingLock。
 // lockLost=true 表示锁已被其他进程抢占，调用方应停止 worker。
 func HeartbeatPollingLock(ctx context.Context, _ interface{}, accountID uint) (lockLost bool, err error) {
 	lockLost, err = getPollingLockRepo().HeartbeatPollingLock(ctx, GetPollingWorkerID(), accountID)
@@ -120,7 +120,7 @@ func HeartbeatPollingLock(ctx context.Context, _ interface{}, accountID uint) (l
 
 // ReleasePollingLock 释放锁：仅当 owner 仍是本进程时才清空（service 门面）
 //
-// 转发到 repository.TelegramPollingLockRepository.ReleasePollingLock。
+// 转发到 repository.AdapterPollingLockRepository.ReleasePollingLock。
 func ReleasePollingLock(ctx context.Context, _ interface{}, accountID uint) error {
 	if err := getPollingLockRepo().ReleasePollingLock(ctx, GetPollingWorkerID(), accountID); err != nil {
 		if err == repository.ErrPollingLockDBNil {

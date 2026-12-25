@@ -16,17 +16,17 @@ type DouyinCardStatsTempStat struct {
 }
 
 type DouyinCardStatsRepository interface {
-	GetCardByID(ctx context.Context, cardID uint) (*model.DouyinCard, error)
+	GetCardByID(ctx context.Context, cardID uint) (*model.Card, error)
 	CountCardViews(ctx context.Context, cardID uint) (int64, error)
 	GetCardDailyStats(ctx context.Context, cardID uint, startDate, endDate, groupBy string) ([]DouyinCardStatsTempStat, error)
-	GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]model.DouyinCardActivity, error)
+	GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]model.CardActivity, error)
 	CountTotalCards(ctx context.Context) (int64, error)
 	CountActiveCards(ctx context.Context) (int64, error)
 	CountTotalViews(ctx context.Context) (int64, error)
-	GetTopCards(ctx context.Context, limit int) ([]model.DouyinCard, error)
+	GetTopCards(ctx context.Context, limit int) ([]model.Card, error)
 	GetOverallDailyStats(ctx context.Context, startDate, endDate, groupBy string) ([]DouyinCardStatsTempStat, error)
-	GetRecentActivities(ctx context.Context, limit int) ([]model.DouyinCardActivity, error)
-	CreateActivity(ctx context.Context, activity *model.DouyinCardActivity) error
+	GetRecentActivities(ctx context.Context, limit int) ([]model.CardActivity, error)
+	CreateActivity(ctx context.Context, activity *model.CardActivity) error
 	IncrementCardViewCount(ctx context.Context, cardID uint) error
 }
 
@@ -38,7 +38,7 @@ func NewDouyinCardStatsRepository(db *gorm.DB) DouyinCardStatsRepository {
 	return &douyinCardStatsRepository{db: db}
 }
 
-func (r *douyinCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.DouyinCard, error) {
+func (r *douyinCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.Card, error) {
 	return findCardRecord(ctx, r.db, model.CardPlatformDouyin, cardID)
 }
 
@@ -79,8 +79,8 @@ func (r *douyinCardStatsRepository) GetCardDailyStats(ctx context.Context, cardI
 	return stats, nil
 }
 
-func (r *douyinCardStatsRepository) GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]model.DouyinCardActivity, error) {
-	var activities []model.DouyinCardActivity
+func (r *douyinCardStatsRepository) GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]model.CardActivity, error) {
+	var activities []model.CardActivity
 	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).
 		Where("card_id = ? AND activity_type = ?", cardID, "view").
 		Order("created_at DESC").Limit(limit).Find(&activities).Error
@@ -105,8 +105,8 @@ func (r *douyinCardStatsRepository) CountTotalViews(ctx context.Context) (int64,
 	return n, err
 }
 
-func (r *douyinCardStatsRepository) GetTopCards(ctx context.Context, limit int) ([]model.DouyinCard, error) {
-	var cards []model.DouyinCard
+func (r *douyinCardStatsRepository) GetTopCards(ctx context.Context, limit int) ([]model.Card, error) {
+	var cards []model.Card
 	err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).Order("view_count DESC").Limit(limit).Find(&cards).Error
 	return cards, err
 }
@@ -127,14 +127,14 @@ func (r *douyinCardStatsRepository) GetOverallDailyStats(ctx context.Context, st
 	return stats, nil
 }
 
-func (r *douyinCardStatsRepository) GetRecentActivities(ctx context.Context, limit int) ([]model.DouyinCardActivity, error) {
-	var activities []model.DouyinCardActivity
+func (r *douyinCardStatsRepository) GetRecentActivities(ctx context.Context, limit int) ([]model.CardActivity, error) {
+	var activities []model.CardActivity
 	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).Where("activity_type = ?", "view").
 		Order("created_at DESC").Limit(limit).Find(&activities).Error
 	return activities, err
 }
 
-func (r *douyinCardStatsRepository) CreateActivity(ctx context.Context, activity *model.DouyinCardActivity) error {
+func (r *douyinCardStatsRepository) CreateActivity(ctx context.Context, activity *model.CardActivity) error {
 	activity.Platform = model.CardPlatformDouyin
 	if err := r.db.WithContext(ctx).Create(activity).Error; err != nil {
 		return fmt.Errorf("记录活动失败: %w", err)

@@ -115,11 +115,11 @@ func setupCardStatsRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	auth.GET("/xianyu/stats/overall", xianyuStatsCtrl.GetOverallStats)
 
 	factory := controller.NewCardStatsFactoryController(
-		service.NewPlatformDouyinCardStatsAdapter(cardsvc.NewDouyinCardStatsService(repository.NewDouyinCardStatsRepository(gormDB))),
-		service.NewPlatformKuaishouCardStatsAdapter(cardsvc.NewKuaishouCardStatsService(repository.NewKuaishouCardStatsRepository(gormDB))),
-		service.NewPlatformXiaohongshuCardStatsAdapter(cardsvc.NewXiaohongshuCardStatsService(repository.NewXiaohongshuCardStatsRepository(gormDB))),
-		service.NewPlatformXianyuCardStatsAdapter(cardsvc.NewXianyuCardStatsService(gormDB)),
-		service.NewPlatformTiktokCardStatsAdapter(cardsvc.NewTikTokCardService()),
+		cardsvc.NewPlatformDouyinCardStatsAdapter(cardsvc.NewDouyinCardStatsService(repository.NewDouyinCardStatsRepository(gormDB))),
+		cardsvc.NewPlatformKuaishouCardStatsAdapter(cardsvc.NewKuaishouCardStatsService(repository.NewKuaishouCardStatsRepository(gormDB))),
+		cardsvc.NewPlatformXiaohongshuCardStatsAdapter(cardsvc.NewXiaohongshuCardStatsService(repository.NewXiaohongshuCardStatsRepository(gormDB))),
+		cardsvc.NewPlatformXianyuCardStatsAdapter(cardsvc.NewXianyuCardStatsService(gormDB)),
+		cardsvc.NewPlatformTiktokCardStatsAdapter(cardsvc.NewTikTokCardService()),
 	)
 	auth.GET("/card-stats/:platform/stats/:id", factory.GetCardStats)
 	auth.GET("/card-stats/:platform/overall", factory.GetOverallStats)

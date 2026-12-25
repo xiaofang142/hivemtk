@@ -23,10 +23,10 @@ import (
 
 func TestWeComApplicationAccountToInbox(t *testing.T) {
 	e := newIMPlatformEnv(t)
-	if err := e.db.AutoMigrate(&model.WeComAccount{}); err != nil {
+	if err := e.db.AutoMigrate(&model.AdapterAccount{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.db.Create(&model.WeComAccount{TenantID: 7, CorpID: "previous"}).Error; err != nil {
+	if err := e.db.Create(&model.AdapterAccount{TenantID: 7, CorpID: "previous"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	accounts := NewWeComController(nil)
@@ -115,13 +115,13 @@ func TestWeComApplicationAccountToInbox(t *testing.T) {
 	if e.countHub(t, "wecom", "考勤时间") != 1 {
 		t.Fatal("重复入箱")
 	}
-	if err := e.db.Model(&model.WeComAccount{}).Where("id = ?", account.ID).Update("access_token", "old-token").Error; err != nil {
+	if err := e.db.Model(&model.AdapterAccount{}).Where("id = ?", account.ID).Update("access_token", "old-token").Error; err != nil {
 		t.Fatal(err)
 	}
 	input.CorpSecret, input.CallbackToken, input.EncodingAESKey = "", "", ""
 	input.AgentSecret, input.WebhookEnabled = "rotated-secret", false
 	updated := save("PUT", fmt.Sprintf("/%d", account.ID), 200)
-	var stored model.WeComAccount
+	var stored model.AdapterAccount
 	if err := e.db.First(&stored, account.ID).Error; err != nil || stored.AccessToken != "" || stored.AgentSecret != input.AgentSecret || stored.CallbackToken != "sim-token" || stored.EncodingAESKey != key || updated.IdentifyCode != account.IdentifyCode {
 		t.Fatal("轮换应用凭据后应清除旧令牌并保留回调身份")
 	}

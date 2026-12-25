@@ -9,28 +9,28 @@ import (
 	"gorm.io/gorm"
 )
 
-// TelegramGroupGateMigration v3.35.0：TG 群组入群管控（方案 A 入群申请审批 / 方案 B 禁言解锁）
-type TelegramGroupGateMigration struct {
+// GroupGatePolicyMigration v3.35.0：TG 群组入群管控（方案 A 入群申请审批 / 方案 B 禁言解锁）
+type GroupGatePolicyMigration struct {
 	db *gorm.DB
 }
 
-var _ migration.Migration = (*TelegramGroupGateMigration)(nil)
+var _ migration.Migration = (*GroupGatePolicyMigration)(nil)
 
-func NewTelegramGroupGateMigration(db *gorm.DB) *TelegramGroupGateMigration {
-	return &TelegramGroupGateMigration{db: db}
+func NewGroupGatePolicyMigration(db *gorm.DB) *GroupGatePolicyMigration {
+	return &GroupGatePolicyMigration{db: db}
 }
 
-func (m *TelegramGroupGateMigration) Version() string { return "v3.35.0" }
+func (m *GroupGatePolicyMigration) Version() string { return "v3.35.0" }
 
-func (m *TelegramGroupGateMigration) Name() string {
+func (m *GroupGatePolicyMigration) Name() string {
 	return "telegram_group_gates / telegram_group_members（TG 入群管控）"
 }
 
-func (m *TelegramGroupGateMigration) Description() string {
+func (m *GroupGatePolicyMigration) Description() string {
 	return "方案A: 申请审批+私聊激活放行; 方案B: 进群禁言+私聊解锁; 含成员验证台账"
 }
 
-func (m *TelegramGroupGateMigration) Up(ctx context.Context) error {
+func (m *GroupGatePolicyMigration) Up(ctx context.Context) error {
 	if m.db == nil {
 		return fmt.Errorf("db is nil")
 	}
@@ -78,7 +78,7 @@ func (m *TelegramGroupGateMigration) Up(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_tg_gate_members_token ON telegram_group_members(verify_token)`).Error
 }
 
-func (m *TelegramGroupGateMigration) Down(ctx context.Context) error {
+func (m *GroupGatePolicyMigration) Down(ctx context.Context) error {
 	if m.db == nil {
 		return fmt.Errorf("db is nil")
 	}

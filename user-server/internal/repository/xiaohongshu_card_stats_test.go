@@ -16,17 +16,17 @@ import (
 func setupXiaohongshuCardStatsRepo(t *testing.T) (XiaohongshuCardStatsRepository, context.Context) {
 	t.Helper()
 	db := testutil.NewTestDB(t,
-		&model.XiaohongshuCard{},
-		&model.XiaohongshuCardActivity{},
+		&model.Card{},
+		&model.CardActivity{},
 	)
 	repo := NewXiaohongshuCardStatsRepository(db)
 	return repo, context.Background()
 }
 
-func newTestCard(t *testing.T, repo XiaohongshuCardStatsRepository, title string, viewCount int, isActive bool) *model.XiaohongshuCard {
+func newTestCard(t *testing.T, repo XiaohongshuCardStatsRepository, title string, viewCount int, isActive bool) *model.Card {
 	t.Helper()
 	r := repo.(*xiaohongshuCardStatsRepository)
-	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+	card := &model.Card{Platform: model.CardPlatformXiaohongshu,
 		Title:       title,
 		ViewCount:   viewCount,
 		Tags:        "test,card",
@@ -38,10 +38,10 @@ func newTestCard(t *testing.T, repo XiaohongshuCardStatsRepository, title string
 	return card
 }
 
-func newTestActivity(t *testing.T, repo XiaohongshuCardStatsRepository, cardID, userID uint, actType string, createdAt time.Time) *model.XiaohongshuCardActivity {
+func newTestActivity(t *testing.T, repo XiaohongshuCardStatsRepository, cardID, userID uint, actType string, createdAt time.Time) *model.CardActivity {
 	t.Helper()
 	r := repo.(*xiaohongshuCardStatsRepository)
-	act := &model.XiaohongshuCardActivity{Platform: model.CardPlatformXiaohongshu,
+	act := &model.CardActivity{Platform: model.CardPlatformXiaohongshu,
 		CardID:       cardID,
 		UserID:       userID,
 		ActivityType: actType,
@@ -54,7 +54,7 @@ func newTestActivity(t *testing.T, repo XiaohongshuCardStatsRepository, cardID, 
 }
 
 func TestXiaohongshuCardStats_NewRepository(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.XiaohongshuCard{}, &model.XiaohongshuCardActivity{})
+	db := testutil.NewTestDB(t, &model.Card{}, &model.CardActivity{})
 	repo := NewXiaohongshuCardStatsRepository(db)
 	assert.NotNil(t, repo)
 }
@@ -178,7 +178,7 @@ func TestXiaohongshuCardStats_CreateActivity(t *testing.T) {
 	repo, ctx := setupXiaohongshuCardStatsRepo(t)
 	card := newTestCard(t, repo, "ACT", 0, true)
 
-	act := &model.XiaohongshuCardActivity{Platform: model.CardPlatformXiaohongshu,
+	act := &model.CardActivity{Platform: model.CardPlatformXiaohongshu,
 		CardID:       card.ID,
 		UserID:       1,
 		Username:     "u1",

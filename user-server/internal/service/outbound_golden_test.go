@@ -177,12 +177,12 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 
 	// 渠道凭据行（固定主键，golden 里的账号 id 全部由此而来）。
 	seed := []any{
-		&model.FeishuAccount{ID: 101, TenantID: 1, AccountName: "golden-feishu", AppID: "cli_golden", AppSecret: "sec_golden", Status: 1},
-		&model.TelegramAccount{ID: 102, TenantID: 1, AccountName: "golden-tg", BotToken: "tok-golden-tg", Status: 1},
-		&model.WechatAccount{ID: 103, TenantID: 1, AppID: "wx_golden", AppSecret: "wx-sec-golden", Status: "active"},
-		&model.WeComAccount{ID: 104, TenantID: 1, CorpID: "corp-golden", CorpSecret: "corp-sec-golden", AgentID: 42, WebhookEnabled: true, AIAgentEnabled: true, Status: 1},
-		&model.QQAccount{ID: 105, TenantID: 1, AppID: "qq-golden", AppSecret: "qq-sec-golden"},
-		&model.WhatsAppCloudAccount{ID: 106, TenantID: 1, AccountName: "golden-wa", PhoneNumberID: "phone-golden", AccessToken: "wa-tok-golden", Status: 1},
+		&model.AdapterAccount{ID: 101, TenantID: 1, AccountName: "golden-feishu", AppID: "cli_golden", AppSecret: "sec_golden", Status: 1},
+		&model.AdapterAccount{ID: 102, TenantID: 1, AccountName: "golden-tg", BotToken: "tok-golden-tg", Status: 1},
+		&model.AdapterAccount{GroupCode: "wechat_official", ID: 103, TenantID: 1, AppID: "wx_golden", AppSecret: "wx-sec-golden", Status: 1, LifecycleStatus: "active"},
+		&model.AdapterAccount{ID: 104, TenantID: 1, CorpID: "corp-golden", CorpSecret: "corp-sec-golden", AgentID: 42, WebhookEnabled: true, AIAgentEnabled: true, Status: 1},
+		&model.AdapterAccount{ID: 105, TenantID: 1, AppID: "qq-golden", AppSecret: "qq-sec-golden"},
+		&model.AdapterAccount{ID: 106, TenantID: 1, AccountName: "golden-wa", PhoneNumberID: "phone-golden", AccessToken: "wa-tok-golden", Status: 1},
 	}
 	// E3 显式账号契约：bridge 出站账号必须是可解析的数值 ID。
 	canonicalAccountID := seedCanonicalOutboundAccount(t, database, 1, "douyin", "acct-golden-q")
@@ -232,7 +232,7 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 			case "feishu":
 				// 清 DB 行 token 缓存：feishu token 命中 acc.AccessToken+TokenExpires，
 				// 不清则 api_err 样例漏记 token 调用（顺序依赖）。wecom 同理。
-				if err := database.Model(&model.FeishuAccount{}).Where("id = ?", 101).
+				if err := database.Model(&model.AdapterAccount{}).Where("id = ?", 101).
 					Updates(map[string]any{"access_token": "", "token_expires": nil}).Error; err != nil {
 					t.Fatalf("清 feishu token 缓存失败: %v", err)
 				}
@@ -290,14 +290,14 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 				t.Setenv("WECOM_ALLOW_OUTBOUND", "1")
 				t.Setenv("WECOM_DISABLE_OUTBOUND", "0")
 				if tc.Sample == "quota_exhausted" {
-					if err := database.Model(&model.WeComAccount{}).Where("id = ?", 104).
+					if err := database.Model(&model.AdapterAccount{}).Where("id = ?", 104).
 						Update("daily_msg_quota", 0).Error; err != nil {
 						t.Fatalf("清零企微配额失败: %v", err)
 					}
 				} else {
 					// 清 DB 行 token 缓存（GetAccessToken 命中 acc.AccessToken+TokenExpires 就不 fetch），
 					// 不清则 api_err 样例漏记 gettoken 调用（顺序依赖，R1 修复）。
-					if err := database.Model(&model.WeComAccount{}).Where("id = ?", 104).
+					if err := database.Model(&model.AdapterAccount{}).Where("id = ?", 104).
 						Updates(map[string]any{"access_token": "", "token_expires": time.Time{}}).Error; err != nil {
 						t.Fatalf("清 wecom token 缓存失败: %v", err)
 					}

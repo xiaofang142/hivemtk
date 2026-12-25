@@ -13,34 +13,34 @@ func TestLeadNotifySenderOptionsRepository_ListFiltersTenantStatusAndCredentials
 	previousTenantMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousTenantMode) })
-	database := testutil.NewTestDB(t, &model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{}, &model.PlatformChannelAccount{})
+	database := testutil.NewTestDB(t, &model.AdapterAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{}, &model.PlatformChannelAccount{})
 	ctx := tenant.WithTenantID(context.Background(), 11)
 	seedContext := tenant.WithSystemScope(context.Background())
-	for _, account := range []model.WeComAccount{
-		{TenantID: 11, ID: 52, CorpID: "corp", AgentSecret: "agent-secret", AgentID: 9, Status: 1},
-		{TenantID: 11, ID: 53, CorpID: "corp", CorpSecret: "secret", AgentID: 10, Status: 0},
-		{TenantID: 11, ID: 54, CorpID: "corp", AgentID: 11, Status: 1},
-		{TenantID: 12, ID: 55, CorpID: "corp", CorpSecret: "secret", AgentID: 12, Status: 1},
+	for _, account := range []model.AdapterAccount{
+		{TenantID: 11, GroupCode: "wecom", ID: 52, CorpID: "corp", AgentSecret: "agent-secret", AgentID: 9, Status: 1},
+		{TenantID: 11, GroupCode: "wecom", ID: 53, CorpID: "corp", CorpSecret: "secret", AgentID: 10, Status: 0},
+		{TenantID: 11, GroupCode: "wecom", ID: 54, CorpID: "corp", AgentID: 11, Status: 1},
+		{TenantID: 12, GroupCode: "wecom", ID: 55, CorpID: "corp", CorpSecret: "secret", AgentID: 12, Status: 1},
 	} {
 		if err := database.WithContext(seedContext).Create(&account).Error; err != nil {
 			t.Fatalf("创建企微应用失败：%v", err)
 		}
 	}
-	for _, account := range []model.FeishuAccount{
-		{TenantID: 11, ID: 65, AccountName: "飞书应用", AppID: "app-id", AppSecret: "secret", Status: 1},
-		{TenantID: 11, ID: 66, AccountName: "已停用应用", AppID: "app-id", AppSecret: "secret", Status: 0},
-		{TenantID: 11, ID: 67, AccountName: "缺少密钥", AppID: "app-id", Status: 1},
-		{TenantID: 12, ID: 68, AccountName: "其他租户应用", AppID: "app-id", AppSecret: "secret", Status: 1},
+	for _, account := range []model.AdapterAccount{
+		{TenantID: 11, GroupCode: "feishu", ID: 65, AccountName: "飞书应用", AppID: "app-id", AppSecret: "secret", Status: 1},
+		{TenantID: 11, GroupCode: "feishu", ID: 66, AccountName: "已停用应用", AppID: "app-id", AppSecret: "secret", Status: 0},
+		{TenantID: 11, GroupCode: "feishu", ID: 67, AccountName: "缺少密钥", AppID: "app-id", Status: 1},
+		{TenantID: 12, GroupCode: "feishu", ID: 68, AccountName: "其他租户应用", AppID: "app-id", AppSecret: "secret", Status: 1},
 	} {
 		if err := database.WithContext(seedContext).Create(&account).Error; err != nil {
 			t.Fatalf("创建飞书应用失败：%v", err)
 		}
 	}
-	for _, account := range []model.TelegramAccount{
-		{TenantID: 11, ID: 72, AccountName: "Telegram 应用", BotToken: "token", Status: 1},
-		{TenantID: 11, ID: 73, AccountName: "已停用应用", BotToken: "token", Status: 0},
-		{TenantID: 11, ID: 74, AccountName: "缺少令牌", Status: 1},
-		{TenantID: 12, ID: 75, AccountName: "其他租户应用", BotToken: "token", Status: 1},
+	for _, account := range []model.AdapterAccount{
+		{TenantID: 11, GroupCode: "telegram", ID: 72, AccountName: "Telegram 应用", BotToken: "token", Status: 1},
+		{TenantID: 11, GroupCode: "telegram", ID: 73, AccountName: "已停用应用", BotToken: "token", Status: 0},
+		{TenantID: 11, GroupCode: "telegram", ID: 74, AccountName: "缺少令牌", Status: 1},
+		{TenantID: 12, GroupCode: "telegram", ID: 75, AccountName: "其他租户应用", BotToken: "token", Status: 1},
 	} {
 		if err := database.WithContext(seedContext).Create(&account).Error; err != nil {
 			t.Fatalf("创建 Telegram 应用失败：%v", err)
@@ -51,9 +51,9 @@ func TestLeadNotifySenderOptionsRepository_ListFiltersTenantStatusAndCredentials
 		account any
 		id      uint
 	}{
-		{&model.WeComAccount{}, 53},
-		{&model.FeishuAccount{}, 66},
-		{&model.TelegramAccount{}, 73},
+		{&model.AdapterAccount{}, 53},
+		{&model.AdapterAccount{}, 66},
+		{&model.AdapterAccount{}, 73},
 	} {
 		result := database.WithContext(ctx).Model(disabled.account).Where("tenant_id = ? AND id = ?", 11, disabled.id).Update("status", 0)
 		if result.Error != nil || result.RowsAffected != 1 {

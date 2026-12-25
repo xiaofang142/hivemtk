@@ -30,9 +30,7 @@ func senderTestDB(t *testing.T) *gorm.DB {
 		&model.WebhookEvent{}, &model.IntegrationAccount{},
 		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
 		&model.AgentStatus{}, &model.Customer{}, &model.MessageTrace{},
-		&model.FeishuAccount{}, &model.TelegramAccount{},
-		&model.WechatAccount{}, &model.WeComAccount{}, &model.QQAccount{},
-		&model.WhatsAppCloudAccount{}, &model.ChannelGroup{}, &model.ChannelAccount{},
+		&model.AdapterAccount{}, &model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{},
 	)
 }
@@ -59,7 +57,7 @@ func TestWecomSender_ApplicationMemberReceipt(t *testing.T) {
 	t.Setenv("WECOM_ALLOW_OUTBOUND", "1")
 	t.Setenv("WECOM_DISABLE_OUTBOUND", "0")
 	database := senderTestDB(t)
-	if err := database.Create(&model.WeComAccount{ID: 104, TenantID: 1, CorpID: "corp-golden", CorpSecret: "old", AgentSecret: "app+key", AgentID: 1000042, Status: 1, WebhookEnabled: true, AIAgentEnabled: true}).Error; err != nil {
+	if err := database.Create(&model.AdapterAccount{ID: 104, TenantID: 1, CorpID: "corp-golden", CorpSecret: "old", AgentSecret: "app+key", AgentID: 1000042, Status: 1, WebhookEnabled: true, AIAgentEnabled: true}).Error; err != nil {
 		t.Fatalf("seed wecom: %v", err)
 	}
 	releaseReplyClaimForTest(t, "evt-sa-wecom")
@@ -119,7 +117,7 @@ func TestWecomSender_ApplicationMemberReceipt(t *testing.T) {
 
 func feishuAcceptFixture(t *testing.T, router *goldenRouter, calls *[]goldenCall, textCode int, mu *sync.Mutex, messagesCalled *int) {
 	database := senderTestDB(t)
-	if err := database.Create(&model.FeishuAccount{ID: 101, TenantID: 1, AccountName: "sa-fs", AppID: "cli_sa", AppSecret: "sec_sa", Status: 1}).Error; err != nil {
+	if err := database.Create(&model.AdapterAccount{ID: 101, TenantID: 1, AccountName: "sa-fs", AppID: "cli_sa", AppSecret: "sec_sa", Status: 1}).Error; err != nil {
 		t.Fatalf("seed feishu: %v", err)
 	}
 	senderCapture(t, router, "open.feishu.cn", calls, map[string]func(*http.Request) (int, string){
@@ -214,7 +212,7 @@ func TestFeishuSender_TextFailStillSendsCards(t *testing.T) {
 
 func telegramAcceptFixture(t *testing.T, router *goldenRouter, calls *[]goldenCall) {
 	senderTestDB(t)
-	if err := senderTestDB(t).Create(&model.TelegramAccount{ID: 102, TenantID: 1, AccountName: "sa-tg", BotToken: "tok-sa", Status: 1}).Error; err != nil {
+	if err := senderTestDB(t).Create(&model.AdapterAccount{ID: 102, TenantID: 1, AccountName: "sa-tg", BotToken: "tok-sa", Status: 1}).Error; err != nil {
 		t.Fatalf("seed telegram: %v", err)
 	}
 	senderCapture(t, router, "api.telegram.org", calls, map[string]func(*http.Request) (int, string){
@@ -304,7 +302,7 @@ func qqAcceptFixture(t *testing.T, router *goldenRouter, calls *[]goldenCall) {
 	t.Cleanup(func() { edition.ResetForTest(edition.TypeOpensource) })
 	// 只取一次句柄：NewTestDB 每次调用都会重置该用例的表，重复调用会让先写入的行消失。
 	database := senderTestDB(t)
-	if err := database.Create(&model.QQAccount{ID: 105, TenantID: 1, AppID: "qq-sa", AppSecret: "qq-sec-sa"}).Error; err != nil {
+	if err := database.Create(&model.AdapterAccount{ID: 105, TenantID: 1, AppID: "qq-sa", AppSecret: "qq-sec-sa"}).Error; err != nil {
 		t.Fatalf("seed qq: %v", err)
 	}
 	// QQ 出站先经 channel_dispatch 用渠道账号解析发送凭据（explicit outbound account），
@@ -367,7 +365,7 @@ func TestQQSender_NoDirectOutboundFactory(t *testing.T) {
 // ── T106 whatsapp ───────────────────────────────────────────────────────
 
 func whatsappAcceptFixture(t *testing.T, database *gorm.DB, router *goldenRouter, calls *[]goldenCall) {
-	if err := database.Create(&model.WhatsAppCloudAccount{ID: 106, TenantID: 1, AccountName: "sa-wa",
+	if err := database.Create(&model.AdapterAccount{ID: 106, TenantID: 1, AccountName: "sa-wa",
 		PhoneNumberID: "phone-sa", AccessToken: "wa-tok-sa", Status: 1}).Error; err != nil {
 		t.Fatalf("seed whatsapp: %v", err)
 	}
@@ -585,7 +583,7 @@ func TestDingtalkSender_ErrcodeNonZero(t *testing.T) {
 
 func wechatAcceptFixture(t *testing.T, router *goldenRouter, calls *[]goldenCall) {
 	senderTestDB(t)
-	if err := senderTestDB(t).Create(&model.WechatAccount{ID: 103, TenantID: 1, AppID: "wx_sa", AppSecret: "wx-sec-sa", Status: "active"}).Error; err != nil {
+	if err := senderTestDB(t).Create(&model.AdapterAccount{GroupCode: "wechat_official", ID: 103, TenantID: 1, AppID: "wx_sa", AppSecret: "wx-sec-sa", Status: 1, LifecycleStatus: "active"}).Error; err != nil {
 		t.Fatalf("seed wechat: %v", err)
 	}
 	senderCapture(t, router, "api.weixin.qq.com", calls, map[string]func(*http.Request) (int, string){

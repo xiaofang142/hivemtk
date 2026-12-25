@@ -63,7 +63,7 @@ func TestEmployeeNotifyGenericAndLegacySettingsShareGenericStorage(t *testing.T)
 	if err := database.Create(user).Error; err != nil {
 		t.Fatal(err)
 	}
-	wecomAccount := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-generic", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}
+	wecomAccount := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-generic", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}
 	if err := database.Create(wecomAccount).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +138,8 @@ func TestTenantNotifySettingsUseGenericSenderMapAndLegacyRequests(t *testing.T) 
 	svc, database := identityOptionsTestDB(t)
 	const tenantID uint = 62
 	ctx := tenant.WithTenantID(context.Background(), tenantID)
-	wecomAccount := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}
-	feishuAccount := &model.FeishuAccount{TenantID: tenantID, AccountName: "tenant-feishu", AppID: "cli_tenant", AppSecret: "secret", Status: 1}
+	wecomAccount := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}
+	feishuAccount := &model.AdapterAccount{TenantID: tenantID, AccountName: "tenant-feishu", AppID: "cli_tenant", AppSecret: "secret", Status: 1}
 	if err := database.Create(wecomAccount).Error; err != nil {
 		t.Fatal(err)
 	}

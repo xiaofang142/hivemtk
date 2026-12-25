@@ -72,11 +72,12 @@ func f4WxMediaAPI(t *testing.T) *httptest.Server {
 // f4WxMediaSetup 建账号 + 一行已落库的入站 hub（异步回填按 platform+account_id+msg_id 定位它）。
 func f4WxMediaSetup(t *testing.T, hubMsgID string) (*WechatService, uint, *gorm.DB) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.WechatAccount{}, &model.MessageHub{})
+	database := testutil.NewTestDB(t, &model.AdapterAccount{}, &model.MessageHub{})
 	nonce := fmt.Sprintf("%d", time.Now().UnixNano())
-	acc := &model.WechatAccount{
-		AppID: "wxappid" + nonce, AppSecret: "wxsecret" + nonce,
-		Token: "wxt" + "oken" + nonce, Status: "active",
+	acc := &model.AdapterAccount{
+		GroupCode: "wechat_official",
+		AppID:     "wxappid" + nonce, AppSecret: "wxsecret" + nonce,
+		Token: "wxt" + "oken" + nonce, Status: 1, LifecycleStatus: "active",
 	}
 	if err := database.Create(acc).Error; err != nil {
 		t.Fatalf("create wechat account: %v", err)

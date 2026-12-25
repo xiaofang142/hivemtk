@@ -128,7 +128,7 @@ type feishuAccountVO struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
-func toFeishuVO(a *model.FeishuAccount) *feishuAccountVO {
+func toFeishuVO(a *model.AdapterAccount) *feishuAccountVO {
 	return &feishuAccountVO{
 		ID:                a.ID,
 		AccountName:       a.AccountName,
@@ -209,7 +209,7 @@ func (ctrl *FeishuAccountController) Create(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "请求参数错误：请检查字段类型与必填项")
 		return
 	}
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName:       req.AccountName,
 		AppID:             req.AppID,
 		AppSecret:         req.AppSecret,

@@ -220,7 +220,7 @@ func newQQNativeReceiptFixture(t *testing.T, responseBody string) *qqNativeRecei
 	if err != nil || accountNumber == 0 {
 		t.Fatalf("隔离 canonical 账号 ID 非法: %q err=%v", accountID, err)
 	}
-	if err := database.WithContext(ctx).Create(&model.QQAccount{
+	if err := database.WithContext(ctx).Create(&model.AdapterAccount{
 		ID: uint(accountNumber), TenantID: tenantID, AccountName: "qq-native-receipts-" + identity,
 		AppID: platform.applicationID, AppSecret: platform.secret, Status: 1,
 	}).Error; err != nil {

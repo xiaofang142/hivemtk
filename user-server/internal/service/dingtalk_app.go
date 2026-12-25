@@ -24,32 +24,32 @@ import (
 )
 
 type DingTalkAppService struct {
-	repo       repository.DingTalkAppRepository
+	repo       *repository.AdapterAccountRepository
 	webhookSvc *WebhookService
 	hubRepo    *repository.MessageHubRepository
 }
 
 func NewDingTalkAppService(webhookSvc *WebhookService) *DingTalkAppService {
 	return &DingTalkAppService{
-		repo:       repository.NewDingTalkAppRepositoryDefault(),
+		repo:       repository.NewAdapterAccountRepository("dingtalk"),
 		webhookSvc: webhookSvc,
 		hubRepo:    repository.NewMessageHubRepository(),
 	}
 }
 
-func (s *DingTalkAppService) CreateAccount(ctx context.Context, acc *model.DingTalkAppAccount) error {
+func (s *DingTalkAppService) CreateAccount(ctx context.Context, acc *model.AdapterAccount) error {
 	return s.repo.Create(ctx, acc)
 }
 
-func (s *DingTalkAppService) GetAccount(ctx context.Context, id uint) (*model.DingTalkAppAccount, error) {
+func (s *DingTalkAppService) GetAccount(ctx context.Context, id uint) (*model.AdapterAccount, error) {
 	return s.repo.FindByID(ctx, id)
 }
 
-func (s *DingTalkAppService) UpdateAccount(ctx context.Context, acc *model.DingTalkAppAccount) error {
+func (s *DingTalkAppService) UpdateAccount(ctx context.Context, acc *model.AdapterAccount) error {
 	return s.repo.Update(ctx, acc)
 }
 
-func (s *DingTalkAppService) ListAccounts(ctx context.Context) ([]model.DingTalkAppAccount, error) {
+func (s *DingTalkAppService) ListAccounts(ctx context.Context) ([]model.AdapterAccount, error) {
 	return s.repo.ListAll(ctx)
 }
 

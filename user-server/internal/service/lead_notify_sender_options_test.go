@@ -10,24 +10,24 @@ import (
 )
 
 type leadNotifySenderOptionsRepositoryStub struct {
-	wecom     []model.WeComAccount
-	feishu    []model.FeishuAccount
-	telegram  []model.TelegramAccount
+	wecom     []model.AdapterAccount
+	feishu    []model.AdapterAccount
+	telegram  []model.AdapterAccount
 	mappings  []model.PlatformChannelAccount
 	requested string
 }
 
-func (r *leadNotifySenderOptionsRepositoryStub) ListWeCom(context.Context) ([]model.WeComAccount, error) {
+func (r *leadNotifySenderOptionsRepositoryStub) ListWeCom(context.Context) ([]model.AdapterAccount, error) {
 	r.requested = model.LeadNotifyChannelWeCom
 	return r.wecom, nil
 }
 
-func (r *leadNotifySenderOptionsRepositoryStub) ListFeishu(context.Context) ([]model.FeishuAccount, error) {
+func (r *leadNotifySenderOptionsRepositoryStub) ListFeishu(context.Context) ([]model.AdapterAccount, error) {
 	r.requested = model.LeadNotifyChannelFeishu
 	return r.feishu, nil
 }
 
-func (r *leadNotifySenderOptionsRepositoryStub) ListTelegram(context.Context) ([]model.TelegramAccount, error) {
+func (r *leadNotifySenderOptionsRepositoryStub) ListTelegram(context.Context) ([]model.AdapterAccount, error) {
 	r.requested = model.LeadNotifyChannelTelegram
 	return r.telegram, nil
 }
@@ -44,9 +44,9 @@ func (r *leadNotifySenderOptionsRepositoryStub) ListMappings(_ context.Context, 
 
 func TestLeadNotifySenderOptionsService_ListReturnsChannelOptionsWithMapping(t *testing.T) {
 	repository := &leadNotifySenderOptionsRepositoryStub{
-		wecom:    []model.WeComAccount{{ID: 52, CorpID: "corp-hidden", AgentID: 9, CorpSecret: "secret-hidden"}},
-		feishu:   []model.FeishuAccount{{ID: 65, AccountName: "线索飞书应用", AppSecret: "secret-hidden"}},
-		telegram: []model.TelegramAccount{{ID: 72, AccountName: "线索 Telegram 应用", BotToken: "token-hidden"}},
+		wecom:    []model.AdapterAccount{{ID: 52, CorpID: "corp-hidden", AgentID: 9, CorpSecret: "secret-hidden"}},
+		feishu:   []model.AdapterAccount{{ID: 65, AccountName: "线索飞书应用", AppSecret: "secret-hidden"}},
+		telegram: []model.AdapterAccount{{ID: 72, AccountName: "线索 Telegram 应用", BotToken: "token-hidden"}},
 		mappings: []model.PlatformChannelAccount{{TenantID: 1, GroupCode: model.LeadNotifyChannelWeCom, PlatformAccountID: 52, ChannelAccountID: 91}},
 	}
 	service := NewLeadNotifySenderOptionsServiceWithRepository(repository)
@@ -91,25 +91,25 @@ func TestLeadNotifySenderOptionsService_ListRejectsUnsupportedChannel(t *testing
 }
 
 func TestLeadNotifyCredentialReady_RequiresEnabledAccountAndRequiredCredentials(t *testing.T) {
-	if !leadNotifyWeComCredentialReady(&model.WeComAccount{Status: 1, CorpID: "corp", CorpSecret: "secret", AgentID: 9}) {
+	if !leadNotifyWeComCredentialReady(&model.AdapterAccount{Status: 1, CorpID: "corp", CorpSecret: "secret", AgentID: 9}) {
 		t.Fatal("企微应用字段齐全且启用时应就绪")
 	}
-	if !leadNotifyWeComCredentialReady(&model.WeComAccount{Status: 1, CorpID: "corp", AgentSecret: "agent-secret", AgentID: 9}) {
+	if !leadNotifyWeComCredentialReady(&model.AdapterAccount{Status: 1, CorpID: "corp", AgentSecret: "agent-secret", AgentID: 9}) {
 		t.Fatal("企微仅配置应用密钥且启用时应就绪")
 	}
-	if leadNotifyWeComCredentialReady(&model.WeComAccount{Status: 1, CorpID: "corp", AgentID: 9}) {
+	if leadNotifyWeComCredentialReady(&model.AdapterAccount{Status: 1, CorpID: "corp", AgentID: 9}) {
 		t.Fatal("企微缺少应用密钥和企业密钥时不得就绪")
 	}
-	if !leadNotifyFeishuCredentialReady(&model.FeishuAccount{Status: 1, AppID: "app", AppSecret: "secret"}) {
+	if !leadNotifyFeishuCredentialReady(&model.AdapterAccount{Status: 1, AppID: "app", AppSecret: "secret"}) {
 		t.Fatal("飞书应用字段齐全且启用时应就绪")
 	}
-	if leadNotifyFeishuCredentialReady(&model.FeishuAccount{Status: 1, AppID: "app"}) {
+	if leadNotifyFeishuCredentialReady(&model.AdapterAccount{Status: 1, AppID: "app"}) {
 		t.Fatal("飞书缺少应用密钥时不得就绪")
 	}
-	if !leadNotifyTelegramCredentialReady(&model.TelegramAccount{Status: 1, BotToken: "token"}) {
+	if !leadNotifyTelegramCredentialReady(&model.AdapterAccount{Status: 1, BotToken: "token"}) {
 		t.Fatal("Telegram 应用令牌齐全且启用时应就绪")
 	}
-	if leadNotifyTelegramCredentialReady(&model.TelegramAccount{Status: 0, BotToken: "token"}) {
+	if leadNotifyTelegramCredentialReady(&model.AdapterAccount{Status: 0, BotToken: "token"}) {
 		t.Fatal("Telegram 应用停用时不得就绪")
 	}
 }

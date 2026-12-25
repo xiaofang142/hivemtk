@@ -623,8 +623,8 @@ func (s *reachSeeder) buildSMSRecords(ctx *SeedContext) []model.SmsRecord {
 	return records
 }
 
-func (s *reachSeeder) buildDouyinCards() []model.DouyinCard {
-	cards := []model.DouyinCard{
+func (s *reachSeeder) buildDouyinCards() []model.Card {
+	cards := []model.Card{
 		{
 			Title:       "开源部署教程·3 步私有化 " + seedTag,
 			Description: "私域部署：数据层容器化 + 应用跑宿主机，从 git clone 到 make dev",
@@ -679,8 +679,8 @@ func (s *reachSeeder) buildDouyinCards() []model.DouyinCard {
 	return cards
 }
 
-func (s *reachSeeder) buildXiaohongshuCards() []model.XiaohongshuCard {
-	cards := []model.XiaohongshuCard{
+func (s *reachSeeder) buildXiaohongshuCards() []model.Card {
+	cards := []model.Card{
 		{
 			Title:       "部署笔记·Docker Compose 私域部署 " + seedTag,
 			Description: "从 0 到 1 跑通 HiveMTK 私有化",
@@ -735,8 +735,8 @@ func (s *reachSeeder) buildXiaohongshuCards() []model.XiaohongshuCard {
 	return cards
 }
 
-func (s *reachSeeder) buildKuaishouCards() []model.KuaishouCard {
-	cards := []model.KuaishouCard{
+func (s *reachSeeder) buildKuaishouCards() []model.Card {
+	cards := []model.Card{
 		{
 			Title:       "直播预告·今晚 8 点讲部署 " + seedTag,
 			Description: "手把手演示私有化部署与排障",

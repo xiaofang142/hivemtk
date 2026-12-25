@@ -10,11 +10,11 @@ import (
 )
 
 func TestWeComCSSyncRequiresActiveAccountInTenant(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.WeComCSAccount{})
-	accounts := &WeComCSAccountRepository{db: database}
+	database := testutil.NewTestDB(t, &model.AdapterAccount{})
+	accounts := NewAdapterAccountRepositoryWithDB("wecomcs", database)
 	owner := tenant.WithTenantID(context.Background(), 7)
 	other := tenant.WithTenantID(context.Background(), 8)
-	account := &model.WeComCSAccount{TenantID: 7, AccountName: "support", CorpID: "corp", OpenKfID: "kf", SyncCursor: "saved", Status: 1}
+	account := &model.AdapterAccount{TenantID: 7, AccountName: "support", CorpID: "corp", OpenKfID: "kf", SyncCursor: "saved", Status: 1}
 	if err := database.WithContext(owner).Create(account).Error; err != nil {
 		t.Fatal(err)
 	}

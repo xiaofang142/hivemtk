@@ -20,7 +20,7 @@ import (
 
 func r55SeedGate(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	if err := db.Create(&model.TelegramGroupGate{
+	if err := db.Create(&model.GroupGatePolicy{
 		AccountID: 1, ChatID: "-100", ChatTitle: "三人行 — 泛技术交流",
 		Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10,
 	}).Error; err != nil {
@@ -30,7 +30,7 @@ func r55SeedGate(t *testing.T, db *gorm.DB) {
 
 func r55SeedMember(t *testing.T, db *gorm.DB, userID string, approved bool) {
 	t.Helper()
-	m := &model.TelegramGroupMember{
+	m := &model.GroupGateMember{
 		AccountID: 1, ChatID: "-100", UserID: userID, Username: "u" + userID, FullName: "U" + userID,
 		JoinMode: TGGateModeMuteUnlock, VerifyToken: "tok-" + userID,
 	}
@@ -48,13 +48,13 @@ func r55SeedMember(t *testing.T, db *gorm.DB, userID string, approved bool) {
 
 func r55SeedPrivateShapedGate(t *testing.T, db *gorm.DB, chatID string) {
 	t.Helper()
-	if err := db.Create(&model.TelegramGroupGate{
+	if err := db.Create(&model.GroupGatePolicy{
 		AccountID: 1, ChatID: chatID, ChatTitle: "私聊形状的门控",
 		Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10,
 	}).Error; err != nil {
 		t.Fatalf("种私聊形状门控: %v", err)
 	}
-	if err := db.Create(&model.TelegramGroupMember{
+	if err := db.Create(&model.GroupGateMember{
 		AccountID: 1, ChatID: chatID, UserID: chatID, Username: "p" + chatID, FullName: "P",
 		JoinMode: TGGateModeMuteUnlock, JoinStatus: model.TGMemberRestricted, VerifyToken: "tok-" + chatID,
 	}).Error; err != nil {
@@ -138,7 +138,7 @@ func TestTriggerInboundAIGateGuardForTelegramGroups(t *testing.T) {
 	r55SeedMember(t, db, "701", false)
 	r55SeedMember(t, db, "702", true)
 	ws.SetSalesEngine(context.Background(), &SalesEngine{})
-	if err := db.Model(&model.TelegramAccount{}).Where("id = 1").
+	if err := db.Model(&model.AdapterAccount{}).Where("id = 1").
 		Update("ai_agent_enabled", true).Error; err != nil {
 		t.Fatalf("开 AI 开关: %v", err)
 	}

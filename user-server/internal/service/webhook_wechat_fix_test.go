@@ -52,7 +52,7 @@ func newFakeWechatAPIServer(t *testing.T) (*httptest.Server, func() []map[string
 // TestSendOutbound_WechatChannel_DeliversCustomerServiceMessage 验证修复 A：
 // channel="wechat" 的 AI 回复必须经微信客服消息 API 真实发出，且记录出站消息。
 func TestSendOutbound_WechatChannel_DeliversCustomerServiceMessage(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.WechatAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.AdapterAccount{})
 	srv, getSent := newFakeWechatAPIServer(t)
 
 	origBase := loadWechatAPIBase()
@@ -66,12 +66,14 @@ func TestSendOutbound_WechatChannel_DeliversCustomerServiceMessage(t *testing.T)
 	)
 	// -count=N 隔离：释放上一轮固定 EventID 的出站认领
 	releaseReplyClaimForTest(t, "evt-wx-fix-a")
-	acc := &model.WechatAccount{
-		ID:        3,
-		AppID:     "wx-test-appid",
-		AppSecret: "wx-test-secret",
-		Token:     "tok",
-		Status:    "active",
+	acc := &model.AdapterAccount{
+		GroupCode:       "wechat_official",
+		ID:              3,
+		AppID:           "wx-test-appid",
+		AppSecret:       "wx-test-secret",
+		Token:           "tok",
+		Status:          1,
+		LifecycleStatus: "active",
 	}
 	if err := db.Create(acc).Error; err != nil {
 		t.Fatalf("create wechat account failed: %v", err)
@@ -249,8 +251,8 @@ func TestRunAIGenerationReleasesAccountScopedLockWhenContextIsCanceled(t *testin
 // wechat 渠道入站事件必须能通过去重/钩子3 全链路并触发 AI（渠道连通性回归护栏）。
 func TestInboxIngress_WechatChannel_TriggersAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "wechat", "3", &model.WechatAccount{}, &model.ChannelRouteRule{})
-	account := &model.WechatAccount{ID: 3, TenantID: tenant.DefaultTenantID, AppID: "wx-inbound", Status: "active"}
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "wechat", "3", &model.AdapterAccount{}, &model.ChannelRouteRule{})
+	account := &model.AdapterAccount{GroupCode: "wechat_official", ID: 3, TenantID: tenant.DefaultTenantID, AppID: "wx-inbound", Status: 1, LifecycleStatus: "active"}
 	if err := fixture.database.WithContext(fixture.ctx).Create(account).Error; err != nil {
 		t.Fatalf("创建微信入站账号失败，错误 %v", err)
 	}

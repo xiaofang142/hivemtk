@@ -27,7 +27,7 @@ func newOutboundParityService(t *testing.T, db *gorm.DB) *WebhookService {
 	return &WebhookService{
 		messageHubRepo: repository.NewMessageHubRepositoryWithDB(db),
 		delayedRepo:    repository.NewDelayedOutboundRepositoryWithDB(db),
-		onebotRepo:     repository.NewOneBotAccountRepository(),
+		onebotRepo:     repository.NewAdapterAccountRepository("onebot"),
 		ingressSvc:     NewInboxIngressService(),
 		senders:        map[WebhookChannel]channelSender{},
 	}
@@ -41,7 +41,7 @@ func outboundParityDB(t *testing.T) *gorm.DB {
 		&model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.CustomerSession{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.AgentQualityPolicy{}, &model.ReplyGroupGrant{},
-		&model.WhatsAppCloudAccount{},
+		&model.AdapterAccount{},
 	)
 }
 
@@ -301,7 +301,7 @@ func TestOutboundLifecycleParity_CrossTenantBlocksTransport(t *testing.T) {
 func TestOutboundSenderReceipts_OneBotChunks(t *testing.T) {
 	db := testutil.NewTestDB(t,
 		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.SessionMessage{},
-		&model.OneBotAccount{}, &DelayedOutboundReply{},
+		&model.AdapterAccount{}, &DelayedOutboundReply{},
 	)
 	var mu sync.Mutex
 	calls := 0
@@ -319,7 +319,7 @@ func TestOutboundSenderReceipts_OneBotChunks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.OneBotAccount{
+	if err := db.Create(&model.AdapterAccount{
 		ID: uint(id), TenantID: 501, AccountName: "receipt-onebot", SelfID: "42",
 		HTTPBaseURL: platform.URL, Status: 1,
 	}).Error; err != nil {

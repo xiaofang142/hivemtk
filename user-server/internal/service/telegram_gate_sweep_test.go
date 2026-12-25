@@ -24,7 +24,7 @@ import (
 func r66Seed(t *testing.T, db *gorm.DB, accID uint, userID, mode, status string, sentAt *time.Time, resends int, expiresAt time.Time, authorized bool) {
 	t.Helper()
 	exp := expiresAt
-	m := &model.TelegramGroupMember{
+	m := &model.GroupGateMember{
 		AccountID:      accID,
 		ChatID:         r65ChatID,
 		UserID:         userID,

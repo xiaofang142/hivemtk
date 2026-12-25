@@ -249,7 +249,7 @@ func setupPlatformAccountRoutes(auth *gin.RouterGroup) {
 }
 
 func setupWeComHealthRoutes(auth *gin.RouterGroup, db *gorm.DB) {
-	wcHCtrl := controller.NewWeComHealthController(service.NewWeComAccountHealthService(), service.NewWeComIntegrationService())
+	wcHCtrl := controller.NewWeComHealthController(service.NewAdapterAccountHealthService(), service.NewWeComIntegrationService())
 	auth.GET("/wecom/health/accounts", wcHCtrl.ListAccountsWithHealth)
 	auth.GET("/wecom/health/accounts/risks", wcHCtrl.GetRiskAccounts)
 	auth.GET("/wecom/health/accounts/select", wcHCtrl.SelectHealthyAccount)
@@ -526,11 +526,10 @@ func setupProactiveReachRoutes(auth *gin.RouterGroup, db *gorm.DB) {
 		nil,
 	)
 	service.BindProactiveReachSenders(proactiveSvc, service.ProactiveReachSenderSet{
-		Telegram: service.NewTelegramIntegrationService(repository.NewTelegramAccountRepositoryWithDB(db)),
-		WhatsApp: service.NewWhatsAppCloudIntegrationService(repository.NewWhatsAppCloudAccountRepositoryWithDB(db)),
+		Telegram: service.NewTelegramIntegrationService(repository.NewAdapterAccountRepositoryWithDB("telegram", db)),
+		WhatsApp: service.NewWhatsAppCloudIntegrationService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", db)),
 		Feishu: service.NewFeishuIntegrationService(
-			repository.NewFeishuAccountRepositoryWithDB(db),
-			repository.NewFeishuMessageRepositoryWithDB(db),
+			repository.NewAdapterAccountRepositoryWithDB("feishu", db),
 		),
 		WeCom:  service.NewWeComIntegrationService(),
 		Wechat: service.NewWechatService(),

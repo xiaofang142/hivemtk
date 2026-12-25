@@ -7,9 +7,10 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/service"
 
 	"hivemtk-user/internal/pkg/testutil"
+
+	cardsvc "hivemtk-user/internal/service/cards"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -19,10 +20,10 @@ import (
 
 func setupCardStatsTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
-		&model.DouyinCard{},
-		&model.KuaishouCard{},
-		&model.XiaohongshuCard{},
-		&model.XianyuCard{},
+		&model.Card{},
+		&model.Card{},
+		&model.Card{},
+		&model.Card{},
 		&model.ShortLink{},
 		&model.ShortLinkAccess{},
 	)
@@ -49,7 +50,7 @@ func TestDouyinCardStatsController_GetCardStats_InvalidID(t *testing.T) {
 	setupCardStatsTestDB(t)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	statsService := service.NewDouyinCardStatsService(repository.NewDouyinCardStatsRepository(db.GetDB()))
+	statsService := cardsvc.NewDouyinCardStatsService(repository.NewDouyinCardStatsRepository(db.GetDB()))
 	ctrl := NewDouyinCardStatsController(statsService)
 	router.GET("/douyin-card/stats/:id", ctrl.GetCardStats)
 
@@ -66,7 +67,7 @@ func TestDouyinCardStatsController_GetCardStats_Success(t *testing.T) {
 	setupCardStatsTestDB(t)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	statsService := service.NewDouyinCardStatsService(repository.NewDouyinCardStatsRepository(db.GetDB()))
+	statsService := cardsvc.NewDouyinCardStatsService(repository.NewDouyinCardStatsRepository(db.GetDB()))
 	ctrl := NewDouyinCardStatsController(statsService)
 	router.GET("/douyin-card/stats/:id", ctrl.GetCardStats)
 
@@ -83,7 +84,7 @@ func TestDouyinCardStatsController_GetOverallStats_Success(t *testing.T) {
 	setupCardStatsTestDB(t)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	statsService := service.NewDouyinCardStatsService(repository.NewDouyinCardStatsRepository(db.GetDB()))
+	statsService := cardsvc.NewDouyinCardStatsService(repository.NewDouyinCardStatsRepository(db.GetDB()))
 	ctrl := NewDouyinCardStatsController(statsService)
 	router.GET("/douyin-card/overall-stats", ctrl.GetOverallStats)
 
@@ -100,7 +101,7 @@ func TestKuaishouCardStatsController_GetCardStats_InvalidID(t *testing.T) {
 	setupCardStatsTestDB(t)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	statsService := service.NewKuaishouCardStatsService(repository.NewKuaishouCardStatsRepository(db.GetDB()))
+	statsService := cardsvc.NewKuaishouCardStatsService(repository.NewKuaishouCardStatsRepository(db.GetDB()))
 	ctrl := NewKuaishouCardStatsController(statsService)
 	router.GET("/kuaishou-card/stats/:id", ctrl.GetCardStats)
 
@@ -117,7 +118,7 @@ func TestKuaishouCardStatsController_GetCardStats_Success(t *testing.T) {
 	setupCardStatsTestDB(t)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	statsService := service.NewKuaishouCardStatsService(repository.NewKuaishouCardStatsRepository(db.GetDB()))
+	statsService := cardsvc.NewKuaishouCardStatsService(repository.NewKuaishouCardStatsRepository(db.GetDB()))
 	ctrl := NewKuaishouCardStatsController(statsService)
 	router.GET("/kuaishou-card/stats/:id", ctrl.GetCardStats)
 
@@ -134,7 +135,7 @@ func TestKuaishouCardStatsController_GetOverallStats_Success(t *testing.T) {
 	setupCardStatsTestDB(t)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	statsService := service.NewKuaishouCardStatsService(repository.NewKuaishouCardStatsRepository(db.GetDB()))
+	statsService := cardsvc.NewKuaishouCardStatsService(repository.NewKuaishouCardStatsRepository(db.GetDB()))
 	ctrl := NewKuaishouCardStatsController(statsService)
 	router.GET("/kuaishou-card/overall-stats", ctrl.GetOverallStats)
 
@@ -151,7 +152,7 @@ func TestShortLinkStatsController_GetStats_InvalidID(t *testing.T) {
 	setupCardStatsTestDB(t)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	shortLinkService := service.NewShortLinkService(repository.NewShortLinkRepository(db.GetDB()), repository.NewDomainPoolRepository(db.GetDB()), repository.NewShortLinkAccessRepository(db.GetDB()))
+	shortLinkService := cardsvc.NewShortLinkService(repository.NewShortLinkRepository(db.GetDB()), repository.NewDomainPoolRepository(db.GetDB()), repository.NewShortLinkAccessRepository(db.GetDB()))
 	ctrl := NewShortLinkStatsController(shortLinkService)
 	router.GET("/short-link/:id/stats", ctrl.GetStats)
 
@@ -168,7 +169,7 @@ func TestShortLinkStatsController_GetStats_Success(t *testing.T) {
 	setupCardStatsTestDB(t)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	shortLinkService := service.NewShortLinkService(repository.NewShortLinkRepository(db.GetDB()), repository.NewDomainPoolRepository(db.GetDB()), repository.NewShortLinkAccessRepository(db.GetDB()))
+	shortLinkService := cardsvc.NewShortLinkService(repository.NewShortLinkRepository(db.GetDB()), repository.NewDomainPoolRepository(db.GetDB()), repository.NewShortLinkAccessRepository(db.GetDB()))
 	ctrl := NewShortLinkStatsController(shortLinkService)
 	router.GET("/short-link/:id/stats", ctrl.GetStats)
 
@@ -185,7 +186,7 @@ func TestShortLinkStatsController_GetAllStats_Success(t *testing.T) {
 	setupCardStatsTestDB(t)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	shortLinkService := service.NewShortLinkService(repository.NewShortLinkRepository(db.GetDB()), repository.NewDomainPoolRepository(db.GetDB()), repository.NewShortLinkAccessRepository(db.GetDB()))
+	shortLinkService := cardsvc.NewShortLinkService(repository.NewShortLinkRepository(db.GetDB()), repository.NewDomainPoolRepository(db.GetDB()), repository.NewShortLinkAccessRepository(db.GetDB()))
 	ctrl := NewShortLinkStatsController(shortLinkService)
 	router.GET("/short-link/all-stats", ctrl.GetAllStats)
 

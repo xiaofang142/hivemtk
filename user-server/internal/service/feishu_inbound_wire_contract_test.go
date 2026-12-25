@@ -50,7 +50,7 @@ func TestFeishuInbound_SenderDirection(t *testing.T) {
 
 func TestFeishuInbound_OfficialPayloadShape(t *testing.T) {
 	db := setupChannelFullDB(t)
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "FS-shape", AppID: "a", AppSecret: "b",
 		WebhookEnabled: true, AIAgentEnabled: false, Status: 1,
 	}

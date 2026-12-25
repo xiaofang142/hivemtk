@@ -40,12 +40,12 @@ func newWebhookRouteEnv(t *testing.T) (*gin.Engine, *service.WebhookService, *go
 		&model.WebhookEvent{},
 		&model.InboxConversation{},
 		&model.IntegrationAccount{},
-		&model.DingTalkAppAccount{},
-		&model.WhatsAppCloudAccount{},
-		&model.SlackAccount{},
-		&model.WeComAccount{},
-		&model.WeComCSAccount{},
-		&model.WeCombBotAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
 	)
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
@@ -138,12 +138,12 @@ func TestWebhookRoute_AdaptedChannelsNotCaughtByGate(t *testing.T) {
 			key := base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))
 			plain := fmt.Sprintf(`<xml><ToUserName>d03-corp</ToUserName><AgentID>42</AgentID><FromUserName>member42</FromUserName><CreateTime>%d</CreateTime><MsgType>event</MsgType><Event>identity_probe</Event></xml>`, time.Now().Unix())
 			if ch == "wecom" {
-				account := &model.WeComAccount{ID: identity.ID, TenantID: identity.TenantID, CorpID: "d03-corp", CorpSecret: "d03-secret", AgentID: 42, CallbackToken: "d03-callback", EncodingAESKey: key, WebhookEnabled: true, Status: 1}
+				account := &model.AdapterAccount{ID: identity.ID, TenantID: identity.TenantID, CorpID: "d03-corp", CorpSecret: "d03-secret", AgentID: 42, CallbackToken: "d03-callback", EncodingAESKey: key, WebhookEnabled: true, Status: 1}
 				if err := accountDB.Create(account).Error; err != nil {
 					t.Fatalf("创建企微应用回调夹具失败: %v", err)
 				}
 			} else {
-				account := &model.WeComCSAccount{ID: identity.ID, TenantID: identity.TenantID, AccountName: "d03-wecomcs", CorpID: "d03-corp", Secret: "d03-secret", OpenKfID: "d03-kf", Token: "d03-callback", AESKey: key, Status: 1}
+				account := &model.AdapterAccount{ID: identity.ID, TenantID: identity.TenantID, AccountName: "d03-wecomcs", CorpID: "d03-corp", Secret: "d03-secret", OpenKfID: "d03-kf", Token: "d03-callback", AESKey: key, Status: 1}
 				if err := accountDB.Create(account).Error; err != nil {
 					t.Fatalf("创建微信客服回调夹具失败: %v", err)
 				}
@@ -171,7 +171,7 @@ func TestWebhookRoute_AdaptedChannelsNotCaughtByGate(t *testing.T) {
 			sort.Strings(parts)
 			path += fmt.Sprintf("&timestamp=%s&nonce=%s&msg_signature=%x", timestamp, nonce, sha1.Sum([]byte(strings.Join(parts, ""))))
 		case "whatsapp":
-			account := &model.WhatsAppCloudAccount{
+			account := &model.AdapterAccount{
 				ID: identity.ID, TenantID: identity.TenantID, AccountName: "d03-whatsapp",
 				PhoneNumberID: "106000000000021", WhatsAppBusinessID: "100000000000021",
 				AccessToken: "d03-wa-token", Status: 1,
@@ -182,7 +182,7 @@ func TestWebhookRoute_AdaptedChannelsNotCaughtByGate(t *testing.T) {
 			body = []byte(fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"id":%q,"changes":[{"field":"messages","value":{"metadata":{"phone_number_id":%q}}}]}]}`,
 				account.WhatsAppBusinessID, account.PhoneNumberID))
 		case "slack":
-			account := &model.SlackAccount{
+			account := &model.AdapterAccount{
 				ID: identity.ID, TenantID: identity.TenantID, AccountName: "d03-slack", TeamID: "T-D03", Status: 1,
 			}
 			if err := accountDB.Create(account).Error; err != nil {
@@ -228,7 +228,7 @@ func TestWebhookRoute_RejectsCrossAccountPayload(t *testing.T) {
 			var wantReason string
 			switch channel {
 			case "whatsapp":
-				accounts := []model.WhatsAppCloudAccount{
+				accounts := []model.AdapterAccount{
 					{ID: identity.ID, TenantID: identity.TenantID, AccountName: "d03-wa-a", PhoneNumberID: "106000000000041", WhatsAppBusinessID: "100000000000041", AccessToken: "d03-wa-a-token", Status: 1},
 					{ID: otherIdentity.ID, TenantID: otherIdentity.TenantID, AccountName: "d03-wa-b", PhoneNumberID: "106000000000042", WhatsAppBusinessID: "100000000000041", AccessToken: "d03-wa-b-token", Status: 1},
 				}
@@ -239,7 +239,7 @@ func TestWebhookRoute_RejectsCrossAccountPayload(t *testing.T) {
 					accounts[1].WhatsAppBusinessID, accounts[1].PhoneNumberID))
 				wantReason = "account binding: whatsapp phone_number_id does not match callback account"
 			case "slack":
-				accounts := []model.SlackAccount{
+				accounts := []model.AdapterAccount{
 					{ID: identity.ID, TenantID: identity.TenantID, AccountName: "d03-slack-a", TeamID: "T-D03-A", Status: 1},
 					{ID: otherIdentity.ID, TenantID: otherIdentity.TenantID, AccountName: "d03-slack-b", TeamID: "T-D03-B", Status: 1},
 				}

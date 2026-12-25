@@ -11,14 +11,14 @@ import (
 )
 
 type fakeOneBotAccountRepo struct {
-	acc       *model.OneBotAccount
+	acc       *model.AdapterAccount
 	getCtx    context.Context
 	updateCtx context.Context
 	updates   int
-	updated   model.OneBotAccount
+	updated   model.AdapterAccount
 }
 
-func (f *fakeOneBotAccountRepo) GetByID(ctx context.Context, _ uint) (*model.OneBotAccount, error) {
+func (f *fakeOneBotAccountRepo) GetByID(ctx context.Context, _ uint) (*model.AdapterAccount, error) {
 	f.getCtx = ctx
 	if f.acc == nil {
 		return nil, errors.New("account not found")
@@ -26,7 +26,7 @@ func (f *fakeOneBotAccountRepo) GetByID(ctx context.Context, _ uint) (*model.One
 	return f.acc, nil
 }
 
-func (f *fakeOneBotAccountRepo) Update(ctx context.Context, acc *model.OneBotAccount) error {
+func (f *fakeOneBotAccountRepo) Update(ctx context.Context, acc *model.AdapterAccount) error {
 	f.updateCtx = ctx
 	f.updates++
 	f.updated = *acc
@@ -37,7 +37,7 @@ func TestOneBotOnlineHook(t *testing.T) {
 	const tid = uint(18)
 
 	t.Run("上线写回绑定账号租户", func(t *testing.T) {
-		repo := &fakeOneBotAccountRepo{acc: &model.OneBotAccount{ID: 42, TenantID: tid, AccountName: "bot"}}
+		repo := &fakeOneBotAccountRepo{acc: &model.AdapterAccount{ID: 42, TenantID: tid, AccountName: "bot"}}
 		svc := &WebhookService{onebotRepo: repo}
 
 		svc.oneBotOnlineHook()(42, true)
@@ -65,7 +65,7 @@ func TestOneBotOnlineHook(t *testing.T) {
 
 	t.Run("掉线不刷新在线时间", func(t *testing.T) {
 		old := time.Now().Add(-time.Hour)
-		repo := &fakeOneBotAccountRepo{acc: &model.OneBotAccount{ID: 42, TenantID: tid, LastOnlineAt: &old}}
+		repo := &fakeOneBotAccountRepo{acc: &model.AdapterAccount{ID: 42, TenantID: tid, LastOnlineAt: &old}}
 		svc := &WebhookService{onebotRepo: repo}
 
 		svc.oneBotOnlineHook()(42, false)

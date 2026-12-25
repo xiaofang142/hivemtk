@@ -45,9 +45,9 @@ import (
 // TelegramGateService L4 门面：只持 repository，不持有 *gorm.DB（五层架构 §三.4，
 // 对齐 telegram_polling_lock.go 先例）。nil 守卫统一判 gateRepo（构造期与 db 同生共死）。
 type TelegramGateService struct {
-	gateRepo   *repository.TelegramGroupGateRepository
-	memberRepo *repository.TelegramGroupMemberRepository
-	tgRepo     *repository.TelegramAccountRepository
+	gateRepo   *repository.GroupGatePolicyRepository
+	memberRepo *repository.GroupGateMemberRepository
+	tgRepo     *repository.AdapterAccountRepository
 	leaseRepo  *repository.CronJobLeaseRepository
 
 	// apiBase 覆盖 Telegram Bot API 基址（空串=官方 api.telegram.org）。
@@ -71,14 +71,14 @@ func (s *TelegramGateService) SetAPIBase(u string) { s.apiBase = u }
 // 各方法开头的 nil 守卫与原先传 nil db 时完全一致（判据由 repository.Bound 给出，
 // service 层不自己去读全局句柄）。
 func NewTelegramGateService() *TelegramGateService {
-	gateRepo := repository.NewTelegramGroupGateRepository()
+	gateRepo := repository.NewGroupGatePolicyRepository()
 	if !gateRepo.Bound() {
 		return &TelegramGateService{}
 	}
 	return &TelegramGateService{
 		gateRepo:   gateRepo,
-		memberRepo: repository.NewTelegramGroupMemberRepository(),
-		tgRepo:     repository.NewTelegramAccountRepository(),
+		memberRepo: repository.NewGroupGateMemberRepository(),
+		tgRepo:     repository.NewAdapterAccountRepository("telegram"),
 		leaseRepo:  repository.NewCronJobLeaseRepository(),
 	}
 }
@@ -236,7 +236,7 @@ func (s *TelegramGateService) HandleJoinRequest(ctx context.Context, accountID u
 	expires := time.Now().Add(time.Duration(ttl) * time.Minute)
 	token := genVerifyToken()
 
-	member := &model.TelegramGroupMember{
+	member := &model.GroupGateMember{
 		AccountID:   accountID,
 		ChatID:      chatIDStr,
 		UserID:      strconv.FormatInt(req.From.ID, 10),
@@ -316,7 +316,7 @@ func (s *TelegramGateService) HandleNewMembers(ctx context.Context, accountID ui
 		handled = true
 		expires := time.Now().Add(time.Duration(ttl) * time.Minute)
 		token := genVerifyToken()
-		member := &model.TelegramGroupMember{
+		member := &model.GroupGateMember{
 			AccountID:   accountID,
 			ChatID:      chatIDStr,
 			UserID:      strconv.FormatInt(m.ID, 10),
@@ -426,7 +426,7 @@ func (s *TelegramGateService) HandleStartCommand(ctx context.Context, accountID 
 }
 
 // AuthorizeMember 标记已验证 + 按 mode 执行放行动作（approve / 解禁）
-func (s *TelegramGateService) AuthorizeMember(ctx context.Context, member *model.TelegramGroupMember) error {
+func (s *TelegramGateService) AuthorizeMember(ctx context.Context, member *model.GroupGateMember) error {
 	cli, err := s.client(ctx, member.AccountID)
 	if err != nil {
 		return err
@@ -549,7 +549,7 @@ func (s *TelegramGateService) exemptPrivilegedSpeaker(ctx context.Context, accou
 		return false
 	}
 	now := time.Now()
-	if err := s.memberRepo.Upsert(ctx, &model.TelegramGroupMember{
+	if err := s.memberRepo.Upsert(ctx, &model.GroupGateMember{
 		AccountID:    accountID,
 		ChatID:       chatID,
 		UserID:       userID,
@@ -644,7 +644,7 @@ func (s *TelegramGateService) MemberVerified(ctx context.Context, accountID uint
 // ---------- 网关配置管理（管理端） ----------
 
 // ListGates 网关列表（accountID=0 表示全部）
-func (s *TelegramGateService) ListGates(ctx context.Context, accountID uint) ([]*model.TelegramGroupGate, error) {
+func (s *TelegramGateService) ListGates(ctx context.Context, accountID uint) ([]*model.GroupGatePolicy, error) {
 	if s.gateRepo == nil {
 		return nil, fmt.Errorf("db nil")
 	}
@@ -652,7 +652,7 @@ func (s *TelegramGateService) ListGates(ctx context.Context, accountID uint) ([]
 }
 
 // GetGate 网关详情
-func (s *TelegramGateService) GetGate(ctx context.Context, id uint) (*model.TelegramGroupGate, error) {
+func (s *TelegramGateService) GetGate(ctx context.Context, id uint) (*model.GroupGatePolicy, error) {
 	if s.gateRepo == nil {
 		return nil, fmt.Errorf("db nil")
 	}
@@ -666,7 +666,7 @@ func (s *TelegramGateService) GetGate(ctx context.Context, id uint) (*model.Tele
 // 「创建失败（群组可能已配置）」——把"重复配置"说成服务故障（现场实测）。
 var ErrTelegramGateExists = errors.New("该群组已存在管控配置")
 
-func (s *TelegramGateService) CreateGate(ctx context.Context, gate *model.TelegramGroupGate) error {
+func (s *TelegramGateService) CreateGate(ctx context.Context, gate *model.GroupGatePolicy) error {
 	if s.gateRepo == nil {
 		return fmt.Errorf("db nil")
 	}
@@ -681,7 +681,7 @@ func (s *TelegramGateService) CreateGate(ctx context.Context, gate *model.Telegr
 }
 
 // UpdateGate 更新网关配置
-func (s *TelegramGateService) UpdateGate(ctx context.Context, gate *model.TelegramGroupGate) error {
+func (s *TelegramGateService) UpdateGate(ctx context.Context, gate *model.GroupGatePolicy) error {
 	if s.gateRepo == nil {
 		return fmt.Errorf("db nil")
 	}
@@ -697,7 +697,7 @@ func (s *TelegramGateService) DeleteGate(ctx context.Context, id uint) error {
 }
 
 // ListMembers 成员验证台账
-func (s *TelegramGateService) ListMembers(ctx context.Context, accountID uint, chatID, status string, limit, offset int) ([]*model.TelegramGroupMember, int64, error) {
+func (s *TelegramGateService) ListMembers(ctx context.Context, accountID uint, chatID, status string, limit, offset int) ([]*model.GroupGateMember, int64, error) {
 	if s.memberRepo == nil {
 		return nil, 0, fmt.Errorf("db nil")
 	}
@@ -830,7 +830,7 @@ func (s *TelegramGateService) RecoverStalled(ctx context.Context, limit int) {
 // retimeGateWindow 把验证窗口改为"现在 + TTL"，只在补偿循环真把提示发出去之后调用：
 // 倒计时从被告知的时刻起算才成立，入群时那次写入可能对应一条根本没送达的消息。
 // 除此之外不再有"重新计时"这条路——无限续期就是 TTL 清理永不触发的原因。
-func (s *TelegramGateService) retimeGateWindow(ctx context.Context, m *model.TelegramGroupMember, ttlMinutes int) {
+func (s *TelegramGateService) retimeGateWindow(ctx context.Context, m *model.GroupGateMember, ttlMinutes int) {
 	newExp := time.Now().Add(time.Duration(ttlMinutes) * time.Minute)
 	if err := s.memberRepo.RetimeVerification(ctx, m.ID, newExp); err != nil {
 		logger.Errorf("[TG-Gate] 计时刷新失败 id=%d: %v", m.ID, err)

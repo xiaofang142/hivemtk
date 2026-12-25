@@ -49,15 +49,15 @@ func (f *shortLinkTargetSyncSpy) Delete(_ context.Context, _ uint) error {
 
 type fakeDouyinSyncRepo struct {
 	repository.DouyinCardRepository
-	card *model.DouyinCard
+	card *model.Card
 }
 
-func (f *fakeDouyinSyncRepo) GetByID(_ context.Context, _ uint) (*model.DouyinCard, error) {
+func (f *fakeDouyinSyncRepo) GetByID(_ context.Context, _ uint) (*model.Card, error) {
 	copied := *f.card
 	return &copied, nil
 }
 
-func (f *fakeDouyinSyncRepo) Update(_ context.Context, card *model.DouyinCard) (*model.DouyinCard, error) {
+func (f *fakeDouyinSyncRepo) Update(_ context.Context, card *model.Card) (*model.Card, error) {
 	copied := *card
 	f.card = &copied
 	return &copied, nil
@@ -153,7 +153,7 @@ func TestDouyinCardShortLinkSyncOnRedirectEdit(t *testing.T) {
 		},
 	}
 	repo := &fakeDouyinSyncRepo{
-		card: &model.DouyinCard{Platform: model.CardPlatformDouyin,
+		card: &model.Card{Platform: model.CardPlatformDouyin,
 			ID:           1,
 			ShortLinkID:  7,
 			DomainPoolID: domainID,

@@ -114,7 +114,7 @@ func (s *tgAPIStub) snapshot() []string {
 // seedTGMember 播种一条待验证台账 + 对应 TG 账号。
 func seedTGMember(t *testing.T, db *gorm.DB, token string) {
 	t.Helper()
-	m := &model.TelegramGroupMember{
+	m := &model.GroupGateMember{
 		AccountID: 1, ChatID: "-100", UserID: "42",
 		JoinStatus: model.TGMemberRestricted, JoinMode: TGGateModeMuteUnlock,
 		VerifyToken: token,
@@ -123,7 +123,7 @@ func seedTGMember(t *testing.T, db *gorm.DB, token string) {
 	if err := db.Create(m).Error; err != nil {
 		t.Fatalf("seed member: %v", err)
 	}
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "gate-test", BotToken: "1:fake", BotUsername: "gate_test_bot",
 	}
 	if err := db.Create(acc).Error; err != nil {
@@ -137,7 +137,7 @@ func TestStartTokenOwnershipAndExpiry(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(stub.handle))
 	defer srv.Close()
 
-	db := testutil.NewTestDBOrSkip(t, &model.TelegramGroupMember{}, &model.TelegramAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.GroupGateMember{}, &model.AdapterAccount{})
 	if db == nil {
 		t.Skip("no test db")
 	}
@@ -162,7 +162,7 @@ func TestStartTokenExpiredRejected(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(stub.handle))
 	defer srv.Close()
 
-	db := testutil.NewTestDBOrSkip(t, &model.TelegramGroupMember{}, &model.TelegramAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.GroupGateMember{}, &model.AdapterAccount{})
 	if db == nil {
 		t.Skip("no test db")
 	}
@@ -172,7 +172,7 @@ func TestStartTokenExpiredRejected(t *testing.T) {
 
 	// 把过期时间改到过去
 	past := time.Now().Add(-time.Minute)
-	if err := db.Model(&model.TelegramGroupMember{}).Where("verify_token = ?", "tok_expired").
+	if err := db.Model(&model.GroupGateMember{}).Where("verify_token = ?", "tok_expired").
 		Update("expires_at", past).Error; err != nil {
 		t.Fatalf("update expires_at: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestAuthorizeMember_MuteUnlock_HappyPath(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(stub.handle))
 	defer srv.Close()
 
-	db := testutil.NewTestDBOrSkip(t, &model.TelegramGroupMember{}, &model.TelegramAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.GroupGateMember{}, &model.AdapterAccount{})
 	if db == nil {
 		t.Skip("no test db")
 	}
@@ -227,7 +227,7 @@ func TestAuthorizeMember_UnrestrictFailureRollsBack(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(stub.handle))
 	defer srv.Close()
 
-	db := testutil.NewTestDBOrSkip(t, &model.TelegramGroupMember{}, &model.TelegramAccount{})
+	db := testutil.NewTestDBOrSkip(t, &model.GroupGateMember{}, &model.AdapterAccount{})
 	if db == nil {
 		t.Skip("no test db")
 	}
@@ -254,7 +254,7 @@ func TestAuthorizeMember_UnrestrictFailureRollsBack(t *testing.T) {
 
 // TTL 清扫：只挑 authorized=false 且过期的 pending/restricted 记录
 func TestSweepExpiredFilter(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.TelegramGroupMember{})
+	db := testutil.NewTestDBOrSkip(t, &model.GroupGateMember{})
 	if db == nil {
 		t.Skip("no test db")
 	}
@@ -262,7 +262,7 @@ func TestSweepExpiredFilter(t *testing.T) {
 	past := timePtr(time.Now().Add(-time.Hour))
 	future := timePtr(time.Now().Add(time.Hour))
 
-	seeds := []*model.TelegramGroupMember{
+	seeds := []*model.GroupGateMember{
 		{AccountID: 1, ChatID: "-1", UserID: "1", JoinStatus: model.TGMemberRestricted, VerifyToken: "e1", ExpiresAt: past},
 		{AccountID: 1, ChatID: "-2", UserID: "2", JoinStatus: model.TGMemberPending, VerifyToken: "e2", ExpiresAt: past},
 		{AccountID: 1, ChatID: "-3", UserID: "3", JoinStatus: model.TGMemberRestricted, VerifyToken: "e3", ExpiresAt: future},
@@ -317,7 +317,7 @@ func TestGenVerifyToken(t *testing.T) {
 // MemberUnverified：未验证（pending/restricted/kicked 且未激活）→ true；
 // approved / authorized / 无台账 → false（非门控群放行给原业务）
 func TestMemberUnverified(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.TelegramGroupMember{})
+	db := testutil.NewTestDBOrSkip(t, &model.GroupGateMember{})
 	if db == nil {
 		t.Skip("no test db")
 	}
@@ -337,7 +337,7 @@ func TestMemberUnverified(t *testing.T) {
 		{"5", model.TGMemberRestricted, true, false}, // authorized 但状态没刷新（异常兜底）
 	}
 	for _, s := range seeds {
-		if err := db.Create(&model.TelegramGroupMember{
+		if err := db.Create(&model.GroupGateMember{
 			AccountID: 7, ChatID: "-77", UserID: s.user,
 			JoinStatus: s.status, Authorized: s.auth,
 		}).Error; err != nil {
@@ -411,12 +411,12 @@ func TestMemberUnverifiedPrivilegedSpeaker(t *testing.T) {
 			if user == "" {
 				user = "4242"
 			}
-			db := testutil.NewTestDB(t, &model.TelegramGroupGate{}, &model.TelegramGroupMember{}, &model.TelegramAccount{})
-			acc := &model.TelegramAccount{AccountName: "特权判定号", BotToken: "1:fake", BotUsername: "priv_bot", Status: 1}
+			db := testutil.NewTestDB(t, &model.GroupGatePolicy{}, &model.GroupGateMember{}, &model.AdapterAccount{})
+			acc := &model.AdapterAccount{AccountName: "特权判定号", BotToken: "1:fake", BotUsername: "priv_bot", Status: 1}
 			if err := db.Create(acc).Error; err != nil {
 				t.Fatalf("种 TG 账号: %v", err)
 			}
-			if err := db.Create(&model.TelegramGroupGate{
+			if err := db.Create(&model.GroupGatePolicy{
 				AccountID: acc.ID, ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true, VerifyTTLMin: 10,
 			}).Error; err != nil {
 				t.Fatalf("种门控: %v", err)
@@ -432,7 +432,7 @@ func TestMemberUnverifiedPrivilegedSpeaker(t *testing.T) {
 				t.Errorf("MemberUnverified = %v，want %v（TG 调用：%v）", got, c.wantUnverif, stub.snapshot())
 			}
 
-			var m model.TelegramGroupMember
+			var m model.GroupGateMember
 			getErr := db.Where("account_id = ? AND chat_id = ? AND user_id = ?", acc.ID, "-100", user).First(&m).Error
 			if !c.wantAuthRow {
 				if getErr == nil {
@@ -484,84 +484,84 @@ func TestMemberUnverifiedPrivilegedSpeaker(t *testing.T) {
 func TestMemberVerifiedScopes(t *testing.T) {
 	cases := []struct {
 		name   string
-		gate   *model.TelegramGroupGate
-		member *model.TelegramGroupMember
+		gate   *model.GroupGatePolicy
+		member *model.GroupGateMember
 		want   bool
 	}{
 		{
 			name: "没装门控的群不在本策略内",
 			gate: nil,
-			member: &model.TelegramGroupMember{
+			member: &model.GroupGateMember{
 				ChatID: "-100", UserID: "4242", JoinStatus: model.TGMemberApproved, Authorized: true,
 			},
 			want: false,
 		},
 		{
 			name: "门控已关闭",
-			gate: &model.TelegramGroupGate{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: false},
-			member: &model.TelegramGroupMember{
+			gate: &model.GroupGatePolicy{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: false},
+			member: &model.GroupGateMember{
 				ChatID: "-100", UserID: "4242", JoinStatus: model.TGMemberApproved, Authorized: true,
 			},
 			want: false,
 		},
 		{
 			name: "入群申请制群沿用原判据",
-			gate: &model.TelegramGroupGate{ChatID: "-100", Mode: TGGateModeJoinRequest, Enabled: true},
-			member: &model.TelegramGroupMember{
+			gate: &model.GroupGatePolicy{ChatID: "-100", Mode: TGGateModeJoinRequest, Enabled: true},
+			member: &model.GroupGateMember{
 				ChatID: "-100", UserID: "4242", JoinStatus: model.TGMemberApproved, Authorized: true,
 			},
 			want: false,
 		},
 		{
 			name:   "无台账不算已验证",
-			gate:   &model.TelegramGroupGate{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
+			gate:   &model.GroupGatePolicy{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
 			member: nil,
 			want:   false,
 		},
 		{
 			name: "待激活",
-			gate: &model.TelegramGroupGate{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
-			member: &model.TelegramGroupMember{
+			gate: &model.GroupGatePolicy{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
+			member: &model.GroupGateMember{
 				ChatID: "-100", UserID: "4242", JoinStatus: model.TGMemberPending,
 			},
 			want: false,
 		},
 		{
 			name: "禁言中",
-			gate: &model.TelegramGroupGate{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
-			member: &model.TelegramGroupMember{
+			gate: &model.GroupGatePolicy{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
+			member: &model.GroupGateMember{
 				ChatID: "-100", UserID: "4242", JoinStatus: model.TGMemberRestricted,
 			},
 			want: false,
 		},
 		{
 			name: "超时被清理",
-			gate: &model.TelegramGroupGate{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
-			member: &model.TelegramGroupMember{
+			gate: &model.GroupGatePolicy{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
+			member: &model.GroupGateMember{
 				ChatID: "-100", UserID: "4242", JoinStatus: model.TGMemberKicked,
 			},
 			want: false,
 		},
 		{
 			name: "已退群（MemberUnverified 对他也是放行，两句判据不互为取反）",
-			gate: &model.TelegramGroupGate{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
-			member: &model.TelegramGroupMember{
+			gate: &model.GroupGatePolicy{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
+			member: &model.GroupGateMember{
 				ChatID: "-100", UserID: "4242", JoinStatus: "left",
 			},
 			want: false,
 		},
 		{
 			name: "已放行",
-			gate: &model.TelegramGroupGate{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
-			member: &model.TelegramGroupMember{
+			gate: &model.GroupGatePolicy{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
+			member: &model.GroupGateMember{
 				ChatID: "-100", UserID: "4242", JoinStatus: model.TGMemberApproved,
 			},
 			want: true,
 		},
 		{
 			name: "已授权但群内状态还停在禁言中",
-			gate: &model.TelegramGroupGate{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
-			member: &model.TelegramGroupMember{
+			gate: &model.GroupGatePolicy{ChatID: "-100", Mode: TGGateModeMuteUnlock, Enabled: true},
+			member: &model.GroupGateMember{
 				ChatID: "-100", UserID: "4242", JoinStatus: model.TGMemberRestricted, Authorized: true,
 			},
 			want: true,
@@ -569,7 +569,7 @@ func TestMemberVerifiedScopes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			db := testutil.NewTestDB(t, &model.TelegramGroupGate{}, &model.TelegramGroupMember{})
+			db := testutil.NewTestDB(t, &model.GroupGatePolicy{}, &model.GroupGateMember{})
 			if c.gate != nil {
 				g := *c.gate
 				g.AccountID = 1

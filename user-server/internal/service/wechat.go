@@ -32,7 +32,7 @@ import (
 //   - 客服消息发送（AccessToken 自动管理）
 //   - 账号管理
 type WechatService struct {
-	repo         *repository.WechatAccountRepository
+	repo         *repository.AdapterAccountRepository
 	mu           sync.RWMutex
 	tokenClients map[uint]*wechatTokenClient
 	// 入站媒体回填用的 hub 仓储：构造期由 db 建好存句柄，service 不持 DB
@@ -54,14 +54,14 @@ type wechatTokenClient struct {
 // （公众号账号仓储 + 入站媒体回填用的 hub 仓储）。
 func NewWechatService() *WechatService {
 	return &WechatService{
-		repo:         repository.NewWechatAccountRepository(),
+		repo:         repository.NewAdapterAccountRepository("wechat_official"),
 		tokenClients: make(map[uint]*wechatTokenClient),
 		hubRepo:      repository.NewMessageHubRepository(),
 	}
 }
 
 // ListAccounts 列出所有公众号账号
-func (s *WechatService) ListAccounts(ctx context.Context) ([]model.WechatAccount, error) {
+func (s *WechatService) ListAccounts(ctx context.Context) ([]model.AdapterAccount, error) {
 	if s.repo == nil {
 		return nil, fmt.Errorf("wechat: db not initialized")
 	}
@@ -69,7 +69,7 @@ func (s *WechatService) ListAccounts(ctx context.Context) ([]model.WechatAccount
 }
 
 // GetAccount 获取单个公众号账号
-func (s *WechatService) GetAccount(ctx context.Context, id uint) (*model.WechatAccount, error) {
+func (s *WechatService) GetAccount(ctx context.Context, id uint) (*model.AdapterAccount, error) {
 	if s.repo == nil {
 		return nil, fmt.Errorf("wechat: db not initialized")
 	}
@@ -89,11 +89,11 @@ func (s *WechatService) ResolveAccountTenant(ctx context.Context, id uint) (uint
 	if gdb == nil {
 		return 0, fmt.Errorf("wechat: db 未初始化")
 	}
-	return tenant.SingleTenantByKey(ctx, gdb, "wechat_accounts", "id = ?", id)
+	return tenant.SingleTenantByKey(ctx, gdb, model.AdapterAccount{}.TableName(), "group_code = ? AND id = ?", "wechat_official", id)
 }
 
 // GetFirstActiveAccount 查找第一个 active 公众号账号（用于智能选渠道兜底）
-func (s *WechatService) GetFirstActiveAccount(ctx context.Context) (*model.WechatAccount, error) {
+func (s *WechatService) GetFirstActiveAccount(ctx context.Context) (*model.AdapterAccount, error) {
 	if s.repo == nil {
 		return nil, fmt.Errorf("wechat: db not initialized")
 	}
@@ -101,7 +101,7 @@ func (s *WechatService) GetFirstActiveAccount(ctx context.Context) (*model.Wecha
 }
 
 // CreateAccount 创建公众号账号
-func (s *WechatService) CreateAccount(ctx context.Context, acc *model.WechatAccount) error {
+func (s *WechatService) CreateAccount(ctx context.Context, acc *model.AdapterAccount) error {
 	if s.repo == nil {
 		return fmt.Errorf("wechat: db not initialized")
 	}
@@ -109,7 +109,7 @@ func (s *WechatService) CreateAccount(ctx context.Context, acc *model.WechatAcco
 }
 
 // UpdateAccount 更新公众号账号
-func (s *WechatService) UpdateAccount(ctx context.Context, acc *model.WechatAccount) error {
+func (s *WechatService) UpdateAccount(ctx context.Context, acc *model.AdapterAccount) error {
 	if s.repo == nil {
 		return fmt.Errorf("wechat: db not initialized")
 	}

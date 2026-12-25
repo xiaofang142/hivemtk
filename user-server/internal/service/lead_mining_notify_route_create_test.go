@@ -11,14 +11,14 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-func newNotifyRouteCreateFixture(t *testing.T) (context.Context, model.ChannelAccount, model.ChannelAccount, model.WeComAccount) {
+func newNotifyRouteCreateFixture(t *testing.T) (context.Context, model.ChannelAccount, model.ChannelAccount, model.AdapterAccount) {
 	t.Helper()
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	database := testutil.NewTestDB(t,
 		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
-		&model.LeadMiningNotifyRoute{}, &model.WeComAccount{}, &model.FeishuAccount{}, &model.TelegramAccount{},
+		&model.LeadMiningNotifyRoute{}, &model.AdapterAccount{},
 	)
 	ctx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), 1)
 	sourceAccount := model.ChannelAccount{TenantID: 1, GroupCode: "douyin", Name: "来源账号", IdentifyCode: "cid_source", Status: 1, DataScope: "{}"}
@@ -29,14 +29,14 @@ func newNotifyRouteCreateFixture(t *testing.T) (context.Context, model.ChannelAc
 	if err := database.Create(&otherTenantAccount).Error; err != nil {
 		t.Fatalf("创建跨租户账号失败：%v", err)
 	}
-	application := model.WeComAccount{TenantID: 1, ID: 7, CorpID: "corp", AgentID: 9, AgentSecret: "secret", Status: 1}
+	application := model.AdapterAccount{TenantID: 1, ID: 7, CorpID: "corp", AgentID: 9, AgentSecret: "secret", Status: 1}
 	if err := database.Create(&application).Error; err != nil {
 		t.Fatalf("创建企微发送应用失败：%v", err)
 	}
 	return ctx, sourceAccount, otherTenantAccount, application
 }
 
-func wecomNotifyRoute(account model.ChannelAccount, application model.WeComAccount) model.LeadMiningNotifyRoute {
+func wecomNotifyRoute(account model.ChannelAccount, application model.AdapterAccount) model.LeadMiningNotifyRoute {
 	return model.LeadMiningNotifyRoute{
 		Scope: "account", GroupCode: "douyin", ChannelAccountID: account.ID, AccountID: fmt.Sprint(account.ID),
 		NotifyUserIDs: model.JSONStrings{"1"}, NotifyChannel: model.LeadNotifyChannelWeCom,

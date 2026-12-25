@@ -122,23 +122,3 @@ func (a *CardActivity) BeforeCreate(tx *gorm.DB) error {
 	a.ID = nextID
 	return nil
 }
-
-type DouyinCard = Card
-
-type KuaishouCard = Card
-
-type XiaohongshuCard = Card
-
-type XianyuCard = Card
-
-type TikTokCard = Card
-
-type DouyinCardActivity = CardActivity
-
-type KuaishouCardActivity = CardActivity
-
-type XiaohongshuCardActivity = CardActivity
-
-type XianyuCardActivity = CardActivity
-
-type TikTokCardActivity = CardActivity

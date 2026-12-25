@@ -12,7 +12,7 @@ import (
 // 旧实现把 Offset/Limit 贴在同一条 query 上再 Count，COUNT 被带上分页子句，
 // 第 2 页算出 total=0，前端分页器直接塌成 1 页（用户点不到第 2 页）。
 func TestDouyinCardRepository_GetList_TotalIsPageIndependent(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.DouyinCard{})
+	db := testutil.NewTestDB(t, &model.Card{})
 	if err := db.Exec("TRUNCATE TABLE cards RESTART IDENTITY").Error; err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
@@ -21,7 +21,7 @@ func TestDouyinCardRepository_GetList_TotalIsPageIndependent(t *testing.T) {
 
 	const n = 25
 	for i := 0; i < n; i++ {
-		c := &model.DouyinCard{Platform: model.CardPlatformDouyin, Title: "卡片" + string(rune('a'+i%26)), IsActive: true}
+		c := &model.Card{Platform: model.CardPlatformDouyin, Title: "卡片" + string(rune('a'+i%26)), IsActive: true}
 		if err := db.Create(c).Error; err != nil {
 			t.Fatalf("create %d: %v", i, err)
 		}

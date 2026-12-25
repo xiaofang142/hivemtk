@@ -33,8 +33,8 @@ func (s *statsSeeder) Description() string {
 
 func (s *statsSeeder) Clean(database *gorm.DB) error {
 	if err := database.Where("last_error LIKE ? OR metrics LIKE ?", "%"+seedTag+"%", "%"+seedTag+"%").
-		Delete(&model.WeComAccountHealth{}).Error; err != nil {
-		return fmt.Errorf("清空 wecom_account_health 失败: %w", err)
+		Delete(&model.AdapterAccountHealth{}).Error; err != nil {
+		return fmt.Errorf("清空 adapter_account_health 失败: %w", err)
 	}
 	if _, err := cleanByCondition(database, &model.SalesPersona{}, "sales_name LIKE ?", "%"+seedTag+"%"); err != nil {
 		return fmt.Errorf("清空 sales_personas 失败: %w", err)
@@ -64,7 +64,7 @@ func (s *statsSeeder) Seed(database *gorm.DB, ctx *SeedContext) error {
 
 	healths := s.buildWecomHealth(ctx)
 	if err := batchInsert(database, healths, 50); err != nil {
-		return fmt.Errorf("写入 wecom_account_health 失败: %w", err)
+		return fmt.Errorf("写入 adapter_account_health 失败: %w", err)
 	}
 
 	log.Printf("  ✓ 已写入 漏斗%d+销冠画像%d+企微健康度%d",
@@ -188,7 +188,7 @@ func (s *statsSeeder) buildSalesPersonas(ctx *SeedContext) []model.SalesPersona 
 	return personas
 }
 
-func (s *statsSeeder) buildWecomHealth(ctx *SeedContext) []model.WeComAccountHealth {
+func (s *statsSeeder) buildWecomHealth(ctx *SeedContext) []model.AdapterAccountHealth {
 	riskSpecs := []struct {
 		Risk        string
 		Health      int
@@ -207,7 +207,7 @@ func (s *statsSeeder) buildWecomHealth(ctx *SeedContext) []model.WeComAccountHea
 		{"banned", 15, 100, 100, 45.0, 100, "offline"},
 		{"banned", 8, 100, 100, 32.0, 150, "offline"},
 	}
-	healths := make([]model.WeComAccountHealth, 0, len(riskSpecs))
+	healths := make([]model.AdapterAccountHealth, 0, len(riskSpecs))
 	for i, sp := range riskSpecs {
 		var accountID uint
 		if len(ctx.PlatformAccountIDs) > i {
@@ -219,9 +219,9 @@ func (s *statsSeeder) buildWecomHealth(ctx *SeedContext) []model.WeComAccountHea
 		if sp.ErrorCount > 0 {
 			lastError = fmt.Sprintf("演示：累计 %d 次错误 %s", sp.ErrorCount, seedTag)
 		}
-		h := model.WeComAccountHealth{
+		h := model.AdapterAccountHealth{
 			AccountID:      accountID,
-			Platform:       "wecom",
+			GroupCode:      "wecom",
 			HealthScore:    sp.Health,
 			RiskLevel:      sp.Risk,
 			LoginState:     sp.LoginState,

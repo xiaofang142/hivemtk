@@ -46,7 +46,7 @@ type WebhookService struct {
 	eventRepo   *repository.WebhookEventRepository
 	accountRepo *repository.IntegrationAccountRepository
 
-	wecomRepo   *repository.WeComAccountRepository
+	wecomRepo   *repository.AdapterAccountRepository
 	integration *WeComIntegrationService
 
 	feishuIntegration *FeishuIntegrationService
@@ -57,11 +57,11 @@ type WebhookService struct {
 
 	wechatIntegration *WechatService
 
-	telegramRepo *repository.TelegramAccountRepository
-	qqRepo       *repository.QQAccountRepository
+	telegramRepo *repository.AdapterAccountRepository
+	qqRepo       *repository.AdapterAccountRepository
 
-	feishuRepo *repository.FeishuAccountRepository
-	waRepo     *repository.WhatsAppCloudAccountRepository
+	feishuRepo *repository.AdapterAccountRepository
+	waRepo     *repository.AdapterAccountRepository
 
 	// platformMappings 渠道账号 → 平台账号表的身份换算口。
 	//
@@ -71,11 +71,11 @@ type WebhookService struct {
 	platformMappings repository.PlatformChannelAccountRepository
 
 	// 025 平台批账号仓储：每个平台一张表（见 model/im_platforms.go）。
-	wecomCSRepo  *repository.WeComCSAccountRepository
+	wecomCSRepo  *repository.AdapterAccountRepository
 	onebotRepo   oneBotAccountRepo
-	slackRepo    *repository.SlackAccountRepository
-	wecombotRepo *repository.WeCombBotAccountRepository
-	customRepo   *repository.CustomAccountRepository
+	slackRepo    *repository.AdapterAccountRepository
+	wecombotRepo *repository.AdapterAccountRepository
+	customRepo   *repository.AdapterAccountRepository
 
 	// wecomcs 客服增量拉取器（token 缓存 + 游标续拉），惰性构造。
 	wecomcs *wecomCSMessagePuller
@@ -179,14 +179,13 @@ type WebhookChannel string
 // 消息四仓改 DBReady() 探针保持「无库留 nil」语义，句柄不再在 service 过手。
 func NewWebhookService() *WebhookService {
 	guardInsecureWebhookAtStartup()
-	wecomRepo := repository.NewWeComAccountRepository()
+	wecomRepo := repository.NewAdapterAccountRepository("wecom")
 	accountRepo := repository.NewIntegrationAccountRepository()
 	eventRepo := repository.NewWebhookEventRepository()
-	telegramRepo := repository.NewTelegramAccountRepository()
-	qqRepo := repository.NewQQAccountRepository()
-	feishuRepo := repository.NewFeishuAccountRepository()
-	feishuMsgRepo := repository.NewFeishuMessageRepository()
-	waRepo := repository.NewWhatsAppCloudAccountRepository()
+	telegramRepo := repository.NewAdapterAccountRepository("telegram")
+	qqRepo := repository.NewAdapterAccountRepository("sagex")
+	feishuRepo := repository.NewAdapterAccountRepository("feishu")
+	waRepo := repository.NewAdapterAccountRepository("whatsapp")
 
 	var messageHubRepo *repository.MessageHubRepository
 	if repository.DBReady() {
@@ -205,7 +204,7 @@ func NewWebhookService() *WebhookService {
 		accountRepo:             accountRepo,
 		wecomRepo:               wecomRepo,
 		integration:             NewWeComIntegrationService(),
-		feishuIntegration:       NewFeishuIntegrationService(feishuRepo, feishuMsgRepo),
+		feishuIntegration:       NewFeishuIntegrationService(feishuRepo),
 		tgIntegration:           NewTelegramIntegrationService(telegramRepo),
 		waIntegration:           NewWhatsAppCloudIntegrationService(waRepo),
 		qqIntegration:           NewQQIntegrationService(),
@@ -216,11 +215,11 @@ func NewWebhookService() *WebhookService {
 		feishuRepo:              feishuRepo,
 		waRepo:                  waRepo,
 		platformMappings:        repository.NewPlatformChannelAccountRepository(),
-		wecomCSRepo:             repository.NewWeComCSAccountRepository(),
-		onebotRepo:              repository.NewOneBotAccountRepository(),
-		slackRepo:               repository.NewSlackAccountRepository(),
-		wecombotRepo:            repository.NewWeCombBotAccountRepository(),
-		customRepo:              repository.NewCustomAccountRepository(),
+		wecomCSRepo:             repository.NewAdapterAccountRepository("wecomcs"),
+		onebotRepo:              repository.NewAdapterAccountRepository("onebot"),
+		slackRepo:               repository.NewAdapterAccountRepository("slack"),
+		wecombotRepo:            repository.NewAdapterAccountRepository("wecombot"),
+		customRepo:              repository.NewAdapterAccountRepository("custom"),
 		messageHubRepo:          messageHubRepo,
 		replyAuthorization:      NewReplyAuthorizationServiceDefault(),
 		inboxConvRepo:           inboxConvRepo,
@@ -229,7 +228,7 @@ func NewWebhookService() *WebhookService {
 		cardInteractionRepo:     repository.NewChannelInteractionRepositoryDefault(),
 		ingressSvc:              NewInboxIngressService(),
 		integrations: webhookIntegrations{
-			feishu: func() *FeishuIntegrationService { return NewFeishuIntegrationService(feishuRepo, feishuMsgRepo) },
+			feishu: func() *FeishuIntegrationService { return NewFeishuIntegrationService(feishuRepo) },
 			tg:     func() *TelegramIntegrationService { return NewTelegramIntegrationService(telegramRepo) },
 			wa:     func() *WhatsAppCloudIntegrationService { return NewWhatsAppCloudIntegrationService(waRepo) },
 			qq:     func() *QQIntegrationService { return NewQQIntegrationService() },
@@ -620,19 +619,19 @@ func webhookInboundRejectReason(channel WebhookChannel) string {
 // 这类没有专用表的渠道退到 integration_accounts 按平台取密钥。
 //
 // 这张表同时是租户反查的**权威源**：主键全库唯一，按它自证不存在歧义。
-var webhookAccountTableByChannel = map[WebhookChannel]string{
-	ChannelWeCom:     "wecom_accounts",
-	ChannelWechat:    "wechat_accounts",
-	ChannelFeishu:    "feishu_accounts",
-	ChannelTelegram:  "telegram_accounts",
-	ChannelWhatsapp:  "whatsapp_cloud_accounts",
-	ChannelDingTalk:  "dingtalk_app_accounts",
-	ChannelQQ:        "qq_accounts",
-	ChannelWeComCS:   "wecom_cs_accounts",
-	ChannelOneBot:    "onebot_accounts",
-	ChannelSlack:     "slack_accounts",
-	ChannelWeCombBot: "wecombot_accounts",
-	ChannelCustom:    "custom_accounts",
+var webhookAccountGroupByChannel = map[WebhookChannel]string{
+	ChannelWeCom:     "wecom",
+	ChannelWechat:    "wechat_official",
+	ChannelFeishu:    "feishu",
+	ChannelTelegram:  "telegram",
+	ChannelWhatsapp:  "whatsapp",
+	ChannelDingTalk:  "dingtalk",
+	ChannelQQ:        "sagex",
+	ChannelWeComCS:   "wecomcs",
+	ChannelOneBot:    "onebot",
+	ChannelSlack:     "slack",
+	ChannelWeCombBot: "wecombot",
+	ChannelCustom:    "custom",
 }
 
 // ResolveTenantByChannelAccount 渠道回调的租户解析链（specs/001-saas-multi-tenant T022）。
@@ -802,7 +801,7 @@ func insecureWebhookStartupError(appEnv, mode, ginMode, allowInsecure, allowInse
 	// 否则任何一侧漏检都能让"跳过验签"在生产姿态存活。
 	return insecureEnvStartupError(
 		"ALLOW_INSECURE_TELEGRAM_WEBHOOK", allowInsecureTelegram, appEnv, mode, ginMode,
-		"该开关会跳过 Telegram 回调的 secret 校验。请移除该环境变量并为 telegram_accounts.webhook_secret 配置密钥后重启",
+		"该开关会跳过 Telegram 回调的 secret 校验。请移除该环境变量并为适配器账号配置 webhook_secret 后重启",
 	)
 }
 

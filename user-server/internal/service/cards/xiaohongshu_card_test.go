@@ -17,11 +17,11 @@ import (
 
 func setupXiaohongshuCardServiceTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
-		&model.XiaohongshuCard{},
+		&model.Card{},
 		&model.ShortLink{},
 		&model.DomainPool{},
 		&model.ShortLinkAccess{},
-		&model.XiaohongshuCardActivity{},
+		&model.CardActivity{},
 	)
 	db.SetTestDB(database)
 	if err := database.Create(&model.DomainPool{

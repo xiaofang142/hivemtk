@@ -17,12 +17,12 @@ type CardListFilter struct {
 }
 
 type DouyinCardRepository interface {
-	Create(ctx context.Context, card *model.DouyinCard) (*model.DouyinCard, error)
-	Update(ctx context.Context, card *model.DouyinCard) (*model.DouyinCard, error)
+	Create(ctx context.Context, card *model.Card) (*model.Card, error)
+	Update(ctx context.Context, card *model.Card) (*model.Card, error)
 	Delete(ctx context.Context, id uint) error
-	GetByID(ctx context.Context, id uint) (*model.DouyinCard, error)
-	GetList(ctx context.Context, req CardListFilter) ([]model.DouyinCard, int64, error)
-	IncrementViewCount(ctx context.Context, id uint) (*model.DouyinCard, error)
+	GetByID(ctx context.Context, id uint) (*model.Card, error)
+	GetList(ctx context.Context, req CardListFilter) ([]model.Card, int64, error)
+	IncrementViewCount(ctx context.Context, id uint) (*model.Card, error)
 	IncrementLikeCount(ctx context.Context, id uint) error
 	IncrementShareCount(ctx context.Context, id uint) error
 }
@@ -35,7 +35,7 @@ func NewDouyinCardRepository(db *gorm.DB) DouyinCardRepository {
 	return &douyinCardRepository{db: db}
 }
 
-func (r *douyinCardRepository) Create(ctx context.Context, card *model.DouyinCard) (*model.DouyinCard, error) {
+func (r *douyinCardRepository) Create(ctx context.Context, card *model.Card) (*model.Card, error) {
 	card.Platform = model.CardPlatformDouyin
 	if err := r.db.WithContext(ctx).Create(card).Error; err != nil {
 		return nil, err
@@ -43,7 +43,7 @@ func (r *douyinCardRepository) Create(ctx context.Context, card *model.DouyinCar
 	return card, nil
 }
 
-func (r *douyinCardRepository) Update(ctx context.Context, card *model.DouyinCard) (*model.DouyinCard, error) {
+func (r *douyinCardRepository) Update(ctx context.Context, card *model.Card) (*model.Card, error) {
 	logger.Infof("更新抖音卡片，ID: %d, ShortLinkID: %d", card.ID, card.ShortLinkID)
 
 	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).Where("id = ?", card.ID).Update("short_link_id", card.ShortLinkID).Error; err != nil {
@@ -84,12 +84,12 @@ func (r *douyinCardRepository) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-func (r *douyinCardRepository) GetByID(ctx context.Context, id uint) (*model.DouyinCard, error) {
+func (r *douyinCardRepository) GetByID(ctx context.Context, id uint) (*model.Card, error) {
 	return findCardRecord(ctx, r.db, model.CardPlatformDouyin, id)
 }
 
-func (r *douyinCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.DouyinCard, int64, error) {
-	var cards []model.DouyinCard
+func (r *douyinCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.Card, int64, error) {
+	var cards []model.Card
 	var total int64
 
 	query := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin)
@@ -119,7 +119,7 @@ func (r *douyinCardRepository) GetList(ctx context.Context, req CardListFilter) 
 	return cards, total, nil
 }
 
-func (r *douyinCardRepository) IncrementViewCount(ctx context.Context, id uint) (*model.DouyinCard, error) {
+func (r *douyinCardRepository) IncrementViewCount(ctx context.Context, id uint) (*model.Card, error) {
 	res := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).
 		Where("id = ?", id).
 		Update("view_count", gorm.Expr("view_count + ?", 1))

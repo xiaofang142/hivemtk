@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"hivemtk-user/internal/model"
 	dbpkg "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/service"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"hivemtk-user/internal/pkg/testutil"
+
+	cardsvc "hivemtk-user/internal/service/cards"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -18,8 +19,8 @@ import (
 
 func setupTikTokCardTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
-		&model.TikTokCard{},
-		&model.TikTokCardActivity{},
+		&model.Card{},
+		&model.CardActivity{},
 		&model.ShortLink{},
 	)
 	// NewTikTokCardService 无参构造走全局 GetDB()，必须注入本用例的库。
@@ -33,7 +34,7 @@ func setupTikTokCardTestRouter(t *testing.T) *gin.Engine {
 	router := gin.New()
 	setupTikTokCardTestDB(t)
 	ctrl := &TikTokCardController{
-		svc: service.NewTikTokCardService(),
+		svc: cardsvc.NewTikTokCardService(),
 	}
 	ctrl.RegisterRoutes(router.Group("/api"))
 	return router

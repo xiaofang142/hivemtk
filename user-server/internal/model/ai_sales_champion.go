@@ -286,13 +286,13 @@ type ReachJob struct {
 
 func (ReachJob) TableName() string { return "reach_jobs" }
 
-// WeComAccountHealth 企微账号健康度记录
-type WeComAccountHealth struct {
+// AdapterAccountHealth 企微账号健康度记录
+type AdapterAccountHealth struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID             uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	AccountID      uint      `gorm:"index;not null" json:"account_id"`
-	Platform       string    `gorm:"type:varchar(30);default:'wecom'" json:"platform"`
+	GroupCode      string    `gorm:"type:varchar(64);default:'wecom';index" json:"group_code"`
 	HealthScore    int       `gorm:"type:int;default:0" json:"health_score"`
 	RiskLevel      string    `gorm:"type:varchar(20);default:'normal'" json:"risk_level"`
 	LoginState     string    `gorm:"type:varchar(20)" json:"login_state"`
@@ -307,7 +307,7 @@ type WeComAccountHealth struct {
 	CreatedAt      time.Time `gorm:"autoCreateTime" json:"created_at"`
 }
 
-func (WeComAccountHealth) TableName() string { return "wecom_account_health" }
+func (AdapterAccountHealth) TableName() string { return "adapter_account_health" }
 
 // SalesIntentScore 销售意向打分
 type SalesIntentScore struct {

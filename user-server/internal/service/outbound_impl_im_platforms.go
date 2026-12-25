@@ -150,7 +150,7 @@ func (s *WebhookService) outboundOneBot(ctx context.Context, req *OutboundReques
 	return result
 }
 
-func (s *WebhookService) oneBotSend(ctx context.Context, acc *model.OneBotAccount, action string, params map[string]any) (int64, error) {
+func (s *WebhookService) oneBotSend(ctx context.Context, acc *model.AdapterAccount, action string, params map[string]any) (int64, error) {
 	if s.onebotWS != nil && s.onebotWS.Connected(acc.ID) {
 		if err := s.onebotWS.Send(ctx, acc.ID, action, params); err == nil {
 			return 0, nil

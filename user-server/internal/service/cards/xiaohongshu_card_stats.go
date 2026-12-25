@@ -161,7 +161,7 @@ func (s *xiaohongshuCardStatsService) RecordActivity(ctx context.Context, cardID
 		return nil
 	}
 
-	activity := &model.XiaohongshuCardActivity{
+	activity := &model.CardActivity{
 		CardID:       cardID,
 		UserID:       userID,
 		ActivityType: action,

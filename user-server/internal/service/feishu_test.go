@@ -22,7 +22,7 @@ import (
 func setupFeishuTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	database := testutil.NewTestDB(t,
-		&model.FeishuAccount{},
+		&model.AdapterAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 	)
@@ -58,10 +58,10 @@ func (m feishuMockTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 	}, nil
 }
 
-func newFeishuTestAccount(t *testing.T, database *gorm.DB) *model.FeishuAccount {
+func newFeishuTestAccount(t *testing.T, database *gorm.DB) *model.AdapterAccount {
 	t.Helper()
 	exp := time.Now().Add(time.Hour)
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName:  "test-feishu",
 		AppID:        "cli_test_app",
 		AppSecret:    "test_secret",
@@ -77,7 +77,7 @@ func newFeishuTestAccount(t *testing.T, database *gorm.DB) *model.FeishuAccount 
 
 func TestFeishuIntegrationService_SendMessage(t *testing.T) {
 	database := setupFeishuTestDB(t)
-	svc := NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(database), repository.NewFeishuMessageRepositoryWithDB(database))
+	svc := NewFeishuIntegrationService(repository.NewAdapterAccountRepositoryWithDB("feishu", database))
 	acc := newFeishuTestAccount(t, database)
 
 	orig := httpclient.Client
@@ -99,7 +99,7 @@ func TestFeishuIntegrationService_SendMessage(t *testing.T) {
 
 func TestFeishuIntegrationService_SendMessage_APIError(t *testing.T) {
 	database := setupFeishuTestDB(t)
-	svc := NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(database), repository.NewFeishuMessageRepositoryWithDB(database))
+	svc := NewFeishuIntegrationService(repository.NewAdapterAccountRepositoryWithDB("feishu", database))
 	acc := newFeishuTestAccount(t, database)
 
 	orig := httpclient.Client
@@ -111,7 +111,7 @@ func TestFeishuIntegrationService_SendMessage_APIError(t *testing.T) {
 		t.Fatal("期望 SendMessage 返回错误，实际为 nil")
 	}
 
-	var updated model.FeishuAccount
+	var updated model.AdapterAccount
 	if err := database.First(&updated, acc.ID).Error; err != nil {
 		t.Fatalf("读取账号失败: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestFeishuIntegrationService_SendMessage_APIError(t *testing.T) {
 
 func TestFeishuIntegrationService_IngestMessage(t *testing.T) {
 	database := setupFeishuTestDB(t)
-	svc := NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(database), repository.NewFeishuMessageRepositoryWithDB(database))
+	svc := NewFeishuIntegrationService(repository.NewAdapterAccountRepositoryWithDB("feishu", database))
 	acc := newFeishuTestAccount(t, database)
 
 	hub, conv, err := svc.IngestMessage(context.Background(), &FeishuIngestRequest{

@@ -20,11 +20,11 @@ import (
 func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "whatsapp", "1",
-		&model.WhatsAppCloudAccount{}, &model.ChannelRouteRule{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.AdapterAccount{}, &model.ChannelRouteRule{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	ctx, ing, tr := fixture.ctx, fixture.svc, fixture.trigger
 	db := fixture.database.WithContext(ctx)
-	account := &model.WhatsAppCloudAccount{
+	account := &model.AdapterAccount{
 		ID: 1, TenantID: tenant.DefaultTenantID, AccountName: "WhatsApp 入站", PhoneNumberID: "wa-owned",
 		Status: 1, WebhookEnabled: true, AIAgentEnabled: true,
 	}

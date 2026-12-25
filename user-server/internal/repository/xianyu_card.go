@@ -12,11 +12,11 @@ import (
 )
 
 type XianyuCardRepository interface {
-	Create(ctx context.Context, card *model.XianyuCard) error
-	Update(ctx context.Context, card *model.XianyuCard) error
+	Create(ctx context.Context, card *model.Card) error
+	Update(ctx context.Context, card *model.Card) error
 	Delete(ctx context.Context, id uint) error
-	GetByID(ctx context.Context, id uint) (*model.XianyuCard, error)
-	GetList(ctx context.Context, req CardListFilter) ([]model.XianyuCard, int64, error)
+	GetByID(ctx context.Context, id uint) (*model.Card, error)
+	GetList(ctx context.Context, req CardListFilter) ([]model.Card, int64, error)
 }
 
 type xianyuCardRepository struct {
@@ -27,7 +27,7 @@ func NewXianyuCardRepository(db *gorm.DB) XianyuCardRepository {
 	return &xianyuCardRepository{db: db}
 }
 
-func (r *xianyuCardRepository) Create(ctx context.Context, card *model.XianyuCard) error {
+func (r *xianyuCardRepository) Create(ctx context.Context, card *model.Card) error {
 	card.Platform = model.CardPlatformXianyu
 	if err := r.db.WithContext(ctx).Create(card).Error; err != nil {
 		return fmt.Errorf("创建闲鱼卡片失败: %w", err)
@@ -35,7 +35,7 @@ func (r *xianyuCardRepository) Create(ctx context.Context, card *model.XianyuCar
 	return nil
 }
 
-func (r *xianyuCardRepository) Update(ctx context.Context, card *model.XianyuCard) error {
+func (r *xianyuCardRepository) Update(ctx context.Context, card *model.Card) error {
 	if card == nil || card.ID == 0 {
 		return fmt.Errorf("闲鱼卡片: 缺主键，不能整行回写")
 	}
@@ -57,7 +57,7 @@ func (r *xianyuCardRepository) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-func (r *xianyuCardRepository) GetByID(ctx context.Context, id uint) (*model.XianyuCard, error) {
+func (r *xianyuCardRepository) GetByID(ctx context.Context, id uint) (*model.Card, error) {
 	card, err := findCardRecord(ctx, r.db, model.CardPlatformXianyu, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -68,8 +68,8 @@ func (r *xianyuCardRepository) GetByID(ctx context.Context, id uint) (*model.Xia
 	return card, nil
 }
 
-func (r *xianyuCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.XianyuCard, int64, error) {
-	var cards []model.XianyuCard
+func (r *xianyuCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.Card, int64, error) {
+	var cards []model.Card
 	var total int64
 
 	query := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu)

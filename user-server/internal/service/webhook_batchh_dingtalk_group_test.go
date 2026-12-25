@@ -29,7 +29,7 @@ const batchHSecret = "SECbatchH"
 
 func batchHSetup(t *testing.T) *dingTalkInboundFixture {
 	t.Helper()
-	return setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	return setupDingTalkInbound(t, &model.AdapterAccount{
 		UserID: 1, AppKey: "ak-h-" + strconv.FormatInt(time.Now().UnixNano(), 10),
 		AppSecret: batchHSecret, InboundEnabled: true, Status: 1,
 	})

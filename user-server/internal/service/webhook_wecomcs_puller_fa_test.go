@@ -76,8 +76,8 @@ func faWecomCSSvc(
 	return w, client
 }
 
-func faWecomCSAcc(cursor string) *model.WeComCSAccount {
-	return &model.WeComCSAccount{ID: 7, CorpID: "corp", Secret: "sec", OpenKfID: "kf1", SyncCursor: cursor}
+func faWecomCSAcc(cursor string) *model.AdapterAccount {
+	return &model.AdapterAccount{ID: 7, CorpID: "corp", Secret: "sec", OpenKfID: "kf1", SyncCursor: cursor}
 }
 
 // TestFAWecomCS_CursorOnlyPastDurablePages：两页全部入站成功 → 游标推进到最后一页，

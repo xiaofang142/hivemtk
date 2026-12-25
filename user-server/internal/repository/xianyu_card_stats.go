@@ -43,7 +43,7 @@ type CardOverallStatsResult struct {
 }
 
 type XianyuCardStatsRepository interface {
-	GetCardByID(ctx context.Context, cardID uint) (*model.XianyuCard, error)
+	GetCardByID(ctx context.Context, cardID uint) (*model.Card, error)
 	GetCardStats(ctx context.Context, cardID uint, startDate, endDate time.Time) (*CardStatsResult, error)
 	GetOverallStats(ctx context.Context, startDate, endDate time.Time) (*CardOverallStatsResult, error)
 	RecordActivity(ctx context.Context, cardID uint, activityType, ip, userAgent, referer string) error
@@ -57,7 +57,7 @@ func NewXianyuCardStatsRepository(db *gorm.DB) XianyuCardStatsRepository {
 	return &xianyuCardStatsRepository{db: db}
 }
 
-func (r *xianyuCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.XianyuCard, error) {
+func (r *xianyuCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.Card, error) {
 	return findCardRecord(ctx, r.db, model.CardPlatformXianyu, cardID)
 }
 
@@ -264,7 +264,7 @@ func (r *xianyuCardStatsRepository) GetOverallStats(ctx context.Context, startDa
 }
 
 func (r *xianyuCardStatsRepository) RecordActivity(ctx context.Context, cardID uint, activityType, ip, userAgent, referer string) error {
-	activity := &model.XianyuCardActivity{
+	activity := &model.CardActivity{
 		Platform:     model.CardPlatformXianyu,
 		CardID:       cardID,
 		ActivityType: activityType,

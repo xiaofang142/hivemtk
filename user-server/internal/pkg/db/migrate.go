@@ -111,8 +111,8 @@ func allModels() []any {
 		&model.QuickReplyFolder{},
 		&model.CSATSurvey{},
 		&model.SessionTag{},
-		&model.WeComAccount{},
-		// WechatAccount（表 wechat_accounts）/ WechatMessage（表 wechat_messages）：
+		&model.AdapterAccount{},
+		// AdapterAccount（表 wechat_accounts）/ WechatMessage（表 wechat_messages）：
 		// 微信公众号接入（公众号账号管理 + 消息收发）。
 		// 生产链路完整：router/platform_routes.go:84 与 router/router.go:738
 		// （/api/webhook/wechat/:account_id）→ controller/wechat.go（12 个端点）
@@ -122,7 +122,6 @@ func allModels() []any {
 		// relation "wechat_accounts" does not exist。
 		// 登记后由 AutoMigrate 建表；app_id / msg_id 的 uniqueIndex 经
 		// tenancyidx.Normalize 复合化为 (tenant_id, app_id) / (tenant_id, msg_id)。
-		&model.WechatAccount{},
 		// BridgeFollowEvent（表 bridge_follow_events，M-6 2026-11-11）：新用户（非关注好友）
 		// 首触事件 + 自动关注动作审计。dedup_key 唯一索引经 tenancyidx.Normalize 复合化为
 		// (tenant_id, dedup_key)——首触幂等键在租户内唯一。此前未登记建表 ⇒ 首触登记全部
@@ -133,24 +132,16 @@ func allModels() []any {
 		// 提醒今日跟进看不到，重启即丢。登记后由 AutoMigrate 建表；(tenant_id, owner_id, status)
 		// 复合索引服务读侧（今日跟进/逾期/日历）与租户隔离。
 		&model.FollowUpReminder{},
-		&model.TelegramAccount{},
-		&model.QQAccount{},
 		// specs/025 新平台账号表（独立表：平台专属验签/游标字段不混进 integration_accounts）。
-		&model.WeComCSAccount{},
-		&model.OneBotAccount{},
-		&model.SlackAccount{},
-		&model.WeCombBotAccount{},
-		&model.CustomAccount{},
 		// 渠道域地基（T005/T017）：顶层 migrations/088~090、092 是本仓 schema 契约；
 		// 运行期建表真值仍是本 allModels() 的 AutoMigrate，缺登记则新部署无表。
 		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.ChannelAccountAuthorization{},
-		&model.TelegramGroupGate{},
-		&model.TelegramGroupMember{},
+		&model.GroupGatePolicy{},
+		&model.GroupGateMember{},
 		&model.CronJobLease{},
 		&model.SSOIdentity{},
-		&model.FeishuAccount{},
 		&model.SystemMetrics{},
 		&model.Customer{},
 		// CRM P0: 公司主数据与客户-公司关系（053建表+079 SaaS演进；D-02 双写过渡）
@@ -262,7 +253,7 @@ func allModels() []any {
 		&model.MessageTrace{},
 		&model.TraceEvalLog{},
 		&model.LearningInsight{},
-		&model.WeComAccountHealth{},
+		&model.AdapterAccountHealth{},
 		&model.IntentRecord{},
 		&model.IntentToolChain{},
 		&model.IntentRouteDaily{},
@@ -395,8 +386,6 @@ func allModels() []any {
 		&model.LocalAsset{},
 		&model.LocalAssetData{},
 		&model.LocalAssetSyncLog{},
-		&model.DingTalkAppAccount{},
-		&model.WhatsAppCloudAccount{},
 		&model.AIToolConfig{},
 		&model.AIToolAccountBinding{},
 		&model.EmailUnsubscribe{},
@@ -759,9 +748,6 @@ func AutoMigrate() *gorm.DB {
 	// `WHERE tenant_id = 1` 直接报 "operator does not exist"，而 AutoMigrate
 	// 因 DEFAULT 无法转换而中断整表迁移。
 	normalizeTenantIDColumns(DB)
-	if err := normalizeWeComCSColumns(DB); err != nil {
-		panic(fmt.Errorf("微信客服账号列迁移失败: %w", err))
-	}
 
 	// JSON 文本列的历史空串归一化（同样必须在 AutoMigrate 之前）。
 	//

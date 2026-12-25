@@ -28,18 +28,18 @@ type KuaishouRecentActivity struct {
 }
 
 type KuaishouCardStatsRepository interface {
-	GetCardByID(ctx context.Context, cardID uint) (*model.KuaishouCard, error)
+	GetCardByID(ctx context.Context, cardID uint) (*model.Card, error)
 	CountCardViews(ctx context.Context, cardID uint) (int64, error)
 	CountCardViewsInRange(ctx context.Context, cardID uint, startDate, endDate time.Time) (int64, error)
 	GetCardDailyStats(ctx context.Context, cardID uint, startDate, endDate time.Time, groupBy string) ([]KuaishouCardStatsDailyResult, error)
 	CountTotalCards(ctx context.Context) (int64, error)
 	CountActiveCards(ctx context.Context) (int64, error)
 	CountTotalViews(ctx context.Context, startDate, endDate time.Time) (int64, error)
-	GetPopularCards(ctx context.Context, limit int) ([]model.KuaishouCard, error)
+	GetPopularCards(ctx context.Context, limit int) ([]model.Card, error)
 	GetOverallDailyStats(ctx context.Context, startDate, endDate time.Time, groupBy string) ([]KuaishouCardStatsDailyResult, error)
 	GetRecentActivitiesWithJoin(ctx context.Context, limit int) ([]KuaishouRecentActivity, error)
 	GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]KuaishouRecentActivity, error)
-	CreateActivity(ctx context.Context, activity *model.KuaishouCardActivity) error
+	CreateActivity(ctx context.Context, activity *model.CardActivity) error
 	IncrementViewCount(ctx context.Context, id uint) error
 }
 
@@ -51,7 +51,7 @@ func NewKuaishouCardStatsRepository(db *gorm.DB) KuaishouCardStatsRepository {
 	return &kuaishouCardStatsRepository{db: db}
 }
 
-func (r *kuaishouCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.KuaishouCard, error) {
+func (r *kuaishouCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.Card, error) {
 	return findCardRecord(ctx, r.db, model.CardPlatformKuaishou, cardID)
 }
 
@@ -114,8 +114,8 @@ func (r *kuaishouCardStatsRepository) CountTotalViews(ctx context.Context, start
 	return n, err
 }
 
-func (r *kuaishouCardStatsRepository) GetPopularCards(ctx context.Context, limit int) ([]model.KuaishouCard, error) {
-	var cards []model.KuaishouCard
+func (r *kuaishouCardStatsRepository) GetPopularCards(ctx context.Context, limit int) ([]model.Card, error) {
+	var cards []model.Card
 	err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("is_active = ?", true).
 		Order("view_count DESC").Limit(limit).Find(&cards).Error
 	return cards, err
@@ -166,7 +166,7 @@ func (r *kuaishouCardStatsRepository) GetRecentActivitiesByCard(ctx context.Cont
 	return results, err
 }
 
-func (r *kuaishouCardStatsRepository) CreateActivity(ctx context.Context, activity *model.KuaishouCardActivity) error {
+func (r *kuaishouCardStatsRepository) CreateActivity(ctx context.Context, activity *model.CardActivity) error {
 	activity.Platform = model.CardPlatformKuaishou
 	if err := r.db.WithContext(ctx).Create(activity).Error; err != nil {
 		return fmt.Errorf("记录活动失败: %w", err)

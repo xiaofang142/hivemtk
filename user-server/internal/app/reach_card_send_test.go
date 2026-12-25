@@ -27,11 +27,11 @@ import (
 func newReachCardDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t,
-		&model.DouyinCard{},
-		&model.KuaishouCard{},
-		&model.XiaohongshuCard{},
-		&model.TikTokCard{},
-		&model.XianyuCard{},
+		&model.Card{},
+		&model.Card{},
+		&model.Card{},
+		&model.Card{},
+		&model.Card{},
 		&model.ShortLink{},
 		&model.MessageHub{},
 	)
@@ -47,21 +47,21 @@ func createReachCard(t *testing.T, db *gorm.DB, channel string, id uint, title s
 	var err error
 	switch channel {
 	case "douyin":
-		err = db.Create(&model.DouyinCard{Platform: model.CardPlatformDouyin, ID: id, Title: title, Description: "描述",
+		err = db.Create(&model.Card{Platform: model.CardPlatformDouyin, ID: id, Title: title, Description: "描述",
 			RedirectURL: "https://target.example.test/p/1", ShortLinkID: shortLinkID, IsActive: true}).Error
 	case "kuaishou":
 		linkID := shortLinkID
-		err = db.Create(&model.KuaishouCard{Platform: model.CardPlatformKuaishou, ID: id, Title: title, Description: "描述",
+		err = db.Create(&model.Card{Platform: model.CardPlatformKuaishou, ID: id, Title: title, Description: "描述",
 			RedirectURL: "https://target.example.test/p/1", ShortLinkID: linkID, IsActive: true}).Error
 	case "xiaohongshu":
 		linkID := shortLinkID
-		err = db.Create(&model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu, ID: id, Title: title, Description: "描述",
+		err = db.Create(&model.Card{Platform: model.CardPlatformXiaohongshu, ID: id, Title: title, Description: "描述",
 			RedirectURL: "https://target.example.test/p/1", ShortLinkID: linkID, IsActive: true}).Error
 	case "tiktok":
-		err = db.Create(&model.TikTokCard{Platform: model.CardPlatformTiktok, ID: id, Title: title, Description: "描述",
+		err = db.Create(&model.Card{Platform: model.CardPlatformTiktok, ID: id, Title: title, Description: "描述",
 			RedirectURL: "https://target.example.test/p/1", ShortLinkID: shortLinkID, IsActive: true}).Error
 	case "xianyu":
-		err = db.Create(&model.XianyuCard{Platform: model.CardPlatformXianyu, ID: id, Title: title, Description: "描述",
+		err = db.Create(&model.Card{Platform: model.CardPlatformXianyu, ID: id, Title: title, Description: "描述",
 			RedirectURL: "https://target.example.test/p/1", ShortLinkID: shortLinkID, IsActive: true}).Error
 	default:
 		t.Fatalf("夹具不认识渠道 %s", channel)
@@ -89,15 +89,15 @@ func cardScope(db *gorm.DB, channel string, id uint) *gorm.DB {
 	var row any
 	switch channel {
 	case "douyin":
-		row = &model.DouyinCard{}
+		row = &model.Card{}
 	case "kuaishou":
-		row = &model.KuaishouCard{}
+		row = &model.Card{}
 	case "xiaohongshu":
-		row = &model.XiaohongshuCard{}
+		row = &model.Card{}
 	case "tiktok":
-		row = &model.TikTokCard{}
+		row = &model.Card{}
 	case "xianyu":
-		row = &model.XianyuCard{}
+		row = &model.Card{}
 	default:
 		panic("cardScope: 未预期渠道 " + channel)
 	}

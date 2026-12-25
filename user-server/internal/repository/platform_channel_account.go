@@ -52,27 +52,28 @@ type platformChannelAccountRepo struct{ db *gorm.DB }
 type platformAccountSource struct {
 	table      string
 	nameColumn string
+	groupCode  string
 }
 
 var platformAccountSources = map[string]platformAccountSource{
-	"qq":       {"qq_accounts", "account_name"},
-	"feishu":   {"feishu_accounts", "account_name"},
-	"telegram": {"telegram_accounts", "account_name"},
-	"whatsapp": {"whatsapp_cloud_accounts", "account_name"},
-	"wecom":    {"wecom_accounts", "corp_id"},
-	"wechat":   {"wechat_accounts", "app_id"},
-	"dingtalk": {"dingtalk_app_accounts", "account_name"},
-	"wecomcs":  {"wecom_cs_accounts", "account_name"},
-	"onebot":   {"onebot_accounts", "account_name"},
-	"slack":    {"slack_accounts", "account_name"},
-	"wecombot": {"wecombot_accounts", "account_name"},
-	"custom":   {"custom_accounts", "account_name"},
+	"qq":       {"adapter_accounts", "account_name", "sagex"},
+	"feishu":   {"adapter_accounts", "account_name", "feishu"},
+	"telegram": {"adapter_accounts", "account_name", "telegram"},
+	"whatsapp": {"adapter_accounts", "account_name", "whatsapp"},
+	"wecom":    {"adapter_accounts", "account_name", "wecom"},
+	"wechat":   {"adapter_accounts", "account_name", "wechat_official"},
+	"dingtalk": {"adapter_accounts", "account_name", "dingtalk"},
+	"wecomcs":  {"adapter_accounts", "account_name", "wecomcs"},
+	"onebot":   {"adapter_accounts", "account_name", "onebot"},
+	"slack":    {"adapter_accounts", "account_name", "slack"},
+	"wecombot": {"adapter_accounts", "account_name", "wecombot"},
+	"custom":   {"adapter_accounts", "account_name", "custom"},
 }
 
 func resolvePlatformAccountSource(platform string) (string, string, platformAccountSource, bool) {
 	normalized := strings.ToLower(strings.TrimSpace(platform))
 	if source, ok := platformAccountSources[normalized]; ok {
-		return normalized, channelgroup.LegacyChannelGroupCode(normalized), source, true
+		return normalized, source.groupCode, source, true
 	}
 	for sourceCode, source := range platformAccountSources {
 		if channelgroup.LegacyChannelGroupCode(sourceCode) == normalized {
@@ -84,8 +85,8 @@ func resolvePlatformAccountSource(platform string) (string, string, platformAcco
 
 func platformAccountGroupCode(platform string) string {
 	normalized := strings.ToLower(strings.TrimSpace(platform))
-	if _, ok := platformAccountSources[normalized]; ok {
-		return channelgroup.LegacyChannelGroupCode(normalized)
+	if source, ok := platformAccountSources[normalized]; ok {
+		return source.groupCode
 	}
 	return normalized
 }
@@ -143,10 +144,14 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 			ID       uint
 			TenantID uint
 			Name     string
-			Status   string
+			Status   int
 		}
-		if err := tx.Table(source.table).Select("id", "tenant_id", source.nameColumn+" AS name", "status").
-			Where("tenant_id = ? AND id = ?", tid, id).
+		nameExpr := "account_name"
+		if source.nameColumn != "" && source.nameColumn != "account_name" {
+			nameExpr = source.nameColumn
+		}
+		if err := tx.Table(source.table).Select("id", "tenant_id", "COALESCE(NULLIF("+nameExpr+", ''), config->>'corp_id', config->>'app_id', '') AS name", "status").
+			Where("tenant_id = ? AND group_code = ? AND id = ?", tid, source.groupCode, id).
 			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&external).Error; err != nil {
 			return fmt.Errorf("%w: %v", ErrPlatformAccountIdentity, err)
 		}
@@ -168,7 +173,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 		if mappingErr == nil {
 			accountErr := tx.Where("tenant_id = ? AND id = ? AND group_code = ?", tid, mapping.ChannelAccountID, groupCode).Take(&account).Error
 			if accountErr == nil {
-				if external.Status != "1" && external.Status != "active" {
+				if external.Status != 1 {
 					account.Status = 0
 				}
 				return nil
@@ -197,7 +202,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 		}).Create(&mapping).Error; err != nil {
 			return err
 		}
-		if external.Status != "1" && external.Status != "active" {
+		if external.Status != 1 {
 			account.Status = 0
 		}
 		return nil
@@ -223,7 +228,7 @@ func (r *platformChannelAccountRepo) Synchronize(ctx context.Context) error {
 		if !r.db.WithContext(ctx).Migrator().HasTable(source.table) {
 			continue
 		}
-		groupCode := channelgroup.LegacyChannelGroupCode(platform)
+		groupCode := source.groupCode
 		enabled, err := platformAccountGroupEnabled(ctx, r.db, groupCode)
 		if err != nil {
 			return err
@@ -242,7 +247,7 @@ func (r *platformChannelAccountRepo) Synchronize(ctx context.Context) error {
 			var ids []uint
 			mapped := r.db.WithContext(ctx).Model(&model.PlatformChannelAccount{}).
 				Select("platform_account_id").Where("tenant_id = ? AND group_code = ?", tid, groupCode)
-			if err := r.db.WithContext(ctx).Table(source.table).Where("tenant_id = ? AND id > ?", tid, after).
+			if err := r.db.WithContext(ctx).Table(source.table).Where("tenant_id = ? AND group_code = ? AND id > ?", tid, groupCode, after).
 				Where("id NOT IN (?)", mapped).Order("id ASC").Limit(100).Pluck("id", &ids).Error; err != nil {
 				return err
 			}

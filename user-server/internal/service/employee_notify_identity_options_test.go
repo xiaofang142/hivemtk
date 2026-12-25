@@ -23,11 +23,11 @@ func identityOptionsTestDB(t *testing.T) (*EmployeeNotifyService, *gorm.DB) {
 		&model.SystemUser{},
 		&model.EmployeeNotifyPreference{},
 		&model.TenantNotifySender{},
-		&model.WeComAccount{},
-		&model.FeishuAccount{},
-		&model.TelegramAccount{},
-		&model.TelegramGroupGate{},
-		&model.TelegramGroupMember{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.GroupGatePolicy{},
+		&model.GroupGateMember{},
 	)
 	return NewEmployeeNotifyServiceWithRepos(repository.NewEmployeeNotifyRepositoryWithDB(database), repository.NewSystemUserRepository()), database
 }
@@ -40,16 +40,16 @@ func TestGetIdentityOptionsSelectsSenderAndListsDirectories(t *testing.T) {
 	if err := database.Create(&model.SystemUser{TenantID: tenantID, Username: "feishu-user", Password: "secret", RealName: "飞书员工", FeishuOpenID: "ou_sender_user"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	wecomFallback := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", AccessToken: "fallback-token", TokenExpires: expires, Status: 1}
-	wecomSender := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 101, AgentSecret: "agent-secret", AccessToken: "sender-token", TokenExpires: expires, Status: 1}
+	wecomFallback := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", AccessToken: "fallback-token", TokenExpires: &expires, Status: 1}
+	wecomSender := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 101, AgentSecret: "agent-secret", AccessToken: "sender-token", TokenExpires: &expires, Status: 1}
 	if err := database.Create(wecomFallback).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(wecomSender).Error; err != nil {
 		t.Fatal(err)
 	}
-	feishuFallback := &model.FeishuAccount{TenantID: tenantID, AccountName: "fallback", AppID: "cli_fallback", AppSecret: "secret", AccessToken: "fallback-feishu", TokenExpires: &expires, Status: 1}
-	feishuSender := &model.FeishuAccount{TenantID: tenantID, AccountName: "sender", AppID: "cli_sender", AppSecret: "secret", AccessToken: "sender-feishu", TokenExpires: &expires, Status: 1}
+	feishuFallback := &model.AdapterAccount{TenantID: tenantID, AccountName: "fallback", AppID: "cli_fallback", AppSecret: "secret", AccessToken: "fallback-feishu", TokenExpires: &expires, Status: 1}
+	feishuSender := &model.AdapterAccount{TenantID: tenantID, AccountName: "sender", AppID: "cli_sender", AppSecret: "secret", AccessToken: "sender-feishu", TokenExpires: &expires, Status: 1}
 	if err := database.Create(feishuFallback).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -62,16 +62,16 @@ func TestGetIdentityOptionsSelectsSenderAndListsDirectories(t *testing.T) {
 	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, GroupCode: model.LeadNotifyChannelFeishu, PlatformAccountID: feishuSender.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.TelegramGroupGate{TenantID: tenantID, AccountID: 1, ChatID: "-100888", ChatTitle: "通知群", Enabled: true}).Error; err != nil {
+	if err := database.Create(&model.GroupGatePolicy{TenantID: tenantID, AccountID: 1, ChatID: "-100888", ChatTitle: "通知群", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.TelegramGroupGate{TenantID: 99, AccountID: 1, ChatID: "-100999", ChatTitle: "别家群", Enabled: true}).Error; err != nil {
+	if err := database.Create(&model.GroupGatePolicy{TenantID: 99, AccountID: 1, ChatID: "-100999", ChatTitle: "别家群", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.TelegramGroupMember{TenantID: tenantID, AccountID: 1, ChatID: "-100888", UserID: "7001", Username: "alice", FullName: "Alice", Authorized: true}).Error; err != nil {
+	if err := database.Create(&model.GroupGateMember{TenantID: tenantID, AccountID: 1, ChatID: "-100888", UserID: "7001", Username: "alice", FullName: "Alice", Authorized: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.TelegramGroupMember{TenantID: tenantID, AccountID: 1, ChatID: "-100888", UserID: "7002", Username: "bob", FullName: "Bob", Authorized: false}).Error; err != nil {
+	if err := database.Create(&model.GroupGateMember{TenantID: tenantID, AccountID: 1, ChatID: "-100888", UserID: "7002", Username: "bob", FullName: "Bob", Authorized: false}).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -142,16 +142,16 @@ func TestGetSelfIdentityOptionsUsesEmployeeSenderOverride(t *testing.T) {
 	if err := database.Create(&model.SystemUser{TenantID: tenantID, Username: "self-user", Password: "secret", RealName: "员工", FeishuOpenID: "ou_self"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	tenantWeCom := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", AccessToken: "tenant-token", TokenExpires: expires, Status: 1}
-	overrideWeCom := &model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 101, AgentSecret: "agent-secret", AccessToken: "override-token", TokenExpires: expires, Status: 1}
+	tenantWeCom := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", AccessToken: "tenant-token", TokenExpires: &expires, Status: 1}
+	overrideWeCom := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 101, AgentSecret: "agent-secret", AccessToken: "override-token", TokenExpires: &expires, Status: 1}
 	if err := database.Create(tenantWeCom).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Create(overrideWeCom).Error; err != nil {
 		t.Fatal(err)
 	}
-	tenantFeishu := &model.FeishuAccount{TenantID: tenantID, AccountName: "tenant", AppID: "cli_tenant", AppSecret: "secret", AccessToken: "tenant-feishu", TokenExpires: &expires, Status: 1}
-	overrideFeishu := &model.FeishuAccount{TenantID: tenantID, AccountName: "override", AppID: "cli_override", AppSecret: "secret", AccessToken: "override-feishu", TokenExpires: &expires, Status: 1}
+	tenantFeishu := &model.AdapterAccount{TenantID: tenantID, AccountName: "tenant", AppID: "cli_tenant", AppSecret: "secret", AccessToken: "tenant-feishu", TokenExpires: &expires, Status: 1}
+	overrideFeishu := &model.AdapterAccount{TenantID: tenantID, AccountName: "override", AppID: "cli_override", AppSecret: "secret", AccessToken: "override-feishu", TokenExpires: &expires, Status: 1}
 	if err := database.Create(tenantFeishu).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -228,10 +228,10 @@ func TestGetIdentityOptionsFetchesTokensAndDegradesFailures(t *testing.T) {
 	const tenantID uint = 42
 	ctx := tenant.WithTenantID(context.Background(), tenantID)
 	stale := time.Now().Add(-time.Hour)
-	if err := database.Create(&model.WeComAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}).Error; err != nil {
+	if err := database.Create(&model.AdapterAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", Status: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&model.FeishuAccount{TenantID: tenantID, AccountName: "sender", AppID: "cli_sender", AppSecret: "secret", AccessToken: "stale-feishu", TokenExpires: &stale, Status: 1}).Error; err != nil {
+	if err := database.Create(&model.AdapterAccount{TenantID: tenantID, AccountName: "sender", AppID: "cli_sender", AppSecret: "secret", AccessToken: "stale-feishu", TokenExpires: &stale, Status: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	router := newGoldenRouter(t)

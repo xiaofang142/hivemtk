@@ -342,10 +342,10 @@ func (r *ChannelAccountResolver) resolveTenantLegacy(ctx context.Context, channe
 	if gdb == nil {
 		return 0, fmt.Errorf("db 未初始化")
 	}
-	table, hasTable := webhookAccountTableByChannel[channel]
-	if hasTable && accountID != "" {
+	groupCode, hasGroup := webhookAccountGroupByChannel[channel]
+	if hasGroup && accountID != "" {
 		if id, err := strconv.ParseUint(accountID, 10, 32); err == nil && id > 0 {
-			tid, err := tenant.SingleTenantByKey(ctx, gdb, table, "id = ?", uint(id))
+			tid, err := tenant.SingleTenantByKey(ctx, gdb, model.AdapterAccount{}.TableName(), "group_code = ? AND id = ?", groupCode, uint(id))
 			if err != nil {
 				return 0, err
 			}
@@ -361,8 +361,8 @@ func (r *ChannelAccountResolver) resolveTenantLegacy(ctx context.Context, channe
 	if tid != 0 {
 		return tid, nil
 	}
-	if accountID == "" && hasTable {
-		tid, err = tenant.SingleTenantByKey(ctx, gdb, table, "id > ?", 0)
+	if accountID == "" && hasGroup {
+		tid, err = tenant.SingleTenantByKey(ctx, gdb, model.AdapterAccount{}.TableName(), "group_code = ? AND id > ?", groupCode, 0)
 		if err != nil {
 			return 0, err
 		}

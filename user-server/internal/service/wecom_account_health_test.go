@@ -16,22 +16,22 @@ import (
 
 func setupWeComHealthTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
-		&model.WeComAccount{},
-		&model.WeComAccountHealth{},
+		&model.AdapterAccount{},
+		&model.AdapterAccountHealth{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.InboxAssignment{},
 	)
 }
 
-func newWeComHealthService(t *testing.T) (*WeComAccountHealthService, *gorm.DB) {
+func newWeComHealthService(t *testing.T) (*AdapterAccountHealthService, *gorm.DB) {
 	db := setupWeComHealthTestDB(t)
-	return NewWeComAccountHealthService(), db
+	return NewAdapterAccountHealthService(), db
 }
 
-func mkWeComAccount(id uint) *model.WeComAccount {
+func mkWeComAccount(id uint) *model.AdapterAccount {
 	now := time.Now()
-	return &model.WeComAccount{
+	return &model.AdapterAccount{
 		ID: id,
 
 		CorpID:        fmt.Sprintf("corp-%d", id),
@@ -161,8 +161,8 @@ func TestReportHealth_DefaultPlatform(t *testing.T) {
 		AccountID: 1,
 		QuotaUsed: 0, QuotaTotal: 500, SuccessRate: 100, ErrorCount: 0,
 	})
-	if rec.Platform != "wecom" {
-		t.Errorf("expected wecom, got %s", rec.Platform)
+	if rec.GroupCode != "wecom" {
+		t.Errorf("expected wecom, got %s", rec.GroupCode)
 	}
 }
 
@@ -377,7 +377,7 @@ func TestConsumeQuota_Success(t *testing.T) {
 	if err := svc.ConsumeQuota(context.Background(), 1, 10); err != nil {
 		t.Fatalf("consume: %v", err)
 	}
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.DailyMsgUsed != 10 {
 		t.Errorf("expected 10, got %d", a.DailyMsgUsed)
@@ -417,7 +417,7 @@ func TestConsumeQuota_Disabled(t *testing.T) {
 	svc, db := newWeComHealthService(t)
 	a1 := mkWeComAccount(1)
 	db.Create(a1)
-	db.Model(&model.WeComAccount{}).Where("id = ?", 1).Update("status", 0)
+	db.Model(&model.AdapterAccount{}).Where("id = ?", 1).Update("status", 0)
 	err := svc.ConsumeQuota(context.Background(), 1, 10)
 	if err != ErrWeComAccountBanned {
 		t.Errorf("expected banned, got %v", err)
@@ -431,7 +431,7 @@ func TestConsumeQuota_Multiple(t *testing.T) {
 	svc.ConsumeQuota(context.Background(), 1, 5)
 	svc.ConsumeQuota(context.Background(), 1, 10)
 	svc.ConsumeQuota(context.Background(), 1, 15)
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.DailyMsgUsed != 30 {
 		t.Errorf("expected 30, got %d", a.DailyMsgUsed)
@@ -478,7 +478,7 @@ func TestResetDailyQuota_Success(t *testing.T) {
 	if n != 2 {
 		t.Errorf("expected 2, got %d", n)
 	}
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.DailyMsgUsed != 0 {
 		t.Errorf("expected 0, got %d", a.DailyMsgUsed)
@@ -499,7 +499,7 @@ func TestResetDailyQuota_SetsTime(t *testing.T) {
 	svc, db := newWeComHealthService(t)
 	db.Create(mkWeComAccount(1))
 	svc.ResetDailyQuota(context.Background())
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.QuotaResetAt == nil {
 		t.Error("expected quota_reset_at to be set")
@@ -775,7 +775,7 @@ func TestSyncAccountState_LastActiveAt(t *testing.T) {
 		AccountID: 1,
 		QuotaUsed: 0, QuotaTotal: 100, SuccessRate: 100, ErrorCount: 0,
 	})
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.LastActiveAt == nil {
 		t.Error("expected last_active_at to be set")
@@ -791,7 +791,7 @@ func TestSyncAccountState_ErrorCount(t *testing.T) {
 		QuotaUsed: 0, QuotaTotal: 100, SuccessRate: 100, ErrorCount: 0,
 		LastError: "send failed",
 	})
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.ErrorCount < 1 {
 		t.Errorf("expected error_count to increase, got %d", a.ErrorCount)
@@ -810,7 +810,7 @@ func TestSyncAccountState_LastErrorAt(t *testing.T) {
 		QuotaUsed: 0, QuotaTotal: 100, SuccessRate: 100, ErrorCount: 0,
 		LastError: "fail",
 	})
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.LastErrorAt == nil {
 		t.Error("expected last_error_at to be set")
@@ -827,7 +827,7 @@ func TestSyncAccountState_AutoDegradeOnQuota(t *testing.T) {
 		AccountID: 1,
 		QuotaUsed: 92, QuotaTotal: 100, SuccessRate: 100, ErrorCount: 0,
 	})
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.RiskLevel != WeComRiskWarning {
 		t.Errorf("expected auto-degrade to warning, got %s", a.RiskLevel)
@@ -843,7 +843,7 @@ func TestSyncAccountState_BannedRisk(t *testing.T) {
 		LoginState: WeComLoginBanned,
 		QuotaUsed:  0, QuotaTotal: 100, SuccessRate: 0, ErrorCount: 0,
 	})
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.RiskLevel != WeComRiskBanned {
 		t.Errorf("expected banned, got %s", a.RiskLevel)
@@ -862,7 +862,7 @@ func TestSyncAccountState_OfflineWeight(t *testing.T) {
 		LoginState: WeComLoginOffline,
 		QuotaUsed:  0, QuotaTotal: 100, SuccessRate: 100, ErrorCount: 0,
 	})
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.Weight != 50 {
 		t.Errorf("expected weight 50, got %d", a.Weight)
@@ -881,7 +881,7 @@ func TestSyncAccountState_OnlineRestores(t *testing.T) {
 		LoginState: WeComLoginOnline,
 		QuotaUsed:  0, QuotaTotal: 100, SuccessRate: 100, ErrorCount: 0,
 	})
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.Weight != 100 {
 		t.Errorf("expected weight 100, got %d", a.Weight)
@@ -1050,7 +1050,7 @@ func TestWeComIntegration_SendDisabled(t *testing.T) {
 		MsgType:        "text", Content: "hi",
 	})
 	var count int64
-	var account model.WeComAccount
+	var account model.AdapterAccount
 	if err == nil || hubMsg != nil || db.Model(&model.MessageHub{}).Count(&count).Error != nil || count != 0 || db.First(&account, 1).Error != nil || account.DailyMsgUsed != 0 {
 		t.Fatalf("禁发时不应写出站或扣费，记录 %d，额度 %d，错误 %v", count, account.DailyMsgUsed, err)
 	}
@@ -1129,7 +1129,7 @@ func TestWeComIntegration_UpdateStatusBanned(t *testing.T) {
 	db.Create(mkWeComAccount(1))
 	integ := NewWeComIntegrationService()
 	integ.UpdateAccountStatus(context.Background(), 1, WeComLoginBanned, "")
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.Weight != 0 || a.RiskLevel != WeComRiskBanned {
 		t.Errorf("expected banned, got weight=%d risk=%s", a.Weight, a.RiskLevel)
@@ -1142,7 +1142,7 @@ func TestWeComIntegration_UpdateStatusOffline(t *testing.T) {
 	db.Create(mkWeComAccount(1))
 	integ := NewWeComIntegrationService()
 	integ.UpdateAccountStatus(context.Background(), 1, WeComLoginOffline, "")
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.Weight != 50 {
 		t.Errorf("expected weight 50, got %d", a.Weight)
@@ -1158,7 +1158,7 @@ func TestWeComIntegration_UpdateStatusOnline(t *testing.T) {
 	db.Create(a1)
 	integ := NewWeComIntegrationService()
 	integ.UpdateAccountStatus(context.Background(), 1, WeComLoginOnline, "")
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.Weight != 100 {
 		t.Errorf("expected weight 100, got %d", a.Weight)
@@ -1253,17 +1253,17 @@ func TestWeComIntegration_ReceiveCallbackMissing(t *testing.T) {
 }
 
 // 91. 初始化服务
-func TestInitWeComAccountHealthService(t *testing.T) {
-	svc1 := InitWeComAccountHealthService()
-	svc2 := GetWeComAccountHealthService()
+func TestInitAdapterAccountHealthService(t *testing.T) {
+	svc1 := InitAdapterAccountHealthService()
+	svc2 := GetAdapterAccountHealthService()
 	if svc1 != svc2 {
 		t.Error("expected same instance")
 	}
 }
 
 // 92. 全局实例一致性
-func TestWeComAccountHealthService_Global(t *testing.T) {
-	svc := GetWeComAccountHealthService()
+func TestAdapterAccountHealthService_Global(t *testing.T) {
+	svc := GetAdapterAccountHealthService()
 	if svc == nil {
 		t.Error("expected non-nil")
 	}
@@ -1306,7 +1306,7 @@ func TestWeComConstants(t *testing.T) {
 
 // 95. accountHealthFromModel
 func TestAccountHealthFromModel(t *testing.T) {
-	a := &model.WeComAccount{Weight: 88}
+	a := &model.AdapterAccount{Weight: 88}
 	if accountHealthFromModel(a) != 88 {
 		t.Error("expected 88")
 	}
@@ -1326,7 +1326,7 @@ func TestReportHealth_AccumulatesErrors(t *testing.T) {
 			LastError: "err",
 		})
 	}
-	var a model.WeComAccount
+	var a model.AdapterAccount
 	db.First(&a, 1)
 	if a.ErrorCount < 3 {
 		t.Errorf("expected >=3 errors, got %d", a.ErrorCount)
@@ -1474,7 +1474,7 @@ func TestConsumeQuota_ConcurrentNoOvershoot(t *testing.T) {
 	if success != 10 {
 		t.Errorf("W-7 未达成：期望恰好 10 次成功（不超发不漏发），实际 %d 次", success)
 	}
-	var final model.WeComAccount
+	var final model.AdapterAccount
 	db.First(&final, 1)
 	if final.DailyMsgUsed != 10 {
 		t.Errorf("expected daily_msg_used=10, got %d", final.DailyMsgUsed)
@@ -1494,7 +1494,7 @@ func TestConsumeQuota_UpdatesLastActiveAt(t *testing.T) {
 	if err := svc.ConsumeQuota(context.Background(), 1, 3); err != nil {
 		t.Fatalf("consume: %v", err)
 	}
-	var final model.WeComAccount
+	var final model.AdapterAccount
 	db.First(&final, 1)
 	if final.LastActiveAt == nil || final.LastActiveAt.Before(time.Now().Add(-time.Minute)) {
 		t.Error("expected last_active_at refreshed")

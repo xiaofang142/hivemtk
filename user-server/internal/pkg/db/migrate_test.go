@@ -319,7 +319,7 @@ func TestAutoMigrate_VeryLargeNumberOfModels(t *testing.T) {
 		&model.Order{},
 		&model.Message{},
 		&model.Clue{},
-		&model.DouyinCard{},
+		&model.Card{},
 	)
 	if testDB == nil {
 		t.Fatal("NewTestDB returned nil")
@@ -330,7 +330,7 @@ func TestAutoMigrate_VeryLargeNumberOfModels(t *testing.T) {
 		&model.Order{},
 		&model.Message{},
 		&model.Clue{},
-		&model.DouyinCard{},
+		&model.Card{},
 	); err != nil {
 		t.Errorf("migrate: %v", err)
 	}

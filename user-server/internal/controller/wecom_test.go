@@ -17,7 +17,7 @@ import (
 )
 
 func setupWeComTestDB(t *testing.T) *gorm.DB {
-	database := testutil.NewTestDB(t, &model.WeComAccount{})
+	database := testutil.NewTestDB(t, &model.AdapterAccount{})
 	db.SetTestDB(database)
 	return database
 }

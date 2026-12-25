@@ -22,7 +22,7 @@ import (
 
 func setupQQDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
-		&model.QQAccount{},
+		&model.AdapterAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
@@ -37,7 +37,7 @@ func TestE2E_QQ_AccountCRUD(t *testing.T) {
 	setupQQDB(t)
 	svc := NewQQService()
 
-	acc, err := svc.CreateAccount(context.Background(), &model.QQAccount{
+	acc, err := svc.CreateAccount(context.Background(), &model.AdapterAccount{
 		AccountName:    "QQ主号",
 		AppID:          "111222333",
 		AppSecret:      "secret-abc",
@@ -86,7 +86,7 @@ func TestE2E_QQ_AccountCRUD(t *testing.T) {
 func TestQQ_WebhookVerify_ProviderSignatureRetiredAndHelperPreserved(t *testing.T) {
 	db := setupQQDB(t)
 	svc := NewQQService()
-	acc, err := svc.CreateAccount(context.Background(), &model.QQAccount{
+	acc, err := svc.CreateAccount(context.Background(), &model.AdapterAccount{
 		AccountName: "验签号", AppID: "a1", AppSecret: "s1", WebhookSecret: "verify-secret",
 	})
 	if err != nil {
@@ -105,7 +105,7 @@ func TestQQ_WebhookVerify_ProviderSignatureRetiredAndHelperPreserved(t *testing.
 		t.Fatal("wrong timestamp should fail")
 	}
 	// WebhookService.Verify 通道
-	qqRepo := repository.NewQQAccountRepository()
+	qqRepo := repository.NewAdapterAccountRepository("sagex")
 	qqRepo.SetDB(context.Background(), db)
 	ws := &WebhookService{qqRepo: qqRepo}
 	ok, verr := ws.Verify(context.Background(), ChannelQQ, "1", body,
@@ -125,14 +125,14 @@ func TestQQ_WebhookVerify_ProviderSignatureRetiredAndHelperPreserved(t *testing.
 func TestQQ_Op13CallbackChallenge(t *testing.T) {
 	db := setupQQDB(t)
 	svc := NewQQService()
-	if _, err := svc.CreateAccount(context.Background(), &model.QQAccount{
+	if _, err := svc.CreateAccount(context.Background(), &model.AdapterAccount{
 		AccountName: "op13", AppID: "a", AppSecret: "s", WebhookSecret: "op13-secret",
 	}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
 	raw := []byte(fmt.Sprintf(`{"op":13,"plain_token":"pt-123","event_ts":"%d"}`, time.Now().Unix()))
-	qqRepo2 := repository.NewQQAccountRepository()
+	qqRepo2 := repository.NewAdapterAccountRepository("sagex")
 	qqRepo2.SetDB(context.Background(), db)
 	ws := &WebhookService{qqRepo: qqRepo2}
 	handled, payload := ws.HandleQQCallbackChallenge(context.Background(), "1", raw)
@@ -158,7 +158,7 @@ func TestQQ_Op13CallbackChallenge(t *testing.T) {
 
 func TestE2E_QQ_DispatchGroupIngest(t *testing.T) {
 	db := setupQQDB(t)
-	if err := db.Create(&model.QQAccount{
+	if err := db.Create(&model.AdapterAccount{
 		AccountName: "派发号", AppID: "a", AppSecret: "s", Status: 1, AIAgentEnabled: true,
 	}).Error; err != nil {
 		t.Fatalf("seed acc: %v", err)
@@ -196,7 +196,7 @@ func TestE2E_QQ_DispatchGroupIngest(t *testing.T) {
 
 func TestQQ_Integration_SendMessage(t *testing.T) {
 	db := setupQQDB(t)
-	if err := db.Create(&model.QQAccount{
+	if err := db.Create(&model.AdapterAccount{
 		AccountName: "发送号", AppID: "app-9", AppSecret: "sec-9", Status: 1,
 	}).Error; err != nil {
 		t.Fatalf("seed: %v", err)

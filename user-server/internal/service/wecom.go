@@ -31,13 +31,13 @@ func wecomTokenLock(accountID uint) *sync.Mutex {
 }
 
 type WeComService struct {
-	accountRepo *repository.WeComAccountRepository
+	accountRepo *repository.AdapterAccountRepository
 }
 
 // NewWeComService 创建企业微信服务实例(无参,各仓储自取全局库)
 func NewWeComService() *WeComService {
 	return &WeComService{
-		accountRepo: repository.NewWeComAccountRepository(),
+		accountRepo: repository.NewAdapterAccountRepository("wecom"),
 	}
 }
 
@@ -60,16 +60,16 @@ func wecomAPIError(op string, errcode int, errmsg string) error {
 	}
 }
 
-func (s *WeComService) GetAccessToken(ctx context.Context, account *model.WeComAccount) (string, error) {
+func (s *WeComService) GetAccessToken(ctx context.Context, account *model.AdapterAccount) (string, error) {
 	return s.applicationToken(ctx, account, false)
 }
 
-func (s *WeComService) RefreshAccessToken(ctx context.Context, account *model.WeComAccount) error {
+func (s *WeComService) RefreshAccessToken(ctx context.Context, account *model.AdapterAccount) error {
 	_, err := s.applicationToken(ctx, account, true)
 	return err
 }
 
-func (s *WeComService) applicationToken(ctx context.Context, account *model.WeComAccount, forceRefresh bool) (string, error) {
+func (s *WeComService) applicationToken(ctx context.Context, account *model.AdapterAccount, forceRefresh bool) (string, error) {
 	if account == nil {
 		return "", errors.New("账户不能为空")
 	}
@@ -90,7 +90,7 @@ func (s *WeComService) applicationToken(ctx context.Context, account *model.WeCo
 		return "", ErrWeComConfiguration
 	}
 	account = current
-	if !forceRefresh && account.AccessToken != "" && time.Now().Before(account.TokenExpires) {
+	if !forceRefresh && account.AccessToken != "" && account.TokenExpires != nil && time.Now().Before(*account.TokenExpires) {
 		return account.AccessToken, nil
 	}
 
@@ -148,7 +148,7 @@ type CreateAccountRequest struct {
 	Status         *int   `json:"status,omitempty"`
 }
 
-func validateWeComConfiguration(account *model.WeComAccount) error {
+func validateWeComConfiguration(account *model.AdapterAccount) error {
 	for _, credential := range []string{account.CorpSecret, account.AgentSecret, account.CallbackToken, account.EncodingAESKey} {
 		if strings.HasPrefix(credential, WeComSecretMask) {
 			return ErrWeComConfiguration
@@ -169,8 +169,8 @@ func validateWeComConfiguration(account *model.WeComAccount) error {
 	return nil
 }
 
-func (s *WeComService) CreateAccount(ctx context.Context, req *CreateAccountRequest) (*model.WeComAccount, error) {
-	account := &model.WeComAccount{
+func (s *WeComService) CreateAccount(ctx context.Context, req *CreateAccountRequest) (*model.AdapterAccount, error) {
+	account := &model.AdapterAccount{
 		TenantID:       tenant.WriteTenantID(ctx),
 		CorpID:         strings.TrimSpace(req.CorpID),
 		CorpSecret:     strings.TrimSpace(req.CorpSecret),
@@ -195,17 +195,17 @@ func (s *WeComService) CreateAccount(ctx context.Context, req *CreateAccountRequ
 }
 
 // GetAccountList 获取账号列表
-func (s *WeComService) GetAccountList(ctx context.Context) ([]*model.WeComAccount, error) {
+func (s *WeComService) GetAccountList(ctx context.Context) ([]*model.AdapterAccount, error) {
 	return s.accountRepo.GetByMerchant(ctx)
 }
 
 // GetAccountByID 获取账号详情
-func (s *WeComService) GetAccountByID(ctx context.Context, id uint) (*model.WeComAccount, error) {
+func (s *WeComService) GetAccountByID(ctx context.Context, id uint) (*model.AdapterAccount, error) {
 	return s.accountRepo.GetByID(ctx, id)
 }
 
 // UpdateAccount 更新账号
-func (s *WeComService) UpdateAccount(ctx context.Context, id uint, req *CreateAccountRequest) (*model.WeComAccount, error) {
+func (s *WeComService) UpdateAccount(ctx context.Context, id uint, req *CreateAccountRequest) (*model.AdapterAccount, error) {
 	account, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -248,7 +248,7 @@ func (s *WeComService) UpdateAccount(ctx context.Context, id uint, req *CreateAc
 	}
 	resetToken := previous.CorpID != account.CorpID || previous.AgentID != account.AgentID || previous.AgentSecret != account.AgentSecret || previous.CorpSecret != account.CorpSecret
 	if resetToken {
-		account.AccessToken, account.TokenExpires = "", time.Time{}
+		account.AccessToken, account.TokenExpires = "", nil
 	}
 	if err := s.accountRepo.UpdateApplication(ctx, account, resetToken); err != nil {
 		return nil, err
@@ -276,7 +276,7 @@ type WeComSendMessageRequest struct {
 	PicURL  string `json:"pic_url"`
 }
 
-func (s *WeComService) SendAppMessage(ctx context.Context, account *model.WeComAccount, req *WeComSendMessageRequest) (string, error) {
+func (s *WeComService) SendAppMessage(ctx context.Context, account *model.AdapterAccount, req *WeComSendMessageRequest) (string, error) {
 	if req == nil || strings.TrimSpace(req.ToUser) == "" && strings.TrimSpace(req.ToParty) == "" {
 		return "", errors.New("touser 与 toparty 至少填一个")
 	}
@@ -290,7 +290,7 @@ func (s *WeComService) SendAppMessage(ctx context.Context, account *model.WeComA
 	return s.sendWeComMessage(ctx, account, req, "message/send", msgData)
 }
 
-func (s *WeComService) SendAppChatMessage(ctx context.Context, account *model.WeComAccount, chatID, content string) (string, error) {
+func (s *WeComService) SendAppChatMessage(ctx context.Context, account *model.AdapterAccount, chatID, content string) (string, error) {
 	chatID = strings.TrimSpace(chatID)
 	if chatID == "" || strings.TrimSpace(content) == "" {
 		return "", errors.New("chatid 与消息正文不能为空")
@@ -299,11 +299,11 @@ func (s *WeComService) SendAppChatMessage(ctx context.Context, account *model.We
 	return s.sendWeComMessagePayload(ctx, account, &WeComSendMessageRequest{MsgType: "text", Content: content}, "appchat/send", msgData, false)
 }
 
-func (s *WeComService) sendWeComMessage(ctx context.Context, account *model.WeComAccount, req *WeComSendMessageRequest, endpoint string, msgData map[string]any) (string, error) {
+func (s *WeComService) sendWeComMessage(ctx context.Context, account *model.AdapterAccount, req *WeComSendMessageRequest, endpoint string, msgData map[string]any) (string, error) {
 	return s.sendWeComMessagePayload(ctx, account, req, endpoint, msgData, true)
 }
 
-func (s *WeComService) sendWeComMessagePayload(ctx context.Context, account *model.WeComAccount, req *WeComSendMessageRequest, endpoint string, msgData map[string]any, includeAgent bool) (string, error) {
+func (s *WeComService) sendWeComMessagePayload(ctx context.Context, account *model.AdapterAccount, req *WeComSendMessageRequest, endpoint string, msgData map[string]any, includeAgent bool) (string, error) {
 	if account == nil || account.AgentID <= 0 || account.Status != 1 || account.LoginState == WeComLoginBanned || account.TenantID == 0 || account.TenantID != tenant.WriteTenantID(ctx) || weComOutboundDisabled() || account.AgentSecret == "" && account.CorpSecret == "" {
 		return "", ErrWeComConfiguration
 	}
@@ -395,7 +395,7 @@ func fillWeComMsgBody(msgData map[string]any, req *WeComSendMessageRequest) erro
 	return nil
 }
 
-func (s *WeComService) SendMessage(ctx context.Context, account *model.WeComAccount, req *WeComSendMessageRequest) (string, error) {
+func (s *WeComService) SendMessage(ctx context.Context, account *model.AdapterAccount, req *WeComSendMessageRequest) (string, error) {
 	if req == nil || strings.TrimSpace(req.ToUser) == "" {
 		return "", ErrWeComConfiguration
 	}

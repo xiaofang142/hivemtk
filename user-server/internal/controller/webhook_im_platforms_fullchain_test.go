@@ -75,11 +75,11 @@ func newIMPlatformEnv(t *testing.T) *imPlatformEnv {
 		&model.AIAgent{},
 		&model.ChannelAgentBinding{},
 		&model.ChannelEventAudit{},
-		&model.SlackAccount{},
-		&model.OneBotAccount{},
-		&model.WeCombBotAccount{},
-		&model.CustomAccount{},
-		&model.WeComCSAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
+		&model.AdapterAccount{},
 		&model.AgentQualityPolicy{},
 		&model.AgentQualityReceipt{},
 		&model.ReplyDispatchDecision{},
@@ -136,7 +136,7 @@ func (e *imPlatformEnv) countHub(t *testing.T, channel, content string) int64 {
 
 func TestCustomFullChain(t *testing.T) {
 	e := newIMPlatformEnv(t)
-	acc := &model.CustomAccount{AccountName: "custom-sim", Secret: "cus" + "tom" + "-secret", CallbackURL: "https://example.com/cb", Status: 1}
+	acc := &model.AdapterAccount{AccountName: "custom-sim", Secret: "cus" + "tom" + "-secret", CallbackURL: "https://example.com/cb", Status: 1}
 	if err := e.db.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func slackHeaders(secret string, body []byte) map[string]string {
 
 func TestSlackFullChain(t *testing.T) {
 	e := newIMPlatformEnv(t)
-	acc := &model.SlackAccount{AccountName: "slack-sim", TeamID: "T1", BotToken: "xoxb-sim", SigningSecret: "slack-secret", Status: 1}
+	acc := &model.AdapterAccount{AccountName: "slack-sim", TeamID: "T1", BotToken: "xoxb-sim", SigningSecret: "slack-secret", Status: 1}
 	if err := e.db.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestSlackFullChain(t *testing.T) {
 
 func TestOneBotFullChain(t *testing.T) {
 	e := newIMPlatformEnv(t)
-	acc := &model.OneBotAccount{AccountName: "onebot-sim", SelfID: "10001", AccessToken: "ob-token", Status: 1}
+	acc := &model.AdapterAccount{AccountName: "onebot-sim", SelfID: "10001", AccessToken: "ob-token", Status: 1}
 	if err := e.db.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestWeCombBotFullChain(t *testing.T) {
 		rawKey[i] = byte(i + 3)
 	}
 	key := strings.TrimRight(base64.StdEncoding.EncodeToString(rawKey), "=")
-	acc := &model.WeCombBotAccount{AccountName: "wecombot-sim", Token: "wb-t" + "oken", AESKey: key, WebhookURL: "https://example.com/hook", Status: 1}
+	acc := &model.AdapterAccount{AccountName: "wecombot-sim", Token: "wb-t" + "oken", AESKey: key, WebhookURL: "https://example.com/hook", Status: 1}
 	if err := e.db.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestWeComCSFullChain(t *testing.T) {
 	service.SetWeComCSAccountClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
 	t.Cleanup(func() { service.SetWeComCSAccountClientFactoryForTest(nil) })
 	e.svc.SetWeComCSClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
-	if err := e.db.Create(&model.WeComCSAccount{TenantID: 7, AccountName: "previous", CorpID: "corp", OpenKfID: "previous"}).Error; err != nil {
+	if err := e.db.Create(&model.AdapterAccount{TenantID: 7, AccountName: "previous", CorpID: "corp", OpenKfID: "previous"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	input := service.WeComCSAccountInput{AccountName: "wecomcs-sim", CorpID: "corp", Secret: "sec", OpenKfID: "kf1", CallbackToken: "cs-sim", EncodingAESKey: base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))}
@@ -326,7 +326,7 @@ func TestWeComCSFullChain(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil || response.Code != http.StatusOK {
 		t.Fatalf("创建客服账号失败，状态 %d，错误 %v", response.Code, err)
 	}
-	acc := &model.WeComCSAccount{ID: created.Account.ID}
+	acc := &model.AdapterAccount{ID: created.Account.ID}
 	base := created.Account.CallbackPath
 	if acc.ID == 0 || created.Account.ChannelAccountID == 0 || acc.ID == created.Account.ChannelAccountID || base == "" {
 		t.Fatal("必须使用不同的客服和渠道账号 ID 及建号返回的回调路径")

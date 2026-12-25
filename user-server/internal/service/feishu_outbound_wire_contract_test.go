@@ -45,7 +45,7 @@ func (tr *feishuWireTransport) RoundTrip(r *http.Request) (*http.Response, error
 	}, nil
 }
 
-func newFeishuWireFixture(t *testing.T) (*FeishuIntegrationService, *gorm.DB, *model.FeishuAccount, *feishuWireTransport) {
+func newFeishuWireFixture(t *testing.T) (*FeishuIntegrationService, *gorm.DB, *model.AdapterAccount, *feishuWireTransport) {
 	t.Helper()
 	database := setupFeishuTestDB(t)
 	tr := &feishuWireTransport{}
@@ -53,7 +53,7 @@ func newFeishuWireFixture(t *testing.T) (*FeishuIntegrationService, *gorm.DB, *m
 	httpclient.Client = &http.Client{Transport: tr}
 	t.Cleanup(func() { httpclient.Client = orig })
 	acc := newFeishuTestAccount(t, database)
-	return NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(database), repository.NewFeishuMessageRepositoryWithDB(database)), database, acc, tr
+	return NewFeishuIntegrationService(repository.NewAdapterAccountRepositoryWithDB("feishu", database)), database, acc, tr
 }
 
 func decodeWireBody(t *testing.T, raw []byte) map[string]any {
@@ -121,7 +121,7 @@ func TestFeishuSendMessage_BusinessErrorOnHTTP200MustFail(t *testing.T) {
 		t.Errorf("错误应带上业务码便于排障，got %v", err)
 	}
 
-	var updated model.FeishuAccount
+	var updated model.AdapterAccount
 	if err := database.First(&updated, acc.ID).Error; err != nil {
 		t.Fatalf("读回账号: %v", err)
 	}

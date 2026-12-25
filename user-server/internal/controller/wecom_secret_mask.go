@@ -7,7 +7,7 @@ import (
 
 // 企业微信账号密钥的出参脱敏。
 //
-// 问题：WeComAccount 这个 model 带着 corp_secret / agent_secret / access_token /
+// 问题：AdapterAccount 这个 model 带着 corp_secret / agent_secret / access_token /
 // callback_token / encoding_aes_key 直接序列化给前端 —— 任何登录用户都能把
 // 商户的企业微信应用密钥、通讯录回调密钥、AES 密钥整个读走。
 // 同一仓里短信配置那条路是脱敏的（maskSMSConfig），这里漏了。
@@ -44,7 +44,7 @@ func maskWeComSecret(v string) string {
 //
 // 注意是**就地**改：调用方拿到的就是同一个指针，改完再序列化即可，
 // 不用把整个 model 复制一份（字段多，复制容易漏字段）。
-func maskWeComAccount(acc *model.WeComAccount) {
+func maskWeComAccount(acc *model.AdapterAccount) {
 	if acc == nil {
 		return
 	}
@@ -56,7 +56,7 @@ func maskWeComAccount(acc *model.WeComAccount) {
 }
 
 // maskWeComAccounts 批量脱敏。
-func maskWeComAccounts(list []*model.WeComAccount) {
+func maskWeComAccounts(list []*model.AdapterAccount) {
 	for _, acc := range list {
 		maskWeComAccount(acc)
 	}

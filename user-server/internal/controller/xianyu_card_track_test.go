@@ -12,7 +12,8 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
 	cardpkg "hivemtk-user/internal/reach/card"
-	"hivemtk-user/internal/service"
+
+	cardsvc "hivemtk-user/internal/service/cards"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -66,15 +67,15 @@ func (s *xianyuTrackStatsStub) record(kind, ip, userAgent, referer string) error
 func setupXianyuTrackTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t,
-		&model.XianyuCard{},
-		&model.XianyuCardActivity{},
+		&model.Card{},
+		&model.CardActivity{},
 	)
 }
 
 // newXianyuTrackTestRouter 只挂三条公网埋点写口，模拟生产里的注册面
 // （生产由 router.setupXianyuCardTrackRoutes 注册，公网组 + PublicIDTenant）。
 // 埋点 handler 不依赖 XianyuCardService，传 nil 即可。
-func newXianyuTrackTestRouter(stats service.XianyuCardStatsService) *gin.Engine {
+func newXianyuTrackTestRouter(stats cardsvc.XianyuCardStatsService) *gin.Engine {
 	ctrl := NewXianyuCardController(nil, stats)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -86,7 +87,7 @@ func newXianyuTrackTestRouter(stats service.XianyuCardStatsService) *gin.Engine 
 
 func seedXianyuTrackCard(t *testing.T, database *gorm.DB) uint {
 	t.Helper()
-	card := &model.XianyuCard{Platform: model.CardPlatformXianyu, Title: "track-test", Description: "d"}
+	card := &model.Card{Platform: model.CardPlatformXianyu, Title: "track-test", Description: "d"}
 	if err := database.Create(card).Error; err != nil {
 		t.Fatalf("种卡片失败: %v", err)
 	}
@@ -108,7 +109,7 @@ func doXianyuTrackReq(router *gin.Engine, id, action, token string) *httptest.Re
 func countXianyuActivity(t *testing.T, database *gorm.DB, cardID uint, activityType string) int64 {
 	t.Helper()
 	var n int64
-	if err := database.Model(&model.XianyuCardActivity{}).
+	if err := database.Model(&model.CardActivity{}).
 		Where("card_id = ? AND activity_type = ?", cardID, activityType).
 		Count(&n).Error; err != nil {
 		t.Fatalf("统计活动失败: %v", err)
@@ -182,7 +183,7 @@ func TestXianyuTrack_ValidToken_Dispatches(t *testing.T) {
 func TestXianyuTrack_ValidToken_Writes(t *testing.T) {
 	database := setupXianyuTrackTestDB(t)
 	cardID := seedXianyuTrackCard(t, database)
-	router := newXianyuTrackTestRouter(service.NewXianyuCardStatsService(database))
+	router := newXianyuTrackTestRouter(cardsvc.NewXianyuCardStatsService(database))
 
 	token, err := cardpkg.GenerateXianyuReportToken(cardID, 0)
 	if err != nil {
@@ -206,14 +207,14 @@ func TestXianyuTrack_ValidToken_Writes(t *testing.T) {
 	if n := countXianyuActivity(t, database, cardID, "view"); n != 1 {
 		t.Errorf("view 应落 1 行活动，实际 %d", n)
 	}
-	var got model.XianyuCard
+	var got model.Card
 	if err := database.First(&got, cardID).Error; err != nil {
 		t.Fatalf("读回卡片失败: %v", err)
 	}
 	if got.ViewCount != 1 {
 		t.Errorf("view 应保持原有语义把 view_count 加 1，实际 %d", got.ViewCount)
 	}
-	var act model.XianyuCardActivity
+	var act model.CardActivity
 	if err := database.Where("card_id = ? AND activity_type = ?", cardID, "view").First(&act).Error; err != nil {
 		t.Fatalf("读回活动失败: %v", err)
 	}

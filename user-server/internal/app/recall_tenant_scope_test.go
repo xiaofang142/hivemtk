@@ -63,12 +63,12 @@ func TestRecall_TenantScopedHubLookup(t *testing.T) {
 }
 
 func TestRecallAccountLookupIsTenantScoped(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.TelegramAccount{}, &model.FeishuAccount{}, &model.WeComAccount{})
+	db := testutil.NewTestDB(t, &model.AdapterAccount{}, &model.AdapterAccount{}, &model.AdapterAccount{})
 
 	// 三个账号都归租户 1；下面的 hub 行属于租户 2，账号读取必须查不到。
-	tgAcc := &model.TelegramAccount{TenantID: 1, AccountName: "victim-tg", BotToken: "victim-tg-token"}
-	fsAcc := &model.FeishuAccount{TenantID: 1, AccountName: "victim-fs", AppID: "victim-app", AppSecret: "victim-secret"}
-	wcAcc := &model.WeComAccount{TenantID: 1, CorpID: "victim-corp", CorpSecret: "victim-corp-secret"}
+	tgAcc := &model.AdapterAccount{TenantID: 1, AccountName: "victim-tg", BotToken: "victim-tg-token"}
+	fsAcc := &model.AdapterAccount{TenantID: 1, AccountName: "victim-fs", AppID: "victim-app", AppSecret: "victim-secret"}
+	wcAcc := &model.AdapterAccount{TenantID: 1, CorpID: "victim-corp", CorpSecret: "victim-corp-secret"}
 	for _, row := range []any{tgAcc, fsAcc, wcAcc} {
 		if err := db.Create(row).Error; err != nil {
 			t.Fatalf("创建租户 1 的账号行失败: %v", err)

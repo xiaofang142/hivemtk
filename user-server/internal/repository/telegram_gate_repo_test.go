@@ -23,8 +23,8 @@ import (
 )
 
 func TestTelegramMember_ListStalledRestricted(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.TelegramGroupMember{})
-	repo := NewTelegramGroupMemberRepositoryWithDB(db)
+	db := testutil.NewTestDB(t, &model.GroupGateMember{})
+	repo := NewGroupGateMemberRepositoryWithDB(db)
 	ctx := context.Background()
 
 	now := time.Now()
@@ -32,7 +32,7 @@ func TestTelegramMember_ListStalledRestricted(t *testing.T) {
 	restrictedSoon := now.Add(1 * time.Minute) // 临近到期
 	restrictedFar := now.Add(24 * time.Hour)   // 到期还早
 	expiredAgo := now.Add(-time.Hour)          // 窗口已走完
-	members := []*model.TelegramGroupMember{
+	members := []*model.GroupGateMember{
 		// 已送达 + 临近到期 → 不命中（旧版正是在这一格重播并续期的）
 		{AccountID: 1, ChatID: "c1", UserID: "u1", FullName: "delivered", JoinStatus: model.TGMemberRestricted, Authorized: false, ExpiresAt: &restrictedSoon, WelcomeSentAt: &delivered},
 		// 已送达 + 到期还早 → 不命中
@@ -80,7 +80,7 @@ func TestTelegramMember_ListStalledRestricted(t *testing.T) {
 	}
 
 	// 全部补上送达登记后关火：空结果不报错
-	if err := db.Model(&model.TelegramGroupMember{}).
+	if err := db.Model(&model.GroupGateMember{}).
 		Where("welcome_sent_at IS NULL").
 		Update("welcome_sent_at", now).Error; err != nil {
 		t.Fatalf("补记送达状态失败: %v", err)
@@ -97,12 +97,12 @@ func TestTelegramMember_ListStalledRestricted(t *testing.T) {
 // 重新入群＝一段新的成员关系：Upsert 必须把上一段的送达状态覆盖回未送达，
 // 否则新 token 的提示永远补不出去（清扫器只认 welcome_sent_at IS NULL）。
 func TestTelegramMember_UpsertResetsWelcomeState(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.TelegramGroupMember{})
-	repo := NewTelegramGroupMemberRepositoryWithDB(db)
+	db := testutil.NewTestDB(t, &model.GroupGateMember{})
+	repo := NewGroupGateMemberRepositoryWithDB(db)
 	ctx := context.Background()
 
 	sent := time.Now().Add(-time.Hour).Truncate(time.Microsecond) // PG 只存到微秒，比对前必须同精度
-	seed := &model.TelegramGroupMember{
+	seed := &model.GroupGateMember{
 		AccountID: 7, ChatID: "c7", UserID: "u7", JoinStatus: model.TGMemberRestricted,
 		JoinMode: "mute_unlock", VerifyToken: "old", ExpiresAt: &sent,
 		WelcomeSentAt: &sent, WelcomeResends: 2,
@@ -111,7 +111,7 @@ func TestTelegramMember_UpsertResetsWelcomeState(t *testing.T) {
 		t.Fatalf("seed 失败: %v", err)
 	}
 
-	fresh := &model.TelegramGroupMember{
+	fresh := &model.GroupGateMember{
 		AccountID: 7, ChatID: "c7", UserID: "u7", JoinStatus: model.TGMemberRestricted,
 		JoinMode: "mute_unlock", VerifyToken: "new", ExpiresAt: &sent,
 	}
@@ -119,7 +119,7 @@ func TestTelegramMember_UpsertResetsWelcomeState(t *testing.T) {
 		t.Fatalf("Upsert 失败: %v", err)
 	}
 
-	var got model.TelegramGroupMember
+	var got model.GroupGateMember
 	if err := db.Where("account_id = ? AND chat_id = ? AND user_id = ?", 7, "c7", "u7").First(&got).Error; err != nil {
 		t.Fatalf("读回失败: %v", err)
 	}
@@ -139,12 +139,12 @@ func TestTelegramMember_UpsertResetsWelcomeState(t *testing.T) {
 // 成员可能在 read→write 窗口内刚好 /start 过审，整行 Save 会把 authorized 覆盖回 false，
 // 过审的人因此既丢了激活状态、又会被 TTL 清扫踢出。
 func TestTelegramMember_WelcomeStateGuards(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.TelegramGroupMember{})
-	repo := NewTelegramGroupMemberRepositoryWithDB(db)
+	db := testutil.NewTestDB(t, &model.GroupGateMember{})
+	repo := NewGroupGateMemberRepositoryWithDB(db)
 	ctx := context.Background()
 
 	exp := time.Now().Add(time.Minute).Truncate(time.Microsecond) // PG 只存微秒精度，等值比对前要对齐
-	m := &model.TelegramGroupMember{
+	m := &model.GroupGateMember{
 		AccountID: 8, ChatID: "c8", UserID: "u8", JoinStatus: model.TGMemberRestricted,
 		JoinMode: "mute_unlock", VerifyToken: "tok", ExpiresAt: &exp, WelcomeResends: 2,
 	}
@@ -186,13 +186,13 @@ func TestTelegramMember_WelcomeStateGuards(t *testing.T) {
 	if kicked := rereadMember(t, db, 8, "c8", "u8"); kicked.JoinStatus != model.TGMemberKicked {
 		t.Fatalf("未过审成员应落成 kicked, 实际=%s", kicked.JoinStatus)
 	}
-	if err := db.Model(&model.TelegramGroupMember{}).Where("id = ?", got.ID).
+	if err := db.Model(&model.GroupGateMember{}).Where("id = ?", got.ID).
 		Update("join_status", model.TGMemberRestricted).Error; err != nil {
 		t.Fatalf("复位 join_status 失败: %v", err)
 	}
 
 	// 过审之后：三个写方法都该变成空操作（read→write 窗口内刚 /start 的人不该被回滚）
-	if err := db.Model(&model.TelegramGroupMember{}).Where("id = ?", got.ID).
+	if err := db.Model(&model.GroupGateMember{}).Where("id = ?", got.ID).
 		Update("authorized", true).Error; err != nil {
 		t.Fatalf("置 authorized 失败: %v", err)
 	}
@@ -226,9 +226,9 @@ func TestTelegramMember_WelcomeStateGuards(t *testing.T) {
 	}
 }
 
-func rereadMember(t *testing.T, db *gorm.DB, accountID uint, chatID, userID string) model.TelegramGroupMember {
+func rereadMember(t *testing.T, db *gorm.DB, accountID uint, chatID, userID string) model.GroupGateMember {
 	t.Helper()
-	var m model.TelegramGroupMember
+	var m model.GroupGateMember
 	if err := db.Where("account_id = ? AND chat_id = ? AND user_id = ?", accountID, chatID, userID).
 		First(&m).Error; err != nil {
 		t.Fatalf("读回失败: %v", err)
@@ -240,11 +240,11 @@ func rereadMember(t *testing.T, db *gorm.DB, accountID uint, chatID, userID stri
 // 一轮只能被认领一次；认领即计一次尝试（调用方失败支路不再 bump）；已送达/
 // 到上限的行认领失败（任务不丢，下轮再来）。
 func TestTelegramMember_ClaimStalledResend(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.TelegramGroupMember{})
-	repo := NewTelegramGroupMemberRepositoryWithDB(db)
+	db := testutil.NewTestDB(t, &model.GroupGateMember{})
+	repo := NewGroupGateMemberRepositoryWithDB(db)
 	ctx := context.Background()
 
-	seed := &model.TelegramGroupMember{
+	seed := &model.GroupGateMember{
 		AccountID: 9, ChatID: "c9", UserID: "u9", JoinStatus: model.TGMemberRestricted,
 		JoinMode: "mute_unlock", VerifyToken: "tok", Authorized: false,
 	}
@@ -285,7 +285,7 @@ func TestTelegramMember_ClaimStalledResend(t *testing.T) {
 	// 已送达的行认领失败。计数要一并回到上限以下：上一段已经把它顶到 3，
 	// 留着"未达上限"那道谓词一起拦，这一腿就量不出"未送达"那道谓词有没有牙。
 	now := time.Now()
-	if err := db.Model(&model.TelegramGroupMember{}).Where("id = ?", seed.ID).
+	if err := db.Model(&model.GroupGateMember{}).Where("id = ?", seed.ID).
 		Updates(map[string]any{"welcome_sent_at": now, "welcome_resends": 0}).Error; err != nil {
 		t.Fatalf("补记送达失败: %v", err)
 	}

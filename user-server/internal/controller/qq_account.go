@@ -83,7 +83,7 @@ type qqAccountVO struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
-func toQQAccountVO(ctx context.Context, acc *model.QQAccount) qqAccountVO {
+func toQQAccountVO(ctx context.Context, acc *model.AdapterAccount) qqAccountVO {
 	return qqAccountVO{
 		ID:                acc.ID,
 		AccountName:       acc.AccountName,
@@ -179,7 +179,7 @@ func (ctrl *QQAccountController) Create(c *gin.Context) {
 			return
 		}
 	}
-	acc := &model.QQAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    req.AccountName,
 		AppID:          req.AppID,
 		AppSecret:      req.AppSecret,

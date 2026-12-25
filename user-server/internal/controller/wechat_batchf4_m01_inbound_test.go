@@ -26,11 +26,11 @@ import (
 // Receiving_standard_messages.html）：image 带 PicUrl+MediaId、voice 带 MediaId+Format、
 // video/shortvideo 带 MediaId，「MediaId 可以调用获取临时素材接口拉取数据」。
 
-// f4WxSetup 只建账号位（不建 WechatAccount 行）：入站媒体转存取不到 accessToken 会自行跳过，
+// f4WxSetup 只建账号位（不建 AdapterAccount 行）：入站媒体转存取不到 accessToken 会自行跳过，
 // 用例因此不会向 api.weixin.qq.com 发出任何真实请求。
 func f4WxSetup(t *testing.T) (*WechatController, uint, *gorm.DB) {
 	t.Helper()
-	database := inboundfixture.NewTestDB(t, &model.WechatAccount{},
+	database := inboundfixture.NewTestDB(t, &model.AdapterAccount{},
 		&model.InboxConversation{})
 	db.SetTestDB(database)
 	accID := uint(time.Now().UnixNano() % 1_000_000_000)

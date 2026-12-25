@@ -14,7 +14,7 @@ import (
 
 func setupTelegramRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	telegramAccountCtrl := controller.NewTelegramAccountController(
-		service.NewTelegramService(repository.NewTelegramAccountRepositoryWithDB(gormDB)),
+		service.NewTelegramService(repository.NewAdapterAccountRepositoryWithDB("telegram", gormDB)),
 	)
 	admin := auth.Group("", middleware.AdminAuthMiddleware())
 	telegramAccountCtrl.RegisterRoutes(admin)
@@ -24,10 +24,9 @@ func setupTelegramRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 
 func setupFeishuRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	feishuCtrl := controller.NewFeishuAccountController(
-		service.NewFeishuService(repository.NewFeishuAccountRepositoryWithDB(gormDB)),
+		service.NewFeishuService(repository.NewAdapterAccountRepositoryWithDB("feishu", gormDB)),
 		service.NewFeishuIntegrationService(
-			repository.NewFeishuAccountRepositoryWithDB(gormDB),
-			repository.NewFeishuMessageRepositoryWithDB(gormDB),
+			repository.NewAdapterAccountRepositoryWithDB("feishu", gormDB),
 		),
 	)
 	admin := auth.Group("", middleware.AdminAuthMiddleware())
@@ -36,7 +35,7 @@ func setupFeishuRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 
 func setupWhatsAppCloudRoutes(auth *gin.RouterGroup, whatsappCloudSvc *service.WhatsAppCloudService, gormDB *gorm.DB) {
 	waCtrl := controller.NewWhatsAppCloudAccountController(whatsappCloudSvc,
-		service.NewWhatsAppCloudIntegrationService(repository.NewWhatsAppCloudAccountRepositoryWithDB(gormDB)))
+		service.NewWhatsAppCloudIntegrationService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", gormDB)))
 	admin := auth.Group("", middleware.AdminAuthMiddleware())
 	waCtrl.RegisterRoutes(admin)
 }

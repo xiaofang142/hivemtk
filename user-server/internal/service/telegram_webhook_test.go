@@ -33,7 +33,7 @@ func TestResolveTelegramWebhookURL(t *testing.T) {
 	t.Run("explicit webhook_url wins regardless of public_base", func(t *testing.T) {
 		_ = os.Unsetenv("PUBLIC_BASE_URL")
 		config.SetAppConfig(&config.AppConfig{External: config.ExternalConfig{PublicBaseURL: "https://env.example.com"}})
-		acc := &model.TelegramAccount{ID: 42, WebhookURL: "https://custom.example.com/hook"}
+		acc := &model.AdapterAccount{ID: 42, WebhookURL: "https://custom.example.com/hook"}
 		url, has := ResolveTelegramWebhookURL(acc)
 		if url != "https://custom.example.com/hook" {
 			t.Errorf("got %q, want explicit URL to win", url)
@@ -46,7 +46,7 @@ func TestResolveTelegramWebhookURL(t *testing.T) {
 	t.Run("falls back to public_base_url env when explicit empty", func(t *testing.T) {
 		_ = os.Setenv("PUBLIC_BASE_URL", "https://env.example.com")
 		config.SetAppConfig(&config.AppConfig{})
-		acc := &model.TelegramAccount{ID: 7, WebhookURL: ""}
+		acc := &model.AdapterAccount{ID: 7, WebhookURL: ""}
 		url, has := ResolveTelegramWebhookURL(acc)
 		if url != "https://env.example.com/api/webhook/telegram/7" {
 			t.Errorf("got %q, want env-based URL", url)
@@ -59,7 +59,7 @@ func TestResolveTelegramWebhookURL(t *testing.T) {
 	t.Run("falls back to config.external.public_base_url when env empty", func(t *testing.T) {
 		_ = os.Unsetenv("PUBLIC_BASE_URL")
 		config.SetAppConfig(&config.AppConfig{External: config.ExternalConfig{PublicBaseURL: "https://cfg.example.com/"}})
-		acc := &model.TelegramAccount{ID: 9, WebhookURL: ""}
+		acc := &model.AdapterAccount{ID: 9, WebhookURL: ""}
 		url, has := ResolveTelegramWebhookURL(acc)
 		if url != "https://cfg.example.com/api/webhook/telegram/9" {
 			t.Errorf("got %q, want config-based URL with trailing slash stripped", url)
@@ -72,7 +72,7 @@ func TestResolveTelegramWebhookURL(t *testing.T) {
 	t.Run("returns empty when no explicit and no public base", func(t *testing.T) {
 		_ = os.Unsetenv("PUBLIC_BASE_URL")
 		config.SetAppConfig(&config.AppConfig{})
-		acc := &model.TelegramAccount{ID: 11, WebhookURL: ""}
+		acc := &model.AdapterAccount{ID: 11, WebhookURL: ""}
 		url, has := ResolveTelegramWebhookURL(acc)
 		if url != "" {
 			t.Errorf("got %q, want empty when no source", url)
@@ -111,7 +111,7 @@ func TestResolveTelegramWebhookURLForTenantBase(t *testing.T) {
 	// SetPublicBaseURLProvider(nil) 是空操作而不是复位，只能显式装一枚空 stub 归还全局状态。
 	defer config.SetPublicBaseURLProvider(func(context.Context) string { return "" })
 
-	acc := &model.TelegramAccount{ID: 7}
+	acc := &model.AdapterAccount{ID: 7}
 	ctxA := tenant.WithTenantID(context.Background(), 71)
 	ctxB := tenant.WithTenantID(context.Background(), 72)
 

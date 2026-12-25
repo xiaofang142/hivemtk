@@ -15,10 +15,10 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// WeComAccountHealthService 企微账号健康度服务
-type WeComAccountHealthService struct {
-	accountRepo *repository.WeComAccountRepository
-	healthRepo  *repository.WeComAccountHealthRepository
+// AdapterAccountHealthService 企微账号健康度服务
+type AdapterAccountHealthService struct {
+	accountRepo *repository.AdapterAccountRepository
+	healthRepo  *repository.AdapterAccountHealthRepository
 }
 
 // 常量定义
@@ -91,7 +91,7 @@ func runtimeWeComQuotaTiers(ctx context.Context) (minRate, degrade, criticalRate
 // runtimeWeComSuccessRateTiers 返回成功率三档阈值，已强制严格递增。
 //
 // 单位是**百分数**（0-100）而不是 0-1 比例——health_score 的调用方传进来的
-// SuccessRate 就是百分数（见 model.WeComAccountHealth.SuccessRate 与
+// SuccessRate 就是百分数（见 model.AdapterAccountHealth.SuccessRate 与
 // ReportHealthRequest），参数中心必须与它同口径，否则页面上填 0.8 会被
 // code 读成「0.8% 成功率」，直接把账号打到 -30 档。
 //
@@ -134,14 +134,14 @@ var (
 	ErrWeComHealthNotFound   = errors.New("health record not found")
 )
 
-// NewWeComAccountHealthService 创建账号健康度服务。
+// NewAdapterAccountHealthService 创建账号健康度服务。
 //
 // 五层架构 §3.2：构造器不接 DB 句柄，两个仓储都用各自的全局构造器装配
-// （repository.NewWeComAccountRepository / NewWeComAccountHealthRepository）。
-func NewWeComAccountHealthService() *WeComAccountHealthService {
-	return &WeComAccountHealthService{
-		accountRepo: repository.NewWeComAccountRepository(),
-		healthRepo:  repository.NewWeComAccountHealthRepository(),
+// （repository.NewAdapterAccountRepository / NewAdapterAccountHealthRepository）。
+func NewAdapterAccountHealthService() *AdapterAccountHealthService {
+	return &AdapterAccountHealthService{
+		accountRepo: repository.NewAdapterAccountRepository("wecom"),
+		healthRepo:  repository.NewAdapterAccountHealthRepository(),
 	}
 }
 
@@ -159,7 +159,7 @@ type ReportHealthRequest struct {
 }
 
 // ReportHealth 上报账号健康度，自动计算健康分与风险等级
-func (s *WeComAccountHealthService) ReportHealth(ctx context.Context, req *ReportHealthRequest) (*model.WeComAccountHealth, error) {
+func (s *AdapterAccountHealthService) ReportHealth(ctx context.Context, req *ReportHealthRequest) (*model.AdapterAccountHealth, error) {
 	if s.healthRepo == nil {
 		return nil, fmt.Errorf("db is nil")
 	}
@@ -181,10 +181,10 @@ func (s *WeComAccountHealthService) ReportHealth(ctx context.Context, req *Repor
 	risk := computeRiskLevel(score, req.LoginState)
 
 	now := time.Now()
-	rec := &model.WeComAccountHealth{
+	rec := &model.AdapterAccountHealth{
 		TenantID:       tenant.WriteTenantID(ctx),
 		AccountID:      req.AccountID,
-		Platform:       platform,
+		GroupCode:      platform,
 		HealthScore:    score,
 		RiskLevel:      risk,
 		LoginState:     req.LoginState,
@@ -210,7 +210,7 @@ func (s *WeComAccountHealthService) ReportHealth(ctx context.Context, req *Repor
 }
 
 // GetLatestHealth 获取最新健康度
-func (s *WeComAccountHealthService) GetLatestHealth(ctx context.Context, accountID uint) (*model.WeComAccountHealth, error) {
+func (s *AdapterAccountHealthService) GetLatestHealth(ctx context.Context, accountID uint) (*model.AdapterAccountHealth, error) {
 	if s.healthRepo == nil {
 		return nil, fmt.Errorf("db is nil")
 	}
@@ -225,7 +225,7 @@ func (s *WeComAccountHealthService) GetLatestHealth(ctx context.Context, account
 }
 
 // ListHealthHistory 列出健康度历史
-func (s *WeComAccountHealthService) ListHealthHistory(ctx context.Context, accountID uint, page, pageSize int) ([]model.WeComAccountHealth, int64, error) {
+func (s *AdapterAccountHealthService) ListHealthHistory(ctx context.Context, accountID uint, page, pageSize int) ([]model.AdapterAccountHealth, int64, error) {
 	if s.healthRepo == nil {
 		return nil, 0, nil
 	}
@@ -239,7 +239,7 @@ func (s *WeComAccountHealthService) ListHealthHistory(ctx context.Context, accou
 }
 
 // GetRiskAccounts 列出风险账号
-func (s *WeComAccountHealthService) GetRiskAccounts(ctx context.Context) ([]model.WeComAccount, error) {
+func (s *AdapterAccountHealthService) GetRiskAccounts(ctx context.Context) ([]model.AdapterAccount, error) {
 	if s.accountRepo == nil {
 		return nil, nil
 	}
@@ -254,8 +254,8 @@ func (s *WeComAccountHealthService) GetRiskAccounts(ctx context.Context) ([]mode
 //  2. 若无健康账号，降级返回任何已启用、未封禁的账号（status=1, login_state!=banned）
 //  3. 完全没有可用账号才返回 ErrWeComAccountNotFound（交由 controller 做最终降级）
 //
-// 返回值签名不变（*model.WeComAccount, error），controller 层只需区分 error 为 nil 还是 not nil。
-func (s *WeComAccountHealthService) SelectHealthyAccount(ctx context.Context) (*model.WeComAccount, error) {
+// 返回值签名不变（*model.AdapterAccount, error），controller 层只需区分 error 为 nil 还是 not nil。
+func (s *AdapterAccountHealthService) SelectHealthyAccount(ctx context.Context) (*model.AdapterAccount, error) {
 	if s.accountRepo == nil {
 		return nil, fmt.Errorf("db is nil")
 	}
@@ -310,7 +310,7 @@ func (s *WeComAccountHealthService) SelectHealthyAccount(ctx context.Context) (*
 // 读改写竞态（并发扣减互相覆盖导致超发）。现改为单条条件 UPDATE 原子校验+扣减
 // （见 repository.ConsumeQuotaAtomic）；预检保留用于给出精确的错误语义
 // （封禁/禁用/不存在），最终以 UPDATE 的 WHERE 条件为准，未命中视为配额不足。
-func (s *WeComAccountHealthService) ConsumeQuota(ctx context.Context, accountID uint, count int) error {
+func (s *AdapterAccountHealthService) ConsumeQuota(ctx context.Context, accountID uint, count int) error {
 	if s.accountRepo == nil {
 		return nil
 	}
@@ -338,7 +338,7 @@ func (s *WeComAccountHealthService) ConsumeQuota(ctx context.Context, accountID 
 }
 
 // ResetDailyQuota 重置日配额（每日凌晨）
-func (s *WeComAccountHealthService) ResetDailyQuota(ctx context.Context) (int64, error) {
+func (s *AdapterAccountHealthService) ResetDailyQuota(ctx context.Context) (int64, error) {
 	if s.accountRepo == nil {
 		return 0, nil
 	}
@@ -349,7 +349,7 @@ func (s *WeComAccountHealthService) ResetDailyQuota(ctx context.Context) (int64,
 	})
 }
 
-func (s *WeComAccountHealthService) ResetAllDailyQuotas(ctx context.Context) (int64, error) {
+func (s *AdapterAccountHealthService) ResetAllDailyQuotas(ctx context.Context) (int64, error) {
 	return s.ResetDailyQuota(ctx)
 }
 
@@ -365,7 +365,7 @@ type AccountHealthSummary struct {
 	TotalQuota    int                         `json:"total_quota"`
 	TotalUsed     int                         `json:"total_used"`
 	Accounts      []AccountHealthSummaryEntry `json:"accounts"`
-	RiskAccounts  []model.WeComAccount        `json:"risk_accounts"`
+	RiskAccounts  []model.AdapterAccount      `json:"risk_accounts"`
 }
 
 // AccountHealthSummaryEntry 单账号健康概览
@@ -383,7 +383,7 @@ type AccountHealthSummaryEntry struct {
 }
 
 // GetHealthSummary 汇总账号健康度
-func (s *WeComAccountHealthService) GetHealthSummary(ctx context.Context) (*AccountHealthSummary, error) {
+func (s *AdapterAccountHealthService) GetHealthSummary(ctx context.Context) (*AccountHealthSummary, error) {
 	if s.accountRepo == nil {
 		return nil, fmt.Errorf("db is nil")
 	}
@@ -499,7 +499,7 @@ func computeRiskLevel(score int, loginState string) string {
 	}
 }
 
-func (s *WeComAccountHealthService) syncAccountState(ctx context.Context, accountID uint, loginState string, score int, risk string, quotaRate float64, lastErr string) {
+func (s *AdapterAccountHealthService) syncAccountState(ctx context.Context, accountID uint, loginState string, score int, risk string, quotaRate float64, lastErr string) {
 	if s.accountRepo == nil {
 		return
 	}
@@ -520,7 +520,7 @@ func (s *WeComAccountHealthService) syncAccountState(ctx context.Context, accoun
 	_ = s.accountRepo.UpdateFields(ctx, accountID, updates)
 }
 
-func accountHealthFromModel(a *model.WeComAccount) int {
+func accountHealthFromModel(a *model.AdapterAccount) int {
 	if a == nil {
 		return 0
 	}
@@ -529,24 +529,24 @@ func accountHealthFromModel(a *model.WeComAccount) int {
 
 var (
 	wecomHealthOnce     sync.Once
-	wecomHealthInstance *WeComAccountHealthService
+	wecomHealthInstance *AdapterAccountHealthService
 )
 
-// GetWeComAccountHealthService 获取账号健康度服务
+// GetAdapterAccountHealthService 获取账号健康度服务
 //
 // 当全局实例尚未初始化时（如：单元测试、嵌入式使用），自动以 nil db 兜底构造一个实例
-// 避免 panic。生产路径仍应在启动时调用 InitWeComAccountHealthService(db) 注入真实 db。
-func GetWeComAccountHealthService() *WeComAccountHealthService {
+// 避免 panic。生产路径仍应在启动时调用 InitAdapterAccountHealthService(db) 注入真实 db。
+func GetAdapterAccountHealthService() *AdapterAccountHealthService {
 	if wecomHealthInstance == nil {
-		wecomHealthInstance = &WeComAccountHealthService{}
+		wecomHealthInstance = &AdapterAccountHealthService{}
 	}
 	return wecomHealthInstance
 }
 
-// InitWeComAccountHealthService 初始化账号健康度服务（全局单例）
-func InitWeComAccountHealthService() *WeComAccountHealthService {
+// InitAdapterAccountHealthService 初始化账号健康度服务（全局单例）
+func InitAdapterAccountHealthService() *AdapterAccountHealthService {
 	wecomHealthOnce.Do(func() {
-		wecomHealthInstance = NewWeComAccountHealthService()
+		wecomHealthInstance = NewAdapterAccountHealthService()
 	})
 	return wecomHealthInstance
 }

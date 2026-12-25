@@ -20,9 +20,9 @@ func wechatSignature(token, ts, nonce string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func newWechatVerifyService(t *testing.T, accounts ...*model.WechatAccount) *WebhookService {
+func newWechatVerifyService(t *testing.T, accounts ...*model.AdapterAccount) *WebhookService {
 	t.Helper()
-	db := testutil.NewTestDB(t, &model.WechatAccount{}, &model.WebhookEvent{})
+	db := testutil.NewTestDB(t, &model.AdapterAccount{}, &model.WebhookEvent{})
 	for _, acc := range accounts {
 		if err := db.Create(acc).Error; err != nil {
 			t.Fatalf("create wechat account: %v", err)
@@ -58,8 +58,8 @@ func TestVerify_Wechat_RetiredProviderFlagDoesNotAffectVerify(t *testing.T) {
 }
 
 func TestVerifyWechatHelper_ConfiguredTokenPasses(t *testing.T) {
-	svc := newWechatVerifyService(t, &model.WechatAccount{
-		ID: 3, AppID: "wx1", AppSecret: "sec", Token: "my-t" + "oken", Status: "active",
+	svc := newWechatVerifyService(t, &model.AdapterAccount{
+		GroupCode: "wechat_official", ID: 3, AppID: "wx1", AppSecret: "sec", Token: "my-t" + "oken", Status: 1, LifecycleStatus: "active",
 	})
 	defer svc.Stop(context.Background())
 
@@ -92,8 +92,8 @@ func TestVerifyWechatHelper_ConfiguredTokenPasses(t *testing.T) {
 }
 
 func TestGetWechatSecrets_FallbackFirstActive(t *testing.T) {
-	svc := newWechatVerifyService(t, &model.WechatAccount{
-		ID: 5, AppID: "wx2", AppSecret: "sec", Token: "fal" + "lbac" + "k-token", Status: "active",
+	svc := newWechatVerifyService(t, &model.AdapterAccount{
+		GroupCode: "wechat_official", ID: 5, AppID: "wx2", AppSecret: "sec", Token: "fal" + "lbac" + "k-token", Status: 1, LifecycleStatus: "active",
 	})
 	defer svc.Stop(context.Background())
 

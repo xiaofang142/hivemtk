@@ -12,25 +12,25 @@ import (
 type supplyChainProductionChannelTransport struct {
 	preferenceFor   func(context.Context, uint) (*model.EmployeeNotifyPreference, error)
 	tenantSenderFor func(context.Context, string) (*model.TenantNotifySender, error)
-	weComFor        func(context.Context, uint) (*model.WeComAccount, error)
-	feishuFor       func(context.Context, uint) (*model.FeishuAccount, error)
-	telegramFor     func(context.Context, uint) (*model.TelegramAccount, error)
+	weComFor        func(context.Context, uint) (*model.AdapterAccount, error)
+	feishuFor       func(context.Context, uint) (*model.AdapterAccount, error)
+	telegramFor     func(context.Context, uint) (*model.AdapterAccount, error)
 	sendInApp       func(context.Context, SupplyChainOutboxSendRequest) error
-	sendWeCom       func(context.Context, *model.WeComAccount, string, string) error
-	sendFeishu      func(context.Context, *model.FeishuAccount, string, string) error
-	sendTelegram    func(context.Context, *model.TelegramAccount, string, string) error
+	sendWeCom       func(context.Context, *model.AdapterAccount, string, string) error
+	sendFeishu      func(context.Context, *model.AdapterAccount, string, string) error
+	sendTelegram    func(context.Context, *model.AdapterAccount, string, string) error
 }
 
 type SupplyChainProductionChannelTransportDependencies struct {
 	PreferenceFor   func(context.Context, uint) (*model.EmployeeNotifyPreference, error)
 	TenantSenderFor func(context.Context, string) (*model.TenantNotifySender, error)
-	WeComFor        func(context.Context, uint) (*model.WeComAccount, error)
-	FeishuFor       func(context.Context, uint) (*model.FeishuAccount, error)
-	TelegramFor     func(context.Context, uint) (*model.TelegramAccount, error)
+	WeComFor        func(context.Context, uint) (*model.AdapterAccount, error)
+	FeishuFor       func(context.Context, uint) (*model.AdapterAccount, error)
+	TelegramFor     func(context.Context, uint) (*model.AdapterAccount, error)
 	SendInApp       func(context.Context, SupplyChainOutboxSendRequest) error
-	SendWeCom       func(context.Context, *model.WeComAccount, string, string) error
-	SendFeishu      func(context.Context, *model.FeishuAccount, string, string) error
-	SendTelegram    func(context.Context, *model.TelegramAccount, string, string) error
+	SendWeCom       func(context.Context, *model.AdapterAccount, string, string) error
+	SendFeishu      func(context.Context, *model.AdapterAccount, string, string) error
+	SendTelegram    func(context.Context, *model.AdapterAccount, string, string) error
 }
 
 func NewSupplyChainProductionChannelTransport(dependencies SupplyChainProductionChannelTransportDependencies) SupplyChainProductionChannelTransport {

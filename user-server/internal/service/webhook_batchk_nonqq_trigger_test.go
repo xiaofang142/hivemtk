@@ -27,7 +27,7 @@ func batchKNonQQAccount(t *testing.T, db *gorm.DB, channel WebhookChannel, tag s
 	var id uint
 	switch channel {
 	case ChannelWeCom:
-		acc := &model.WeComAccount{
+		acc := &model.AdapterAccount{
 			CorpID: "corp-" + tag, CorpSecret: "sec-" + tag,
 			AgentID: 1, CallbackToken: "tok-" + tag,
 			EncodingAESKey: newWecomEncodingAESKey(t),
@@ -38,7 +38,7 @@ func batchKNonQQAccount(t *testing.T, db *gorm.DB, channel WebhookChannel, tag s
 		}
 		id = acc.ID
 	case ChannelFeishu:
-		acc := &model.FeishuAccount{
+		acc := &model.AdapterAccount{
 			AccountName: "飞书-" + tag, AppID: "app-" + tag, AppSecret: "sec-" + tag,
 			WebhookEnabled: true, AIAgentEnabled: true, Status: 1,
 		}
@@ -47,7 +47,7 @@ func batchKNonQQAccount(t *testing.T, db *gorm.DB, channel WebhookChannel, tag s
 		}
 		id = acc.ID
 	case ChannelWhatsapp:
-		acc := &model.WhatsAppCloudAccount{
+		acc := &model.AdapterAccount{
 			AccountName: "WhatsApp-" + tag, PhoneNumberID: "pn-" + tag,
 			WhatsAppBusinessID: "waba-" + tag, AccessToken: "tk-" + tag,
 			WebhookEnabled: true, AIAgentEnabled: true, Status: 1,
@@ -145,7 +145,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 
 			raw := c.body(tag)
 			if c.channel == ChannelWeCom {
-				var account model.WeComAccount
+				var account model.AdapterAccount
 				if err := db.First(&account, "id = ?", accountID).Error; err != nil {
 					t.Fatal(err)
 				}
@@ -244,7 +244,7 @@ type batchKIngressOwnershipFixture struct {
 func newBatchKIngressOwnershipFixture(t *testing.T, channel batchKIngressChannel) *batchKIngressOwnershipFixture {
 	t.Helper()
 	ctx := customEditionContext(tenant.ContextWithDefault(context.Background()))
-	database := inboundfixture.NewTestDB(t, &model.FeishuAccount{}, &model.AIAgent{}, &model.WebhookEvent{},
+	database := inboundfixture.NewTestDB(t, &model.AdapterAccount{}, &model.AIAgent{}, &model.WebhookEvent{},
 		&model.InboxConversation{}, &model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{},
 		&model.ReplyMessageBatch{}, &model.DelayedOutboundReply{}).WithContext(ctx)
 	var accountID string
@@ -268,7 +268,7 @@ func newBatchKIngressOwnershipFixture(t *testing.T, channel batchKIngressChannel
 	ingress.SetAITrigger(trigger)
 	webhook := &WebhookService{
 		eventRepo: repository.NewWebhookEventRepository(), messageHubRepo: ingress.hubRepo,
-		feishuRepo: repository.NewFeishuAccountRepository(), replyAuthorization: NewReplyAuthorizationServiceDefault(),
+		feishuRepo: repository.NewAdapterAccountRepository("feishu"), replyAuthorization: NewReplyAuthorizationServiceDefault(),
 		agentBindingSvc: NewChannelAgentBindingService(), salesEngine: &SalesEngine{},
 	}
 	webhook.SetIngressSvc(ingress)

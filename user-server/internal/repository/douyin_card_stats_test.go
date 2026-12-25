@@ -19,8 +19,8 @@ import (
 func setupDouyinCardStatsRepo(t *testing.T) (DouyinCardStatsRepository, context.Context) {
 	t.Helper()
 	db := testutil.NewTestDB(t,
-		&model.DouyinCard{},
-		&model.DouyinCardActivity{},
+		&model.Card{},
+		&model.CardActivity{},
 	)
 	return NewDouyinCardStatsRepository(db), context.Background()
 }
@@ -28,7 +28,7 @@ func setupDouyinCardStatsRepo(t *testing.T) (DouyinCardStatsRepository, context.
 func newDouyinActivity(t *testing.T, repo DouyinCardStatsRepository, cardID, userID uint, action string, at time.Time) {
 	t.Helper()
 	r := repo.(*douyinCardStatsRepository)
-	require.NoError(t, r.db.Create(&model.DouyinCardActivity{Platform: model.CardPlatformDouyin,
+	require.NoError(t, r.db.Create(&model.CardActivity{Platform: model.CardPlatformDouyin,
 		CardID:       cardID,
 		UserID:       userID,
 		ActivityType: action,

@@ -216,7 +216,7 @@ func (s *KuaishouCardStatsService) RecordActivity(ctx context.Context, cardID ui
 		return nil
 	}
 
-	activity := model.KuaishouCardActivity{
+	activity := model.CardActivity{
 		CardID:       cardID,
 		ActivityType: action,
 		IPAddress:    userIP,

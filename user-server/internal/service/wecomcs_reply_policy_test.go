@@ -43,8 +43,8 @@ func TestWeComCSReplyDeduplicationPerConversation(t *testing.T) {
 
 func TestWeComCSCustomerReplyBatch(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeComCS, "41", &model.WeComCSAccount{})
-	acc := &model.WeComCSAccount{ID: 41, AccountName: "support", CorpID: "corp", Secret: "sim", Token: "fixed", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
+	f := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelWeComCS, "41", &model.AdapterAccount{})
+	acc := &model.AdapterAccount{ID: 41, AccountName: "support", CorpID: "corp", Secret: "sim", Token: "fixed", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
 	if err := f.database.WithContext(f.ctx).Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestWeComCSCustomerReplyBatch(t *testing.T) {
 		}
 	}))
 	defer platform.Close()
-	svc := &WebhookService{ingressSvc: f.svc, wecomCSRepo: repository.NewWeComCSAccountRepository()}
+	svc := &WebhookService{ingressSvc: f.svc, wecomCSRepo: repository.NewAdapterAccountRepository("wecomcs")}
 	svc.wecomCSRepo.SetDB(f.ctx, f.database)
 	svc.SetWeComCSClientFactoryForTest(func() *wecomcs.Client { return wecomcs.NewClient(core.WithBaseURL(platform.URL)) })
 	if err := svc.ensureWeComCS().pullOnce(f.ctx, acc.ID); err != nil {
@@ -93,7 +93,7 @@ func TestWeComCSReplyPolicy(t *testing.T) {
 	svc := acceptanceDB(t)
 	ctx := outboundTestContext()
 	svc.SetSalesEngine(ctx, &SalesEngine{})
-	acc := &model.WeComCSAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1}
+	acc := &model.AdapterAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1}
 	if err := dbutil.GetDB().Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestWeComCSReplyBypassesForbiddenServiceState(t *testing.T) {
 	svc := acceptanceDB(t)
 	ctx := outboundTestContext()
 	database := dbutil.GetDB().WithContext(ctx)
-	acc := &model.WeComCSAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
+	acc := &model.AdapterAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
 	if err := database.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestWeComCSRecoveryReplaysExpiredNoticeFromSavedCursor(t *testing.T) {
 	svc.SetIngressSvc(NewInboxIngressService())
 	ctx := outboundTestContext()
 	database := dbutil.GetDB().WithContext(ctx)
-	acc := &model.WeComCSAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AESKey: newWecomEncodingAESKey(t), SyncCursor: "saved"}
+	acc := &model.AdapterAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AESKey: newWecomEncodingAESKey(t), SyncCursor: "saved"}
 	if err := database.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestWeComCSReplyWindowAndQuota(t *testing.T) {
 	svc := acceptanceDB(t)
 	ctx := outboundTestContext()
 	database := dbutil.GetDB().WithContext(ctx)
-	acc := &model.WeComCSAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
+	acc := &model.AdapterAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
 	if err := database.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestWeComCSUnconfirmedDeliveryIsNotRetried(t *testing.T) {
 	svc := acceptanceDB(t)
 	ctx := outboundTestContext()
 	database := dbutil.GetDB().WithContext(ctx)
-	acc := &model.WeComCSAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
+	acc := &model.AdapterAccount{AccountName: "support", CorpID: "corp", Secret: "sim", OpenKfID: "kf", Status: 1, AIAgentEnabled: true}
 	if err := database.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}

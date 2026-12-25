@@ -436,7 +436,7 @@ func feishuInboundMedia(rawType, contentJSON string) (key, resType, fileName str
 // 取 tenant_access_token 与下载资源都要访问 open.feishu.cn，转存要经 obs_config/存储驱动，
 // 测试环境三者全不可达，用替身才能跑通「取凭证 → 下载 → 转存 → 回填」全链（生产指向实现本身）。
 var (
-	feishuTenantTokenFn = func(ctx context.Context, integration *FeishuIntegrationService, acc *model.FeishuAccount) (string, error) {
+	feishuTenantTokenFn = func(ctx context.Context, integration *FeishuIntegrationService, acc *model.AdapterAccount) (string, error) {
 		return integration.getAccessToken(ctx, acc)
 	}
 	feishuMediaFetchFn = FetchFeishuMedia

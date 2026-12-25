@@ -9,14 +9,11 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// TestTelegramPollingLockRepository_BasicFlow 验证 repository 层
+// TestAdapterPollingLockRepository_BasicFlow 验证 repository 层
 // Telegram Polling 分布式锁的基本流程（抢占/释放/心跳）
-func TestTelegramPollingLockRepository_BasicFlow(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.TelegramAccount{})
-	if err := db.Exec("DELETE FROM telegram_accounts").Error; err != nil {
-		t.Fatalf("清理测试数据失败: %v", err)
-	}
-	acc := &model.TelegramAccount{
+func TestAdapterPollingLockRepository_BasicFlow(t *testing.T) {
+	db := testutil.NewTestDB(t, &model.AdapterAccount{})
+	acc := &model.AdapterAccount{
 		ID:          700,
 		AccountName: "test-acc-700",
 		BotToken:    "test-token-700",
@@ -26,7 +23,7 @@ func TestTelegramPollingLockRepository_BasicFlow(t *testing.T) {
 		t.Fatalf("seed 失败: %v", err)
 	}
 	ctx := context.Background()
-	repo := NewTelegramPollingLockRepositoryWithDB(db)
+	repo := NewAdapterPollingLockRepositoryWithDB("telegram", db)
 
 	workerA := "host-A:11111"
 	workerB := "host-B:22222"
@@ -87,13 +84,10 @@ func TestTelegramPollingLockRepository_BasicFlow(t *testing.T) {
 	_ = repo.ReleasePollingLock(ctx, workerB, 700)
 }
 
-// TestTelegramPollingLockRepository_StaleTakeover 验证僵尸锁可被抢占
-func TestTelegramPollingLockRepository_StaleTakeover(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.TelegramAccount{})
-	if err := db.Exec("DELETE FROM telegram_accounts").Error; err != nil {
-		t.Fatalf("清理测试数据失败: %v", err)
-	}
-	acc := &model.TelegramAccount{
+// TestAdapterPollingLockRepository_StaleTakeover 验证僵尸锁可被抢占
+func TestAdapterPollingLockRepository_StaleTakeover(t *testing.T) {
+	db := testutil.NewTestDB(t, &model.AdapterAccount{})
+	acc := &model.AdapterAccount{
 		ID:          800,
 		AccountName: "test-acc-800",
 		BotToken:    "test-token-800",
@@ -103,7 +97,7 @@ func TestTelegramPollingLockRepository_StaleTakeover(t *testing.T) {
 		t.Fatalf("seed 失败: %v", err)
 	}
 	ctx := context.Background()
-	repo := NewTelegramPollingLockRepositoryWithDB(db)
+	repo := NewAdapterPollingLockRepositoryWithDB("telegram", db)
 
 	workerA := "host-A:11111"
 	workerB := "host-B:22222"
@@ -114,7 +108,7 @@ func TestTelegramPollingLockRepository_StaleTakeover(t *testing.T) {
 	}
 
 	staleTime := time.Now().Add(-90 * time.Second)
-	if err := db.Model(&model.TelegramAccount{}).
+	if err := db.Model(&model.AdapterAccount{}).
 		Where("id = ?", 800).
 		Update("polling_heartbeat_at", staleTime).Error; err != nil {
 		t.Fatalf("设置心跳过期失败: %v", err)
@@ -131,9 +125,9 @@ func TestTelegramPollingLockRepository_StaleTakeover(t *testing.T) {
 	_ = repo.ReleasePollingLock(ctx, workerB, 800)
 }
 
-// TestTelegramPollingLockRepository_NilDB 验证 db=nil 时的保护性降级
-func TestTelegramPollingLockRepository_NilDB(t *testing.T) {
-	repo := NewTelegramPollingLockRepositoryWithDB(nil)
+// TestAdapterPollingLockRepository_NilDB 验证 db=nil 时的保护性降级
+func TestAdapterPollingLockRepository_NilDB(t *testing.T) {
+	repo := NewAdapterPollingLockRepositoryWithDB("telegram", nil)
 	ctx := context.Background()
 
 	acq, _, err := repo.TryAcquirePollingLock(ctx, "worker", 999)

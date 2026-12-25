@@ -39,33 +39,34 @@ type PollingLockInfo struct {
 }
 
 // TelegramPollingLockRepository Telegram Polling 分布式锁仓库
-type TelegramPollingLockRepository struct {
-	db *gorm.DB
+type AdapterPollingLockRepository struct {
+	db        *gorm.DB
+	groupCode string
 }
 
 // NewTelegramPollingLockRepository 创建 Telegram Polling 锁仓库（绑定全局默认 DB）
-func NewTelegramPollingLockRepository() *TelegramPollingLockRepository {
-	return &TelegramPollingLockRepository{db: _db.GetDB()}
+func NewAdapterPollingLockRepository(groupCode string) *AdapterPollingLockRepository {
+	return &AdapterPollingLockRepository{db: _db.GetDB(), groupCode: groupCode}
 }
 
 // NewTelegramPollingLockRepositoryWithDB 创建指定 DB 连接的锁仓库
 // （service 依赖注入 / 多 DB 切换 / 测试场景用）。
-func NewTelegramPollingLockRepositoryWithDB(db *gorm.DB) *TelegramPollingLockRepository {
+func NewAdapterPollingLockRepositoryWithDB(groupCode string, db *gorm.DB) *AdapterPollingLockRepository {
 	if db == nil {
-		return &TelegramPollingLockRepository{db: _db.GetDB()}
+		return &AdapterPollingLockRepository{db: _db.GetDB(), groupCode: groupCode}
 	}
-	return &TelegramPollingLockRepository{db: db}
+	return &AdapterPollingLockRepository{db: db, groupCode: groupCode}
 }
 
 // SetDB 注入 db（用于测试 / 多 DB 切换）
-func (r *TelegramPollingLockRepository) SetDB(ctx context.Context, db *gorm.DB) {
+func (r *AdapterPollingLockRepository) SetDB(ctx context.Context, db *gorm.DB) {
 	if db != nil {
 		r.db = db
 	}
 }
 
 // GetDB 返回仓库绑定的 DB（兼容历史 service.db 用法，仅用于构造期）
-func (r *TelegramPollingLockRepository) GetDB(ctx context.Context) *gorm.DB {
+func (r *AdapterPollingLockRepository) GetDB(ctx context.Context) *gorm.DB {
 	if r.db == nil {
 		return nil
 	}
@@ -85,7 +86,7 @@ func (r *TelegramPollingLockRepository) GetDB(ctx context.Context) *gorm.DB {
 //
 // 注意：r.db 为 nil 时直接返回 acquired=false + ErrPollingLockDBNil，
 // 保护性降级，避免 panic。
-func (r *TelegramPollingLockRepository) TryAcquirePollingLock(
+func (r *AdapterPollingLockRepository) TryAcquirePollingLock(
 	ctx context.Context,
 	workerID string,
 	accountID uint,
@@ -95,10 +96,10 @@ func (r *TelegramPollingLockRepository) TryAcquirePollingLock(
 	}
 	staleBefore := time.Now().Add(-GetPollingLockStaleThreshold())
 
-	res := r.db.WithContext(ctx).Model(&model.TelegramAccount{}).
-		Where("id = ? AND (polling_owner = '' OR polling_owner IS NULL OR polling_owner = ? "+
+	res := r.db.WithContext(ctx).Model(&model.AdapterAccount{}).
+		Where("group_code = ? AND id = ? AND (polling_owner = '' OR polling_owner IS NULL OR polling_owner = ? "+
 			"OR (polling_heartbeat_at IS NOT NULL AND polling_heartbeat_at < ?))",
-			accountID, workerID, staleBefore).
+			r.groupCode, accountID, workerID, staleBefore).
 		UpdateColumns(map[string]any{
 			"polling_owner":        workerID,
 			"polling_heartbeat_at": time.Now(),
@@ -121,7 +122,7 @@ func (r *TelegramPollingLockRepository) TryAcquirePollingLock(
 // 续约失败（lockLost=true）表示锁已被其他进程抢占（心跳间隔 > 60s 时发生，
 // 典型场景：本进程卡死被抢占，或人工介入）。调用方收到 lockLost=true 后
 // 应停止 worker 并清理资源，避免重复 polling。
-func (r *TelegramPollingLockRepository) HeartbeatPollingLock(
+func (r *AdapterPollingLockRepository) HeartbeatPollingLock(
 	ctx context.Context,
 	workerID string,
 	accountID uint,
@@ -129,8 +130,8 @@ func (r *TelegramPollingLockRepository) HeartbeatPollingLock(
 	if r == nil || r.db == nil {
 		return true, ErrPollingLockDBNil
 	}
-	res := r.db.WithContext(ctx).Model(&model.TelegramAccount{}).
-		Where("id = ? AND polling_owner = ?", accountID, workerID).
+	res := r.db.WithContext(ctx).Model(&model.AdapterAccount{}).
+		Where("group_code = ? AND id = ? AND polling_owner = ?", r.groupCode, accountID, workerID).
 		UpdateColumns(map[string]any{"polling_heartbeat_at": time.Now()})
 	if res.Error != nil {
 		return true, res.Error
@@ -142,7 +143,7 @@ func (r *TelegramPollingLockRepository) HeartbeatPollingLock(
 //
 // 进程退出 / 主动停止 polling 时调用。即使 owner 已被其他进程抢占，
 // 本函数也只清自己的 owner，不会影响其他活跃 worker。
-func (r *TelegramPollingLockRepository) ReleasePollingLock(
+func (r *AdapterPollingLockRepository) ReleasePollingLock(
 	ctx context.Context,
 	workerID string,
 	accountID uint,
@@ -150,8 +151,8 @@ func (r *TelegramPollingLockRepository) ReleasePollingLock(
 	if r == nil || r.db == nil {
 		return ErrPollingLockDBNil
 	}
-	res := r.db.WithContext(ctx).Model(&model.TelegramAccount{}).
-		Where("id = ? AND polling_owner = ?", accountID, workerID).
+	res := r.db.WithContext(ctx).Model(&model.AdapterAccount{}).
+		Where("group_code = ? AND id = ? AND polling_owner = ?", r.groupCode, accountID, workerID).
 		UpdateColumns(map[string]any{"polling_owner": "", "polling_heartbeat_at": nil})
 	if res.Error != nil {
 		return res.Error
@@ -162,7 +163,7 @@ func (r *TelegramPollingLockRepository) ReleasePollingLock(
 // IsPollingLockHeldByMe 检查某账号的 polling 锁是否由指定 workerID 持有
 //
 // 用于状态端点 / 调试。
-func (r *TelegramPollingLockRepository) IsPollingLockHeldByMe(
+func (r *AdapterPollingLockRepository) IsPollingLockHeldByMe(
 	ctx context.Context,
 	workerID string,
 	accountID uint,
@@ -177,7 +178,7 @@ func (r *TelegramPollingLockRepository) IsPollingLockHeldByMe(
 	return info.Owner == workerID
 }
 
-func (r *TelegramPollingLockRepository) getLockInfo(ctx context.Context, accountID uint) (PollingLockInfo, error) {
+func (r *AdapterPollingLockRepository) getLockInfo(ctx context.Context, accountID uint) (PollingLockInfo, error) {
 	if r == nil || r.db == nil {
 		return PollingLockInfo{}, ErrPollingLockDBNil
 	}
@@ -186,9 +187,9 @@ func (r *TelegramPollingLockRepository) getLockInfo(ctx context.Context, account
 		PollingHeartbeatAt *time.Time
 	}
 	qErr := r.db.WithContext(ctx).
-		Table("telegram_accounts").
+		Table("adapter_accounts").
 		Select("polling_owner, polling_heartbeat_at").
-		Where("id = ?", accountID).
+		Where("group_code = ? AND id = ?", r.groupCode, accountID).
 		Scan(&row).Error
 	if qErr != nil {
 		return PollingLockInfo{}, qErr

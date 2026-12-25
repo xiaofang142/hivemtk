@@ -13,9 +13,9 @@ import (
 var ErrLeadNotifySenderOptionsRepositoryUnavailable = errors.New("lead notify sender options repository unavailable")
 
 type LeadNotifySenderOptionsRepository interface {
-	ListWeCom(ctx context.Context) ([]model.WeComAccount, error)
-	ListFeishu(ctx context.Context) ([]model.FeishuAccount, error)
-	ListTelegram(ctx context.Context) ([]model.TelegramAccount, error)
+	ListWeCom(ctx context.Context) ([]model.AdapterAccount, error)
+	ListFeishu(ctx context.Context) ([]model.AdapterAccount, error)
+	ListTelegram(ctx context.Context) ([]model.AdapterAccount, error)
 	ListMappings(ctx context.Context, platform string) ([]model.PlatformChannelAccount, error)
 }
 
@@ -30,54 +30,74 @@ func NewLeadNotifySenderOptionsRepository(database *gorm.DB) LeadNotifySenderOpt
 	return &leadNotifySenderOptionsRepository{db: database}
 }
 
-func (r *leadNotifySenderOptionsRepository) ListWeCom(ctx context.Context) ([]model.WeComAccount, error) {
+func (r *leadNotifySenderOptionsRepository) ListWeCom(ctx context.Context) ([]model.AdapterAccount, error) {
 	database, err := r.tenantQuery(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !database.Migrator().HasTable(&model.WeComAccount{}) {
+	if !database.Migrator().HasTable(&model.AdapterAccount{}) {
 		return nil, nil
 	}
-	var accounts []model.WeComAccount
-	err = database.Model(&model.WeComAccount{}).
-		Select("id, corp_id, agent_id").
-		Where("status = ? AND TRIM(corp_id) <> '' AND agent_id > 0 AND (TRIM(COALESCE(agent_secret, '')) <> '' OR TRIM(COALESCE(corp_secret, '')) <> '')", 1).
+	var accounts []model.AdapterAccount
+	err = database.Model(&model.AdapterAccount{}).
+		Select("id, tenant_id, group_code, account_name, status, config").
+		Where("group_code = ? AND status = ? AND TRIM(COALESCE(config ->> 'corp_id', '')) <> '' AND COALESCE((config ->> 'agent_id')::int, 0) > 0 AND (TRIM(COALESCE(config ->> 'agent_secret', '')) <> '' OR TRIM(COALESCE(config ->> 'corp_secret', '')) <> '')", "wecom", 1).
 		Order("id ASC").
 		Find(&accounts).Error
+	for i := range accounts {
+		accounts[i].CorpSecret = ""
+		accounts[i].AgentSecret = ""
+		accounts[i].AccessToken = ""
+		accounts[i].CallbackToken = ""
+		accounts[i].EncodingAESKey = ""
+		accounts[i].Config = nil
+	}
 	return accounts, err
 }
 
-func (r *leadNotifySenderOptionsRepository) ListFeishu(ctx context.Context) ([]model.FeishuAccount, error) {
+func (r *leadNotifySenderOptionsRepository) ListFeishu(ctx context.Context) ([]model.AdapterAccount, error) {
 	database, err := r.tenantQuery(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !database.Migrator().HasTable(&model.FeishuAccount{}) {
+	if !database.Migrator().HasTable(&model.AdapterAccount{}) {
 		return nil, nil
 	}
-	var accounts []model.FeishuAccount
-	err = database.Model(&model.FeishuAccount{}).
-		Select("id, account_name").
-		Where("status = ? AND TRIM(app_id) <> '' AND TRIM(app_secret) <> ''", 1).
+	var accounts []model.AdapterAccount
+	err = database.Model(&model.AdapterAccount{}).
+		Select("id, tenant_id, group_code, account_name, status, config").
+		Where("group_code = ? AND status = ? AND TRIM(COALESCE(config ->> 'app_id', '')) <> '' AND TRIM(COALESCE(config ->> 'app_secret', '')) <> ''", "feishu", 1).
 		Order("id ASC").
 		Find(&accounts).Error
+	for i := range accounts {
+		accounts[i].AppID = ""
+		accounts[i].AppSecret = ""
+		accounts[i].AccessToken = ""
+		accounts[i].Config = nil
+	}
 	return accounts, err
 }
 
-func (r *leadNotifySenderOptionsRepository) ListTelegram(ctx context.Context) ([]model.TelegramAccount, error) {
+func (r *leadNotifySenderOptionsRepository) ListTelegram(ctx context.Context) ([]model.AdapterAccount, error) {
 	database, err := r.tenantQuery(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !database.Migrator().HasTable(&model.TelegramAccount{}) {
+	if !database.Migrator().HasTable(&model.AdapterAccount{}) {
 		return nil, nil
 	}
-	var accounts []model.TelegramAccount
-	err = database.Model(&model.TelegramAccount{}).
-		Select("id, account_name").
-		Where("status = ? AND TRIM(bot_token) <> ''", 1).
+	var accounts []model.AdapterAccount
+	err = database.Model(&model.AdapterAccount{}).
+		Select("id, tenant_id, group_code, account_name, status, config").
+		Where("group_code = ? AND status = ? AND TRIM(COALESCE(config ->> 'bot_token', '')) <> ''", "telegram", 1).
 		Order("id ASC").
 		Find(&accounts).Error
+	for i := range accounts {
+		accounts[i].BotToken = ""
+		accounts[i].WebhookSecret = ""
+		accounts[i].WebhookURL = ""
+		accounts[i].Config = nil
+	}
 	return accounts, err
 }
 

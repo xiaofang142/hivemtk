@@ -14,7 +14,7 @@ import (
 )
 
 func TestLLMRoutes_AgentModelsIncludeSharedWithoutExposingProviderSettings(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.LLMProvider{}, &model.TelegramAccount{}, &model.TenantSubscriptionMirror{})
+	db := testutil.NewTestDB(t, &model.LLMProvider{}, &model.AdapterAccount{}, &model.TenantSubscriptionMirror{})
 	tenant.SetMode(tenant.ModeOn)
 	previous := app.GetGlobalDispatcher()
 	t.Cleanup(func() {

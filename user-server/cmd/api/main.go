@@ -674,7 +674,7 @@ func main() {
 	defer journeySleepCron.Stop(context.Background())
 	logger.Info("[JourneySleepCron] 沉睡客户自动检测已装配")
 
-	wecomQuotaResetCron := cronpkg.NewWeComQuotaResetCron(service.NewWeComAccountHealthService())
+	wecomQuotaResetCron := cronpkg.NewWeComQuotaResetCron(service.NewAdapterAccountHealthService())
 	wecomQuotaResetCron.Start(context.Background())
 	defer wecomQuotaResetCron.Stop(context.Background())
 	logger.Info("[WeComQuotaResetCron] 企微日配额每日重置已装配")

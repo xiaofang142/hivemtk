@@ -25,10 +25,10 @@ func setupSystemMonitorTestDB(t *testing.T) *gorm.DB {
 		&contentmodel.Material{},
 		&model.SystemMetrics{},
 		&model.ShortLink{},
-		&model.DouyinCard{},
-		&model.XiaohongshuCard{},
-		&model.XianyuCard{},
-		&model.KuaishouCard{},
+		&model.Card{},
+		&model.Card{},
+		&model.Card{},
+		&model.Card{},
 	)
 	db.SetTestDB(database)
 	return database

@@ -83,9 +83,9 @@ func f4DtSetup(t *testing.T) (*DingTalkAppService, uint, *gorm.DB) {
 		return "", errors.New("f4dt: 承载用例不写长期存储")
 	}
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
-	db := testutil.NewTestDB(t, &model.DingTalkAppAccount{}, &model.MessageHub{},
+	db := testutil.NewTestDB(t, &model.AdapterAccount{}, &model.MessageHub{},
 		&model.InboxConversation{})
-	acc := &model.DingTalkAppAccount{
+	acc := &model.AdapterAccount{
 		AppKey: fmt.Sprintf("ak-f4-%d", time.Now().UnixNano()), AppSecret: f4DtSecret,
 		InboundEnabled: true, Status: 1,
 	}

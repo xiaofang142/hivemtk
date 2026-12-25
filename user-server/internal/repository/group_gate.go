@@ -27,33 +27,33 @@ func clampTGSweepLimit(limit int) int {
 	return limit
 }
 
-// TelegramGroupGateRepository TG 群组管控网关仓库
-type TelegramGroupGateRepository struct {
+// GroupGatePolicyRepository TG 群组管控网关仓库
+type GroupGatePolicyRepository struct {
 	db *gorm.DB
 }
 
-// NewTelegramGroupGateRepository 用全局连接构造（无参服务构造器走这一扇门）。
-func NewTelegramGroupGateRepository() *TelegramGroupGateRepository {
-	return &TelegramGroupGateRepository{db: _db.GetDB()}
+// NewGroupGatePolicyRepository 用全局连接构造（无参服务构造器走这一扇门）。
+func NewGroupGatePolicyRepository() *GroupGatePolicyRepository {
+	return &GroupGatePolicyRepository{db: _db.GetDB()}
 }
 
-func NewTelegramGroupGateRepositoryWithDB(db *gorm.DB) *TelegramGroupGateRepository {
-	return &TelegramGroupGateRepository{db: db}
+func NewGroupGatePolicyRepositoryWithDB(db *gorm.DB) *GroupGatePolicyRepository {
+	return &GroupGatePolicyRepository{db: db}
 }
 
 // Bound 报告是否已绑定连接。
 //
 // 无参构造时全局 DB 可能尚未初始化（单测/嵌入式），此时 service 层要保持
 // "仓储未装配"的旧语义（各 nil 守卫原样生效），而判据在这里给出——service 不自己去读全局句柄。
-func (r *TelegramGroupGateRepository) Bound() bool { return r != nil && r.db != nil }
+func (r *GroupGatePolicyRepository) Bound() bool { return r != nil && r.db != nil }
 
-func (r *TelegramGroupGateRepository) SetDB(ctx context.Context, db *gorm.DB) {
+func (r *GroupGatePolicyRepository) SetDB(ctx context.Context, db *gorm.DB) {
 	if db != nil {
 		r.db = db
 	}
 }
 
-func (r *TelegramGroupGateRepository) Create(ctx context.Context, gate *model.TelegramGroupGate) error {
+func (r *GroupGatePolicyRepository) Create(ctx context.Context, gate *model.GroupGatePolicy) error {
 	return r.db.WithContext(ctx).Create(gate).Error
 }
 
@@ -62,7 +62,7 @@ func (r *TelegramGroupGateRepository) Create(ctx context.Context, gate *model.Te
 // 走 db.SaveWholeRow：裸 Save 命中 0 行会回退成 INSERT，把已删除的网关配置
 // 按原 id 复活。这张表的行决定「这个群要不要禁言/要不要验证」，
 // 凭空多出一条 enabled=true 的行意味着下一个进群的人被挡在门外。
-func (r *TelegramGroupGateRepository) Update(ctx context.Context, gate *model.TelegramGroupGate) error {
+func (r *GroupGatePolicyRepository) Update(ctx context.Context, gate *model.GroupGatePolicy) error {
 	if r == nil || r.db == nil {
 		return errors.New("telegram gate repository not initialized")
 	}
@@ -76,23 +76,23 @@ func (r *TelegramGroupGateRepository) Update(ctx context.Context, gate *model.Te
 //
 // 注意它**不会**连带删台账（telegram_group_members）：台账要留着，
 // 否则「这个群历史上验证过谁」这条审计线索一起没了。
-func (r *TelegramGroupGateRepository) Delete(ctx context.Context, id uint) error {
+func (r *GroupGatePolicyRepository) Delete(ctx context.Context, id uint) error {
 	if r == nil || r.db == nil {
 		return errors.New("telegram gate repository not initialized")
 	}
-	return _db.EnsureAffected(r.db.WithContext(ctx).Delete(&model.TelegramGroupGate{}, id))
+	return _db.EnsureAffected(r.db.WithContext(ctx).Delete(&model.GroupGatePolicy{}, id))
 }
 
-func (r *TelegramGroupGateRepository) GetByID(ctx context.Context, id uint) (*model.TelegramGroupGate, error) {
-	var gate model.TelegramGroupGate
+func (r *GroupGatePolicyRepository) GetByID(ctx context.Context, id uint) (*model.GroupGatePolicy, error) {
+	var gate model.GroupGatePolicy
 	if err := r.db.WithContext(ctx).First(&gate, id).Error; err != nil {
 		return nil, err
 	}
 	return &gate, nil
 }
 
-func (r *TelegramGroupGateRepository) GetByChatID(ctx context.Context, accountID uint, chatID string) (*model.TelegramGroupGate, error) {
-	var gate model.TelegramGroupGate
+func (r *GroupGatePolicyRepository) GetByChatID(ctx context.Context, accountID uint, chatID string) (*model.GroupGatePolicy, error) {
+	var gate model.GroupGatePolicy
 	if err := r.db.WithContext(ctx).Where("account_id = ? AND chat_id = ?", accountID, chatID).First(&gate).Error; err != nil {
 		return nil, err
 	}
@@ -103,8 +103,8 @@ func (r *TelegramGroupGateRepository) GetByChatID(ctx context.Context, accountID
 //
 // 刻意不分页：这是"每群一条"的配置表，一个部署里几十行；截断会让某些群的
 // 管控配置从管理页上消失，而用户没有任何翻页入口能看到它们。
-func (r *TelegramGroupGateRepository) List(ctx context.Context, accountID uint) ([]*model.TelegramGroupGate, error) {
-	var gates []*model.TelegramGroupGate
+func (r *GroupGatePolicyRepository) List(ctx context.Context, accountID uint) ([]*model.GroupGatePolicy, error) {
+	var gates []*model.GroupGatePolicy
 	q := r.db.WithContext(ctx)
 	if accountID > 0 {
 		q = q.Where("account_id = ?", accountID)
@@ -116,29 +116,29 @@ func (r *TelegramGroupGateRepository) List(ctx context.Context, accountID uint) 
 }
 
 // ListEnabled 列出所有开启管控的群（不分页，理由同 List）。
-func (r *TelegramGroupGateRepository) ListEnabled(ctx context.Context) ([]*model.TelegramGroupGate, error) {
-	var gates []*model.TelegramGroupGate
+func (r *GroupGatePolicyRepository) ListEnabled(ctx context.Context) ([]*model.GroupGatePolicy, error) {
+	var gates []*model.GroupGatePolicy
 	if err := r.db.WithContext(ctx).Where("enabled = ?", true).Find(&gates).Error; err != nil {
 		return nil, err
 	}
 	return gates, nil
 }
 
-// TelegramGroupMemberRepository TG 群成员验证台账仓库
-type TelegramGroupMemberRepository struct {
+// GroupGateMemberRepository TG 群成员验证台账仓库
+type GroupGateMemberRepository struct {
 	db *gorm.DB
 }
 
-// NewTelegramGroupMemberRepository 用全局连接构造（无参服务构造器走这一扇门）。
-func NewTelegramGroupMemberRepository() *TelegramGroupMemberRepository {
-	return &TelegramGroupMemberRepository{db: _db.GetDB()}
+// NewGroupGateMemberRepository 用全局连接构造（无参服务构造器走这一扇门）。
+func NewGroupGateMemberRepository() *GroupGateMemberRepository {
+	return &GroupGateMemberRepository{db: _db.GetDB()}
 }
 
-func NewTelegramGroupMemberRepositoryWithDB(db *gorm.DB) *TelegramGroupMemberRepository {
-	return &TelegramGroupMemberRepository{db: db}
+func NewGroupGateMemberRepositoryWithDB(db *gorm.DB) *GroupGateMemberRepository {
+	return &GroupGateMemberRepository{db: db}
 }
 
-func (r *TelegramGroupMemberRepository) SetDB(ctx context.Context, db *gorm.DB) {
+func (r *GroupGateMemberRepository) SetDB(ctx context.Context, db *gorm.DB) {
 	if db != nil {
 		r.db = db
 	}
@@ -148,7 +148,7 @@ func (r *TelegramGroupMemberRepository) SetDB(ctx context.Context, db *gorm.DB) 
 //
 // welcome_sent_at / welcome_resends 一并覆盖：重新入群＝一段新的成员关系，
 // 上一段的提示送达状态不该继承（否则再进群的人永远收不到验证提示）。
-func (r *TelegramGroupMemberRepository) Upsert(ctx context.Context, m *model.TelegramGroupMember) error {
+func (r *GroupGateMemberRepository) Upsert(ctx context.Context, m *model.GroupGateMember) error {
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "account_id"}, {Name: "chat_id"}, {Name: "user_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"username", "full_name", "join_status", "join_mode", "verify_token", "expires_at", "welcome_sent_at", "welcome_resends", "updated_at"}),
@@ -159,7 +159,7 @@ func (r *TelegramGroupMemberRepository) Upsert(ctx context.Context, m *model.Tel
 //
 // 走 db.SaveWholeRow：裸 Save 命中 0 行会回退成 INSERT —— 被清扫（kicked）
 // 甚至删掉的成员行按原 id 复活，authorized=true 随之回来，而群里那个人其实早被踢了。
-func (r *TelegramGroupMemberRepository) Update(ctx context.Context, m *model.TelegramGroupMember) error {
+func (r *GroupGateMemberRepository) Update(ctx context.Context, m *model.GroupGateMember) error {
 	if r == nil || r.db == nil {
 		return errors.New("telegram member repository not initialized")
 	}
@@ -173,16 +173,16 @@ func (r *TelegramGroupMemberRepository) Update(ctx context.Context, m *model.Tel
 //
 // 只 SET 相关列且带 authorized=false 守卫：整行 Save 会把 read→write 窗口内
 // 刚刚完成的私聊激活覆盖回 false，而按 key 定位不依赖主键（Upsert 路径拿不到 ID）。
-func (r *TelegramGroupMemberRepository) MarkWelcomeSent(ctx context.Context, accountID uint, chatID, userID string, sentAt time.Time) error {
-	return r.db.WithContext(ctx).Model(&model.TelegramGroupMember{}).
+func (r *GroupGateMemberRepository) MarkWelcomeSent(ctx context.Context, accountID uint, chatID, userID string, sentAt time.Time) error {
+	return r.db.WithContext(ctx).Model(&model.GroupGateMember{}).
 		Where("account_id = ? AND chat_id = ? AND user_id = ? AND authorized = ?", accountID, chatID, userID, false).
 		Updates(map[string]any{"welcome_sent_at": sentAt, "welcome_resends": 0, "updated_at": time.Now()}).Error
 }
 
 // BumpWelcomeResend 记一次未送达的补发尝试（上限由调用方判定）。
-func (r *TelegramGroupMemberRepository) BumpWelcomeResend(ctx context.Context, accountID uint, chatID, userID string) error {
+func (r *GroupGateMemberRepository) BumpWelcomeResend(ctx context.Context, accountID uint, chatID, userID string) error {
 	now := time.Now()
-	return r.db.WithContext(ctx).Model(&model.TelegramGroupMember{}).
+	return r.db.WithContext(ctx).Model(&model.GroupGateMember{}).
 		Where("account_id = ? AND chat_id = ? AND user_id = ? AND authorized = ?", accountID, chatID, userID, false).
 		Updates(map[string]any{"welcome_resends": gorm.Expr("welcome_resends + 1"), "updated_at": now}).Error
 }
@@ -199,8 +199,8 @@ func (r *TelegramGroupMemberRepository) BumpWelcomeResend(ctx context.Context, a
 //
 // 认领顺手把本次尝试计入 welcome_resends：调用方在后续的发送失败支路上不
 // 要再 bump，避免一次尝试被记两次。
-func (r *TelegramGroupMemberRepository) ClaimStalledResend(ctx context.Context, memberID uint, expectedResends, maxResends int) (bool, error) {
-	res := r.db.WithContext(ctx).Model(&model.TelegramGroupMember{}).
+func (r *GroupGateMemberRepository) ClaimStalledResend(ctx context.Context, memberID uint, expectedResends, maxResends int) (bool, error) {
+	res := r.db.WithContext(ctx).Model(&model.GroupGateMember{}).
 		Where("id = ? AND welcome_sent_at IS NULL AND welcome_resends = ? AND welcome_resends < ?", memberID, expectedResends, maxResends).
 		Updates(map[string]any{"welcome_resends": gorm.Expr("welcome_resends + 1"), "updated_at": time.Now()})
 	if res.Error != nil {
@@ -211,8 +211,8 @@ func (r *TelegramGroupMemberRepository) ClaimStalledResend(ctx context.Context, 
 
 // RetimeVerification 只刷新验证截止时间（未验证成员重新计时、不清退用）。
 // 同样带 authorized=false 守卫：这期间已过审的人不该被重新计时，也不该被清扫踢出。
-func (r *TelegramGroupMemberRepository) RetimeVerification(ctx context.Context, memberID uint, expiresAt time.Time) error {
-	return r.db.WithContext(ctx).Model(&model.TelegramGroupMember{}).
+func (r *GroupGateMemberRepository) RetimeVerification(ctx context.Context, memberID uint, expiresAt time.Time) error {
+	return r.db.WithContext(ctx).Model(&model.GroupGateMember{}).
 		Where("id = ? AND authorized = ?", memberID, false).
 		Updates(map[string]any{"expires_at": expiresAt, "updated_at": time.Now()}).Error
 }
@@ -222,14 +222,14 @@ func (r *TelegramGroupMemberRepository) RetimeVerification(ctx context.Context, 
 // 同样只 SET 状态列并带 authorized=false 守卫：踢人前读的台账和写回之间隔着两次 TG
 // 调用，这期间他刚好 /start 过审的话，整行 Save 会把 authorized 覆盖回 false——
 // 人已解禁却被打回未验证，还会在下一轮被再踢一次。
-func (r *TelegramGroupMemberRepository) MarkKicked(ctx context.Context, memberID uint) error {
-	return r.db.WithContext(ctx).Model(&model.TelegramGroupMember{}).
+func (r *GroupGateMemberRepository) MarkKicked(ctx context.Context, memberID uint) error {
+	return r.db.WithContext(ctx).Model(&model.GroupGateMember{}).
 		Where("id = ? AND authorized = ?", memberID, false).
 		Updates(map[string]any{"join_status": model.TGMemberKicked, "updated_at": time.Now()}).Error
 }
 
-func (r *TelegramGroupMemberRepository) Get(ctx context.Context, accountID uint, chatID, userID string) (*model.TelegramGroupMember, error) {
-	var m model.TelegramGroupMember
+func (r *GroupGateMemberRepository) Get(ctx context.Context, accountID uint, chatID, userID string) (*model.GroupGateMember, error) {
+	var m model.GroupGateMember
 	if err := r.db.WithContext(ctx).Where("account_id = ? AND chat_id = ? AND user_id = ?", accountID, chatID, userID).First(&m).Error; err != nil {
 		return nil, err
 	}
@@ -237,8 +237,8 @@ func (r *TelegramGroupMemberRepository) Get(ctx context.Context, accountID uint,
 }
 
 // GetByToken 按 /start <token> 查找待验证成员
-func (r *TelegramGroupMemberRepository) GetByToken(ctx context.Context, token string) (*model.TelegramGroupMember, error) {
-	var m model.TelegramGroupMember
+func (r *GroupGateMemberRepository) GetByToken(ctx context.Context, token string) (*model.GroupGateMember, error) {
+	var m model.GroupGateMember
 	if err := r.db.WithContext(ctx).Where("verify_token = ? AND authorized = ?", token, false).First(&m).Error; err != nil {
 		return nil, err
 	}
@@ -246,8 +246,8 @@ func (r *TelegramGroupMemberRepository) GetByToken(ctx context.Context, token st
 }
 
 // ListExpired 找出超时未验证的成员（用于 TTL 清扫）
-func (r *TelegramGroupMemberRepository) ListExpired(ctx context.Context, now time.Time, limit int) ([]*model.TelegramGroupMember, error) {
-	var members []*model.TelegramGroupMember
+func (r *GroupGateMemberRepository) ListExpired(ctx context.Context, now time.Time, limit int) ([]*model.GroupGateMember, error) {
+	var members []*model.GroupGateMember
 	q := r.db.WithContext(ctx).Where("authorized = ? AND join_status IN ? AND expires_at IS NOT NULL AND expires_at < ?",
 		false, []string{model.TGMemberPending, model.TGMemberRestricted}, now)
 	if err := q.Limit(clampTGSweepLimit(limit)).Find(&members).Error; err != nil {
@@ -275,8 +275,8 @@ func (r *TelegramGroupMemberRepository) ListExpired(ctx context.Context, now tim
 // 安静窗口由调用方算成 idleBefore 传进来。补发次数上限不在这一条 SQL 上执行：
 // 它在 ClaimStalledResend 的认领谓词里（读写到之间的竞态只有落库那一侧拦得住），
 // service 侧的预检只是省一次注定失败的认领。
-func (r *TelegramGroupMemberRepository) ListStalledRestricted(ctx context.Context, now, idleBefore time.Time, limit int) ([]*model.TelegramGroupMember, error) {
-	var members []*model.TelegramGroupMember
+func (r *GroupGateMemberRepository) ListStalledRestricted(ctx context.Context, now, idleBefore time.Time, limit int) ([]*model.GroupGateMember, error) {
+	var members []*model.GroupGateMember
 	q := r.db.WithContext(ctx).Where(
 		"join_status = ? AND authorized = ? AND welcome_sent_at IS NULL AND (expires_at IS NULL OR expires_at > ?)"+
 			" AND (welcome_resends > 0 OR updated_at IS NULL OR updated_at <= ?)",
@@ -288,8 +288,8 @@ func (r *TelegramGroupMemberRepository) ListStalledRestricted(ctx context.Contex
 }
 
 // ListByChat 群成员台账列表（管理端）
-func (r *TelegramGroupMemberRepository) ListByChat(ctx context.Context, accountID uint, chatID string, status string, limit, offset int) ([]*model.TelegramGroupMember, int64, error) {
-	var members []*model.TelegramGroupMember
+func (r *GroupGateMemberRepository) ListByChat(ctx context.Context, accountID uint, chatID string, status string, limit, offset int) ([]*model.GroupGateMember, int64, error) {
+	var members []*model.GroupGateMember
 	var total int64
 	// 管理端台账列表：`limit = 0` ⇒ Limit(0) 等于不加 limit（整张台账），
 	// `offset < 0` ⇒ PG 报 "OFFSET must not be negative"。
@@ -304,7 +304,7 @@ func (r *TelegramGroupMemberRepository) ListByChat(ctx context.Context, accountI
 	}
 	// Count 与 Find 必须各起一条 query（见 base()），不能在同一条链上先 Count 再 Find。
 	base := func() *gorm.DB {
-		q := r.db.WithContext(ctx).Model(&model.TelegramGroupMember{}).
+		q := r.db.WithContext(ctx).Model(&model.GroupGateMember{}).
 			Where("account_id = ? AND chat_id = ?", accountID, chatID)
 		if status != "" {
 			q = q.Where("join_status = ?", status)
@@ -321,11 +321,11 @@ func (r *TelegramGroupMemberRepository) ListByChat(ctx context.Context, accountI
 }
 
 // GetMemberByID 按主键读取成员台账（管理端人工放行兜底用）
-func (r *TelegramGroupMemberRepository) GetMemberByID(ctx context.Context, memberID uint) (*model.TelegramGroupMember, error) {
+func (r *GroupGateMemberRepository) GetMemberByID(ctx context.Context, memberID uint) (*model.GroupGateMember, error) {
 	if r == nil || r.db == nil {
 		return nil, gorm.ErrInvalidDB
 	}
-	var member model.TelegramGroupMember
+	var member model.GroupGateMember
 	if err := r.db.WithContext(ctx).First(&member, memberID).Error; err != nil {
 		return nil, err
 	}

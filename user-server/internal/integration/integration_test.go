@@ -15,7 +15,7 @@ func setupIntegrationTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
 		&model.User{},
 		&model.Account{},
-		&model.DouyinCard{},
+		&model.Card{},
 		&model.Clue{},
 		&model.Order{},
 		&model.Message{},
@@ -76,7 +76,7 @@ func TestIntegration_AccountManagement(t *testing.T) {
 func TestIntegration_DouyinCardManagement(t *testing.T) {
 	setupIntegrationTestDB(t)
 
-	card := model.DouyinCard{Platform: model.CardPlatformDouyin,
+	card := model.Card{Platform: model.CardPlatformDouyin,
 		Title:       "集成测试卡片",
 		Description: "这是一个集成测试卡片",
 		ImageURL:    "https://example.com/image.jpg",
@@ -91,7 +91,7 @@ func TestIntegration_DouyinCardManagement(t *testing.T) {
 		t.Errorf("Failed to create card: %v", err)
 	}
 
-	var fetchedCard model.DouyinCard
+	var fetchedCard model.Card
 	err = db.GetDB().Where("id = ?", card.ID).First(&fetchedCard).Error
 	if err != nil {
 		t.Errorf("Failed to fetch card: %v", err)
@@ -117,7 +117,7 @@ func TestIntegration_DouyinCardManagement(t *testing.T) {
 		t.Errorf("Failed to deactivate card: %v", err)
 	}
 
-	var deactivatedCard model.DouyinCard
+	var deactivatedCard model.Card
 	err = db.GetDB().Where("id = ?", card.ID).First(&deactivatedCard).Error
 	if err != nil {
 		t.Errorf("Failed to fetch deactivated card: %v", err)

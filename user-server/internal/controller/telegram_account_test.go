@@ -22,7 +22,7 @@ import (
 
 func setupTelegramControllerTestDB(t *testing.T) *gorm.DB {
 	database := inboundfixture.NewTestDB(t,
-		&model.TelegramAccount{},
+		&model.AdapterAccount{},
 		&model.InboxConversation{},
 		&model.ChannelEventAudit{},
 		&model.WebhookEvent{},
@@ -264,9 +264,9 @@ func TestTelegramAccountController_Delete(t *testing.T) {
 func TestTelegramWebhook_JoinEvent_E2E(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 
-	repo := repository.NewTelegramAccountRepository()
+	repo := repository.NewAdapterAccountRepository("telegram")
 	repo.SetDB(context.Background(), database)
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    "E2E测试Bot",
 		BotToken:       "123456789:abcdefghijklmnopqrstuvwxyz123456789",
 		WebhookSecret:  "",
@@ -335,9 +335,9 @@ func TestTelegramWebhook_JoinEvent_E2E(t *testing.T) {
 func TestTelegramWebhook_RegularMessage_E2E(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 
-	repo := repository.NewTelegramAccountRepository()
+	repo := repository.NewAdapterAccountRepository("telegram")
 	repo.SetDB(context.Background(), database)
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    "消息测试Bot",
 		BotToken:       "123456789:abcdefghijklmnopqrstuvwxyz123456789",
 		WebhookSecret:  "",
@@ -396,9 +396,9 @@ func TestTelegramWebhook_RegularMessage_E2E(t *testing.T) {
 func TestTelegramWebhook_LeftEvent_E2E(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 
-	repo := repository.NewTelegramAccountRepository()
+	repo := repository.NewAdapterAccountRepository("telegram")
 	repo.SetDB(context.Background(), database)
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "退群测试Bot",
 		BotToken:    "123456789:abcdefghijklmnopqrstuvwxyz123456789",
 		Status:      1,
@@ -441,9 +441,9 @@ func TestTelegramWebhook_LeftEvent_E2E(t *testing.T) {
 func TestTelegramWebhook_BotMembersSkipped(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 
-	repo := repository.NewTelegramAccountRepository()
+	repo := repository.NewAdapterAccountRepository("telegram")
 	repo.SetDB(context.Background(), database)
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "Bot过滤测试",
 		BotToken:    "123456789:abcdefghijklmnopqrstuvwxyz123456789",
 		Status:      1,
@@ -489,9 +489,9 @@ func TestTelegramWebhook_BotMembersSkipped(t *testing.T) {
 func TestTelegramWebhook_Idempotent(t *testing.T) {
 	database := setupTelegramControllerTestDB(t)
 
-	repo := repository.NewTelegramAccountRepository()
+	repo := repository.NewAdapterAccountRepository("telegram")
 	repo.SetDB(context.Background(), database)
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName: "幂等测试Bot",
 		BotToken:    "123456789:abcdefghijklmnopqrstuvwxyz123456789",
 		Status:      1,

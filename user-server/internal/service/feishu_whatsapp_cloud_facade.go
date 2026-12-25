@@ -24,7 +24,7 @@ type FeishuAccountVO struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
-func toFeishuVO(a *model.FeishuAccount) *FeishuAccountVO {
+func toFeishuVO(a *model.AdapterAccount) *FeishuAccountVO {
 	return &FeishuAccountVO{
 		ID:                a.ID,
 		AccountName:       a.AccountName,
@@ -89,7 +89,7 @@ func (s *FeishuService) GetFeishuAccountVO(ctx context.Context, id uint) (*Feish
 
 // CreateFeishuAccountVO 创建飞书账号（视图）
 func (s *FeishuService) CreateFeishuAccountVO(ctx context.Context, req FeishuAccountCreateReq) (*FeishuAccountVO, error) {
-	acc := &model.FeishuAccount{
+	acc := &model.AdapterAccount{
 		AccountName:       req.AccountName,
 		AppID:             req.AppID,
 		AppSecret:         req.AppSecret,
@@ -164,7 +164,7 @@ type WhatsAppCloudAccountVO struct {
 	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
-func toWhatsAppCloudVO(a *model.WhatsAppCloudAccount) *WhatsAppCloudAccountVO {
+func toWhatsAppCloudVO(a *model.AdapterAccount) *WhatsAppCloudAccountVO {
 	return &WhatsAppCloudAccountVO{
 		ID:                 a.ID,
 		AccountName:        a.AccountName,
@@ -231,7 +231,7 @@ func (s *WhatsAppCloudService) GetWhatsAppCloudAccountVO(ctx context.Context, id
 
 // CreateWhatsAppCloudAccountVO 创建 WhatsApp Cloud 账号（视图）
 func (s *WhatsAppCloudService) CreateWhatsAppCloudAccountVO(ctx context.Context, req WhatsAppCloudAccountCreateReq) (*WhatsAppCloudAccountVO, error) {
-	acc := &model.WhatsAppCloudAccount{
+	acc := &model.AdapterAccount{
 		AccountName:        req.AccountName,
 		PhoneNumberID:      req.PhoneNumberID,
 		WhatsAppBusinessID: req.WhatsAppBusinessID,

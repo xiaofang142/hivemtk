@@ -12,29 +12,29 @@ import (
 )
 
 func setupWeComTestDB(t *testing.T) *gorm.DB {
-	database := testutil.NewTestDB(t, &model.WeComAccount{})
+	database := testutil.NewTestDB(t, &model.AdapterAccount{})
 	db.SetTestDB(database)
 	return database
 }
 
-func setupWeComRepositories(t *testing.T) *WeComAccountRepository {
+func setupWeComRepositories(t *testing.T) *AdapterAccountRepository {
 	setupWeComTestDB(t)
-	return NewWeComAccountRepository()
+	return NewAdapterAccountRepository("wecom")
 }
 
-// TestWeComAccountRepository_Create 测试创建企业微信账号
-func TestWeComAccountRepository_Create(t *testing.T) {
+// TestAdapterAccountRepository_Create 测试创建企业微信账号
+func TestAdapterAccountRepository_Create(t *testing.T) {
 	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
 	tests := []struct {
 		name    string
-		account *model.WeComAccount
+		account *model.AdapterAccount
 		wantErr bool
 	}{
 		{
 			name: "create account success",
-			account: &model.WeComAccount{
+			account: &model.AdapterAccount{
 				CorpID:      "ww123456",
 				CorpSecret:  "secret123",
 				AgentID:     1000001,
@@ -45,7 +45,7 @@ func TestWeComAccountRepository_Create(t *testing.T) {
 		},
 		{
 			name: "create account with minimal fields",
-			account: &model.WeComAccount{
+			account: &model.AdapterAccount{
 				CorpID: "ww789012",
 			},
 			wantErr: false,
@@ -67,12 +67,12 @@ func TestWeComAccountRepository_Create(t *testing.T) {
 	}
 }
 
-// TestWeComAccountRepository_GetByID 测试根据 ID 获取账号
-func TestWeComAccountRepository_GetByID(t *testing.T) {
+// TestAdapterAccountRepository_GetByID 测试根据 ID 获取账号
+func TestAdapterAccountRepository_GetByID(t *testing.T) {
 	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID: "ww123456",
 		Status: 1,
 	}
@@ -112,12 +112,12 @@ func TestWeComAccountRepository_GetByID(t *testing.T) {
 	}
 }
 
-// TestWeComAccountRepository_Update 测试更新账号
-func TestWeComAccountRepository_Update(t *testing.T) {
+// TestAdapterAccountRepository_Update 测试更新账号
+func TestAdapterAccountRepository_Update(t *testing.T) {
 	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID: "ww123456",
 		Status: 1,
 	}
@@ -136,17 +136,18 @@ func TestWeComAccountRepository_Update(t *testing.T) {
 	}
 }
 
-// TestWeComAccountRepository_UpdateToken 测试更新访问令牌
-func TestWeComAccountRepository_UpdateToken(t *testing.T) {
+// TestAdapterAccountRepository_UpdateToken 测试更新访问令牌
+func TestAdapterAccountRepository_UpdateToken(t *testing.T) {
 	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID: "ww123456",
 	}
 	accountRepo.Create(ctx, account)
 
-	err := accountRepo.UpdateToken(context.Background(), account.ID, "new_token_123", account.CreatedAt.AddDate(0, 0, 7))
+	expires := account.CreatedAt.AddDate(0, 0, 7)
+	err := accountRepo.UpdateToken(context.Background(), account.ID, "new_token_123", &expires)
 	if err != nil {
 		t.Errorf("UpdateToken() error = %v", err)
 	}
@@ -157,12 +158,12 @@ func TestWeComAccountRepository_UpdateToken(t *testing.T) {
 	}
 }
 
-// TestWeComAccountRepository_Delete 测试删除账号
-func TestWeComAccountRepository_Delete(t *testing.T) {
+// TestAdapterAccountRepository_Delete 测试删除账号
+func TestAdapterAccountRepository_Delete(t *testing.T) {
 	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID: "ww123456",
 	}
 	accountRepo.Create(ctx, account)
@@ -178,12 +179,12 @@ func TestWeComAccountRepository_Delete(t *testing.T) {
 	}
 }
 
-// TestWeComAccountRepository_UpdateSyncTime 测试更新同步时间
-func TestWeComAccountRepository_UpdateSyncTime(t *testing.T) {
+// TestAdapterAccountRepository_UpdateSyncTime 测试更新同步时间
+func TestAdapterAccountRepository_UpdateSyncTime(t *testing.T) {
 	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
-	account := &model.WeComAccount{
+	account := &model.AdapterAccount{
 		CorpID: "ww123456",
 	}
 	if err := accountRepo.Create(ctx, account); err != nil {

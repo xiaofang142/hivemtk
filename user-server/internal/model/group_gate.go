@@ -2,7 +2,7 @@ package model
 
 import "time"
 
-// TelegramGroupGate TG 群组入群管控网关（每群一条配置）
+// GroupGatePolicy TG 群组入群管控网关（每群一条配置）
 //
 // 两种模式对应两套 Telegram 官方链路：
 //   - mode=join_request（方案 A）：群开启 "申请加入"，Bot 收到 chat_join_request 后
@@ -10,13 +10,13 @@ import "time"
 //     用户激活后才 approveChatJoinRequest 放行。
 //   - mode=mute_unlock（方案 B）：用户直接进群，Bot 立即 restrictChatMember 全功能禁言，
 //     用户点击群内提示链接到 Bot 私聊 /start 激活后解除禁言。
-type TelegramGroupGate struct {
+type GroupGatePolicy struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID uint `gorm:"primaryKey;autoIncrement" json:"id"`
 
-	AccountID    uint   `gorm:"not null;uniqueIndex:uk_tg_gate_account_chat" json:"account_id"`               // 所属 Bot 账号
-	ChatID       string `gorm:"type:varchar(64);not null;uniqueIndex:uk_tg_gate_account_chat" json:"chat_id"` // 群组 chat_id（负数）
+	AccountID    uint   `gorm:"not null;uniqueIndex:uk_group_gate_policy_account_chat" json:"account_id"`               // 所属 Bot 账号
+	ChatID       string `gorm:"type:varchar(64);not null;uniqueIndex:uk_group_gate_policy_account_chat" json:"chat_id"` // 群组 chat_id（负数）
 	ChatTitle    string `gorm:"type:varchar(255)" json:"chat_title"`
 	Mode         string `gorm:"type:varchar(32);default:'mute_unlock'" json:"mode"` // join_request | mute_unlock
 	Enabled      bool   `gorm:"default:false" json:"enabled"`                       // 管控总开关
@@ -30,7 +30,7 @@ type TelegramGroupGate struct {
 	UpdatedAt time.Time `gorm:"autoUpdateTime" json:"updated_at"`
 }
 
-func (TelegramGroupGate) TableName() string { return "telegram_group_gates" }
+func (GroupGatePolicy) TableName() string { return "group_gate_policies" }
 
 // 成员 join_status 取值
 const (
@@ -40,15 +40,15 @@ const (
 	TGMemberKicked     = "kicked"     // 超时被清理
 )
 
-// TelegramGroupMember TG 群成员验证台账
-type TelegramGroupMember struct {
+// GroupGateMember TG 群成员验证台账
+type GroupGateMember struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID uint `gorm:"primaryKey;autoIncrement" json:"id"`
 
-	AccountID uint   `gorm:"not null;uniqueIndex:uk_tg_gate_member,priority:1" json:"account_id"`
-	ChatID    string `gorm:"type:varchar(64);not null;uniqueIndex:uk_tg_gate_member,priority:2" json:"chat_id"`
-	UserID    string `gorm:"type:varchar(64);not null;uniqueIndex:uk_tg_gate_member,priority:3" json:"user_id"` // Telegram user_id
+	AccountID uint   `gorm:"not null;uniqueIndex:uk_group_gate_member_identity,priority:1" json:"account_id"`
+	ChatID    string `gorm:"type:varchar(64);not null;uniqueIndex:uk_group_gate_member_identity,priority:2" json:"chat_id"`
+	UserID    string `gorm:"type:varchar(64);not null;uniqueIndex:uk_group_gate_member_identity,priority:3" json:"user_id"` // Telegram user_id
 	Username  string `gorm:"type:varchar(128)" json:"username"`
 	FullName  string `gorm:"type:varchar(128)" json:"full_name"`
 
@@ -70,4 +70,4 @@ type TelegramGroupMember struct {
 	UpdatedAt time.Time `gorm:"autoUpdateTime" json:"updated_at"`
 }
 
-func (TelegramGroupMember) TableName() string { return "telegram_group_members" }
+func (GroupGateMember) TableName() string { return "group_gate_members" }

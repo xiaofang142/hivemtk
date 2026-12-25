@@ -56,13 +56,39 @@ func (c *WechatController) RegisterWebhookRoutes(r *gin.RouterGroup) {
 // @Tags      wechat
 // @Router    /api/wechat/accounts [get]
 // ListAccounts 列出公众号账号
+type wechatAccountVO struct {
+	ID         uint      `json:"id"`
+	TenantID   uint      `json:"tenant_id"`
+	AppID      string    `json:"app_id"`
+	OriginalID string    `json:"original_id"`
+	AgentID    string    `json:"agent_id"`
+	Status     string    `json:"status"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 func (c *WechatController) ListAccounts(ctx *gin.Context) {
 	accounts, err := c.svc.ListAccounts(ctx.Request.Context())
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "查询失败，请稍后重试")
 		return
 	}
-	response.Success(ctx, accounts, "查询成功")
+	out := make([]wechatAccountVO, 0, len(accounts))
+	for _, acc := range accounts {
+		status := acc.LifecycleStatus
+		if status == "" {
+			if acc.Status == 1 {
+				status = "active"
+			} else {
+				status = "inactive"
+			}
+		}
+		out = append(out, wechatAccountVO{
+			ID: acc.ID, TenantID: acc.TenantID, AppID: acc.AppID, OriginalID: acc.OriginalID,
+			AgentID: acc.AgentKey, Status: status, CreatedAt: acc.CreatedAt, UpdatedAt: acc.UpdatedAt,
+		})
+	}
+	response.Success(ctx, out, "查询成功")
 }
 
 type createWechatAccountReq struct {
@@ -84,14 +110,14 @@ func (c *WechatController) CreateAccount(ctx *gin.Context) {
 		return
 	}
 
-	acc := &model.WechatAccount{
-		AppID:          req.AppID,
-		AppSecret:      req.AppSecret,
-		OriginalID:     req.OriginalID,
-		Token:          req.Token,
-		EncodingAESKey: req.EncodingAESKey,
-		AgentID:        req.AgentID,
-		Status:         "active",
+	acc := &model.AdapterAccount{
+		AppID:           req.AppID,
+		AppSecret:       req.AppSecret,
+		OriginalID:      req.OriginalID,
+		Token:           req.Token,
+		EncodingAESKey:  req.EncodingAESKey,
+		AgentKey:        req.AgentID,
+		LifecycleStatus: "active",
 	}
 	if err := c.svc.CreateAccount(ctx.Request.Context(), acc); err != nil {
 		response.ErrorFromDB(ctx, err, "创建失败，请稍后重试")
@@ -117,15 +143,15 @@ func (c *WechatController) UpdateAccount(ctx *gin.Context) {
 		return
 	}
 
-	acc := &model.WechatAccount{
-		ID:             uint(id),
-		AppID:          req.AppID,
-		AppSecret:      req.AppSecret,
-		OriginalID:     req.OriginalID,
-		Token:          req.Token,
-		EncodingAESKey: req.EncodingAESKey,
-		AgentID:        req.AgentID,
-		Status:         "active",
+	acc := &model.AdapterAccount{
+		ID:              uint(id),
+		AppID:           req.AppID,
+		AppSecret:       req.AppSecret,
+		OriginalID:      req.OriginalID,
+		Token:           req.Token,
+		EncodingAESKey:  req.EncodingAESKey,
+		AgentKey:        req.AgentID,
+		LifecycleStatus: "active",
 	}
 	if err := c.svc.UpdateAccount(ctx.Request.Context(), acc); err != nil {
 		response.ErrorFromDB(ctx, err, "更新失败，请稍后重试")

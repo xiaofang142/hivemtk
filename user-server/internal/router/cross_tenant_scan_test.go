@@ -178,7 +178,7 @@ func TestAnonymousRowScopedRoutesRejectUnknownKey(t *testing.T) {
 
 	db := testutil.NewTestDB(t,
 		&model.ShortLink{}, &model.LiveCode{},
-		&model.DouyinCard{}, &model.KuaishouCard{}, &model.XiaohongshuCard{}, &model.XianyuCard{},
+		&model.Card{}, &model.Card{}, &model.Card{}, &model.Card{},
 	)
 	if db == nil {
 		return

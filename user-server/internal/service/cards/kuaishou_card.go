@@ -17,14 +17,14 @@ type KuaishouCardService interface {
 	Delete(ctx context.Context, id uint) error
 	GetByID(ctx context.Context, id uint) (*dto.KuaishouCardResponse, error)
 	GetByIDWithRefresh(ctx context.Context, id uint) (*dto.KuaishouCardResponse, error)
-	GetCardModelByID(ctx context.Context, id uint) (*model.KuaishouCard, error)
+	GetCardModelByID(ctx context.Context, id uint) (*model.Card, error)
 	GetList(ctx context.Context, req *dto.KuaishouCardListRequest) (*dto.KuaishouCardListResponse, error)
 	ViewCard(ctx context.Context, id uint) error
 	LikeCard(ctx context.Context, id uint) error
 	ShareCard(ctx context.Context, id uint, platform string) (*dto.KuaishouCardResponse, error)
 	GenerateHTMLPage(ctx context.Context, id uint) (string, error)
 	GenerateCardChatPage(ctx context.Context, id uint, baseURL string) (string, error)
-	GenerateShortLink(ctx context.Context, card *model.KuaishouCard) error
+	GenerateShortLink(ctx context.Context, card *model.Card) error
 }
 
 type kuaishouCardService struct {
@@ -50,7 +50,7 @@ func (s *kuaishouCardService) Create(ctx context.Context, req *dto.KuaishouCardC
 		redirectURL = "https://www.kuaishou.com"
 	}
 
-	card := &model.KuaishouCard{
+	card := &model.Card{
 		Title:        req.Title,
 		Description:  req.Description,
 		ImageURL:     req.ImageURL,
@@ -193,7 +193,7 @@ func (s *kuaishouCardService) GetByIDWithRefresh(ctx context.Context, id uint) (
 	return s.toResponseWithShortLink(ctx, card, shortCode), nil
 }
 
-func (s *kuaishouCardService) GetCardModelByID(ctx context.Context, id uint) (*model.KuaishouCard, error) {
+func (s *kuaishouCardService) GetCardModelByID(ctx context.Context, id uint) (*model.Card, error) {
 	return s.repo.GetByID(ctx, id)
 }
 
@@ -230,7 +230,7 @@ func (s *kuaishouCardService) LikeCard(ctx context.Context, id uint) error {
 
 	ip, _ := ctx.Value("ip").(string)
 	userAgent, _ := ctx.Value("user_agent").(string)
-	activity := &model.KuaishouCardActivity{
+	activity := &model.CardActivity{
 		CardID:       id,
 		ActivityType: "like",
 		IPAddress:    ip,
@@ -247,7 +247,7 @@ func (s *kuaishouCardService) ViewCard(ctx context.Context, id uint) error {
 
 	ip, _ := ctx.Value("ip").(string)
 	userAgent, _ := ctx.Value("user_agent").(string)
-	activity := &model.KuaishouCardActivity{
+	activity := &model.CardActivity{
 		CardID:       id,
 		ActivityType: "view",
 		IPAddress:    ip,
@@ -269,7 +269,7 @@ func (s *kuaishouCardService) ShareCard(ctx context.Context, id uint, platform s
 
 	ip, _ := ctx.Value("ip").(string)
 	userAgent, _ := ctx.Value("user_agent").(string)
-	activity := &model.KuaishouCardActivity{
+	activity := &model.CardActivity{
 		CardID:       id,
 		ActivityType: "share",
 		IPAddress:    ip,
@@ -309,7 +309,7 @@ func (s *kuaishouCardService) GenerateCardChatPage(ctx context.Context, id uint,
 	return s.templateService.RenderCardChatPage("kuaishou", card.ID, card.Title, card.Description, card.ImageURL, card.Tags, baseURL)
 }
 
-func (s *kuaishouCardService) GenerateShortLink(ctx context.Context, card *model.KuaishouCard) error {
+func (s *kuaishouCardService) GenerateShortLink(ctx context.Context, card *model.Card) error {
 	if card.RedirectURL == "" {
 		return ErrCardRedirectURLRequired
 	}
@@ -370,7 +370,7 @@ func (s *kuaishouCardService) GenerateShortLink(ctx context.Context, card *model
 	return nil
 }
 
-func (s *kuaishouCardService) toResponse(ctx context.Context, card *model.KuaishouCard) *dto.KuaishouCardResponse {
+func (s *kuaishouCardService) toResponse(ctx context.Context, card *model.Card) *dto.KuaishouCardResponse {
 	shortCode := ""
 	shortLinkURL := ""
 	if card.ShortLinkID != 0 {
@@ -400,7 +400,7 @@ func (s *kuaishouCardService) toResponse(ctx context.Context, card *model.Kuaish
 	}
 }
 
-func (s *kuaishouCardService) toResponseWithShortLink(ctx context.Context, card *model.KuaishouCard, shortCode string) *dto.KuaishouCardResponse {
+func (s *kuaishouCardService) toResponseWithShortLink(ctx context.Context, card *model.Card, shortCode string) *dto.KuaishouCardResponse {
 	shortLinkURL := ""
 	if shortCode != "" {
 		shortLinkURL = "/s/" + shortCode

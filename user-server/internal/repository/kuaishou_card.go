@@ -11,15 +11,15 @@ import (
 )
 
 type KuaishouCardRepository interface {
-	Create(ctx context.Context, card *model.KuaishouCard) (*model.KuaishouCard, error)
-	Update(ctx context.Context, card *model.KuaishouCard) (*model.KuaishouCard, error)
+	Create(ctx context.Context, card *model.Card) (*model.Card, error)
+	Update(ctx context.Context, card *model.Card) (*model.Card, error)
 	Delete(ctx context.Context, id uint) error
-	GetByID(ctx context.Context, id uint) (*model.KuaishouCard, error)
-	GetList(ctx context.Context, req CardListFilter) ([]model.KuaishouCard, int64, error)
-	IncrementViewCount(ctx context.Context, id uint) (*model.KuaishouCard, error)
+	GetByID(ctx context.Context, id uint) (*model.Card, error)
+	GetList(ctx context.Context, req CardListFilter) ([]model.Card, int64, error)
+	IncrementViewCount(ctx context.Context, id uint) (*model.Card, error)
 	IncrementLikeCount(ctx context.Context, id uint) error
 	IncrementShareCount(ctx context.Context, id uint) error
-	CreateActivity(ctx context.Context, activity *model.KuaishouCardActivity) error
+	CreateActivity(ctx context.Context, activity *model.CardActivity) error
 	UpdateShortLinkID(ctx context.Context, id uint, shortLinkID uint) error
 }
 
@@ -31,7 +31,7 @@ func NewKuaishouCardRepository(db *gorm.DB) KuaishouCardRepository {
 	return &kuaishouCardRepository{db: db}
 }
 
-func (r *kuaishouCardRepository) Create(ctx context.Context, card *model.KuaishouCard) (*model.KuaishouCard, error) {
+func (r *kuaishouCardRepository) Create(ctx context.Context, card *model.Card) (*model.Card, error) {
 	card.Platform = model.CardPlatformKuaishou
 	if err := r.db.WithContext(ctx).Create(card).Error; err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ func (r *kuaishouCardRepository) Create(ctx context.Context, card *model.Kuaisho
 	return card, nil
 }
 
-func (r *kuaishouCardRepository) Update(ctx context.Context, card *model.KuaishouCard) (*model.KuaishouCard, error) {
+func (r *kuaishouCardRepository) Update(ctx context.Context, card *model.Card) (*model.Card, error) {
 	card.Platform = model.CardPlatformKuaishou
 	if err := _db.SaveWholeRow(r.db.WithContext(ctx), card); err != nil {
 		return nil, err
@@ -51,12 +51,12 @@ func (r *kuaishouCardRepository) Delete(ctx context.Context, id uint) error {
 	return _db.EnsureAffected(cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("id = ?", id).Delete(&model.Card{}))
 }
 
-func (r *kuaishouCardRepository) GetByID(ctx context.Context, id uint) (*model.KuaishouCard, error) {
+func (r *kuaishouCardRepository) GetByID(ctx context.Context, id uint) (*model.Card, error) {
 	return findCardRecord(ctx, r.db, model.CardPlatformKuaishou, id)
 }
 
-func (r *kuaishouCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.KuaishouCard, int64, error) {
-	var cards []model.KuaishouCard
+func (r *kuaishouCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.Card, int64, error) {
+	var cards []model.Card
 	var total int64
 
 	query := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou)
@@ -87,7 +87,7 @@ func (r *kuaishouCardRepository) GetList(ctx context.Context, req CardListFilter
 	return cards, total, nil
 }
 
-func (r *kuaishouCardRepository) IncrementViewCount(ctx context.Context, id uint) (*model.KuaishouCard, error) {
+func (r *kuaishouCardRepository) IncrementViewCount(ctx context.Context, id uint) (*model.Card, error) {
 	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("id = ?", id).
 		UpdateColumn("view_count", gorm.Expr("view_count + 1")).Error; err != nil {
 		return nil, err
@@ -106,7 +106,7 @@ func (r *kuaishouCardRepository) IncrementShareCount(ctx context.Context, id uin
 	return cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("id = ?", id).UpdateColumn("share_count", gorm.Expr("share_count + 1")).Error
 }
 
-func (r *kuaishouCardRepository) CreateActivity(ctx context.Context, activity *model.KuaishouCardActivity) error {
+func (r *kuaishouCardRepository) CreateActivity(ctx context.Context, activity *model.CardActivity) error {
 	activity.Platform = model.CardPlatformKuaishou
 	if activity.ActivityType == "" {
 		return errors.New("kuaishou card activity type required")

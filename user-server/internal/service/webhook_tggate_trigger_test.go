@@ -29,7 +29,7 @@ import (
 
 func tgGateTestAccount(t *testing.T, db *gorm.DB, tag string) string {
 	t.Helper()
-	acc := &model.TelegramAccount{
+	acc := &model.AdapterAccount{
 		AccountName:    "网关对照-" + tag,
 		BotToken:       "715000000:" + tag,
 		BotUsername:    "hivemtk_gate_test_bot",

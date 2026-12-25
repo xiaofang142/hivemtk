@@ -12,7 +12,7 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/service"
+	cardsvc "hivemtk-user/internal/service/cards"
 
 	"hivemtk-user/internal/pkg/testutil"
 
@@ -21,7 +21,7 @@ import (
 
 func setupDouyinCardTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
-		&model.DouyinCard{},
+		&model.Card{},
 		&model.ShortLink{},
 		&model.DomainPool{},
 		&model.ShortLinkAccess{},
@@ -31,7 +31,7 @@ func setupDouyinCardTestDB(t *testing.T) *gorm.DB {
 // TestDouyinCardController_Create_Success 测试创建抖音卡片成功
 func TestDouyinCardController_Create_Success(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.POST("/douyin/cards", ctrl.Create)
 
@@ -59,7 +59,7 @@ func TestDouyinCardController_Create_Success(t *testing.T) {
 // TestDouyinCardController_Create_InvalidJSON 测试无效 JSON 请求
 func TestDouyinCardController_Create_InvalidJSON(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.POST("/douyin/cards", ctrl.Create)
 
@@ -76,7 +76,7 @@ func TestDouyinCardController_Create_InvalidJSON(t *testing.T) {
 // TestDouyinCardController_Create_EmptyTitle 测试空标题
 func TestDouyinCardController_Create_EmptyTitle(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.POST("/douyin/cards", ctrl.Create)
 
@@ -99,7 +99,7 @@ func TestDouyinCardController_Create_EmptyTitle(t *testing.T) {
 // TestDouyinCardController_Create_DefaultRedirectURL 测试默认跳转链接
 func TestDouyinCardController_Create_DefaultRedirectURL(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.POST("/douyin/cards", ctrl.Create)
 
@@ -123,7 +123,7 @@ func TestDouyinCardController_Create_DefaultRedirectURL(t *testing.T) {
 // TestDouyinCardController_Update_Success 测试更新卡片成功
 func TestDouyinCardController_Update_Success(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	svc := service.NewDouyinCardService(database)
+	svc := cardsvc.NewDouyinCardService(database)
 	ctrl := NewDouyinCardController(svc)
 	router := setupGinEngine()
 
@@ -171,7 +171,7 @@ func TestDouyinCardController_Update_Success(t *testing.T) {
 // （不是那条看不懂的 "parsing \"\": invalid syntax"）。
 func TestDouyinCardController_Update_WithoutIDInPath(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	svc := service.NewDouyinCardService(database)
+	svc := cardsvc.NewDouyinCardService(database)
 	ctrl := NewDouyinCardController(svc)
 	router := setupGinEngine()
 
@@ -220,7 +220,7 @@ func TestDouyinCardController_Update_WithoutIDInPath(t *testing.T) {
 // TestDouyinCardController_Update_InvalidJSON 测试无效 JSON
 func TestDouyinCardController_Update_InvalidJSON(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.PUT("/douyin/cards/:id", ctrl.Update)
 
@@ -237,7 +237,7 @@ func TestDouyinCardController_Update_InvalidJSON(t *testing.T) {
 // TestDouyinCardController_Update_IDMismatch 测试 ID 不匹配
 func TestDouyinCardController_Update_IDMismatch(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.PUT("/douyin/cards/:id", ctrl.Update)
 
@@ -260,7 +260,7 @@ func TestDouyinCardController_Update_IDMismatch(t *testing.T) {
 // TestDouyinCardController_Delete_Success 测试删除卡片成功
 func TestDouyinCardController_Delete_Success(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	svc := service.NewDouyinCardService(database)
+	svc := cardsvc.NewDouyinCardService(database)
 	ctrl := NewDouyinCardController(svc)
 	router := setupGinEngine()
 
@@ -286,7 +286,7 @@ func TestDouyinCardController_Delete_Success(t *testing.T) {
 // TestDouyinCardController_Delete_InvalidID 测试无效 ID
 func TestDouyinCardController_Delete_InvalidID(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.DELETE("/douyin/cards/:id", ctrl.Delete)
 
@@ -302,7 +302,7 @@ func TestDouyinCardController_Delete_InvalidID(t *testing.T) {
 // TestDouyinCardController_GetByID_Success 测试根据 ID 获取卡片成功
 func TestDouyinCardController_GetByID_Success(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	svc := service.NewDouyinCardService(database)
+	svc := cardsvc.NewDouyinCardService(database)
 	ctrl := NewDouyinCardController(svc)
 	router := setupGinEngine()
 
@@ -328,7 +328,7 @@ func TestDouyinCardController_GetByID_Success(t *testing.T) {
 // TestDouyinCardController_GetByID_NotFound 测试卡片不存在
 func TestDouyinCardController_GetByID_NotFound(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.GET("/douyin/cards/:id", ctrl.GetByID)
 
@@ -344,7 +344,7 @@ func TestDouyinCardController_GetByID_NotFound(t *testing.T) {
 // TestDouyinCardController_GetByID_InvalidID 测试无效 ID 格式
 func TestDouyinCardController_GetByID_InvalidID(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.GET("/douyin/cards/:id", ctrl.GetByID)
 
@@ -360,7 +360,7 @@ func TestDouyinCardController_GetByID_InvalidID(t *testing.T) {
 // TestDouyinCardController_GetList_Success 测试获取卡片列表成功
 func TestDouyinCardController_GetList_Success(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	svc := service.NewDouyinCardService(database)
+	svc := cardsvc.NewDouyinCardService(database)
 	ctrl := NewDouyinCardController(svc)
 	router := setupGinEngine()
 
@@ -388,7 +388,7 @@ func TestDouyinCardController_GetList_Success(t *testing.T) {
 // TestDouyinCardController_GetList_DefaultPagination 测试默认分页
 func TestDouyinCardController_GetList_DefaultPagination(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	svc := service.NewDouyinCardService(database)
+	svc := cardsvc.NewDouyinCardService(database)
 	ctrl := NewDouyinCardController(svc)
 	router := setupGinEngine()
 
@@ -414,7 +414,7 @@ func TestDouyinCardController_GetList_DefaultPagination(t *testing.T) {
 // TestDouyinCardController_GetList_InvalidPage 测试无效分页参数
 func TestDouyinCardController_GetList_InvalidPage(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	svc := service.NewDouyinCardService(database)
+	svc := cardsvc.NewDouyinCardService(database)
 	ctrl := NewDouyinCardController(svc)
 	router := setupGinEngine()
 	router.GET("/douyin/cards", ctrl.GetList)
@@ -431,7 +431,7 @@ func TestDouyinCardController_GetList_InvalidPage(t *testing.T) {
 // TestDouyinCardController_GenerateShortLink_Success 测试生成短链成功
 func TestDouyinCardController_GenerateShortLink_Success(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	svc := service.NewDouyinCardService(database)
+	svc := cardsvc.NewDouyinCardService(database)
 	ctrl := NewDouyinCardController(svc)
 	router := setupGinEngine()
 
@@ -464,7 +464,7 @@ func TestDouyinCardController_GenerateShortLink_Success(t *testing.T) {
 // TestDouyinCardController_GenerateShortLink_InvalidID 测试无效 ID
 func TestDouyinCardController_GenerateShortLink_InvalidID(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.POST("/douyin/cards/:id/shortlink", ctrl.GenerateShortLink)
 
@@ -480,7 +480,7 @@ func TestDouyinCardController_GenerateShortLink_InvalidID(t *testing.T) {
 // TestDouyinCardController_GenerateShortLink_NotFound 测试卡片不存在
 func TestDouyinCardController_GenerateShortLink_NotFound(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.POST("/douyin/cards/:id/shortlink", ctrl.GenerateShortLink)
 
@@ -496,7 +496,7 @@ func TestDouyinCardController_GenerateShortLink_NotFound(t *testing.T) {
 // TestDouyinCardController_Create_WithTags 测试创建带标签的卡片
 func TestDouyinCardController_Create_WithTags(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.POST("/douyin/cards", ctrl.Create)
 
@@ -523,7 +523,7 @@ func TestDouyinCardController_Create_WithTags(t *testing.T) {
 // TestDouyinCardController_Create_InactiveCard 测试创建非激活卡片
 func TestDouyinCardController_Create_InactiveCard(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	ctrl := NewDouyinCardController(service.NewDouyinCardService(database))
+	ctrl := NewDouyinCardController(cardsvc.NewDouyinCardService(database))
 	router := setupGinEngine()
 	router.POST("/douyin/cards", ctrl.Create)
 
@@ -549,7 +549,7 @@ func TestDouyinCardController_Create_InactiveCard(t *testing.T) {
 // TestDouyinCardController_Update_ViewCount 测试更新播放次数
 func TestDouyinCardController_Update_ViewCount(t *testing.T) {
 	database := setupDouyinCardTestDB(t)
-	svc := service.NewDouyinCardService(database)
+	svc := cardsvc.NewDouyinCardService(database)
 	ctrl := NewDouyinCardController(svc)
 	router := setupGinEngine()
 

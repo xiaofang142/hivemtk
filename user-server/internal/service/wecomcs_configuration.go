@@ -19,8 +19,8 @@ import (
 var (
 	ErrWeComCSConfiguration = errors.New("微信客服配置无效")
 	ErrWeComCSVerification  = errors.New("微信客服账号验证失败")
-	ErrWeComCSDuplicate     = repository.ErrWeComCSAccountExists
-	ErrWeComCSNotFound      = repository.ErrWeComCSAccountMissing
+	ErrWeComCSDuplicate     = repository.ErrAdapterAccountConflict
+	ErrWeComCSNotFound      = repository.ErrAdapterAccountNotFound
 	ErrWeComCSIdentity      = repository.ErrPlatformAccountIdentity
 	ErrWeComCSUnavailable   = repository.ErrChannelAccountChannelUnavailable
 )
@@ -47,12 +47,12 @@ func newWeComCSAccountClient() *wecomcs.Client {
 }
 
 type WeComCSAccountService struct {
-	accounts *repository.WeComCSAccountRepository
+	accounts *repository.AdapterAccountRepository
 	linker   *PlatformAccountLinker
 }
 
 func NewWeComCSAccountService() *WeComCSAccountService {
-	return &WeComCSAccountService{accounts: repository.NewWeComCSAccountRepository(), linker: NewPlatformAccountLinker()}
+	return &WeComCSAccountService{accounts: repository.NewAdapterAccountRepository("wecomcs"), linker: NewPlatformAccountLinker()}
 }
 
 type WeComCSAccountInput struct {
@@ -86,7 +86,7 @@ type WeComCSAccountView struct {
 	CursorUpdated    *time.Time `json:"cursor_updated_at"`
 }
 
-func weComCSAccountView(account *model.WeComCSAccount, channelAccountID uint, code string) WeComCSAccountView {
+func weComCSAccountView(account *model.AdapterAccount, channelAccountID uint, code string) WeComCSAccountView {
 	view := WeComCSAccountView{ID: account.ID, AccountName: account.AccountName, CorpID: account.CorpID, OpenKfID: account.OpenKfID,
 		Status: account.Status, AIAgentEnabled: account.AIAgentEnabled, ChannelAccountID: channelAccountID, CursorUpdated: account.CursorUpdated}
 	if channelAccountID != 0 && code != "" {
@@ -95,7 +95,7 @@ func weComCSAccountView(account *model.WeComCSAccount, channelAccountID uint, co
 	return view
 }
 
-func (s *WeComCSAccountService) linkedView(ctx context.Context, account *model.WeComCSAccount) WeComCSAccountView {
+func (s *WeComCSAccountService) linkedView(ctx context.Context, account *model.AdapterAccount) WeComCSAccountView {
 	channelAccountID, code := s.linker.IdentityFor(ctx, account.TenantID, model.ChannelWeComCS, account.ID)
 	return weComCSAccountView(account, channelAccountID, code)
 }
@@ -150,7 +150,7 @@ func (s *WeComCSAccountService) Create(ctx context.Context, ownerID uint, input 
 	if err := verifyWeComCSAccount(ctx, input.CorpID, input.Secret, input.OpenKfID); err != nil {
 		return nil, err
 	}
-	account := &model.WeComCSAccount{OwnerUserID: ownerID, AccountName: input.AccountName, CorpID: input.CorpID, OpenKfID: input.OpenKfID,
+	account := &model.AdapterAccount{OwnerUserID: ownerID, AccountName: input.AccountName, CorpID: input.CorpID, OpenKfID: input.OpenKfID,
 		Secret: input.Secret, Token: input.CallbackToken, AESKey: input.EncodingAESKey, AIAgentEnabled: input.AIAgentEnabled, Status: 1}
 	linked, err := s.accounts.CreateLinked(ctx, account)
 	if err != nil {

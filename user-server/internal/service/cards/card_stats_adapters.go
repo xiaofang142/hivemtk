@@ -372,7 +372,7 @@ func (a *tiktokCardStatsAdapter) RecordActivity(ctx context.Context, cardID uint
 		if username != "" {
 			ua = "[" + username + "] " + userAgent
 		}
-		activity := &model.TikTokCardActivity{
+		activity := &model.CardActivity{
 			CardID:         cardID,
 			ActivityType:   action,
 			UserID:         userID,

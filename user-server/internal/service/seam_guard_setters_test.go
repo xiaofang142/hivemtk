@@ -75,7 +75,7 @@ func storeTGMaxMediaBytes(limit int64) {
 
 // resetPollingLockRepoForTest 测试装桩：锁内一次完成「换仓储 + 让下一次取用看到它」，
 // 返回还原函数（同 pkg/db 的 SetTestDB 一条路走 accessor 的口径）。
-func resetPollingLockRepoForTest(repo *repository.TelegramPollingLockRepository) func() {
+func resetPollingLockRepoForTest(repo *repository.AdapterPollingLockRepository) func() {
 	pollingLockMu.Lock()
 	defer pollingLockMu.Unlock()
 	prev, prevOnce := pollingLockRepo, pollingLockRepoOnce

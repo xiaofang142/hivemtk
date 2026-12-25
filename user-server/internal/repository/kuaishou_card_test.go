@@ -12,8 +12,8 @@ import (
 
 func setupKuaishouCardTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
-		&model.KuaishouCard{},
-		&model.KuaishouCardActivity{},
+		&model.Card{},
+		&model.CardActivity{},
 	)
 }
 
@@ -29,12 +29,12 @@ func TestKuaishouCardRepository_Create(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		card    *model.KuaishouCard
+		card    *model.Card
 		wantErr bool
 	}{
 		{
 			name: "create card success",
-			card: &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+			card: &model.Card{Platform: model.CardPlatformKuaishou,
 				Title:        "Test Card",
 				Description:  "Test Description",
 				ImageURL:     "https://example.com/image.jpg",
@@ -47,7 +47,7 @@ func TestKuaishouCardRepository_Create(t *testing.T) {
 		},
 		{
 			name: "create card with minimal fields",
-			card: &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+			card: &model.Card{Platform: model.CardPlatformKuaishou,
 				Title:    "Minimal Card",
 				IsActive: true,
 			},
@@ -80,7 +80,7 @@ func TestKuaishouCardRepository_GetByID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+	card := &model.Card{Platform: model.CardPlatformKuaishou,
 		Title:       "GetByID Card",
 		Description: "GetByID Description",
 		IsActive:    true,
@@ -131,7 +131,7 @@ func TestKuaishouCardRepository_GetList(t *testing.T) {
 	activeFalse := false
 
 	for i := 1; i <= 5; i++ {
-		card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+		card := &model.Card{Platform: model.CardPlatformKuaishou,
 			Title:    "Active Card " + string(rune('A'+i-1)),
 			IsActive: true,
 		}
@@ -140,14 +140,14 @@ func TestKuaishouCardRepository_GetList(t *testing.T) {
 		}
 	}
 
-	inactiveCard := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+	inactiveCard := &model.Card{Platform: model.CardPlatformKuaishou,
 		Title:    "Inactive Card",
 		IsActive: true,
 	}
 	if err := database.Create(inactiveCard).Error; err != nil {
 		t.Fatalf("Failed to create inactive card: %v", err)
 	}
-	if err := database.Model(&model.KuaishouCard{}).Where("id = ?", inactiveCard.ID).Update("is_active", false).Error; err != nil {
+	if err := database.Model(&model.Card{}).Where("id = ?", inactiveCard.ID).Update("is_active", false).Error; err != nil {
 		t.Fatalf("Failed to update inactive card IsActive: %v", err)
 	}
 
@@ -231,7 +231,7 @@ func TestKuaishouCardRepository_Update(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+	card := &model.Card{Platform: model.CardPlatformKuaishou,
 		Title:       "Original Title",
 		Description: "Original Description",
 		IsActive:    true,
@@ -260,7 +260,7 @@ func TestKuaishouCardRepository_Delete(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+	card := &model.Card{Platform: model.CardPlatformKuaishou,
 		Title:    "To Delete",
 		IsActive: true,
 	}
@@ -282,7 +282,7 @@ func TestKuaishouCardRepository_IncrementViewCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+	card := &model.Card{Platform: model.CardPlatformKuaishou,
 		Title:     "View Count Test",
 		ViewCount: 0,
 	}
@@ -303,7 +303,7 @@ func TestKuaishouCardRepository_IncrementLikeCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+	card := &model.Card{Platform: model.CardPlatformKuaishou,
 		Title:     "Like Count Test",
 		LikeCount: 0,
 	}
@@ -325,7 +325,7 @@ func TestKuaishouCardRepository_IncrementShareCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+	card := &model.Card{Platform: model.CardPlatformKuaishou,
 		Title:      "Share Count Test",
 		ShareCount: 0,
 	}
@@ -347,13 +347,13 @@ func TestKuaishouCardRepository_CreateActivity(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+	card := &model.Card{Platform: model.CardPlatformKuaishou,
 		Title:    "Activity Test Card",
 		IsActive: true,
 	}
 	repo.Create(ctx, card)
 
-	activity := &model.KuaishouCardActivity{Platform: model.CardPlatformKuaishou,
+	activity := &model.CardActivity{Platform: model.CardPlatformKuaishou,
 		CardID:       card.ID,
 		UserID:       1,
 		Username:     "test_user",
@@ -379,7 +379,7 @@ func TestKuaishouCardRepository_UpdateShortLinkID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
+	card := &model.Card{Platform: model.CardPlatformKuaishou,
 		Title: "ShortLink Test",
 	}
 	repo.Create(ctx, card)

@@ -23,7 +23,7 @@ func setupTestControllerDB(t *testing.T) *gorm.DB {
 		&model.SystemUser{},
 		&model.User{},
 		&model.Account{},
-		&model.DouyinCard{},
+		&model.Card{},
 		&model.ShortLink{},
 		&model.DomainPool{},
 		// 登录链路会读 MFA 状态与密码策略：任一查询失败即 fail-closed 拒登，

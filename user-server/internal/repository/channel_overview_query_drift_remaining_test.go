@@ -9,32 +9,30 @@ import (
 )
 
 func TestRemainingStatDrift_ChannelOverviewUsesAccountModels(t *testing.T) {
-	database := newRemainingStatDriftDB(t, &model.TelegramAccount{}, &model.DingTalkAppAccount{},
-		&model.WhatsAppCloudAccount{}, &model.SmsConfig{},
-		&model.EmailAccount{}, &model.WechatAccount{})
+	database := newRemainingStatDriftDB(t, &model.AdapterAccount{}, &model.SmsConfig{}, &model.EmailAccount{})
 	ctx := tenant.WithTenantID(context.Background(), 841)
 	foreignCtx := tenant.WithTenantID(context.Background(), 842)
 	for _, fixture := range []struct {
 		ctx context.Context
 		row any
 	}{
-		{ctx, &model.TelegramAccount{AccountName: "active", BotToken: "active", Status: 1}},
-		{ctx, &model.TelegramAccount{AccountName: "disabled", BotToken: "disabled", Status: 2}},
-		{foreignCtx, &model.TelegramAccount{AccountName: "foreign", BotToken: "foreign", Status: 1}},
-		{ctx, &model.DingTalkAppAccount{AccountName: "active", AppKey: "active", AppSecret: "secret", Status: 1}},
-		{ctx, &model.DingTalkAppAccount{AccountName: "disabled", AppKey: "disabled", AppSecret: "secret", Status: 2}},
-		{foreignCtx, &model.DingTalkAppAccount{AccountName: "foreign", AppKey: "foreign", AppSecret: "secret", Status: 1}},
-		{ctx, &model.WhatsAppCloudAccount{AccountName: "active", PhoneNumberID: "active", WhatsAppBusinessID: "waba", AccessToken: "token", Status: 1}},
-		{ctx, &model.WhatsAppCloudAccount{AccountName: "disabled", PhoneNumberID: "disabled", WhatsAppBusinessID: "waba", AccessToken: "token", Status: 2}},
-		{foreignCtx, &model.WhatsAppCloudAccount{AccountName: "foreign", PhoneNumberID: "foreign", WhatsAppBusinessID: "waba", AccessToken: "token", Status: 1}},
+		{ctx, &model.AdapterAccount{GroupCode: "telegram", AccountName: "active", BotToken: "active", Status: 1}},
+		{ctx, &model.AdapterAccount{GroupCode: "telegram", AccountName: "disabled", BotToken: "disabled", Status: 2}},
+		{foreignCtx, &model.AdapterAccount{GroupCode: "telegram", AccountName: "foreign", BotToken: "foreign", Status: 1}},
+		{ctx, &model.AdapterAccount{GroupCode: "dingtalk", AccountName: "active", AppKey: "active", AppSecret: "secret", Status: 1}},
+		{ctx, &model.AdapterAccount{GroupCode: "dingtalk", AccountName: "disabled", AppKey: "disabled", AppSecret: "secret", Status: 2}},
+		{foreignCtx, &model.AdapterAccount{GroupCode: "dingtalk", AccountName: "foreign", AppKey: "foreign", AppSecret: "secret", Status: 1}},
+		{ctx, &model.AdapterAccount{GroupCode: "whatsapp", AccountName: "active", PhoneNumberID: "active", WhatsAppBusinessID: "waba", AccessToken: "token", Status: 1}},
+		{ctx, &model.AdapterAccount{GroupCode: "whatsapp", AccountName: "disabled", PhoneNumberID: "disabled", WhatsAppBusinessID: "waba", AccessToken: "token", Status: 2}},
+		{foreignCtx, &model.AdapterAccount{GroupCode: "whatsapp", AccountName: "foreign", PhoneNumberID: "foreign", WhatsAppBusinessID: "waba", AccessToken: "token", Status: 1}},
 		{ctx, &model.SmsConfig{DefaultProvider: "tencent"}},
 		{foreignCtx, &model.SmsConfig{DefaultProvider: "aliyun"}},
 		{ctx, &model.EmailAccount{Host: "smtp.example.test", FromAddr: "a@example.test", Status: "active"}},
 		{ctx, &model.EmailAccount{Host: "disabled.example.test", FromAddr: "b@example.test", Status: "inactive"}},
 		{foreignCtx, &model.EmailAccount{Host: "foreign.example.test", FromAddr: "c@example.test", Status: "active"}},
-		{ctx, &model.WechatAccount{AppID: "active", Status: "active"}},
-		{ctx, &model.WechatAccount{AppID: "disabled", Status: "inactive"}},
-		{foreignCtx, &model.WechatAccount{AppID: "foreign", Status: "active"}},
+		{ctx, &model.AdapterAccount{GroupCode: "wechat_official", AppID: "active", Status: 1, LifecycleStatus: "active"}},
+		{ctx, &model.AdapterAccount{GroupCode: "wechat_official", AppID: "disabled", Status: 2}},
+		{foreignCtx, &model.AdapterAccount{GroupCode: "wechat_official", AppID: "foreign", Status: 1, LifecycleStatus: "active"}},
 	} {
 		if err := database.WithContext(fixture.ctx).Create(fixture.row).Error; err != nil {
 			t.Fatalf("写入渠道账号 %T 失败: %v", fixture.row, err)

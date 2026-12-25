@@ -16,9 +16,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func newWeComSummaryRiskAccount(id uint, corpID, riskLevel, loginState string) *model.WeComAccount {
+func newWeComSummaryRiskAccount(id uint, corpID, riskLevel, loginState string) *model.AdapterAccount {
 	suffix := fmt.Sprintf("%04d", id)
-	return &model.WeComAccount{
+	return &model.AdapterAccount{
 		ID:             id,
 		CorpID:         corpID,
 		CorpSecret:     "plain_corp_secret_" + suffix,
@@ -70,18 +70,18 @@ type weComSummaryEnvelope struct {
 }
 
 func TestWeComHealthSummaryResponse_MasksRiskAccountSecrets(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.WeComAccount{})
+	db := testutil.NewTestDB(t, &model.AdapterAccount{})
 
 	warning := newWeComSummaryRiskAccount(101, "corp-warning", service.WeComRiskWarning, service.WeComLoginOnline)
 	banned := newWeComSummaryRiskAccount(102, "corp-banned", service.WeComRiskBanned, service.WeComLoginBanned)
 	normal := newWeComSummaryRiskAccount(103, "corp-normal", service.WeComRiskNormal, service.WeComLoginOnline)
-	for _, acc := range []*model.WeComAccount{warning, banned, normal} {
+	for _, acc := range []*model.AdapterAccount{warning, banned, normal} {
 		if err := db.Create(acc).Error; err != nil {
 			t.Fatalf("seed wecom account %d: %v", acc.ID, err)
 		}
 	}
 
-	ctrl := NewWeComHealthController(service.NewWeComAccountHealthService(), nil)
+	ctrl := NewWeComHealthController(service.NewAdapterAccountHealthService(), nil)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.GET("/wecom/health/accounts/summary", ctrl.GetHealthSummary)

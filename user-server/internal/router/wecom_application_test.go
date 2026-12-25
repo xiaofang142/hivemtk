@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
@@ -34,7 +35,7 @@ func (exchange *weComTokenExchange) RoundTrip(request *http.Request) (*http.Resp
 
 func TestWeComApplicationManagement(t *testing.T) {
 	database := testutil.NewTestDB(t,
-		&model.WeComAccount{}, &model.WeComAccountHealth{}, &model.SystemConfigKV{},
+		&model.AdapterAccount{}, &model.AdapterAccountHealth{}, &model.SystemConfigKV{},
 		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 	)
 	for _, group := range []*model.ChannelGroup{
@@ -88,7 +89,11 @@ func TestWeComApplicationManagement(t *testing.T) {
 	if account.ID == 0 || account.ChannelAccountID == 0 || database.First(&linked, account.ChannelAccountID).Error != nil || linked.TenantID != 7 || linked.Type != "dm" || linked.IdentifyCode == "" {
 		t.Fatal("缺少应用私聊账号或回调识别码")
 	}
-	if err := database.Model(&model.WeComAccount{}).Where("id = ?", account.ID).Updates(map[string]any{"login_state": "online", "risk_level": "warning", "access_token": "sim-access", "webhook_path": "/callback/" + linked.IdentifyCode}).Error; err != nil {
+	if err := database.Model(&model.AdapterAccount{}).Where("id = ?", account.ID).Updates(map[string]any{"login_state": "online", "risk_level": "warning", "access_token": "sim-access"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Model(&model.AdapterAccount{}).Where("id = ?", account.ID).
+		Update("config", gorm.Expr("COALESCE(config, '{}'::jsonb) || jsonb_build_object('webhook_path', ?::text)", "/callback/"+linked.IdentifyCode)).Error; err != nil {
 		t.Fatal(err)
 	}
 	applicationPath := fmt.Sprintf("%s/%d", applications, account.ID)
@@ -102,7 +107,7 @@ func TestWeComApplicationManagement(t *testing.T) {
 	call(8, "GET", applicationPath, "", 404)
 	call(7, "PUT", applicationPath, strings.Replace(create, "1000002", "1000003", 1), 400)
 	call(7, "PUT", applicationPath, `{"corp_id":"ww-team","agent_id":1000002,"webhook_enabled":true,"agent_secret":"****vate","callback_token":"****back","encoding_aes_key":"****"}`, 200)
-	var saved model.WeComAccount
+	var saved model.AdapterAccount
 	if err := database.First(&saved, account.ID).Error; err != nil || saved.AgentSecret != "sim-private" || saved.CallbackToken != "sim-callback" || saved.EncodingAESKey != key || saved.AccessToken != "sim-access" {
 		t.Fatal("原样提交掩码不应改变凭据或清空令牌")
 	}

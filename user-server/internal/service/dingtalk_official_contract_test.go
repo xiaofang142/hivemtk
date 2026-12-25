@@ -115,14 +115,14 @@ type dingTalkInboundFixture struct {
 	accountID uint
 }
 
-func setupDingTalkInbound(t *testing.T, acc *model.DingTalkAppAccount) *dingTalkInboundFixture {
+func setupDingTalkInbound(t *testing.T, acc *model.AdapterAccount) *dingTalkInboundFixture {
 	t.Helper()
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	acc.ID = 17
 	acc.TenantID = tenant.DefaultTenantID
 	acc.UserID = 1
-	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelDingTalk, strconv.FormatUint(uint64(acc.ID), 10), &model.DingTalkAppAccount{}, &model.ChannelRouteRule{})
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelDingTalk, strconv.FormatUint(uint64(acc.ID), 10), &model.AdapterAccount{}, &model.ChannelRouteRule{})
 	if err := fixture.database.WithContext(fixture.ctx).Create(acc).Error; err != nil {
 		t.Fatalf("create dingtalk account: %v", err)
 	}
@@ -142,7 +142,7 @@ func dtRobotHeaders(secret string, ts int64) map[string]string {
 // ---------------------------------------------------------------------------
 
 func TestDingTalkInbound_RobotPlainCallbackHappyPath(t *testing.T) {
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak-plain", AppSecret: "SECrobot", InboundEnabled: true, Status: 1,
 	})
 	tr := fixture.trigger
@@ -163,7 +163,7 @@ func TestDingTalkInbound_RobotPlainCallbackHappyPath(t *testing.T) {
 }
 
 func TestDingTalkInbound_RobotPlainCallbackUnsignedRejected(t *testing.T) {
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak-nosig", AppSecret: "SECrobot", InboundEnabled: true, Status: 1,
 	})
 	tr := fixture.trigger
@@ -177,7 +177,7 @@ func TestDingTalkInbound_RobotPlainCallbackUnsignedRejected(t *testing.T) {
 }
 
 func TestDingTalkInbound_RobotPlainCallbackWrongSecretRejected(t *testing.T) {
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak-badsig", AppSecret: "SECrobot", InboundEnabled: true, Status: 1,
 	})
 	headers := dtRobotHeaders("SEC-other", time.Now().UnixMilli())
@@ -187,7 +187,7 @@ func TestDingTalkInbound_RobotPlainCallbackWrongSecretRejected(t *testing.T) {
 }
 
 func TestDingTalkInbound_RobotPlainCallbackStaleTimestampRejected(t *testing.T) {
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak-stale", AppSecret: "SECrobot", InboundEnabled: true, Status: 1,
 	})
 	stale := time.Now().Add(-2 * time.Hour).UnixMilli()
@@ -198,7 +198,7 @@ func TestDingTalkInbound_RobotPlainCallbackStaleTimestampRejected(t *testing.T) 
 }
 
 func TestDingTalkInbound_RobotPlainCallbackWithoutAppSecretFailsClosed(t *testing.T) {
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak-nosecret", AppSecret: "", InboundEnabled: true, Status: 1,
 	})
 	headers := map[string]string{
@@ -220,7 +220,7 @@ func TestDingTalkInbound_RobotPlainCallbackWithoutAppSecretFailsClosed(t *testin
 
 func TestDingTalkInbound_EventSubscriptionOfficialLayoutDecrypts(t *testing.T) {
 	aesKey := newDingTalkTestAESKey(t)
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak-enc", AppSecret: "SECapp", Token: "evt-" + "token", AESKey: aesKey,
 		InboundEnabled: true, Status: 1,
 	})
@@ -247,7 +247,7 @@ func TestDingTalkInbound_EventSubscriptionOfficialLayoutDecrypts(t *testing.T) {
 
 func TestDingTalkInbound_EventSubscriptionUnsignedEnvelopeRejected(t *testing.T) {
 	aesKey := newDingTalkTestAESKey(t)
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak-enc-nosig", AppSecret: "SECapp", Token: "evt-" + "token", AESKey: aesKey,
 		InboundEnabled: true, Status: 1,
 	})
@@ -264,7 +264,7 @@ func TestDingTalkInbound_EventSubscriptionUnsignedEnvelopeRejected(t *testing.T)
 
 func TestDingTalkInbound_EventSubscriptionBadSignatureRejected(t *testing.T) {
 	aesKey := newDingTalkTestAESKey(t)
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak-enc-badsig", AppSecret: "SECapp", Token: "evt-" + "token", AESKey: aesKey,
 		InboundEnabled: true, Status: 1,
 	})
@@ -278,7 +278,7 @@ func TestDingTalkInbound_EventSubscriptionBadSignatureRejected(t *testing.T) {
 }
 
 func TestDingTalkInbound_InboundDisabledRejected(t *testing.T) {
-	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.AdapterAccount{
 		AppKey: "ak-off", AppSecret: "SECrobot", InboundEnabled: false, Status: 1,
 	})
 	err := fixture.receive([]byte(dtRobotPlainMsgJSON), nil,
