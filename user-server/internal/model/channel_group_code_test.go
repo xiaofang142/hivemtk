@@ -55,7 +55,7 @@ func TestChannelRouteModelHooksPreserveExplicitAndEmptyValues(t *testing.T) {
 }
 
 func TestChannelRouteModelHooksPreserveDatabaseCustomCodes(t *testing.T) {
-	database := testutil.NewTestDB(t, &ChannelGroup{}, &ChannelAccount{}, &ChannelEventAudit{}, &IntegrationAccount{})
+	database := testutil.NewTestDB(t, &ChannelGroup{}, &ChannelAccount{}, &ChannelEventAudit{}, &IntegrationAccount{}, &CustomerSession{})
 	ctx := tenant.WithSystemScope(context.Background())
 	custom := ChannelGroup{Code: " Shop_Custom ", Name: "自定义分组", Enabled: true}
 	if err := database.WithContext(ctx).Create(&custom).Error; err != nil {
@@ -100,5 +100,12 @@ func TestChannelRouteModelHooksPreserveDatabaseCustomCodes(t *testing.T) {
 	integrationUnknown := IntegrationAccount{GroupCode: "ERP_Custom", AccountName: "erp"}
 	if err := integrationUnknown.BeforeSave(nil); err != nil || integrationUnknown.GroupCode != "erp_custom" {
 		t.Fatalf("integration unknown group=%q err=%v", integrationUnknown.GroupCode, err)
+	}
+	session := CustomerSession{SessionID: "s-hook-order", GroupCode: "chat", AccountID: "shop", UserID: "u-1"}
+	if err := database.WithContext(ctx).Create(&session).Error; err != nil {
+		t.Fatalf("create customer session after custom group lookup: %v", err)
+	}
+	if session.GroupCode != "custom" {
+		t.Fatalf("unknown session group=%q want custom", session.GroupCode)
 	}
 }
