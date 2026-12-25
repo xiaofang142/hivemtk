@@ -44,10 +44,21 @@ const lines = block[1].split('\n')
 const parseMenuItems = () => {
   const stack = []
   const out = []
+  let pendingObjectIndent = null
   for (const line of lines) {
-    if (!/Key:\s*"/.test(line)) continue
     const indent = (line.match(/^\t*/) || [''])[0].length
-    while (stack.length && stack.at(-1).indent >= indent) stack.pop()
+    const trimmed = line.trim()
+    if (trimmed === '{') {
+      pendingObjectIndent = indent
+      continue
+    }
+    if (!/Key:\s*"/.test(line)) {
+      if (pendingObjectIndent !== null && trimmed && !trimmed.startsWith('//')) pendingObjectIndent = null
+      continue
+    }
+    const objectIndent = trimmed.startsWith('{Key:') ? indent : (pendingObjectIndent ?? indent - 1)
+    pendingObjectIndent = null
+    while (stack.length && stack.at(-1).indent >= objectIndent) stack.pop()
     const pick = (field) => {
       const m = line.match(new RegExp(`${field}:\\s*"([^"]*)"`))
       return m ? m[1] : ''
@@ -62,7 +73,7 @@ const parseMenuItems = () => {
       parentKey: stack.at(-1)?.key || ''
     }
     out.push(item)
-    stack.push({ indent, key: item.key })
+    stack.push({ indent: objectIndent, key: item.key })
   }
   return out
 }

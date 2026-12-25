@@ -41,6 +41,8 @@ export default [
     '/whatsapp/bulk-matrix'
   ], '/messageHub/list', messageHubMeta),
   ...redirectRoutes([
+    '/community',
+    '/community/list',
     '/whatsapp/lead-group-selection',
     '/douyinCard',
     '/douyin/stats',

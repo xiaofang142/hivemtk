@@ -370,7 +370,6 @@
     "smsDrafts": "SMS Drafts",
     "smsJobs": "SMS Tasks",
     "smsConfig": "SMS Config",
-    "community": "Community Management",
     "shortLink": "Short Link Management",
     "shortLinkList": "Short Link List",
     "shortLinkStats": "Short Link Statistics",
@@ -2084,13 +2083,6 @@
           "step2": {
             "title": "Filtrar, importar e atribuir",
             "description": "O filtro decide que contactos vê: a palavra-chave procura no nome, conta, cidade ou morada, e escolher «meus» deixa só os que acompanha. Nas ações da linha, «atribuir» liga o contacto a um comercial, «registar» anota o contacto e «converter em cliente» transforma-o em cliente a par do histórico — depois de converter sai do conjunto de potenciais, não desapareceu."
-          }
-        },
-        "communityList": {
-          "summary": "A página de comunidades cobre «operar grupos de clientes como comunidades». Em cima cria-se um grupo, importam-se membros e exporta-se a lista; a área de pesquisa filtra por nome, estado e plataforma; a lista abaixo mostra cada comunidade (grupos de WeChat, WhatsApp, Telegram...) com nome, plataforma, número de membros e estado, permitindo editar, sincronizar o nome ou exportar os membros.",
-          "step2": {
-            "title": "Filtrar grupos e gerir membros",
-            "description": "Filtrar por nome e estado é o caminho mais rápido até à comunidade pretendida; dentro dela adicionam-se ou removem-se membros e ajustam-se as suas etiquetas (nível de cliente, canal de origem...), que depois alimentam o alcance de precisão e a segmentação RFM. A exportação dá a lista de membros para um anúncio dirigido dentro do grupo."
           }
         },
         "conversionFunnelList": {

@@ -6,7 +6,7 @@ const STATE = path.resolve(process.cwd(), 'tests/.auth/user.json')
 
 // 剩余触达运营页面（邮件/短信已单独覆盖）：逐页点击主 CTA，验证不崩溃、无 5xx
 const PAGES = [
-  '/community/list', '/shortLink', '/shortLink/stats', '/livecode'
+  '/shortLink', '/shortLink/stats', '/livecode'
 ]
 
 test.use({ baseURL: BASE, storageState: STATE })

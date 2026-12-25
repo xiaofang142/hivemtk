@@ -43,6 +43,15 @@ describe('旧品牌入口统一收敛到通用渠道账号页', () => {
     expect(route.component, `${path} 不应再挂载品牌组件`).toBeUndefined()
   })
 
+  it('社群管理旧入口重定向到统一收件箱，不再挂载死页', () => {
+    for (const path of ['/community', '/community/list']) {
+      const route = routeOf(legacyRedirectRoutes, path)
+      expect(route, `${path} 路由缺失`).toBeTruthy()
+      expect(route.redirect).toBe('/inbox/list')
+      expect(route.component, `${path} 不应再挂载社群组件`).toBeUndefined()
+    }
+  })
+
   it('旧群发入口重定向到通用消息中心与收件箱', () => {
     expect(routeOf(legacyRedirectRoutes, '/whatsapp/drafts')?.redirect).toBe('/messageHub/list')
     expect(routeOf(legacyRedirectRoutes, '/whatsapp/jobs')?.redirect).toBe('/messageHub/list')

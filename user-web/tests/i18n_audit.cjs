@@ -16,7 +16,7 @@ const en = JSON.parse(fs.readFileSync(path.join(LOCALES, 'en.json'), 'utf8'))
 
 const REACH_DIRS = [
   'email', 'sms',
-  'community', 'shortLink', 'livecode',
+  'shortLink', 'livecode',
 ]
 
 // 与 scripts/i18n-extract.cjs 的 T_REGEX 同一套匹配语义：\bt 前缀排除 http.get('/api/…')、

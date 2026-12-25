@@ -262,7 +262,6 @@ describe('页面导览注册表 · 不变量', () => {
       '/browser-automation/cron': 'views/browserAutomation/Cron.vue',
       '/churnPrediction/list': 'views/churnPrediction/List.vue',
       '/clue/list': 'views/clue/List.vue',
-      '/community/list': 'views/community/List.vue',
       '/conversionFunnel/list': 'views/conversionFunnel/List.vue',
       '/customer360/list': 'views/customer360/List.vue'
     }

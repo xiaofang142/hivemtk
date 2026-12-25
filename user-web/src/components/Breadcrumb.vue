@@ -73,7 +73,6 @@ const subMenusMap = {
   persona: { parent: 'aiAgent', title: i18n.global.t('销冠画像') },
   email: { parent: 'reach', title: i18n.global.t('邮件触达') },
   sms: { parent: 'reach', title: i18n.global.t('短信触达') },
-  community: { parent: 'reach', title: i18n.global.t('社群管理') },
   shortLink: { parent: 'reach', title: i18n.global.t('短链管理') },
   livecode: { parent: 'reach', title: i18n.global.t('活码管理') },
   knowledge: { parent: 'knowledge', title: i18n.global.t('知识库') },

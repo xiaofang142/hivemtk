@@ -370,7 +370,6 @@
     "smsDrafts": "SMS Drafts",
     "smsJobs": "SMS Tasks",
     "smsConfig": "SMS Config",
-    "community": "Community Management",
     "shortLink": "Short Link Management",
     "shortLinkList": "Short Link List",
     "shortLinkStats": "Short Link Statistics",
@@ -2084,13 +2083,6 @@
           "step2": {
             "title": "Filtering, importing and assigning",
             "description": "The filter decides which leads you see: the keyword matches name, account, city or address, and choosing \"mine\" narrows it to the ones you own. In the row actions, \"assign\" hands the lead to a salesperson, \"follow up\" records the contact, and \"convert to customer\" turns it into a real customer and carries the history along — after converting, the lead leaves the lead pool, so do not assume it disappeared."
-          }
-        },
-        "communityList": {
-          "summary": "The community page covers \"run groups of customers as communities\". At the top you add a group, import members and export the roster; the search area filters by group name, status and platform; the list below shows each community (WeChat, WhatsApp, Telegram and so on) with its name, platform, member count and status, and you can edit it, sync its name or export the member list for a group broadcast.",
-          "step2": {
-            "title": "Group filters and member management",
-            "description": "Filtering by group name and status is the quick way to reach the community you mean; inside a community you add or remove members and set member tags (customer tier, source channel and so on), and those tags feed the later precision outreach and RFM segmentation. The export gives you the member roster to use for a targeted announcement in the group."
           }
         },
         "conversionFunnelList": {
