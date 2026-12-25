@@ -12,28 +12,19 @@ import (
 )
 
 func setupWeComTestDB(t *testing.T) *gorm.DB {
-	database := testutil.NewTestDB(t,
-		&model.WeComAccount{},
-		&model.WeComCustomer{},
-		&model.WeComGroup{},
-	)
+	database := testutil.NewTestDB(t, &model.WeComAccount{})
 	db.SetTestDB(database)
 	return database
 }
 
-func setupWeComRepositories(t *testing.T) (*WeComAccountRepository, *WeComCustomerRepository, *WeComGroupRepository) {
+func setupWeComRepositories(t *testing.T) *WeComAccountRepository {
 	setupWeComTestDB(t)
-
-	accountRepo := NewWeComAccountRepository()
-	customerRepo := NewWeComCustomerRepository()
-	groupRepo := NewWeComGroupRepository()
-
-	return accountRepo, customerRepo, groupRepo
+	return NewWeComAccountRepository()
 }
 
 // TestWeComAccountRepository_Create 测试创建企业微信账号
 func TestWeComAccountRepository_Create(t *testing.T) {
-	accountRepo, _, _ := setupWeComRepositories(t)
+	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
 	tests := []struct {
@@ -78,7 +69,7 @@ func TestWeComAccountRepository_Create(t *testing.T) {
 
 // TestWeComAccountRepository_GetByID 测试根据 ID 获取账号
 func TestWeComAccountRepository_GetByID(t *testing.T) {
-	accountRepo, _, _ := setupWeComRepositories(t)
+	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
 	account := &model.WeComAccount{
@@ -123,7 +114,7 @@ func TestWeComAccountRepository_GetByID(t *testing.T) {
 
 // TestWeComAccountRepository_Update 测试更新账号
 func TestWeComAccountRepository_Update(t *testing.T) {
-	accountRepo, _, _ := setupWeComRepositories(t)
+	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
 	account := &model.WeComAccount{
@@ -147,7 +138,7 @@ func TestWeComAccountRepository_Update(t *testing.T) {
 
 // TestWeComAccountRepository_UpdateToken 测试更新访问令牌
 func TestWeComAccountRepository_UpdateToken(t *testing.T) {
-	accountRepo, _, _ := setupWeComRepositories(t)
+	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
 	account := &model.WeComAccount{
@@ -168,7 +159,7 @@ func TestWeComAccountRepository_UpdateToken(t *testing.T) {
 
 // TestWeComAccountRepository_Delete 测试删除账号
 func TestWeComAccountRepository_Delete(t *testing.T) {
-	accountRepo, _, _ := setupWeComRepositories(t)
+	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
 	account := &model.WeComAccount{
@@ -189,7 +180,7 @@ func TestWeComAccountRepository_Delete(t *testing.T) {
 
 // TestWeComAccountRepository_UpdateSyncTime 测试更新同步时间
 func TestWeComAccountRepository_UpdateSyncTime(t *testing.T) {
-	accountRepo, _, _ := setupWeComRepositories(t)
+	accountRepo := setupWeComRepositories(t)
 	ctx := context.Background()
 
 	account := &model.WeComAccount{
@@ -208,191 +199,5 @@ func TestWeComAccountRepository_UpdateSyncTime(t *testing.T) {
 	}
 	if updated.LastSyncAt.IsZero() {
 		t.Error("Expected LastSyncAt to be updated, got zero value")
-	}
-}
-
-// TestWeComCustomerRepository_Create 测试创建企业微信客户
-func TestWeComCustomerRepository_Create(t *testing.T) {
-	_, customerRepo, _ := setupWeComRepositories(t)
-	ctx := context.Background()
-
-	tests := []struct {
-		name     string
-		customer *model.WeComCustomer
-		wantErr  bool
-	}{
-		{
-			name: "create customer success",
-			customer: &model.WeComCustomer{
-				EmployeeID:     "emp123",
-				ExternalUserID: "ext123",
-				Name:           "Test Customer",
-			},
-			wantErr: false,
-		},
-		{
-			name: "create customer with minimal fields",
-			customer: &model.WeComCustomer{
-				EmployeeID:     "emp456",
-				ExternalUserID: "ext456",
-			},
-			wantErr: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := customerRepo.Create(ctx, tt.customer)
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("Create() error = %v, wantErr %v", err, tt.wantErr)
-			}
-
-			if !tt.wantErr && tt.customer.ID == 0 {
-				t.Error("Expected customer ID to be set after creation")
-			}
-		})
-	}
-}
-
-// TestWeComCustomerRepository_GetByID 测试根据 ID 获取客户
-// TestWeComCustomerRepository_Update 测试更新客户
-func TestWeComCustomerRepository_Update(t *testing.T) {
-	_, customerRepo, _ := setupWeComRepositories(t)
-	ctx := context.Background()
-
-	customer := &model.WeComCustomer{
-		EmployeeID:     "emp123",
-		ExternalUserID: "ext123",
-		Name:           "Original Name",
-	}
-	customerRepo.Create(ctx, customer)
-
-	customer.Name = "Updated Name"
-
-	err := customerRepo.Update(ctx, customer)
-	if err != nil {
-		t.Errorf("Update() error = %v", err)
-	}
-
-	updated, _ := customerRepo.GetByExternalUserID(ctx, customer.ExternalUserID)
-	if updated == nil || updated.Name != "Updated Name" {
-		t.Errorf("Expected name 'Updated Name', got %+v", updated)
-	}
-}
-
-// TestWeComCustomerRepository_Delete 测试删除客户
-// TestWeComCustomerRepository_GetByEmployeeID 测试根据员工 ID 获取客户列表
-// TestWeComGroupRepository_Create 测试创建企业微信客户群
-func TestWeComGroupRepository_Create(t *testing.T) {
-	_, _, groupRepo := setupWeComRepositories(t)
-	ctx := context.Background()
-
-	tests := []struct {
-		name    string
-		group   *model.WeComGroup
-		wantErr bool
-	}{
-		{
-			name: "create group success",
-			group: &model.WeComGroup{
-				OwnerID:     "emp123",
-				ChatID:      "chat123",
-				Name:        "Test Group",
-				MemberCount: 10,
-			},
-			wantErr: false,
-		},
-		{
-			name: "create group with minimal fields",
-			group: &model.WeComGroup{
-				ChatID: "chat456",
-			},
-			wantErr: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := groupRepo.Create(ctx, tt.group)
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("Create() error = %v, wantErr %v", err, tt.wantErr)
-			}
-
-			if !tt.wantErr && tt.group.ID == 0 {
-				t.Error("Expected group ID to be set after creation")
-			}
-		})
-	}
-}
-
-// TestWeComGroupRepository_GetByID 测试根据 ID 获取群
-// TestWeComGroupRepository_GetByChatID 测试根据群 ID 获取群
-func TestWeComGroupRepository_GetByChatID(t *testing.T) {
-	_, _, groupRepo := setupWeComRepositories(t)
-	ctx := context.Background()
-
-	group := &model.WeComGroup{
-		ChatID: "chat123",
-		Name:   "Test Group",
-	}
-	groupRepo.Create(ctx, group)
-
-	tests := []struct {
-		name    string
-		chatID  string
-		wantErr bool
-	}{
-		{
-			name:    "get existing group by chatID",
-			chatID:  "chat123",
-			wantErr: false,
-		},
-		{
-			name:    "get non-existing group by chatID",
-			chatID:  "chat999",
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result, err := groupRepo.GetByChatID(context.Background(), tt.chatID)
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("GetByChatID() error = %v, wantErr %v", err, tt.wantErr)
-			}
-
-			if !tt.wantErr {
-				if result.ChatID != tt.chatID {
-					t.Errorf("Expected ChatID '%s', got '%s'", tt.chatID, result.ChatID)
-				}
-			}
-		})
-	}
-}
-
-// TestWeComGroupRepository_Update 测试更新群
-func TestWeComGroupRepository_Update(t *testing.T) {
-	_, _, groupRepo := setupWeComRepositories(t)
-	ctx := context.Background()
-
-	group := &model.WeComGroup{
-		ChatID: "chat123",
-		Name:   "Original Name",
-	}
-	groupRepo.Create(ctx, group)
-
-	group.Name = "Updated Name"
-
-	err := groupRepo.Update(ctx, group)
-	if err != nil {
-		t.Errorf("Update() error = %v", err)
-	}
-
-	updated, _ := groupRepo.GetByChatID(ctx, group.ChatID)
-	if updated == nil || updated.Name != "Updated Name" {
-		t.Errorf("Expected name 'Updated Name', got %+v", updated)
 	}
 }

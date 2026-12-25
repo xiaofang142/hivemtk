@@ -18,7 +18,6 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/httpclient"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -32,21 +31,13 @@ func wecomTokenLock(accountID uint) *sync.Mutex {
 }
 
 type WeComService struct {
-	accountRepo  *repository.WeComAccountRepository
-	customerRepo *repository.WeComCustomerRepository
-	groupRepo    *repository.WeComGroupRepository
-	messageRepo  *repository.WeComMessageRepository
-	tagRepo      *repository.WeComTagRepository
+	accountRepo *repository.WeComAccountRepository
 }
 
 // NewWeComService 创建企业微信服务实例(无参,各仓储自取全局库)
 func NewWeComService() *WeComService {
 	return &WeComService{
-		accountRepo:  repository.NewWeComAccountRepository(),
-		customerRepo: repository.NewWeComCustomerRepository(),
-		groupRepo:    repository.NewWeComGroupRepository(),
-		messageRepo:  repository.NewWeComMessageRepository(),
-		tagRepo:      repository.NewWeComTagRepositoryDefault(),
+		accountRepo: repository.NewWeComAccountRepository(),
 	}
 }
 
@@ -271,244 +262,6 @@ func (s *WeComService) DeleteAccount(ctx context.Context, id uint) error {
 	return s.accountRepo.Delete(ctx, id)
 }
 
-// SyncCustomers 同步客户
-func (s *WeComService) SyncCustomers(ctx context.Context, account *model.WeComAccount) (int, error) {
-	token, err := s.GetAccessToken(ctx, account)
-	if err != nil {
-		return 0, err
-	}
-
-	url := fmt.Sprintf("https://qyapi.weixin.qq.com/cgi-bin/externalcontact/list?access_token=%s", token)
-	resp, err := httpclient.Client.Get(url)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return 0, err
-	}
-
-	var result struct {
-		ErrCode        int      `json:"errcode"`
-		ErrMsg         string   `json:"errmsg"`
-		ExternalUserID []string `json:"external_userid_list"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return 0, err
-	}
-
-	if result.ErrCode != 0 {
-		return 0, wecomAPIError("external_userid_list", result.ErrCode, result.ErrMsg)
-	}
-
-	count := 0
-	for _, userID := range result.ExternalUserID {
-		customer, err := s.getCustomerDetail(ctx, token, userID)
-		if err != nil {
-			continue
-		}
-		customer.AccountID = account.ID
-
-		existing, _ := s.customerRepo.GetByExternalUserID(ctx, userID)
-		if existing != nil {
-			customer.ID = existing.ID
-			if e := s.customerRepo.Update(ctx, customer); e != nil {
-				logger.Errorf("[WeCom] 客户更新失败 externalUserID=%s: %v", userID, e)
-				continue
-			}
-		} else {
-			if e := s.customerRepo.Create(ctx, customer); e != nil {
-				logger.Errorf("[WeCom] 客户创建失败 externalUserID=%s: %v", userID, e)
-				continue
-			}
-		}
-		count++
-	}
-
-	if e := s.accountRepo.UpdateSyncTime(ctx, account.ID); e != nil {
-		logger.Warnf("[WeCom] 更新同步时间失败 accountID=%d: %v", account.ID, e)
-	}
-	return count, nil
-}
-
-func (s *WeComService) getCustomerDetail(ctx context.Context, token, userID string) (*model.WeComCustomer, error) {
-	url := fmt.Sprintf("https://qyapi.weixin.qq.com/cgi-bin/externalcontact/get?access_token=%s&external_userid=%s", token, userID)
-	resp, err := httpclient.Client.Get(url)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var result struct {
-		ErrCode         int    `json:"errcode"`
-		ErrMsg          string `json:"errmsg"`
-		ExternalContact struct {
-			ExternalUserID string `json:"external_userid"`
-			Name           string `json:"name"`
-			Avatar         string `json:"avatar"`
-			Gender         int    `json:"gender"`
-			UnionID        string `json:"union"`
-			Type           int    `json:"type"`
-		} `json:"external_contact"`
-		FollowUser []struct {
-			UserID   string `json:"userid"`
-			Nickname string `json:"nickname"`
-			AddTime  int64  `json:"add_time"`
-		} `json:"follow_user"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, err
-	}
-
-	customer := &model.WeComCustomer{
-		ExternalUserID: result.ExternalContact.ExternalUserID,
-		Name:           result.ExternalContact.Name,
-		Avatar:         result.ExternalContact.Avatar,
-		Gender:         result.ExternalContact.Gender,
-		UnionID:        result.ExternalContact.UnionID,
-		Type:           result.ExternalContact.Type,
-	}
-
-	if len(result.FollowUser) > 0 {
-		customer.EmployeeID = result.FollowUser[0].UserID
-		customer.EmployeeName = result.FollowUser[0].Nickname
-		customer.AddTime = time.Unix(result.FollowUser[0].AddTime, 0)
-	}
-
-	return customer, nil
-}
-
-// GetCustomerList 获取客户列表
-func (s *WeComService) GetCustomerList(ctx context.Context, page, pageSize int) ([]*model.WeComCustomer, int64, error) {
-	return s.customerRepo.GetByMerchant(ctx, page, pageSize)
-}
-
-// SyncGroups 同步客户群
-func (s *WeComService) SyncGroups(ctx context.Context, account *model.WeComAccount) (int, error) {
-	token, err := s.GetAccessToken(ctx, account)
-	if err != nil {
-		return 0, err
-	}
-
-	url := fmt.Sprintf("https://qyapi.weixin.qq.com/cgi-bin/externalcontact/groupchat/list?access_token=%s", token)
-
-	reqBody := map[string]any{
-		"status_filter": 0,
-	}
-	bodyBytes, _ := json.Marshal(reqBody)
-
-	resp, err := httpclient.Client.Post(url, "application/json", bytes.NewReader(bodyBytes))
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return 0, err
-	}
-
-	var result struct {
-		ErrCode       int    `json:"errcode"`
-		ErrMsg        string `json:"errmsg"`
-		GroupChatList []struct {
-			ChatID string `json:"chat_id"`
-			Status int    `json:"status"`
-		} `json:"group_chat_list"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return 0, err
-	}
-
-	if result.ErrCode != 0 {
-		return 0, wecomAPIError("group_list", result.ErrCode, result.ErrMsg)
-	}
-
-	count := 0
-	for _, g := range result.GroupChatList {
-		group, err := s.getGroupDetail(ctx, token, g.ChatID)
-		if err != nil {
-			continue
-		}
-		group.AccountID = account.ID
-
-		existing, _ := s.groupRepo.GetByChatID(ctx, g.ChatID)
-		if existing != nil {
-			group.ID = existing.ID
-			if e := s.groupRepo.Update(ctx, group); e != nil {
-				logger.Errorf("[WeCom] 群更新失败 chatID=%s: %v", g.ChatID, e)
-				continue
-			}
-		} else {
-			if e := s.groupRepo.Create(ctx, group); e != nil {
-				logger.Errorf("[WeCom] 群创建失败 chatID=%s: %v", g.ChatID, e)
-				continue
-			}
-		}
-		count++
-	}
-
-	return count, nil
-}
-
-func (s *WeComService) getGroupDetail(ctx context.Context, token, chatID string) (*model.WeComGroup, error) {
-	url := fmt.Sprintf("https://qyapi.weixin.qq.com/cgi-bin/externalcontact/groupchat/get?access_token=%s", token)
-
-	reqBody := map[string]any{
-		"chat_id": chatID,
-	}
-	bodyBytes, _ := json.Marshal(reqBody)
-
-	resp, err := httpclient.Client.Post(url, "application/json", bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var result struct {
-		ErrCode   int    `json:"errcode"`
-		ErrMsg    string `json:"errmsg"`
-		GroupChat struct {
-			ChatID      string `json:"chat_id"`
-			Name        string `json:"name"`
-			Owner       string `json:"owner"`
-			MemberCount int    `json:"member_count"`
-			CreateTime  int64  `json:"create_time"`
-		} `json:"group_chat"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, err
-	}
-
-	group := &model.WeComGroup{
-		ChatID:      result.GroupChat.ChatID,
-		Name:        result.GroupChat.Name,
-		OwnerID:     result.GroupChat.Owner,
-		MemberCount: result.GroupChat.MemberCount,
-		CreateTime:  time.Unix(result.GroupChat.CreateTime, 0),
-		Status:      1,
-	}
-
-	return group, nil
-}
-
-// GetGroupList 获取群列表
-func (s *WeComService) GetGroupList(ctx context.Context, page, pageSize int) ([]*model.WeComGroup, int64, error) {
-	return s.groupRepo.GetByMerchant(ctx, page, pageSize)
-}
-
 // WeComSendMessageRequest 发送消息请求
 type WeComSendMessageRequest struct {
 	ToUser  string `json:"to_user"`
@@ -606,23 +359,6 @@ func (s *WeComService) sendWeComMessagePayload(ctx context.Context, account *mod
 		return "", errWeComReceiptUnknown
 	}
 
-	now := time.Now()
-	message := &model.WeComMessage{
-		TenantID:  account.TenantID,
-		AccountID: account.ID,
-		MsgID:     result.MsgID,
-		MsgType:   req.MsgType,
-		ToUser:    req.ToUser,
-		Content:   req.Content,
-		Status:    1,
-		SendTime:  &now,
-	}
-	settlementCtx, cancel := weComSettlementContext(ctx)
-	defer cancel()
-	if e := s.messageRepo.Create(settlementCtx, message); e != nil {
-		logger.Warnf("[WeCom] 消息记录落库失败 msgID=%s: %v", result.MsgID, e)
-	}
-
 	return result.MsgID, nil
 }
 
@@ -677,68 +413,4 @@ func (s *WeComService) SendMessage(ctx context.Context, account *model.WeComAcco
 		return "", ErrWeComConfiguration
 	}
 	return s.sendWeComMessage(ctx, account, req, "externalcontact/message/send", map[string]any{"external_userid": externalUserIDs})
-}
-
-// GetMessageList 获取消息列表
-func (s *WeComService) GetMessageList(ctx context.Context, page, pageSize int) ([]*model.WeComMessage, int64, error) {
-	return s.messageRepo.GetByMerchant(ctx, page, pageSize)
-}
-
-// GetTagList 获取标签列表
-func (s *WeComService) GetTagList(ctx context.Context) ([]*model.WeComTag, error) {
-	return s.tagRepo.GetByMerchant(ctx)
-}
-
-// SyncTags 同步标签
-func (s *WeComService) SyncTags(ctx context.Context, account *model.WeComAccount) (int, error) {
-	token, err := s.GetAccessToken(ctx, account)
-	if err != nil {
-		return 0, err
-	}
-
-	url := fmt.Sprintf("https://qyapi.weixin.qq.com/cgi-bin/tag/list?access_token=%s", token)
-	resp, err := httpclient.Client.Get(url)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return 0, err
-	}
-
-	var result struct {
-		ErrCode int    `json:"errcode"`
-		ErrMsg  string `json:"errmsg"`
-		TagList []struct {
-			TagID     int    `json:"tagid"`
-			TagName   string `json:"tagname"`
-			UserCount int    `json:"user_count"`
-		} `json:"taglist"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return 0, err
-	}
-
-	if result.ErrCode != 0 {
-		return 0, wecomAPIError("tag_list", result.ErrCode, result.ErrMsg)
-	}
-
-	count := 0
-	for _, t := range result.TagList {
-		tag := &model.WeComTag{
-			AccountID:     account.ID,
-			TagID:         fmt.Sprintf("%d", t.TagID),
-			TagName:       t.TagName,
-			CustomerCount: t.UserCount,
-		}
-		if e := s.tagRepo.Create(ctx, tag); e != nil {
-			logger.Errorf("[WeCom] 标签创建失败 tagID=%s: %v", tag.TagID, e)
-			continue
-		}
-		count++
-	}
-
-	return count, nil
 }

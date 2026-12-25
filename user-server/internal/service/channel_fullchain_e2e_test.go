@@ -34,8 +34,6 @@ func setupChannelFullDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
 		&model.WeComAccount{},
 		&model.FeishuAccount{},
-		&model.FeishuCustomer{},
-		&model.FeishuMessage{},
 		&model.TelegramAccount{},
 		&model.WhatsAppCloudAccount{},
 		&model.MessageHub{},
@@ -727,11 +725,6 @@ func TestE2E_SendOutbound_Feishu_RealPath(t *testing.T) {
 		t.Errorf("expected feishu outbound in message_hub, got %d", outCnt)
 	}
 
-	var fsOut int64
-	db.Model(&model.FeishuMessage{}).Where("account_id = ?", acc.ID).Count(&fsOut)
-	if fsOut < 1 {
-		t.Errorf("expected feishu_messages outbound record, got %d", fsOut)
-	}
 	sent := false
 	for _, c := range *calls {
 		if strings.Contains(c.URL, "im/v1/messages") {

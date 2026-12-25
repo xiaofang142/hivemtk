@@ -38,6 +38,9 @@ func (m *WeComPlatformMsgIDWidenMigration) Up(ctx context.Context) error {
 		if err := tx.Exec(`ALTER TABLE message_hub ALTER COLUMN platform_msg_id TYPE varchar(255)`).Error; err != nil {
 			return fmt.Errorf("widen message_hub.platform_msg_id: %w", err)
 		}
+		if !tx.Migrator().HasTable("wecom_messages") {
+			return nil
+		}
 		if err := tx.Exec(`
 UPDATE message_hub AS hub
 SET status = 'sent',

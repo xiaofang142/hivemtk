@@ -13,7 +13,6 @@ import (
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 
 	contentrepo "hivemtk-user/internal/content/repository"
 	"hivemtk-user/internal/repository"
@@ -362,28 +361,6 @@ func setupOrderWebhookRoutes(public *gin.RouterGroup) {
 	integrationCtrl := controller.NewIntegrationController()
 	guard := middleware.NewOrderWebhookGuard(nil)
 	public.POST(orderWebhookPublicPath, guard.Middleware(), integrationCtrl.ReceiveOrderWebhook)
-}
-
-func setupCommunityRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
-	communityCtrl := controller.NewCommunityController(service.NewCommunityService(repository.NewCommunityRepository(gormDB)))
-	auth.GET("/community/groups", communityCtrl.GetGroups)
-	auth.GET("/community/groups/:id", communityCtrl.GetGroupByID)
-	auth.GET("/community/members", communityCtrl.GetMembers)
-	auth.GET("/community/members/:id", communityCtrl.GetMemberByID)
-	auth.GET("/community/messages", communityCtrl.GetMessages)
-	auth.GET("/community/stats", communityCtrl.GetStatistics)
-
-	admin := auth.Group("/community", middleware.AdminAuthMiddleware())
-	{
-		admin.POST("/groups", communityCtrl.CreateGroup)
-		admin.PUT("/groups/:id", communityCtrl.UpdateGroup)
-		admin.DELETE("/groups/:id", communityCtrl.DeleteGroup)
-		admin.POST("/members", communityCtrl.AddMember)
-		admin.DELETE("/members/:id", communityCtrl.RemoveMember)
-		admin.PUT("/members/:id", communityCtrl.UpdateMember)
-		admin.POST("/import", communityCtrl.ImportData)
-		admin.POST("/export", communityCtrl.ExportData)
-	}
 }
 
 func setupEventRoutes(auth *gin.RouterGroup) {

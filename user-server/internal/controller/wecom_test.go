@@ -17,13 +17,7 @@ import (
 )
 
 func setupWeComTestDB(t *testing.T) *gorm.DB {
-	database := testutil.NewTestDB(t,
-		&model.WeComAccount{},
-		&model.WeComCustomer{},
-		&model.WeComGroup{},
-		&model.WeComMessage{},
-		&model.WeComTag{},
-	)
+	database := testutil.NewTestDB(t, &model.WeComAccount{})
 	db.SetTestDB(database)
 	return database
 }

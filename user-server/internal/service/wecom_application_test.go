@@ -346,10 +346,6 @@ func TestWeComApplicationSettlementSurvivesCancellation(t *testing.T) {
 			if err := database.First(account, account.ID).Error; err != nil || account.DailyMsgUsed != receipt.used || account.TotalSent != int64(receipt.used) {
 				t.Fatalf("预期保留 %d 份配额，实际 %d，错误 %v", receipt.used, account.DailyMsgUsed, err)
 			}
-			var messages []model.WeComMessage
-			if err := database.Find(&messages).Error; err != nil || (!wantSent && len(messages) != 0) || (wantSent && (len(messages) != 1 || messages[0].TenantID != account.TenantID || messages[0].AccountID != account.ID || messages[0].ToUser != source.SenderID || messages[0].MsgID != "receipt")) {
-				t.Fatalf("发送日志与应用、租户或回执不符，记录数 %d，错误 %v", len(messages), err)
-			}
 		})
 	}
 }

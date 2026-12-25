@@ -30,9 +30,8 @@ func senderTestDB(t *testing.T) *gorm.DB {
 		&model.WebhookEvent{}, &model.IntegrationAccount{},
 		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
 		&model.AgentStatus{}, &model.Customer{}, &model.MessageTrace{},
-		&model.FeishuAccount{}, &model.FeishuMessage{}, &model.TelegramAccount{},
+		&model.FeishuAccount{}, &model.TelegramAccount{},
 		&model.WechatAccount{}, &model.WeComAccount{}, &model.QQAccount{},
-		&model.WeComMessage{}, &model.WechatMessage{},
 		&model.WhatsAppCloudAccount{}, &model.Channel{}, &model.ChannelAccount{},
 		&model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{},
 	)

@@ -285,10 +285,6 @@ func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accou
 	if idType == "" {
 		idType = "open_id"
 	}
-	chatType := "p2p"
-	if idType == "open_chat_id" {
-		chatType = "group"
-	}
 	wireIDType := idType
 	if wireIDType == "open_chat_id" {
 		wireIDType = "chat_id"
@@ -342,19 +338,7 @@ func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accou
 		recordAccountError(string(respB))
 		return "", feishuCallError(resp.StatusCode, respB, resp.Header.Get(feishuRateLimitResetHeader))
 	}
-	outMsg := &model.FeishuMessage{
-		AccountID: accountID,
-		MsgID:     feishuOutboundHubMsgID(accountID, apiResult.Data.MessageID),
-		ChatID:    openID,
-		ChatType:  chatType,
-		SenderID:  openID,
-		MsgType:   msgType,
-		Content:   content,
-		Direction: "outbound",
-	}
-	if err := s.feishuMsgRepo.Create(ctx, outMsg); err != nil {
-		logger.Errorf("[Feishu] 出站消息落库失败 msg_id=%s: %v", outMsg.MsgID, err)
-	}
+	outMsgID := feishuOutboundHubMsgID(accountID, apiResult.Data.MessageID)
 	outConv := conversationID
 	if outConv == "" {
 		outConv = fmt.Sprintf("feishu-%d-%s", accountID, openID)
@@ -362,7 +346,7 @@ func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accou
 	hubMsg, _ := s.hub.Push(ctx, &PushMessageRequest{
 		GroupCode:      "feishu",
 		AccountID:      fmt.Sprintf("%d", accountID),
-		MsgID:          outMsg.MsgID,
+		MsgID:          outMsgID,
 		Direction:      "outbound",
 		Status:         model.BridgeAckStatusDelivered,
 		MsgType:        msgType,
@@ -379,7 +363,7 @@ func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accou
 			logger.Warnf("[feishu] upsert outbound to inbox failed: %v", err)
 		}
 	}
-	return outMsg.MsgID, nil
+	return outMsgID, nil
 }
 
 func (s *FeishuIntegrationService) getAccessToken(ctx context.Context, acc *model.FeishuAccount) (string, error) {

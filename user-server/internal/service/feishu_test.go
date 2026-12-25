@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -24,8 +23,6 @@ func setupFeishuTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	database := testutil.NewTestDB(t,
 		&model.FeishuAccount{},
-		&model.FeishuMessage{},
-		&model.FeishuCustomer{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 	)
@@ -89,14 +86,6 @@ func TestFeishuIntegrationService_SendMessage(t *testing.T) {
 
 	if err := svc.SendMessage(context.Background(), acc.ID, "ou_abc123", "你好，飞书", "open_id", ""); err != nil {
 		t.Fatalf("SendMessage 失败: %v", err)
-	}
-
-	var fm model.FeishuMessage
-	if err := database.Where("account_id = ?", acc.ID).First(&fm).Error; err != nil {
-		t.Fatalf("未找到飞书出站消息: %v", err)
-	}
-	if !strings.HasPrefix(fm.MsgID, "feishu-out-") {
-		t.Errorf("期望 MsgID 以 feishu-out- 开头, 实际=%q", fm.MsgID)
 	}
 
 	var hub model.MessageHub
