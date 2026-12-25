@@ -3,10 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -51,7 +51,7 @@ func fillInboundOrigin(row, incoming *model.Customer, at time.Time, hub *model.M
 		row.Name = incoming.Name
 	}
 	if row.SourceChannel == "" {
-		row.SourceChannel = incoming.SourceChannel
+		row.SourceChannel = sourcechannel.Normalize(incoming.SourceChannel)
 	}
 	if row.SourceAccountID == "" {
 		row.SourceAccountID = incoming.SourceAccountID
@@ -80,7 +80,7 @@ func recordInboundOrigin(ctx context.Context, customers repository.CustomerRepos
 			return ErrChannelTenantUnresolved
 		}
 		matches := func(origin *model.Customer) bool {
-			return origin.UnifiedID == incoming.UnifiedID && (origin.SourceAccountID == "" || origin.SourceAccountID == incoming.SourceAccountID) && (origin.SourceChannel == "" || strings.EqualFold(origin.SourceChannel, incoming.SourceChannel) || isWebVisitorPlatform(origin.SourceChannel) && isWebVisitorPlatform(incoming.SourceChannel))
+			return origin.UnifiedID == incoming.UnifiedID && (origin.SourceAccountID == "" || origin.SourceAccountID == incoming.SourceAccountID) && (origin.SourceChannel == "" || sourcechannel.Matches(origin.SourceChannel, incoming.SourceChannel) || isWebVisitorPlatform(origin.SourceChannel) && isWebVisitorPlatform(incoming.SourceChannel))
 		}
 		if (row.CRMOrigins == "" || row.CRMOrigins == "[]") && matches(row) {
 			fillInboundOrigin(row, incoming, at, hub)

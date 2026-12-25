@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -144,7 +145,7 @@ func (index opportunityIdentities) resolve(row model.Opportunity, target string,
 	for i := range origins {
 		origin := &origins[i]
 		if clue.SourceAccountID != "" && origin.SourceAccountID != clue.SourceAccountID ||
-			clue.SourceChannel != "" && origin.SourceChannel != clue.SourceChannel {
+			clue.SourceChannel != "" && !sourcechannel.Matches(origin.SourceChannel, clue.SourceChannel) {
 			continue
 		}
 		if row.CustomerID != "" && row.CustomerID != target && row.CustomerID != origin.ID ||

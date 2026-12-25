@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -361,10 +363,41 @@ func (r *clueRepo) leadMiningStatsFiltered(ctx context.Context, start, end int64
 		Group("COALESCE(NULLIF(status,''),'new')").Scan(&byStatus).Error; err != nil {
 		return nil, err
 	}
-	var byChannel []map[string]any
-	if err := db.Session(&gorm.Session{}).Select("COALESCE(NULLIF(source_channel,''),'unknown') AS source_channel, COUNT(*) AS total").
-		Group("COALESCE(NULLIF(source_channel,''),'unknown')").Order("total DESC").Limit(20).Scan(&byChannel).Error; err != nil {
+	var rawByChannel []struct {
+		SourceChannel string `gorm:"column:source_channel"`
+		Total         int64  `gorm:"column:total"`
+	}
+	if err := db.Session(&gorm.Session{}).Select("COALESCE(NULLIF(BTRIM(source_channel),''),'unknown') AS source_channel, COUNT(*) AS total").
+		Group("COALESCE(NULLIF(BTRIM(source_channel),''),'unknown')").Scan(&rawByChannel).Error; err != nil {
 		return nil, err
+	}
+	channelTotals := make(map[string]int64)
+	for _, row := range rawByChannel {
+		key := "unknown"
+		if trimmed := strings.TrimSpace(row.SourceChannel); trimmed != "" && !strings.EqualFold(trimmed, "unknown") {
+			key = sourcechannel.GroupCode(trimmed)
+			if key == "" {
+				key = "unknown"
+			}
+		}
+		channelTotals[key] += row.Total
+	}
+	channelKeys := make([]string, 0, len(channelTotals))
+	for key := range channelTotals {
+		channelKeys = append(channelKeys, key)
+	}
+	sort.Slice(channelKeys, func(i, j int) bool {
+		if channelTotals[channelKeys[i]] != channelTotals[channelKeys[j]] {
+			return channelTotals[channelKeys[i]] > channelTotals[channelKeys[j]]
+		}
+		return channelKeys[i] < channelKeys[j]
+	})
+	byChannel := make([]map[string]any, 0, min(len(channelKeys), 20))
+	for index, key := range channelKeys {
+		if index >= 20 {
+			break
+		}
+		byChannel = append(byChannel, map[string]any{"source_channel": key, "total": channelTotals[key]})
 	}
 	var byConversation []map[string]any
 	if err := db.Session(&gorm.Session{}).Select("CASE WHEN is_group THEN 'group' ELSE 'private' END AS conversation_type, COUNT(*) AS total").

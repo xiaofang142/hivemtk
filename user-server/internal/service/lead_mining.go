@@ -458,7 +458,7 @@ func leadMiningUserInfoWithKeywords(c *model.Customer, hub *model.MessageHub, ke
 }
 
 func leadMiningUnifiedIDFor(platform, sourceAccountID, senderID string) string {
-	p := strings.ToLower(strings.TrimSpace(platform))
+	p := normalizeCustomerOriginChannel(platform)
 	id := strings.TrimSpace(senderID)
 	if p == "" || id == "" || isPersonalWechatPlatform(p) {
 		return ""
@@ -486,7 +486,7 @@ func leadMiningUnifiedIDFor(platform, sourceAccountID, senderID string) string {
 }
 
 func applyLeadMiningIdentity(c *model.Customer, platform, senderID string) {
-	p := strings.ToLower(strings.TrimSpace(platform))
+	p := normalizeCustomerOriginChannel(platform)
 	id := strings.TrimSpace(senderID)
 	if c == nil || id == "" {
 		return

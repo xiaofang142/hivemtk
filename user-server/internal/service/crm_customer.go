@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -179,7 +180,7 @@ func (s *CRMCustomerService) applyCustomerFields(ctx context.Context, scope Cust
 		customer.SourceAccountID = strings.TrimSpace(in.SourceAccountID)
 	}
 	if in.SourceChannelSet || in.SourceChannel != "" {
-		customer.SourceChannel = strings.TrimSpace(in.SourceChannel)
+		customer.SourceChannel = sourcechannel.Normalize(in.SourceChannel)
 	}
 	if in.OwnerSet || in.OwnerUserID > 0 {
 		customer.OwnerUserID = nil

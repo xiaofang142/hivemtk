@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -73,10 +75,11 @@ func CustomerOrders(ctx context.Context, scope CustomerDataScope, customerID str
 			result.Reason = "missing_source"
 			continue
 		}
-		if origin.SourceChannel == "telegram" {
+		if sourcechannel.GroupCode(origin.SourceChannel) == channelgroup.CodeTelegram {
 			telegramAccounts = append(telegramAccounts, origin.SourceAccountID)
 		}
-		candidate := repository.CRMOrderSource{Platform: origin.SourceChannel, AccountID: origin.SourceAccountID, Name: origin.Name, Phone: origin.Phone}
+		originChannel := sourcechannel.Normalize(origin.SourceChannel)
+		candidate := repository.CRMOrderSource{Platform: originChannel, AccountID: origin.SourceAccountID, Name: origin.Name, Phone: origin.Phone}
 		candidates = append(candidates, candidate)
 		if scope.AllAccounts {
 			candidate.AccountID = ""
@@ -97,11 +100,11 @@ func CustomerOrders(ctx context.Context, scope CustomerDataScope, customerID str
 			continue
 		}
 		for _, origin := range origins {
-			if normalizeServiceGroupCode(binding.GroupCode) != normalizeServiceGroupCode(origin.SourceChannel) || binding.AccountID != origin.SourceAccountID || !permissions.CanAccess(scope, &origin) ||
+			if !sourcechannel.Matches(binding.GroupCode, origin.SourceChannel) || binding.AccountID != origin.SourceAccountID || !permissions.CanAccess(scope, &origin) ||
 				binding.OneID != origin.UnifiedID && binding.OneID != origins[0].UnifiedID {
 				continue
 			}
-			confirmed = append(confirmed, repository.CRMOrderSource{Platform: origin.SourceChannel, AccountID: binding.AccountID, UserID: binding.ChannelUserID})
+			confirmed = append(confirmed, repository.CRMOrderSource{Platform: sourcechannel.Normalize(origin.SourceChannel), AccountID: binding.AccountID, UserID: binding.ChannelUserID})
 			break
 		}
 	}
@@ -247,7 +250,7 @@ func customerOrderSessions(customer *model.Customer, sessions []*model.CustomerS
 	}
 	filtered := make([]*model.CustomerSession, 0, len(sessions))
 	for _, session := range sessions {
-		if session != nil && session.OneID == customer.UnifiedID && session.AccountID == customer.SourceAccountID && normalizeServiceGroupCode(string(session.GroupCode)) == normalizeServiceGroupCode(customer.SourceChannel) && session.TenantID == customer.TenantID {
+		if session != nil && session.OneID == customer.UnifiedID && session.AccountID == customer.SourceAccountID && sourcechannel.Matches(string(session.GroupCode), customer.SourceChannel) && session.TenantID == customer.TenantID {
 			filtered = append(filtered, session)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/model"
 
 	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -638,7 +639,7 @@ func newIncomingContext(channel WebhookChannel, accountID string, p *ParsedPaylo
 	}
 	in := &IncomingContext{
 		GroupCode:     normalizeServiceGroupCode(string(channel)),
-		SourceChannel: strings.ToLower(strings.TrimSpace(string(channel))),
+		SourceChannel: sourcechannel.Normalize(string(channel)),
 		AccountID:     accountID,
 		SenderID:      p.Sender,
 		Content:       p.Content,

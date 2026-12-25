@@ -15,7 +15,7 @@ vi.mock('@/api/leadMining', () => ({ getLeadMiningClueStats: api.getLeadMiningCl
 vi.mock('@/api/conversionFunnel', () => ({ default: api }))
 vi.mock('@/utils/echarts', () => ({ safeInit: api.safeInit }))
 vi.mock('@/stores/channelCatalog', () => ({
-  useChannelCatalogStore: () => ({ ensure: api.ensureCatalog, channelLabel: () => '同号渠道' })
+  useChannelCatalogStore: () => ({ ensure: api.ensureCatalog, channelLabel: value => value === 'sagex' ? 'SageX 采集与桥接' : value })
 }))
 
 let wrapper

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -253,7 +254,7 @@ func (batch *customerImportBatch) process(ctx context.Context, record map[string
 			outcome.failed = true
 			return outcome, nil
 		}
-		if (existing.SourceAccountID != "" && customer.SourceAccountID != existing.SourceAccountID) || (existing.SourceChannel != "" && customer.SourceChannel != existing.SourceChannel) {
+		if (existing.SourceAccountID != "" && customer.SourceAccountID != existing.SourceAccountID) || (existing.SourceChannel != "" && !sourcechannel.Matches(existing.SourceChannel, customer.SourceChannel)) {
 			return reject("source_account_id", "客户来源不一致，请先核对来源并处理合并", false)
 		}
 	}

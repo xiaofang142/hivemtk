@@ -11,6 +11,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -50,8 +51,10 @@ var channelDisplayNames = map[string]string{
 	"mail":           "邮件",
 	"sms":            "短信",
 	"tiktok":         "TikTok",
+	"wechat":         "微信公众号",
 	"web":            "网页客服",
 	"web_embed":      "网页客服",
+	"wecom_cs":       "企业微信",
 }
 
 func channelDisplayName(code string) string {
@@ -59,6 +62,10 @@ func channelDisplayName(code string) string {
 	if normalized == "" {
 		return "未知渠道"
 	}
+	if name, ok := channelDisplayNames[normalized]; ok {
+		return name
+	}
+	normalized = sourcechannel.Normalize(normalized)
 	if name, ok := channelDisplayNames[normalized]; ok {
 		return name
 	}

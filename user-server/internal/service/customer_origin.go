@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -752,10 +752,8 @@ func customerOriginEventTime(message *model.MessageHub) (time.Time, string, bool
 }
 
 func customerOriginPlatformAllowed(platform string, platforms []string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(platform))
-	normalizedGroup := channelgroup.LegacyChannelGroupCode(normalized)
 	for _, candidate := range platforms {
-		if normalized == candidate || normalizedGroup == channelgroup.LegacyChannelGroupCode(candidate) {
+		if sourcechannel.Matches(platform, candidate) {
 			return true
 		}
 	}
@@ -781,20 +779,14 @@ func customerOriginChannelAliases(channel string) []string {
 }
 
 func normalizeCustomerOriginChannel(channel string) string {
-	normalized := strings.ToLower(strings.TrimSpace(channel))
+	normalized := sourcechannel.Normalize(channel)
 	switch normalized {
-	case "personal_wx", "wx_personal", "wechat_personal", "personal_wechat":
-		return "personal_wx"
-	case "wechat", "weixin", "individual_wechat":
-		return "wechat"
-	case "wecom", "qywx", "wework":
-		return "wecom"
-	case "feishu", "lark":
-		return "feishu"
-	case "xiaohongshu", "xhs":
-		return "xiaohongshu"
-	case "web", "web_embed":
+	case "web_embed":
 		return "web"
+	case "wechat_official":
+		return "wechat"
+	case "custom":
+		return "custom"
 	}
 	return normalized
 }

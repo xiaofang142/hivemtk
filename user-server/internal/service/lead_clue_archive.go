@@ -13,6 +13,7 @@ import (
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/identity"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -60,6 +61,7 @@ func (s *LeadClueArchiveService) Archive(ctx context.Context, in LeadClueArchive
 	if in.ClueID == "" {
 		return nil, errors.New("clue_id 不能为空")
 	}
+	in.SourceChannel = sourcechannel.Normalize(in.SourceChannel)
 	return s.archive.commitArchive(ctx, func(txCtx context.Context) (*clueArchiveLink, error) {
 		return s.persistArchive(txCtx, in)
 	})
@@ -111,7 +113,7 @@ func (s *LeadClueArchiveService) persistArchive(ctx context.Context, in LeadClue
 			in.UserInfo = profile
 		}
 		in.Identifiers.PersonalWXOpenID = senderID
-		in.SourceChannel, in.SourceAccountID = clue.SourceChannel, clue.SourceAccountID
+		in.SourceChannel, in.SourceAccountID = sourcechannel.Normalize(clue.SourceChannel), clue.SourceAccountID
 	}
 
 	link, err := s.archive.linkCustomer(ctx, ArchiveClueInput{
@@ -162,7 +164,7 @@ func (s *LeadClueArchiveService) persistArchive(ctx context.Context, in LeadClue
 	if strings.TrimSpace(in.Summary) != "" && link.input.Summary != clue.Summary {
 		updates["summary"] = link.input.Summary
 	}
-	if strings.TrimSpace(in.SourceChannel) != "" && link.input.SourceChannel != clue.SourceChannel {
+	if strings.TrimSpace(in.SourceChannel) != "" && link.input.SourceChannel != sourcechannel.Normalize(clue.SourceChannel) {
 		updates["source_channel"] = link.input.SourceChannel
 	}
 	if strings.TrimSpace(in.SourceAccountID) != "" && link.input.SourceAccountID != clue.SourceAccountID {

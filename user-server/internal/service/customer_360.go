@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -1628,7 +1629,7 @@ func matchesCustomerFilters(dto *Customer360DTO, filters map[string]string) bool
 		if dto.BasicInfo != nil {
 			got = dto.BasicInfo.SourcePlatform
 		}
-		if normalizeServiceGroupCode(got) != normalizeServiceGroupCode(want) {
+		if !sourcechannel.Matches(got, want) {
 			return false
 		}
 	}
@@ -1659,7 +1660,7 @@ func matchesCustomerFilters(dto *Customer360DTO, filters map[string]string) bool
 				got = dto.BasicInfo.SourcePlatform
 			}
 		}
-		if !strings.EqualFold(got, want) {
+		if !sourcechannel.Matches(got, want) {
 			return false
 		}
 	}

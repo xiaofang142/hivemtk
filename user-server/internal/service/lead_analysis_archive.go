@@ -48,6 +48,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	var evidenceJSON string
 	notify := false
 	account := leadCycleArchiveAccount(identity, hub, judgement)
+	sourceChannel := messageSourcePlatform(hub)
 	err := s.custRepo.WithTransaction(ctx, func(txCtx context.Context) error {
 		var txErr error
 		customer, txErr = s.resolveLeadCycleCustomer(txCtx, identity, hub)
@@ -85,7 +86,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 			ConversationID: hub.ConversationID, OneID: customer.UnifiedID, SourceID: "lead_mining", MessageID: strconv.FormatUint(uint64(hub.ID), 10),
 			OwnerAccount: hub.AccountID, IsGroup: hub.IsGroup, GroupID: hub.GroupID, GroupName: groupName,
 			LeadRole: normalizeLeadRole(judgement.LeadRole), Status: status, EvidenceJSON: evidenceJSON, Summary: judgement.Summary,
-			FollowupSuggestion: judgement.FollowupSuggestion, LastJudgedAt: &now, SourceChannel: hub.GroupCode, SourceAccountID: hub.AccountID,
+			FollowupSuggestion: judgement.FollowupSuggestion, LastJudgedAt: &now, SourceChannel: sourceChannel, SourceAccountID: hub.AccountID,
 			ConversationType: conversationType, CustomerID: customer.ID, UserInfo: leadMiningUserInfoWithKeywords(customer, hub, judgement.MatchedKeywords),
 			SourceHitIDs: leadMiningSourceHitIDs(result.Context), ArchivedAt: &now, DemandID: demandID}
 		if result.Judgement.Qualification != "" {
@@ -142,7 +143,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		return fmt.Errorf("durable lead notification enqueue unavailable")
 	}
 	return notifier.EnqueueOwner(ctx, ArchiveClueInput{ClueID: clue.ID, CustomerID: customer.ID, Name: clue.Name, DemandID: demandID,
-		Summary: judgement.Summary, EvidenceJSON: evidenceJSON, SourceAccountID: hub.AccountID, SourceChannel: hub.GroupCode,
+		Summary: judgement.Summary, EvidenceJSON: evidenceJSON, SourceAccountID: hub.AccountID, SourceChannel: sourceChannel,
 		Status: clue.Status, LeadRole: clue.LeadRole, IntentScore: clue.IntentScore,
 		MatchedKeywords: judgement.MatchedKeywords, PolicyVersion: judgement.PolicyVersion, Qualification: judgement.Qualification}, customer.ID)
 }
@@ -214,7 +215,7 @@ func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity reposit
 		return customer, err
 	}
 	source := strconv.FormatUint(uint64(identity.CanonicalAccountID), 10)
-	unifiedID := leadMiningUnifiedIDFor(hub.GroupCode, source, hub.SenderID)
+	unifiedID := leadMiningUnifiedIDFor(platform, source, hub.SenderID)
 	name := strings.TrimSpace(hub.SenderName)
 	if unifiedID == "" {
 		return nil, repository.ErrLeadAnalysisIdentity
@@ -224,7 +225,7 @@ func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity reposit
 		return nil, err
 	}
 	tid, _ := tenant.FromContext(ctx)
-	candidate := &model.Customer{TenantID: tid, Name: name, UnifiedID: unifiedID, SourceChannel: hub.GroupCode,
+	candidate := &model.Customer{TenantID: tid, Name: name, UnifiedID: unifiedID, SourceChannel: platform,
 		SourceAccountID: hub.AccountID, SourceConversationID: hub.ConversationID, SourceMessageID: hub.MsgID}
 	if customer != nil {
 		return recordInboundOrigin(ctx, s.custRepo, customer, candidate, hub)
@@ -233,7 +234,7 @@ func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity reposit
 	if hub.Direction == "inbound" {
 		recordCustomerTouch(customer, inboundTouchTime(hub))
 	}
-	applyLeadMiningIdentity(customer, hub.GroupCode, hub.SenderID)
+	applyLeadMiningIdentity(customer, platform, hub.SenderID)
 	if err := s.custRepo.Create(ctx, customer); err != nil {
 		if existing, gerr := findInboundCustomer(ctx, s.custRepo, unifiedID); gerr == nil && existing != nil {
 			return recordInboundOrigin(ctx, s.custRepo, existing, candidate, hub)

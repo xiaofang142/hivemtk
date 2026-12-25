@@ -4,6 +4,113 @@ import channelCatalogApi from '@/api/channelCatalog.js'
 import channelAccountApi from '@/api/channelAccount.js'
 import { useChannelGroupStore } from '@/stores/channelGroup'
 
+const LEGACY_SOURCE_CHANNEL_LABELS = {
+  douyin: '抖音',
+  douyin_web: '抖音',
+  xiaohongshu: '小红书',
+  xhs: '小红书',
+  xhs_web: '小红书',
+  xiaohongshu_web: '小红书',
+  personal_wx: '个人微信',
+  wx_personal: '个人微信',
+  wechat_personal: '个人微信',
+  wechat: '微信公众号',
+  weixin: '微信公众号',
+  wechat_official: '微信公众号',
+  wecom: '企业微信',
+  wecom_cs: '企业微信',
+  qywx: '企业微信',
+  wechat_work: '企业微信',
+  work_weixin: '企业微信',
+  wecomcs: '企业微信客服',
+  qq: 'QQ',
+  kuaishou: '快手',
+  xianyu: '闲鱼',
+  tiktok: 'TikTok',
+  jd: '京东',
+  bilibili: 'B站',
+  weibo: '微博',
+  pdd: '拼多多',
+  taobao: '淘宝/天猫',
+  tmall: '淘宝/天猫',
+  douyin_shop: '抖店飞鸽',
+  kuaishou_shop: '快手小店',
+  shopee: 'Shopee',
+  walmart_us: 'Walmart',
+  telegram: 'Telegram',
+  tg: 'Telegram',
+  whatsapp: 'WhatsApp',
+  feishu: '飞书',
+  lark: '飞书',
+  dingtalk: '钉钉',
+  slack: 'Slack',
+  onebot: 'OneBot',
+  wecombot: '群机器人',
+  wecom_listener: '企业微信',
+  web: '网页客服',
+  web_embed: '网页',
+  sms: '短信',
+  email: '邮件',
+  card: '卡片消息',
+  custom: '通用回调'
+}
+
+const SOURCE_GROUP_LABELS = {
+  sagex: 'SageX 采集与桥接',
+  telegram: 'Telegram API',
+  whatsapp: 'WhatsApp Cloud API',
+  wecom: '企业微信自建应用',
+  wecomcs: '企业微信客服',
+  feishu: '飞书开放平台',
+  dingtalk: '钉钉机器人',
+  slack: 'Slack',
+  onebot: 'OneBot',
+  wecombot: '群机器人',
+  wechat_official: '微信公众号',
+  custom: '通用回调',
+  web: '网页会话',
+  sms: '短信通道',
+  email: '邮件通道',
+  card: '卡片消息'
+}
+
+const SOURCE_CHANNEL_GROUP_ALIASES = {
+  douyin: 'sagex',
+  douyin_web: 'sagex',
+  xiaohongshu: 'sagex',
+  xhs: 'sagex',
+  xhs_web: 'sagex',
+  xiaohongshu_web: 'sagex',
+  personal_wx: 'sagex',
+  wx_personal: 'sagex',
+  wechat_personal: 'sagex',
+  qq: 'sagex',
+  kuaishou: 'sagex',
+  xianyu: 'sagex',
+  tiktok: 'sagex',
+  jd: 'sagex',
+  bilibili: 'sagex',
+  weibo: 'sagex',
+  pdd: 'sagex',
+  taobao: 'sagex',
+  tmall: 'sagex',
+  douyin_shop: 'sagex',
+  kuaishou_shop: 'sagex',
+  shopee: 'sagex',
+  walmart_us: 'sagex',
+  wecom_listener: 'sagex',
+  wechat: 'wechat_official',
+  weixin: 'wechat_official',
+  wecom: 'wecom',
+  wecom_cs: 'wecom',
+  qywx: 'wecom',
+  wechat_work: 'wecom',
+  work_weixin: 'wecom',
+  tg: 'telegram',
+  lark: 'feishu',
+  web_embed: 'web'
+}
+
 export const useChannelCatalogStore = defineStore('channelCatalog', () => {
   const channels = ref([])
   const accounts = ref([])
@@ -66,13 +173,16 @@ export const useChannelCatalogStore = defineStore('channelCatalog', () => {
 
   function accountOptions(channel) {
     const byId = typeof channel === 'number' || /^\d+$/.test(String(channel || ''))
-    const group = !byId && channel ? groupStore()?.find(channel) : null
+    const rawChannel = byId ? '' : String(channel ?? '').trim()
+    const normalizedChannel = rawChannel.toLowerCase()
+    const groupCode = SOURCE_CHANNEL_GROUP_ALIASES[normalizedChannel] || normalizedChannel
+    const group = normalizedChannel ? groupStore()?.find(groupCode) : null
     return accounts.value
       .filter((a) => {
         if (channel == null || channel === '') return true
         if (byId) return Number(a.channel_id) === Number(channel)
-        if (group) return a.group_code === channel || a.channel_code === channel
-        return a.channel_code === channel || a.group_code === channel
+        if (group) return a.group_code === group.group_code || a.channel_code === normalizedChannel || a.channel_code === rawChannel
+        return a.channel_code === normalizedChannel || a.channel_code === rawChannel || a.group_code === normalizedChannel || a.group_code === groupCode
       })
       .map((a) => ({
         value: a.id,
@@ -116,9 +226,15 @@ export const useChannelCatalogStore = defineStore('channelCatalog', () => {
       if (a) return a.label || a.name || a.channel_code
       return s
     }
-    const group = groupStore()?.find(s)
+    const normalized = s.trim().toLowerCase()
+    const group = groupStore()?.find(normalized)
     if (group) return group.name || group.group_code
-    const c = channelByCode.value[s]
+    if (LEGACY_SOURCE_CHANNEL_LABELS[normalized]) return LEGACY_SOURCE_CHANNEL_LABELS[normalized]
+    const aliasGroup = groupStore()?.find(SOURCE_CHANNEL_GROUP_ALIASES[normalized])
+    if (aliasGroup) return aliasGroup.name || aliasGroup.group_code
+    const groupKey = SOURCE_CHANNEL_GROUP_ALIASES[normalized] || normalized
+    if (SOURCE_GROUP_LABELS[groupKey]) return SOURCE_GROUP_LABELS[groupKey]
+    const c = channelByCode.value[s] || channelByCode.value[normalized]
     if (c) return c.label || c.name || c.code
     return s
   }

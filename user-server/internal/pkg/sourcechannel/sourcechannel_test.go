@@ -1,0 +1,132 @@
+package sourcechannel
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestNormalizeSourceChannel(t *testing.T) {
+	cases := map[string]string{
+		"":                     "",
+		"  DOUYIN  ":           "douyin",
+		"xhs":                  "xiaohongshu",
+		"xiaohongshu_web":      "xiaohongshu",
+		"personal_wechat":      "personal_wx",
+		"wx_personal":          "personal_wx",
+		"wecom_cs":             "wecom",
+		"weixin":               "wechat",
+		"wechat_official":      "wechat_official",
+		"wecomcs":              "wecomcs",
+		"wecom_listener":       "wecom_listener",
+		"web_embed":            "web_embed",
+		"抖音":                   "douyin",
+		"小红书":                  "xiaohongshu",
+		"企业微信客服":               "wecomcs",
+		"custom":               "custom",
+		"line_channel_unknown": "line_channel_unknown",
+	}
+	for input, want := range cases {
+		if got := Normalize(input); got != want {
+			t.Errorf("Normalize(%q)=%q want %q", input, got, want)
+		}
+		if got := Normalize(want); got != want {
+			t.Errorf("Normalize idempotent(%q)=%q want %q", want, got, want)
+		}
+	}
+}
+
+func TestSourceChannelGroup(t *testing.T) {
+	cases := map[string]string{
+		"":                     "",
+		"douyin":               "sagex",
+		"douyin_web":           "sagex",
+		"xiaohongshu":          "sagex",
+		"xhs":                  "sagex",
+		"personal_wx":          "sagex",
+		"wx_personal":          "sagex",
+		"qq":                   "sagex",
+		"kuaishou":             "sagex",
+		"wecom_listener":       "sagex",
+		"wechat":               "wechat_official",
+		"weixin":               "wechat_official",
+		"wechat_official":      "wechat_official",
+		"wecom":                "wecom",
+		"wecom_cs":             "wecom",
+		"qywx":                 "wecom",
+		"wecomcs":              "wecomcs",
+		"telegram":             "telegram",
+		"tg":                   "telegram",
+		"whatsapp":             "whatsapp",
+		"feishu":               "feishu",
+		"lark":                 "feishu",
+		"dingtalk":             "dingtalk",
+		"custom":               "custom",
+		"web":                  "web",
+		"web_embed":            "web",
+		"telegram_unknown":     "telegram_unknown",
+		"line_channel_unknown": "line_channel_unknown",
+	}
+	for input, want := range cases {
+		if got := GroupCode(input); got != want {
+			t.Errorf("GroupCode(%q)=%q want %q", input, got, want)
+		}
+	}
+}
+
+func TestSourceChannelMatchesAndKnown(t *testing.T) {
+	if !Matches("douyin", "sagex") || !Matches("xhs", "xiaohongshu") || !Matches("weixin", "wechat_official") || !Matches("wecom_cs", "wecom") {
+		t.Fatal("known aliases must match their canonical group")
+	}
+	if Matches("douyin", "wechat") || Matches("custom", "sagex") || Matches("", "custom") || Matches("", "") {
+		t.Fatal("distinct groups or empty values must not match")
+	}
+	for _, value := range []string{"douyin", "xhs", "personal_wx", "qq", "wechat", "weixin", "wecom_cs", "wecomcs", "custom", "web_embed"} {
+		if !IsKnown(value) {
+			t.Errorf("IsKnown(%q)=false want true", value)
+		}
+	}
+	for _, value := range []string{"", "line_channel_unknown"} {
+		if IsKnown(value) {
+			t.Errorf("IsKnown(%q)=true want false", value)
+		}
+	}
+	if !IsPersonalWechat("wx_personal") || IsPersonalWechat("wechat") {
+		t.Fatal("personal wechat classification mismatch")
+	}
+	if !IsWebVisitor("web_embed") || !IsWebVisitor("web") || IsWebVisitor("wechat") {
+		t.Fatal("web visitor classification mismatch")
+	}
+}
+
+func TestSourceChannelGroupMembers(t *testing.T) {
+	sagex := GroupMembers("douyin")
+	for _, member := range []string{"douyin", "xiaohongshu", "xhs", "personal_wx", "wx_personal", "qq", "weixin", "wechat", "wecom_cs", "sagex"} {
+		if member == "weixin" || member == "wechat" || member == "wecom_cs" {
+			if slices.Contains(sagex, member) {
+				t.Errorf("sagex members must not contain %q: %v", member, sagex)
+			}
+			continue
+		}
+		if !slices.Contains(sagex, member) {
+			t.Errorf("sagex members missing %q: %v", member, sagex)
+		}
+	}
+	wechatOfficial := GroupMembers("wechat")
+	for _, member := range []string{"wechat", "weixin", "wechat_official"} {
+		if !slices.Contains(wechatOfficial, member) {
+			t.Errorf("wechat_official members missing %q: %v", member, wechatOfficial)
+		}
+	}
+	if slices.Contains(wechatOfficial, "wecom") || slices.Contains(wechatOfficial, "wecom_cs") {
+		t.Errorf("wechat_official members must not include wecom aliases: %v", wechatOfficial)
+	}
+	if got := GroupMembers("custom"); !slices.Contains(got, "custom") || slices.Contains(got, "sagex") || slices.Contains(got, "wechat") {
+		t.Errorf("custom members=%v", got)
+	}
+	if got := GroupMembers(""); got != nil {
+		t.Errorf("empty members=%v want nil", got)
+	}
+	if got := GroupMembers("line_channel_unknown"); !slices.Equal(got, []string{"line_channel_unknown"}) {
+		t.Errorf("unknown members=%v", got)
+	}
+}

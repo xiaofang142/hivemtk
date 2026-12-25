@@ -10,6 +10,7 @@ import (
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/identity"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -155,6 +156,7 @@ func (s *ClueArchiveService) commitArchive(
 
 func (s *ClueArchiveService) linkCustomer(ctx context.Context, in ArchiveClueInput, scope *CustomerDataScope) (*clueArchiveLink, error) {
 	in.CustomerID = strings.TrimSpace(in.CustomerID)
+	in.SourceChannel = sourcechannel.Normalize(in.SourceChannel)
 	in.Identifiers = NormalizeIdentifiers(in.Identifiers)
 	customer, created, err := s.resolveArchiveCustomer(ctx, in)
 	if err != nil {
