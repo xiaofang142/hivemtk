@@ -232,6 +232,22 @@ func TestInboxPolicyRouterAcceptance_ProductionAssembly(t *testing.T) {
 		t.Fatal("实际登录前置条件未满足")
 	}
 	accounts := make(map[uint][]dto.ChannelAccountDetail)
+	createAcceptanceAgent := func(agentCode, name, agentType, persona string) uint {
+		t.Helper()
+		var id uint
+		if err := f.database.Raw(`INSERT INTO ai_agents
+			(tenant_id, agent_code, name, agent_type, agent_mode, persona, status, rag_top_k, confidence_threshold, created_at, updated_at)
+			VALUES (1, ?, ?, ?::agent_type_enum, 'passive', ?, 1, 3, 0.7, NOW(), NOW())
+			RETURNING id`, agentCode, name, agentType, persona).Scan(&id).Error; err != nil {
+			t.Fatalf("创建路由验收智能体失败：%v", err)
+		}
+		if id == 0 {
+			t.Fatal("创建路由验收智能体未返回 ID")
+		}
+		return id
+	}
+	replyAgentID := createAcceptanceAgent("029-router-reply", "029路由回复智能体", string(model.AgentTypeSales), "路由验收回复")
+	leadAgentID := createAcceptanceAgent("029-router-lead", "029路由线索智能体", string(model.AgentTypeLeadMining), "路由验收线索")
 	t.Run("account_defaults_and_independent_policy_persistence", func(t *testing.T) {
 		for _, tenantID := range []uint{1, 1, 2} {
 			response, _, _ := f.request(t, http.MethodPost, "/api/channel-accounts", tenantID, f.accountPayload("029完整路由账号🙂"), "", http.StatusOK, "0")
@@ -245,12 +261,14 @@ func TestInboxPolicyRouterAcceptance_ProductionAssembly(t *testing.T) {
 		account := accounts[1][0]
 		path := fmt.Sprintf("/api/channel-accounts/%d", account.ID)
 		payload := f.accountPayload(account.Name)
+		payload["auto_reply_agent_id"] = replyAgentID
 		payload["group_reply_enabled"], payload["private_reply_enabled"] = true, true
 		f.request(t, http.MethodPut, path, 1, payload, "", http.StatusOK, "0")
 		read := f.detail(t, 1, account.ID)
 		if !read.GroupReplyEnabled || !read.PrivateReplyEnabled || read.GroupLeadEnabled || read.PrivateLeadEnabled {
 			t.Fatal("生产装配下回复与线索开关相互影响")
 		}
+		payload["lead_mining_agent_id"] = leadAgentID
 		payload["group_lead_enabled"], payload["private_lead_enabled"] = true, true
 		payload["group_lead_message_threshold"], payload["private_lead_message_threshold"] = 37, 7
 		f.request(t, http.MethodPut, path, 1, payload, "", http.StatusOK, "0")
