@@ -18,6 +18,7 @@ var (
 		{"platform", "account_id", "msg_id", "conversation_id", "direction"},
 		{"tenant_id", "platform", "msg_id", "conversation_id"},
 		{"tenant_id", "platform", "msg_id", "conversation_id", "direction"},
+		{"tenant_id", "platform", "account_id", "msg_id", "conversation_id", "direction"},
 		{"tenant_id", "group_code", "msg_id", "conversation_id"},
 		{"tenant_id", "group_code", "msg_id", "conversation_id", "direction"},
 		{"group_code", "msg_id", "conversation_id"},
