@@ -34,13 +34,19 @@ func (s *InboxIngressService) DeliverOutbound(ctx context.Context, h *model.Mess
 	if h == nil {
 		return errors.New("nil hub message")
 	}
-	if h.GroupCode != "" {
-		h.GroupCode = normalizeServiceGroupCode(h.GroupCode)
+	normalizedGroup := h.GroupCode
+	if normalizedGroup != "" {
+		normalizedGroup = normalizeServiceGroupCode(normalizedGroup)
 	}
 	if h.Direction == "" || h.Direction == "outbound" {
-		if err := s.authorizeNewOutboundRow(ctx, h); err != nil {
+		probe := *h
+		probe.GroupCode = normalizedGroup
+		if err := s.authorizeNewOutboundRow(ctx, &probe); err != nil {
 			return err
 		}
+	}
+	if h.GroupCode != "" {
+		h.GroupCode = normalizedGroup
 	}
 	if h.Direction == "" {
 		h.Direction = "outbound"
