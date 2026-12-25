@@ -40,6 +40,7 @@ type ChannelAccountManagedSave struct {
 type channelAccountManageService struct {
 	repo             repository.ChannelAccountRepository
 	groups           ChannelGroupService
+	channelGroups    repository.ChannelGroupRepository
 	agents           accountBindingStore
 	mgmt             repository.ChannelAccountManageRepository
 	platformMappings repository.PlatformChannelAccountRepository
@@ -49,6 +50,7 @@ func NewChannelAccountManageService() ChannelAccountManageService {
 	return &channelAccountManageService{
 		repo:             repository.NewChannelAccountRepository(),
 		groups:           NewChannelGroupService(),
+		channelGroups:    repository.NewChannelGroupRepository(),
 		agents:           repository.NewAIAgentRepository(),
 		mgmt:             repository.NewChannelAccountManageRepository(),
 		platformMappings: repository.NewPlatformChannelAccountRepository(),
@@ -60,7 +62,7 @@ func NewChannelAccountManageServiceWithRepos(repo repository.ChannelAccountRepos
 }
 
 func NewChannelAccountManageServiceWithRepositories(repo repository.ChannelAccountRepository, mgmt repository.ChannelAccountManageRepository, agents *repository.AIAgentRepository) ChannelAccountManageService {
-	return &channelAccountManageService{repo: repo, groups: NewChannelGroupService(), mgmt: mgmt, agents: agents}
+	return &channelAccountManageService{repo: repo, groups: NewChannelGroupService(), channelGroups: repository.NewChannelGroupRepository(), mgmt: mgmt, agents: agents}
 }
 
 func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID uint, q dto.ChannelAccountListQuery) ([]dto.ChannelAccountDetail, int64, error) {
@@ -99,8 +101,9 @@ func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID 
 		return nil, 0, err
 	}
 	out := make([]dto.ChannelAccountDetail, 0, len(rows))
+	groupIDs := loadChannelGroupIDByCode(ctx, s.channelGroups)
 	for i := range rows {
-		out = append(out, toAccountDetail(&rows[i]))
+		out = append(out, toAccountDetail(&rows[i], groupIDs))
 	}
 	return out, total, nil
 }
@@ -119,7 +122,7 @@ func (s *channelAccountManageService) GetDetail(ctx context.Context, tenantID, i
 	if acc == nil {
 		return nil, ErrChannelAccountNotFound
 	}
-	detail := toAccountDetail(acc)
+	detail := toAccountDetail(acc, loadChannelGroupIDByCode(ctx, s.channelGroups))
 	return &detail, nil
 }
 
