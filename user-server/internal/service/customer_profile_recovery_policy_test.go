@@ -18,7 +18,11 @@ func newProfileRecoveryFixture(t *testing.T, group bool) (*profileProcessingFixt
 	t.Helper()
 	result := &customerProfileJudgement{Tags: []customerProfileTag{{Tag: "关注价格"}}}
 	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{result, result}}
-	return newProfileTaskFixture(t, group, judge), judge
+	fixture := newProfileTaskFixture(t, group, judge)
+	fixture.account.GroupCode = "qq"
+	fixture.account.PrivateProfileMessageThreshold = 1
+	fixture.account.GroupProfileMessageThreshold = 1
+	return fixture, judge
 }
 
 func (fixture *profileProcessingFixture) storeProfileMessage(t *testing.T, sender, conversation string, group bool) *model.MessageHub {
@@ -26,11 +30,11 @@ func (fixture *profileProcessingFixture) storeProfileMessage(t *testing.T, sende
 	now := time.Now()
 	arrived := now.Add(-time.Minute)
 	hub := &model.MessageHub{
-		TenantID: fixture.account.TenantID, AccountID: fmt.Sprint(fixture.account.ID), Platform: "qq",
+		TenantID: fixture.account.TenantID, AccountID: fmt.Sprint(fixture.account.ID), GroupCode: "qq",
 		MsgID: "profile-recovery-" + sender, SenderID: sender, SenderName: sender,
 		ConversationID: conversation, Direction: "inbound", Status: "received", IsGroup: group,
 		MsgType: model.MsgTypeText, Content: "请问价格是多少？", SentAt: arrived, OccurredAt: &arrived, CreatedAt: arrived,
-		Visibility: model.VisibilityPrivate, Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},
+		Visibility: model.VisibilityPrivate, Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel, "source_channel": "qq"},
 	}
 	if group {
 		hub.GroupID = conversation
@@ -69,9 +73,9 @@ func (fixture *profileProcessingFixture) recoverDueProfiles(t *testing.T, now ti
 	if dueHubID == 0 {
 		return
 	}
-	run, err := service.runRepo.GetByConversation(fixture.ctx, fixture.account.ID, fixture.conversation)
-	if err != nil || run == nil || run.Status != "completed" || run.LastMessageID != dueHubID {
-		t.Fatalf("恢复应完成到期消息 %d，实际记录 %+v，错误 %v", dueHubID, run, err)
+	run := fixture.latestRun(t)
+	if run.Status != "completed" || run.LastMessageID != dueHubID {
+		t.Fatalf("恢复应完成到期消息 %d，实际记录 %+v", dueHubID, run)
 	}
 }
 
@@ -212,10 +216,11 @@ func TestCustomerProfileRecovery_RestartAfterRunKeepsModelSelection(t *testing.T
 	hub := fixture.storeProfileMessage(t, "interrupted-buyer", fixture.conversation, false)
 	service := fixture.service
 	service.Enqueue(hub)
-	task, err := service.taskRepo.ClaimHub(fixture.ctx, hub.ID, time.Now(), customerProfileTaskClaimLease)
-	if err != nil || task == nil {
-		t.Fatalf("应能领取已受理任务，任务 %+v，错误 %v", task, err)
+	claim, err := service.profileBatchRepository().ClaimBatchHub(fixture.ctx, hub.ID, time.Now(), customerProfileTaskClaimLease, profileBatchLimits())
+	if err != nil || claim == nil || len(claim.Tasks) != 1 {
+		t.Fatalf("应能领取已受理任务批次，批次 %+v，错误 %v", claim, err)
 	}
+	task := &claim.Tasks[0]
 	completed, _, err := service.processProfileHub(fixture.ctx, hub, task, true)
 	if err != nil || !completed || task.LeaseUntil == nil {
 		t.Fatalf("中断前应已保存画像，任务 %+v，错误 %v", task, err)

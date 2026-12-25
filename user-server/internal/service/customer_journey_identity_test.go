@@ -21,10 +21,10 @@ func TestCustomerJourneyIdentity_VisitorProfileAndArchivedLeadShareCustomer(t *t
 	customers := repository.NewCustomerRepository()
 	visitor := &VisitorChatService{customerRepo: customers, sessionRepo: repository.NewCustomerSessionRepositoryWithDB(database)}
 	session := &model.CustomerSession{
-		TenantID: 7, Platform: model.PlatformWebEmbed, AccountID: "41", UserID: "demo", SessionID: "web-session",
+		TenantID: 7, GroupCode: model.PlatformWebEmbed, AccountID: "41", UserID: "demo", SessionID: "web-session",
 	}
 	previousSession := &model.CustomerSession{
-		TenantID: 7, Platform: model.PlatformWebEmbed, AccountID: "41", UserID: "demo", SessionID: "web-session-previous",
+		TenantID: 7, GroupCode: model.PlatformWebEmbed, AccountID: "41", UserID: "demo", SessionID: "web-session-previous",
 	}
 	require.NoError(t, visitor.sessionRepo.Create(ctx, previousSession))
 	require.NoError(t, visitor.sessionRepo.Create(ctx, session))
@@ -38,7 +38,7 @@ func TestCustomerJourneyIdentity_VisitorProfileAndArchivedLeadShareCustomer(t *t
 	assert.ElementsMatch(t, []string{previousSession.SessionID, session.SessionID}, []string{history[0].SessionID, history[1].SessionID})
 
 	message := &model.MessageHub{
-		ID: 12, TenantID: 7, Platform: "web_embed", AccountID: "41", SenderID: "demo", SenderName: "采购经理",
+		ID: 12, TenantID: 7, GroupCode: "web_embed", AccountID: "41", SenderID: "demo", SenderName: "采购经理",
 		Direction: "inbound", ConversationID: session.SessionID, MsgID: "visitor:web-session:12", Content: "采购三十盒咖啡，请报价",
 		Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},
 	}
@@ -55,12 +55,12 @@ func TestCustomerJourneyIdentity_VisitorProfileAndArchivedLeadShareCustomer(t *t
 		notifier: &leadProcessNotifier{repo: repository.NewLeadNotifyRepository(database)},
 	}
 	identity := repository.LeadAnalysisIdentity{
-		CanonicalAccountID: 41, Platform: message.Platform, Namespace: AccountNamespaceChannel,
+		CanonicalAccountID: 41, GroupCode: message.GroupCode, Namespace: AccountNamespaceChannel,
 		AccountID: message.AccountID, ConversationID: session.SessionID, Module: "lead",
 	}
 	require.NoError(t, mining.archiveLeadCycle(ctx, identity, "cycle-journey", leadCycleResult{
 		Hub: *message,
-		Context: &LeadJudgeContext{ChannelAccountID: 41, AccountID: message.AccountID, Platform: message.Platform,
+		Context: &LeadJudgeContext{ChannelAccountID: 41, AccountID: message.AccountID, GroupCode: message.GroupCode,
 			Evidence: NewLeadEvidenceSnapshot([]model.MessageHub{*message})},
 		Judgement: &LeadJudgement{IsLead: true, IntentScore: 90, LeadRole: "demand", Summary: "采购咖啡",
 			Reason: "客户明确要求报价", EvidenceMsgIDs: model.JSONStrings{message.MsgID}},
@@ -106,10 +106,10 @@ func TestCustomerJourneyIdentity_LegacyWebAliasesKeepHistory(t *testing.T) {
 			require.NoError(t, customers.Create(ctx, original))
 			visitor := &VisitorChatService{customerRepo: customers}
 			require.NoError(t, visitor.ensureVisitorCustomer(ctx, &model.CustomerSession{
-				TenantID: 7, AccountID: "41", Platform: model.PlatformWebEmbed, SessionID: "return-visit",
+				TenantID: 7, AccountID: "41", GroupCode: model.PlatformWebEmbed, SessionID: "return-visit",
 				UserID: "demo", UserEmail: "buyer@example.test",
 			}, ""))
-			message := &model.MessageHub{TenantID: 7, Platform: "web_embed", AccountID: "41", Direction: "inbound",
+			message := &model.MessageHub{TenantID: 7, GroupCode: "web_embed", AccountID: "41", Direction: "inbound",
 				SenderID: "demo", SenderName: "回访客户", ConversationID: "return-visit"}
 			inbox := &InboxService{customerRepo: customers}
 			inbox.ensureCustomerFromHub(ctx, message)
@@ -118,7 +118,7 @@ func TestCustomerJourneyIdentity_LegacyWebAliasesKeepHistory(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, profileCustomer)
 			message.AccountID = scenario.leadSource
-			identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 41, Platform: message.Platform,
+			identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 41, GroupCode: message.GroupCode,
 				AccountID: message.AccountID, Namespace: AccountNamespaceChannel, ConversationID: message.ConversationID, Module: "lead"}
 			mining := &Service{custRepo: customers}
 			leadCustomer, err := mining.resolveLeadCycleCustomer(ctx, identity, message)
@@ -150,7 +150,7 @@ func TestCustomerJourneyIdentity_SameVisitorStaysWithinTenantAndAccount(t *testi
 	resolve := func(tenantID uint, accountID string, canonicalID uint) string {
 		t.Helper()
 		ctx := tenant.OnlyTenant(t.Context(), tenantID)
-		message := &model.MessageHub{TenantID: tenantID, Platform: "web", AccountID: accountID,
+		message := &model.MessageHub{TenantID: tenantID, GroupCode: "web", AccountID: accountID,
 			Direction: "inbound", SenderID: "demo", ConversationID: "common-session",
 			Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel}}
 		inbox.ensureCustomerFromHub(ctx, message)
@@ -163,7 +163,7 @@ func TestCustomerJourneyIdentity_SameVisitorStaysWithinTenantAndAccount(t *testi
 		require.NoError(t, err)
 		require.NotNil(t, profileCustomer)
 		leadCustomer, err := mining.resolveLeadCycleCustomer(ctx, repository.LeadAnalysisIdentity{
-			CanonicalAccountID: canonicalID, Platform: "web", AccountID: accountID, Namespace: AccountNamespaceChannel,
+			CanonicalAccountID: canonicalID, GroupCode: "web", AccountID: accountID, Namespace: AccountNamespaceChannel,
 		}, message)
 		require.NoError(t, err)
 		require.NotNil(t, leadCustomer)
@@ -183,7 +183,7 @@ func TestCustomerJourneyIdentity_LegacyKeyCannotOverrideConflictingAccount(t *te
 	customers := repository.NewCustomerRepository()
 	other := &model.Customer{TenantID: 7, UnifiedID: "lm:web_embed:41:demo", SourceChannel: "web_embed", SourceAccountID: "42"}
 	require.NoError(t, customers.Create(ctx, other))
-	message := &model.MessageHub{TenantID: 7, Platform: "web_embed", AccountID: "41", Direction: "inbound",
+	message := &model.MessageHub{TenantID: 7, GroupCode: "web_embed", AccountID: "41", Direction: "inbound",
 		SenderID: "demo", SenderName: "当前账号访客", Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel}}
 	inbox := &InboxService{customerRepo: customers}
 	inbox.ensureCustomerFromHub(ctx, message)
@@ -200,7 +200,7 @@ func TestCustomerJourneyIdentity_LegacyKeyCannotOverrideConflictingAccount(t *te
 	}
 	mining := &Service{custRepo: customers}
 	leadCustomer, leadErr := mining.resolveLeadCycleCustomer(ctx, repository.LeadAnalysisIdentity{
-		CanonicalAccountID: 41, Platform: message.Platform, AccountID: message.AccountID, Namespace: AccountNamespaceChannel,
+		CanonicalAccountID: 41, GroupCode: message.GroupCode, AccountID: message.AccountID, Namespace: AccountNamespaceChannel,
 	}, message)
 	if leadErr == nil {
 		require.NotNil(t, leadCustomer)
@@ -212,7 +212,7 @@ func TestCustomerJourneyIdentity_ConflictingTenantCannotWriteVisitor(t *testing.
 	withTenantMode(t, tenant.ModeOn)
 	database := testutil.NewTestDB(t, &model.Customer{})
 	ctx := tenant.OnlyTenant(t.Context(), 7)
-	message := &model.MessageHub{TenantID: 8, Platform: "web_embed", AccountID: "41", Direction: "inbound", SenderID: "demo"}
+	message := &model.MessageHub{TenantID: 8, GroupCode: "web_embed", AccountID: "41", Direction: "inbound", SenderID: "demo"}
 	inbox := &InboxService{customerRepo: repository.NewCustomerRepository()}
 	inbox.ensureCustomerFromHub(ctx, message)
 	for _, tenantID := range []uint{7, 8} {

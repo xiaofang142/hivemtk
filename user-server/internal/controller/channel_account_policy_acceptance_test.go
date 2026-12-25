@@ -61,12 +61,19 @@ func newAccountPolicyAcceptance(t *testing.T) *accountPolicyAcceptance {
 		edition.ResetForTest(previousEdition)
 		middleware.IsTestMode = previousTestMode
 	})
-	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.SystemUser{}, &model.RoleMenuPermission{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.AIAgent{}, &model.SystemUser{}, &model.RoleMenuPermission{})
 	tenant.SetMode(tenant.ModeOn)
 	systemDB := database.WithContext(tenant.WithSystemScope(context.Background()))
 	channel := model.ChannelGroup{TenantID: 0, Name: "029策略验收", Code: "sagex", Enabled: true}
 	if err := systemDB.Create(&channel).Error; err != nil {
 		t.Fatalf("创建隔离渠道分组失败：%v", err)
+	}
+	agents := []model.AIAgent{
+		{ID: 290101, TenantID: 1, AgentCode: "029-policy-reply", Name: "029策略回复智能体", AgentType: string(model.AgentTypeSales), Status: 1},
+		{ID: 290102, TenantID: 1, AgentCode: "029-policy-lead", Name: "029策略线索智能体", AgentType: string(model.AgentTypeLeadMining), Status: 1},
+	}
+	if err := systemDB.Session(&gorm.Session{SkipHooks: true}).Create(&agents).Error; err != nil {
+		t.Fatalf("创建隔离策略智能体失败：%v", err)
 	}
 	users := []model.SystemUser{
 		{ID: 290001, TenantID: 1, Username: "029-policy-admin", Password: "unused", Role: "admin", DataScope: "all", Status: 1, Enabled: true},
@@ -169,7 +176,7 @@ func (f *accountPolicyAcceptance) request(t *testing.T, method, path, tokenKey s
 }
 
 func (f *accountPolicyAcceptance) payload() map[string]any {
-	return map[string]any{"channel_id": f.channelID, "name": "029账号策略🙂", "type": "dm", "data_scope": "{}", "status": 1}
+	return map[string]any{"channel_id": f.channelID, "name": "029账号策略🙂", "type": "dm", "data_scope": "{}", "status": 1, "auto_reply_agent_id": 290101, "lead_mining_agent_id": 290102}
 }
 
 func (f *accountPolicyAcceptance) assertPolicy(t *testing.T, id uint, groupReply, groupLead, privateReply, privateLead bool, groupReplyThreshold, groupLeadThreshold, privateReplyThreshold, privateLeadThreshold int) {
@@ -196,7 +203,7 @@ func TestChannelAccountPolicyAcceptance_PersistenceAndIndependentSwitches(t *tes
 	if id == 0 {
 		t.Fatal("创建账号未返回持久化ID")
 	}
-	f.assertPolicy(t, id, false, false, false, false, 1, 20, 1, 2)
+	f.assertPolicy(t, id, false, false, false, false, 20, 20, 2, 2)
 	path := fmt.Sprintf("/api/channel-accounts/%d", id)
 	payload := f.payload()
 	payload["group_reply_enabled"], payload["private_reply_enabled"] = true, true
@@ -260,7 +267,7 @@ func TestChannelAccountPolicyAcceptance_AuthenticationAndTenantIsolation(t *test
 			payload["group_reply_enabled"], payload["private_lead_enabled"] = true, true
 			payload["tenant_id"] = 1
 			f.request(t, http.MethodPut, path, sample.token, payload, sample.status)
-			f.assertPolicy(t, created.Data.ID, false, false, false, false, 1, 20, 1, 2)
+			f.assertPolicy(t, created.Data.ID, false, false, false, false, 20, 20, 2, 2)
 		})
 	}
 }
