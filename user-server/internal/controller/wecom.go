@@ -45,7 +45,7 @@ func respondWeComError(ctx *gin.Context, err error, fallback string) {
 		return
 	}
 	if service.AsChannelError(err) != nil {
-		response.ErrorWithCode(ctx, utils.ErrorCodeUpstreamFailure, http.StatusBadGateway, err.Error())
+		response.ErrorWithCode(ctx, utils.ErrorCodeUpstreamFailure, http.StatusBadGateway, "上游渠道请求失败，请检查企业微信配置")
 		return
 	}
 	response.ErrorFromDB(ctx, err, fallback)
@@ -90,7 +90,7 @@ func (c *WeComController) CreateAccount(ctx *gin.Context) {
 
 	var req service.CreateAccountRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误："+err.Error())
+		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
 
@@ -155,7 +155,7 @@ func (c *WeComController) GetAccountByID(ctx *gin.Context) {
 
 	account, err := c.wecomService.GetAccountByID(ctx.Request.Context(), uint(id))
 	if err != nil {
-		response.Error(ctx, http.StatusNotFound, err.Error())
+		response.Error(ctx, http.StatusNotFound, "账号不存在")
 		return
 	}
 
@@ -180,7 +180,7 @@ func (c *WeComController) UpdateAccount(ctx *gin.Context) {
 
 	var req service.CreateAccountRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误："+err.Error())
+		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
 
@@ -214,7 +214,7 @@ func (c *WeComController) DeleteAccount(ctx *gin.Context) {
 
 	if err := c.wecomService.DeleteAccount(ctx.Request.Context(), uint(id)); err != nil {
 		if isNotFoundError(err) {
-			response.Error(ctx, http.StatusNotFound, err.Error())
+			response.Error(ctx, http.StatusNotFound, "账号不存在")
 			return
 		}
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
@@ -259,13 +259,13 @@ func (c *WeComController) SendMessage(ctx *gin.Context) {
 
 	account, err := c.wecomService.GetAccountByID(ctx.Request.Context(), uint(id))
 	if err != nil {
-		response.Error(ctx, http.StatusNotFound, err.Error())
+		response.Error(ctx, http.StatusNotFound, "账号不存在")
 		return
 	}
 
 	var req service.WeComSendMessageRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误："+err.Error())
+		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
 		return
 	}
 
@@ -297,7 +297,7 @@ func (c *WeComController) RefreshAccount(ctx *gin.Context) {
 
 	account, err := c.wecomService.GetAccountByID(ctx.Request.Context(), uint(id))
 	if err != nil {
-		response.Error(ctx, http.StatusNotFound, err.Error())
+		response.Error(ctx, http.StatusNotFound, "账号不存在")
 		return
 	}
 

@@ -107,7 +107,7 @@ type AdapterAccount struct {
 
 func (AdapterAccount) TableName() string { return "adapter_accounts" }
 
-func (a *AdapterAccount) adapterConfigFields() map[string]any {
+func adapterConfigFields(a *AdapterAccount) map[string]any {
 	out := map[string]any{}
 	if a == nil {
 		return out
@@ -152,19 +152,19 @@ func gormTagHasDash(tag string) bool {
 	return false
 }
 
-func (a *AdapterAccount) packAdapterConfig() {
+func packAdapterConfig(a *AdapterAccount) {
 	if a == nil {
 		return
 	}
 	if a.Config == nil {
 		a.Config = JSONMap{}
 	}
-	for key, value := range a.adapterConfigFields() {
+	for key, value := range adapterConfigFields(a) {
 		a.Config[key] = value
 	}
 }
 
-func (a *AdapterAccount) unpackAdapterConfig() {
+func unpackAdapterConfig(a *AdapterAccount) {
 	if a == nil || len(a.Config) == 0 {
 		return
 	}
@@ -210,7 +210,7 @@ func (a *AdapterAccount) BeforeSave(*gorm.DB) error {
 	} else if a.GroupCode == "wechat_official" && a.Status != 0 {
 		a.LifecycleStatus = lifecycleStatusFromInt(a.Status)
 	}
-	a.packAdapterConfig()
+	packAdapterConfig(a)
 	return nil
 }
 
@@ -246,7 +246,7 @@ func (a *AdapterAccount) BeforeCreate(tx *gorm.DB) error {
 	if a.ID != 0 {
 		return nil
 	}
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "adapter_accounts:"+a.GroupCode).Error; err != nil {
+	if err := acquireTransactionResourceLock(tx, "adapter_accounts:"+a.GroupCode); err != nil {
 		return err
 	}
 	var nextID uint
@@ -264,7 +264,7 @@ func (a *AdapterAccount) BeforeCreate(tx *gorm.DB) error {
 }
 
 func (a *AdapterAccount) AfterFind(*gorm.DB) error {
-	a.unpackAdapterConfig()
+	unpackAdapterConfig(a)
 	return nil
 }
 

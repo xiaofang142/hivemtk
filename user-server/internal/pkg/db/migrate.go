@@ -112,20 +112,6 @@ func allModels() []any {
 		&model.CSATSurvey{},
 		&model.SessionTag{},
 		&model.AdapterAccount{},
-		// AdapterAccount（表 wechat_accounts）/ WechatMessage（表 wechat_messages）：
-		// 微信公众号接入（公众号账号管理 + 消息收发）。
-		// 生产链路完整：router/platform_routes.go:84 与 router/router.go:738
-		// （/api/webhook/wechat/:account_id）→ controller/wechat.go（12 个端点）
-		// → service/wechat.go → repository/wechat_account_repo.go。
-		// 此前未登记建表，且没有任何迁移创建这两张表（迁移目录里搜不到
-		// wechat）⇒ 全新部署上整个微信公众号接入全部 500：
-		// relation "wechat_accounts" does not exist。
-		// 登记后由 AutoMigrate 建表；app_id / msg_id 的 uniqueIndex 经
-		// tenancyidx.Normalize 复合化为 (tenant_id, app_id) / (tenant_id, msg_id)。
-		// BridgeFollowEvent（表 bridge_follow_events，M-6 2026-11-11）：新用户（非关注好友）
-		// 首触事件 + 自动关注动作审计。dedup_key 唯一索引经 tenancyidx.Normalize 复合化为
-		// (tenant_id, dedup_key)——首触幂等键在租户内唯一。此前未登记建表 ⇒ 首触登记全部
-		// 报 relation does not exist（只留日志不影响消息链路），运营观测落空。
 		&model.BridgeFollowEvent{},
 		// FollowUpReminder（表 follow_up_reminders，FA-26/27 2026-11-21）：跟进提醒持久化。
 		// 此前提醒只活在进程内 map，且 HTTP/回款/AI 工具三条链各自一份实例——AI/回款创建的

@@ -53,7 +53,7 @@ func (c *Card) BeforeCreate(tx *gorm.DB) error {
 	if c.ID != 0 {
 		return nil
 	}
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "cards:"+c.Platform).Error; err != nil {
+	if err := acquireTransactionResourceLock(tx, "cards:"+c.Platform); err != nil {
 		return err
 	}
 	var nextID uint
@@ -106,7 +106,7 @@ func (a *CardActivity) BeforeCreate(tx *gorm.DB) error {
 	if a.ID != 0 {
 		return nil
 	}
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "card_activities:"+a.Platform).Error; err != nil {
+	if err := acquireTransactionResourceLock(tx, "card_activities:"+a.Platform); err != nil {
 		return err
 	}
 	var nextID uint

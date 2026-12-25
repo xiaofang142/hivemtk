@@ -156,7 +156,7 @@ func (c *EmployeeNotifyController) GetSelfIdentityOptions(ctx *gin.Context) {
 func (c *EmployeeNotifyController) GetIdentityOptions(ctx *gin.Context) {
 	bindings, err := parseNotifySenderBindingQuery(ctx)
 	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
+		response.Error(ctx, http.StatusBadRequest, "通知发送绑定参数无效")
 		return
 	}
 	options, err := c.svc.GetIdentityOptionsWithSenders(ctx.Request.Context(), bindings)

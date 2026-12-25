@@ -31,18 +31,6 @@ func NewAdapterAccountRepositoryWithDB(groupCode string, db *gorm.DB) *AdapterAc
 	return &AdapterAccountRepository{db: db, groupCode: groupCode}
 }
 
-func (r *AdapterAccountRepository) SetDB(_ context.Context, db *gorm.DB) {
-	if r != nil && db != nil {
-		r.db = db
-	}
-}
-
-func (r *AdapterAccountRepository) SetGroupCode(groupCode string) {
-	if r != nil {
-		r.groupCode = groupCode
-	}
-}
-
 func (r *AdapterAccountRepository) GetDB(context.Context) *gorm.DB {
 	if r == nil {
 		return nil
@@ -50,11 +38,10 @@ func (r *AdapterAccountRepository) GetDB(context.Context) *gorm.DB {
 	return r.db
 }
 
-func (r *AdapterAccountRepository) GroupCode() string {
-	if r == nil {
-		return ""
+func (r *AdapterAccountRepository) SetDB(_ context.Context, db *gorm.DB) {
+	if r != nil && db != nil {
+		r.db = db
 	}
-	return r.groupCode
 }
 
 func (r *AdapterAccountRepository) scoped(ctx context.Context) (*gorm.DB, error) {
