@@ -329,7 +329,7 @@ func normalizeChannelLegacyAliases(tx *gorm.DB) error {
 		var updated int64
 		statement := fmt.Sprintf("UPDATE %s SET %s = ? WHERE %s = ?",
 			quoteIdent(target.table), quoteIdent(target.column), quoteIdent(target.column))
-		for _, alias := range legacyGroupCodes {
+		for _, alias := range legacyChannelCodes {
 			if alias.Old == alias.New {
 				continue
 			}

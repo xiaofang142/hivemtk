@@ -85,7 +85,6 @@ func setupAdapterAccountControllerTest(t *testing.T) *adapterTestEnv {
 		if tenantID == 0 {
 			requestCtx = ctx.Request.Context()
 		}
-		requestCtx = requestCtx
 		ctx.Request = ctx.Request.WithContext(requestCtx)
 		ctx.Next()
 	}, middleware.AdminAuthMiddleware())

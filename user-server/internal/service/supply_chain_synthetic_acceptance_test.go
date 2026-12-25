@@ -234,7 +234,7 @@ func TestSCAcceptanceAdminGrantRevokeAuditAndCrossTenantRejections(t *testing.T)
 	for _, snapshot := range snapshots {
 		accountKey := scAcceptanceFindAccountKey(fixture, snapshot.ChannelAccountID)
 		userKey := scAcceptanceFindUserKey(fixture, snapshot.EmployeeUserID)
-		if accountKey == "" || userKey == "" || snapshot.ChannelIdentity != fixture.employeeIdentityForChannel(userKey, snapshot.IdentitySource) ||
+		if accountKey == "" || userKey == "" || snapshot.ChannelIdentity != fixture.employeeIdentityForGroup(userKey, snapshot.IdentitySource) ||
 			(snapshot.IdentitySource != "wecom" && snapshot.IdentitySource != "feishu" && snapshot.IdentitySource != "telegram") {
 			t.Fatalf("snapshot identity mismatch: %+v", snapshot)
 		}
@@ -1005,7 +1005,7 @@ func TestSCAcceptanceNotificationPublicationProjectionDispatchAndUnknown(t *test
 	if !ok || bothChannel.Status != service.SupplyChainNotificationDispatchStatusPlanned ||
 		bothChannel.Outbox == nil || bothChannel.IdempotencyKey != service.SupplyChainNotificationIdempotencyKey(
 		fixture.tenantID, buyerBaseline.EventID, "employee-both", service.SupplyChainNotificationChannelWeCom) ||
-		bothChannel.ChannelIdentity != fixture.employeeIdentityForChannel("both", "wecom") ||
+		bothChannel.ChannelIdentity != fixture.employeeIdentityForGroup("both", "wecom") ||
 		!strings.Contains(bothChannel.Outbox.Notification.Body, "/supply-chain/leads/"+buyerNotification.Event.ID) ||
 		bothChannel.Outbox.ViewKind != service.SupplyChainNotificationFullView {
 		t.Fatalf("both-side dispatch channel/outbox mismatch: %+v", bothChannel)

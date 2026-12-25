@@ -317,7 +317,6 @@ func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) 
 			binding.Platform, binding.Key.Product, evidence.Product = canonicalChannel, canonicalChannel, canonicalChannel
 			binding.Key.ShopID, evidence.ShopID = shopID, shopID
 			ctx := localSubmitContext(binding, evidence)
-			ctx = ctx // 国内渠道账号在开源版 edition gate 下不可读
 			expires := time.Now().Add(time.Hour)
 			conn := model.MerchantConnection{TenantID: 501, Provider: canonicalChannel, ShopID: shopID, Version: 1, CredentialVersion: 1, ConsentVersion: 1, CredentialContract: "local-contract", ExpiresAt: &expires}
 			if err := db.WithContext(ctx).Create(&conn).Error; err != nil {
