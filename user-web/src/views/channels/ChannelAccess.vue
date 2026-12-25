@@ -74,6 +74,15 @@
           >
             {{ t('channelAccess.openAccounts') }}
           </el-button>
+          <el-button
+            v-if="isAdapterGroup(group.group_code)"
+            type="primary"
+            plain
+            :data-testid="`channel-access-adapters-${group.group_code}`"
+            @click="openAdapterAccounts"
+          >
+            {{ t('adapterAccounts.entryButton') }}
+          </el-button>
         </div>
       </el-card>
     </div>
@@ -113,8 +122,16 @@ function directionLabel(direction) {
   return direction || '-'
 }
 
+function isAdapterGroup(groupCode) {
+  return ['feishu', 'wecom', 'wecomcs', 'telegram'].includes(String(groupCode || '').toLowerCase())
+}
+
 function openChannelAccounts() {
   router.push('/channels/accounts')
+}
+
+function openAdapterAccounts() {
+  router.push('/channels/adapters')
 }
 
 function openEmployeeNotify() {

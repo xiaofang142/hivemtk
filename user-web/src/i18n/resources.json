@@ -2,6 +2,7 @@
   "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"],
   "bundleFallback": "zh",
   "bundles": [
+    { "namespace": "adapterAccounts", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
     { "namespace": "channelAccess", "locales": ["en", "zh"] },
     { "namespace": "leadWorkbench", "locales": ["en", "zh"] },
     { "namespace": "leadNotifyRoutes", "locales": ["en", "zh"] },

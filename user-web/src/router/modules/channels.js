@@ -6,6 +6,12 @@ export default [
     meta: { title: '渠道接入配置', group: 'channel', icon: 'Link', requiresAuth: true, requiresAdmin: true }
   },
   {
+    path: '/channels/adapters',
+    name: 'ChannelAdapterAccounts',
+    component: () => import('@/views/channels/index.vue'),
+    meta: { title: '平台应用凭据', group: 'channel', icon: 'Lock', requiresAuth: true, requiresAdmin: true }
+  },
+  {
     path: '/channels/accounts',
     name: 'ChannelAccountManage',
     component: () => import('@/views/channels/index.vue'),

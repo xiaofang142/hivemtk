@@ -9,6 +9,7 @@ import channelAccountApi from '@/api/channelAccount'
 import channelCatalogApi from '@/api/channelCatalog'
 import * as channelConstants from '@/constants/channel'
 import { useChannelGroupStore } from '@/stores/channelGroup'
+import { useUserStore } from '@/stores/user'
 import { settle, settleBody } from './settle-helper'
 
 const groupApi = vi.hoisted(() => ({
@@ -147,6 +148,17 @@ describe('渠道分组与会话类型分离', () => {
       await clickButton(wrapper, '保存')
       expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({ remark: '账号备注', group_code: 'sagex' }))
       expect(channelAccountApi.updateAccount.mock.calls[0][1]).not.toHaveProperty('type')
+    } finally { wrapper.unmount() }
+  })
+
+  it('管理员在业务账号页看到平台应用凭据入口与分层提示', async () => {
+    const pinia = createPinia()
+    useUserStore(pinia).setUserInfo({ role: 'admin' })
+    const wrapper = mount(AccountManage, { global: { plugins: [pinia, ElementPlus, i18n] } })
+    try {
+      await settle(wrapper)
+      expect(wrapper.get('[data-testid="account-adapter-accounts-entry"]').attributes('href')).toBe('#/channels/adapters')
+      expect(wrapper.get('[data-testid="account-adapter-layer-guide"]').text()).toContain('平台应用')
     } finally { wrapper.unmount() }
   })
 

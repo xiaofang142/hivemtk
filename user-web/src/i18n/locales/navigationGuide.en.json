@@ -84,6 +84,14 @@
       "leadLoadFailed": "Could not load lead discovery agents. Refresh to try again.",
       "profileLoadFailed": "Could not load profiling agents. Refresh to try again."
     },
+    "channelAdapters": {
+      "overviewTitle": "Platform app credentials",
+      "overview": "Use the @:{'adapterAccounts.tab'} entry on the Channels page to manage Feishu, WeCom, WeCom Customer Service and Telegram app credentials. Channel accounts and agent policies remain under @:{'channels.accounts'}.",
+      "credentialsTitle": "Configure credentials and switches",
+      "credentials": "Choose a platform group, then fill in its fields. Credentials are never shown in plain text after saving; leave a field blank when editing to keep it unchanged. Enable webhooks or the AI agent as needed.",
+      "listTitle": "Linked account and callback",
+      "list": "After saving, the list shows the linked channel account ID, access code and callback details with a copy action. Use the row actions to enable or disable, test send, refresh tokens, or register a Telegram webhook."
+    },
     "crmList": {
       "title": "Customer master data and governance tools",
       "summary": "Maintain unified customer records filtered by account, industry and owner permissions. Tools on this page appear when your account can use them.",

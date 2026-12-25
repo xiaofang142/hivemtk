@@ -42,6 +42,7 @@ import { useI18n } from 'vue-i18n'
 import { usePermissionStore } from '@/stores/permission'
 import ChannelManage from './channel-manage.vue'
 import ChannelAccess from './ChannelAccess.vue'
+import AdapterAccountManage from './adapter-account-manage.vue'
 import AccountManage from './account-manage.vue'
 import IdentifyCodeManage from './identify-code-manage.vue'
 
@@ -51,6 +52,7 @@ const router = useRouter()
 const permission = usePermissionStore()
 const tabs = [
   { path: '/channels/access', grantPath: '/channels/accounts', adminOnly: true, label: 'channels.accessConfig', component: markRaw(ChannelAccess) },
+  { path: '/channels/adapters', grantPath: '/channels/accounts', adminOnly: true, label: 'adapterAccounts.tab', component: markRaw(AdapterAccountManage) },
   { path: '/channels/manage', label: 'channels.catalog', component: markRaw(ChannelManage) },
   { path: '/channels/accounts', label: 'channels.accounts', component: markRaw(AccountManage) },
   { path: '/channels/identify-codes', label: 'channels.identifyCodes', component: markRaw(IdentifyCodeManage) }
