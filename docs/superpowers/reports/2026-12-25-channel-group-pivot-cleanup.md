@@ -59,9 +59,18 @@
 - 前端对应旧 API、旧 store 别名表与旧字段调用全部迁移为 `group_code`；`account-manage.vue`、`identify-code-manage.vue`、`leads/NotifyRoutes.vue`、`channel-manage.vue`、`channelCatalog` store/API 已改造。
 - 保留真实运行时边界：`/api/webhook/*`、`/api/channelbus/*`、`/api/chat/public/*`、协议发送/工厂实现及 webhook 处理代码；`router/platform_routes.go` 仅保留微信 webhook 与 TikTok 等非旧管理接口。
 
+### 合并 master 版本控制移除
+
+- 合入主分支 `73334a723 refactor: remove channel edition control` 及后续 `df1d57611`，完整采用删除 `pkg/edition`、`tenant_edition*`、渠道 edition 门控与相关测试的结果；渠道分组 canonical 规则与相关测试适配无 edition 行为。
+- 合并后 `go build ./...`、`go vet ./...`、`go test -run '^$' ./...` 全仓通过；capregistry/channelcaps 文档 golden 重新生成一致。
+- 测试专用标识符中残留的 `channelCode` 命名已统一改为 `groupCode`；仅历史迁移 `v3_116_0_channel_code_unify.go` 保留其历史命名。
+
 ## 验证记录
 
-- 生产快照整链迁移：PASS（`v3.195.0` → `v3.220.0`）。
-- `go test ./internal/migration/migrations`、`v3.206` 定向单测：待最终复跑记录。
-- 后端全包测试与静态门禁：待最终复跑记录。
-- 前端测试、i18n、build：待最终复跑记录。
+- 生产快照整链迁移：PASS（`v3.195.0` → `v3.220.0`），生产快照数据核对如上。
+- `v3.206`/`v3.197`/`v3.198` 迁移定向回归：PASS；`internal/migration/migrations` 全量包测试 PASS（41.479s）。
+- 后端包测试（合入 master 后）：`repository`、`model`、`middleware`、`router`、`bridge`、`channelgw`、`capregistry`、`channelcaps` 全部 PASS；`controller` 全量包测试 PASS（73.074s），`TestWebhookCallbackPlatformIDsStayDistinct` 已修复（`platformAccountChannels` 恢复协议通道集合且不再将 `douyin` 归入平台命名空间），定向复测含 QQ fullchain PASS。
+- 静态门禁全部 PASS：`check-architecture.sh`、`check-error-leak.py`、`check-gorm-only.sh`、`check-md-links-offline.py`、`check_im_touchpoints.py`、`check_model_migration.py`、`check-doc-consistency.sh`。
+- 前端：`npm test -- --run` 3199 通过 + 唯一 flaky `xcrm_search.test.js` 单文件复测 12/12 通过；`npm run i18n:check` PASS；`npm run build` PASS。
+- 后端 `internal/service` 全量回归 PASS（696.998s）；失败用例修复为离线回扫 canonical `isBridgeChannel` 匹配、分组创建拒绝协议别名、通知通道 canonical 归一，并将相关夹具更新为 canonical 期待（不再测试旧别名兜底）。
+- 最终代码 HEAD：`82bc07071`；`go build ./...`、`go vet ./...`、`go test -run '^$' ./...` 全部 PASS。

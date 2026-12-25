@@ -3,11 +3,11 @@
 - 日期：2026-12-25
 - 分支：`feat/channel-group-architecture`
 - 工作树：`/Users/xiaofang/worktrees/hivemtk-channel-group-wt`
-- 基线 HEAD：`a4d4384ae`（本轮改动尚未提交）
+- 基线 HEAD：`82bc07071`（已合入 `master` 的 edition 版本控制移除，全部改动已提交）
 
 ## 一、架构主体（已完成并合并）
 
-- [x] A–E 五路分组架构主体迁移、`v3.196.0`–`v3.219.0` 迁移
+- [x] A–E 五路分组架构主体迁移、`v3.196.0`–`v3.220.0` 迁移
 - [x] 旧 `channels` 渠道目录、旧品牌账号表、旧卡片表的模型/服务/仓储/表结构删除
 - [x] 适配器凭据统一 `adapter_accounts`、`adapter_account_health` 与 `/api/adapter-accounts`
 - [x] 通知通用化 `notify_identities` / `sender_bindings`，`v3.220.0` 与旧通知列删除
@@ -62,13 +62,13 @@
 
 ## 四、验证待收尾
 
-- [ ] 后端全量包测试（repository/model/controller/router/bridge/channelgw/capregistry/channelcaps/middleware）
-- [ ] 后端 `internal/service` 全量测试
-- [ ] `internal/migration/migrations` 全量测试（迁移链与新增 `v3.206` 合并用例）
-- [ ] `go build ./...`、`go vet ./...`、`go test -run '^$' ./...`
-- [ ] 前端 `npm test -- --run`、`npm run i18n:check`、`npm run build`
-- [ ] 静态门禁：`check-architecture.sh`、`check-error-leak.py`、`check-gorm-only.sh`、`check-md-links-offline.py`、`check_im_touchpoints.py`、`check_model_migration.py`、`check-doc-consistency.sh`
-- [ ] 更新最终交付报告并提交全部变更
+- [x] 后端包测试：repository/model/middleware/router/bridge/channelgw/capregistry/channelcaps 全部 PASS；controller `TestWebhookCallbackPlatformIDsStayDistinct` 修复后定向复测通过
+- [x] 后端 `internal/service` 全量测试（`ok hivemtk-user/internal/service 696.998s`）
+- [x] `internal/controller` 与 `internal/migration/migrations` 全量包测试 PASS（`controller 73.074s`、`migrations 41.479s`）
+- [x] `go build ./...`、`go vet ./...`、`go test -run '^$' ./...`
+- [x] 前端 `npm test -- --run` 3199 通过 + 唯一 flaky `xcrm_search.test.js` 单文件复测 12/12 通过；`npm run i18n:check`、`npm run build` PASS
+- [x] 静态门禁：`check-architecture.sh`、`check-error-leak.py`、`check-gorm-only.sh`、`check-md-links-offline.py`、`check_im_touchpoints.py`、`check_model_migration.py`、`check-doc-consistency.sh` 全部 PASS
+- [x] 更新最终交付报告并提交全部变更
 
 ## 五、已知非阻塞限制
 
