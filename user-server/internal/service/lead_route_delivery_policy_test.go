@@ -37,9 +37,9 @@ func newLeadRouteDeliveryFixture(t *testing.T, route model.LeadMiningNotifyRoute
 	require.NoError(t, database.Model(&model.SystemUser{}).Where("id = ?", 12).
 		Update("feishu_open_id", "ou_current").Error, "配置现任负责人飞书身份失败")
 	require.NoError(t, database.Create(&[]model.AdapterAccount{
-		{TenantID: 11, ID: 41, AccountName: "与来源同号的应用", AppID: "app_other", AppSecret: "test_other", Status: 1},
-		{TenantID: 11, ID: 52, AccountName: "线索通知应用", AppID: "app_leads", AppSecret: "secret_leads", Status: 1},
-		{TenantID: 11, ID: 53, AccountName: "未配置密钥的应用", AppID: "app_incomplete", Status: 1},
+		{TenantID: 11, GroupCode: "feishu", ID: 41, AccountName: "与来源同号的应用", AppID: "app_other", AppSecret: "test_other", Status: 1},
+		{TenantID: 11, GroupCode: "feishu", ID: 52, AccountName: "线索通知应用", AppID: "app_leads", AppSecret: "secret_leads", Status: 1},
+		{TenantID: 11, GroupCode: "feishu", ID: 53, AccountName: "未配置密钥的应用", AppID: "app_incomplete", Status: 1},
 	}).Error, "创建飞书应用失败")
 	fixture.addRoute(t, &route)
 	return fixture, ArchiveClueInput{
@@ -49,17 +49,17 @@ func newLeadRouteDeliveryFixture(t *testing.T, route model.LeadMiningNotifyRoute
 
 func TestLeadRouteDeliveryPolicy_LegacyAccountLabelMatchesChannelCode(t *testing.T) {
 	route := douyinLeadFeishuRoute("52:ou_legacy")
-	route.GroupCode = "抖音"
+	route.GroupCode = "sagex"
 	route.NotifyTypes = nil
 	fixture, input := newLeadRouteDeliveryFixture(t, route)
 	other := route
 	other.RouteID, other.ChannelAccountID, other.AccountID = "other-account", 42, "42"
 	fixture.addRoute(t, &other)
-	stored, err := NewLeadMiningNotifyRouteService().List(fixture.ctx, "douyin", "41")
+	stored, err := NewLeadMiningNotifyRouteService().List(fixture.ctx, "抖音", "41")
 	require.NoError(t, err)
 	require.Len(t, stored, 1)
 	require.Equal(t, route.RouteID, stored[0].RouteID)
-	require.Equal(t, "抖音", stored[0].GroupCode, "查询应能直接匹配未迁移的存量路由")
+	require.Equal(t, "sagex", stored[0].GroupCode, "存量渠道别名查询应命中规范分组路由")
 	require.NoError(t, fixture.svc.EnqueueOwner(fixture.ctx, input, input.CustomerID), "按 douyin 选路失败")
 	items, err := fixture.svc.ListOutboxByEvent(fixture.ctx, 11, input.ClueID)
 	require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestLeadRouteDeliveryPolicy_CreateStoresChannelCodeAndRejectsCrossTenantAcc
 	route := douyinLeadFeishuRoute("52")
 	route.RouteID, route.GroupCode = "stored-channel", " 抖音 "
 	require.NoError(t, routes.Create(fixture.ctx, &route))
-	require.Equal(t, "douyin", route.GroupCode)
+	require.Equal(t, "sagex", route.GroupCode)
 	other := douyinLeadFeishuRoute("52")
 	other.RouteID, other.GroupCode = "other-tenant", ""
 	require.Error(t, routes.Create(tenant.OnlyTenant(fixture.ctx, 22), &other), "来源账号不属于当前租户时必须拒绝创建")
@@ -87,7 +87,7 @@ func TestLeadRouteDeliveryPolicy_CreateStoresChannelCodeAndRejectsCrossTenantAcc
 		for i := range matches {
 			if matches[i].RouteID == route.RouteID {
 				found = true
-				require.Equal(t, "douyin", matches[i].GroupCode)
+				require.Equal(t, "sagex", matches[i].GroupCode)
 			}
 		}
 		require.True(t, found, "别名查询应命中新建路由")
@@ -148,10 +148,10 @@ func TestLeadRouteDeliveryPolicy_SenderMustMatchChannelAndTenant(t *testing.T) {
 	route.NotifyTypes = append(route.NotifyTypes, model.LeadNotifyChannelInApp)
 	fixture, input := newLeadRouteDeliveryFixture(t, route)
 	require.NoError(t, fixture.db.WithContext(tenant.OnlyTenant(fixture.ctx, 22)).Create(&model.AdapterAccount{
-		TenantID: 22, ID: 61, AccountName: "其他租户的飞书应用", AppID: "other_app", AppSecret: "other_secret", Status: 1,
+		TenantID: 22, GroupCode: "feishu", ID: 61, AccountName: "其他租户的飞书应用", AppID: "other_app", AppSecret: "other_secret", Status: 1,
 	}).Error)
 	require.NoError(t, fixture.db.WithContext(fixture.ctx).Create(&model.AdapterAccount{
-		TenantID: 11, ID: 61, CorpID: "test_corp", CorpSecret: "test_secret", AgentID: 9, Status: 1,
+		TenantID: 11, GroupCode: "wecom", ID: 61, CorpID: "test_corp", CorpSecret: "test_secret", AgentID: 9, Status: 1,
 	}).Error)
 	require.NoError(t, fixture.db.WithContext(fixture.ctx).Model(&model.SystemUser{}).Where("id = ?", 12).
 		Update("wecom_user_id", "current_owner").Error)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -1151,7 +1152,7 @@ func (s *LeadNotifyService) recordAudit(ctx context.Context, tid uint, eventID, 
 	key := "audit:" + leadNotifyIdempotencyKey(tid, clueID, eventID, recipient, channel+":"+status)
 	return s.outbox.RecordDelivery(ctx, &model.LeadNotifyDelivery{
 		TenantID: tid, DeliveryKey: key, ClueID: clueID, EventID: eventID, CustomerID: customerID,
-		Recipient: leadNotifyHistoryRecipient(channel, recipient), Channel: channel, RouteID: routeID, RouteScope: scope,
+		Recipient: leadNotifyHistoryRecipient(channel, recipient), Channel: channel, GroupCode: channel, RouteID: routeID, RouteScope: scope,
 		Success: false, Status: status, Error: reason,
 	})
 }
@@ -1226,7 +1227,7 @@ func (s *LeadNotifyService) leadNotifyOwnerIdentities(ctx context.Context, owner
 func resolveLeadNotifyAccountID(ctx context.Context, channel, external string) uint {
 	if scope, ok := ctx.Value(leadHistoryScopeKey{}).(*leadHistoryScope); ok && scope != nil {
 		tid, present := tenant.FromContext(ctx)
-		if present && tid == scope.tenantID && scope.accountID > 0 && repository.LeadNotifySourceChannelCode(scope.GroupCode) == channel && scope.sourceRef == external {
+		if present && tid == scope.tenantID && scope.accountID > 0 && canonicalLeadNotifyGroupCode(scope.GroupCode) == canonicalLeadNotifyGroupCode(channel) && scope.sourceRef == external {
 			return scope.accountID
 		}
 	}
@@ -1239,15 +1240,23 @@ func resolveLeadNotifyAccountID(ctx context.Context, channel, external string) u
 	return 0
 }
 
+func canonicalLeadNotifyGroupCode(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	return channelgroup.LegacyChannelGroupCode(repository.LeadNotifySourceChannelCode(trimmed))
+}
+
 func selectLeadNotifyRoutes(routes []model.LeadMiningNotifyRoute, accountID uint, channel string) []model.LeadMiningNotifyRoute {
-	channel = repository.LeadNotifySourceChannelCode(channel)
+	channel = canonicalLeadNotifyGroupCode(channel)
 	var accountHits, channelHits, tenantHits, legacy []model.LeadMiningNotifyRoute
 	for _, route := range routes {
 		if !route.Enabled || (route.ChannelAccountID != 0 && route.ChannelAccountID != accountID) {
 			continue
 		}
-		route.GroupCode = repository.LeadNotifySourceChannelCode(route.GroupCode)
-		if route.GroupCode != "" && route.GroupCode != channel {
+		routeGroupCode := canonicalLeadNotifyGroupCode(route.GroupCode)
+		if routeGroupCode != "" && routeGroupCode != channel {
 			continue
 		}
 		switch strings.ToLower(strings.TrimSpace(route.Scope)) {
@@ -1256,7 +1265,7 @@ func selectLeadNotifyRoutes(routes []model.LeadMiningNotifyRoute, accountID uint
 				accountHits = append(accountHits, route)
 			}
 		case "channel":
-			if channel != "" && route.GroupCode == channel {
+			if channel != "" && routeGroupCode == channel {
 				channelHits = append(channelHits, route)
 			}
 		case "tenant":

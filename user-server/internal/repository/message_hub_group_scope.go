@@ -9,7 +9,7 @@ import (
 )
 
 func resolvedGroupCode(channel string) string {
-	return channelgroup.LegacyChannelGroupCode(strings.ToLower(strings.TrimSpace(channel)))
+	return channelgroup.LegacyChannelGroupCode(LeadNotifySourceChannelCode(channel))
 }
 
 func scopedColumn(alias, name string) string {

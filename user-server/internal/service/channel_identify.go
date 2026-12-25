@@ -43,7 +43,8 @@ type ChannelIdentifyService interface {
 }
 
 type channelIdentifyService struct {
-	accountRepo repository.ChannelAccountRepository
+	accountRepo   repository.ChannelAccountRepository
+	channelGroups repository.ChannelGroupRepository
 }
 
 func NewChannelIdentifyService() ChannelIdentifyService {
@@ -51,7 +52,7 @@ func NewChannelIdentifyService() ChannelIdentifyService {
 }
 
 func NewChannelIdentifyServiceWithRepos(accounts repository.ChannelAccountRepository) ChannelIdentifyService {
-	return &channelIdentifyService{accountRepo: accounts}
+	return &channelIdentifyService{accountRepo: accounts, channelGroups: repository.NewChannelGroupRepository()}
 }
 
 func generateIdentifyCode() (string, error) {
@@ -87,6 +88,7 @@ func (s *channelIdentifyService) List(ctx context.Context, tenantID uint) ([]dto
 	}
 	out := make([]dto.ChannelIdentifyCodeView, 0, len(accounts))
 	seen := make(map[string]bool, len(accounts))
+	groupIDs := loadChannelGroupIDByCode(ctx, s.channelGroups)
 	for i := range accounts {
 		acc := &accounts[i]
 		code := strings.TrimSpace(acc.IdentifyCode)
@@ -95,7 +97,7 @@ func (s *channelIdentifyService) List(ctx context.Context, tenantID uint) ([]dto
 		}
 		seen[code] = true
 		out = append(out, dto.ChannelIdentifyCodeView{
-			ID: acc.ID, GroupCode: acc.GroupCode,
+			ID: acc.ID, ChannelID: channelIDFromGroupCode(groupIDs, acc.GroupCode), GroupCode: acc.GroupCode,
 			AccountID: acc.ID, AccountName: acc.Name,
 			Code: code, Version: 1,
 		})
@@ -156,7 +158,7 @@ func (s *channelIdentifyService) rotateAccount(ctx context.Context, tenantID, ch
 		return nil, err
 	}
 	return &dto.ChannelIdentifyCodeView{
-		ID: acc.ID, GroupCode: acc.GroupCode,
+		ID: acc.ID, ChannelID: channelIDFromGroupCode(loadChannelGroupIDByCode(ctx, s.channelGroups), acc.GroupCode), GroupCode: acc.GroupCode,
 		AccountID: acc.ID, AccountName: acc.Name,
 		Code: code, Version: 1,
 	}, nil
