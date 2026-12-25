@@ -53,11 +53,15 @@ func TestCustomerProfileRecovery_ClaimsOnlyAvailableSlots(t *testing.T) {
 	const slots = 8
 	judge := &blockingProfileJudge{started: make(chan struct{}, slots+1), release: make(chan struct{})}
 	fixture := newProfileTaskFixture(t, false, judge)
+	fixture.account.GroupCode = "qq"
+	fixture.account.PrivateProfileMessageThreshold = 1
+	accepted := make([]uint, 0, slots+2)
 	for index := range slots {
-		fixture.acceptProfileTask(t, fmt.Sprintf("buyer-%d", index), fmt.Sprintf("chat-%d", index))
+		accepted = append(accepted, fixture.acceptProfileTask(t, fmt.Sprintf("buyer-%d", index), fmt.Sprintf("chat-%d", index)))
 	}
 	queued := fixture.acceptProfileTask(t, "waiting-buyer", "waiting-chat")
 	follower := fixture.acceptProfileTask(t, "next-buyer", "chat-0")
+	accepted = append(accepted, queued, follower)
 	ctx, cancel := context.WithCancel(fixture.ctx)
 	finished := make(chan struct{})
 	var recoveryErr error
@@ -82,16 +86,41 @@ func TestCustomerProfileRecovery_ClaimsOnlyAvailableSlots(t *testing.T) {
 			}
 		}
 	}
+	taskIDs := func(status string) []uint {
+		t.Helper()
+		ids := make([]uint, 0, len(accepted))
+		for _, hubID := range accepted {
+			task, err := fixture.service.taskRepo.GetByHub(fixture.ctx, hubID)
+			if err != nil || task == nil {
+				t.Fatalf("读取消息 %d 的任务失败，任务 %+v，错误 %v", hubID, task, err)
+			}
+			if task.Status == status {
+				ids = append(ids, hubID)
+			}
+		}
+		return ids
+	}
 	awaitJudgements(slots)
-	fixture.requireProfileTaskState(t, queued, model.CustomerProfileTaskPending, 0)
-	fixture.requireProfileTaskState(t, follower, model.CustomerProfileTaskPending, 0)
-	judge.release <- struct{}{}
-	awaitJudgements(1)
-	queuedTask, taskErr := fixture.service.taskRepo.GetByHub(fixture.ctx, queued)
-	if taskErr != nil || queuedTask == nil || queuedTask.Status != model.CustomerProfileTaskProcessing || queuedTask.ClaimToken == "" || queuedTask.LeaseUntil == nil {
-		t.Fatalf("释放槽位后应领取下一个主体任务，实际 %+v，错误 %v", queuedTask, taskErr)
+	processing := taskIDs(model.CustomerProfileTaskProcessing)
+	pending := taskIDs(model.CustomerProfileTaskPending)
+	if len(processing) != slots || len(pending) != 2 {
+		t.Fatalf("初始应占用 %d 个槽位并保留 2 个待处理消息，实际 processing=%v pending=%v", slots, processing, pending)
 	}
 	fixture.requireProfileTaskState(t, follower, model.CustomerProfileTaskPending, 0)
+	for _, hubID := range pending {
+		fixture.requireProfileTaskState(t, hubID, model.CustomerProfileTaskPending, 0)
+	}
+	judge.release <- struct{}{}
+	awaitJudgements(1)
+	processing = taskIDs(model.CustomerProfileTaskProcessing)
+	pending = taskIDs(model.CustomerProfileTaskPending)
+	completed := taskIDs(model.CustomerProfileTaskCompleted)
+	if len(processing) != slots || len(pending) != 1 || len(completed) != 1 {
+		t.Fatalf("释放一个槽位后应保持 %d 个处理中、1 个待处理与 1 个已完成，实际 processing=%v pending=%v completed=%v", slots, processing, pending, completed)
+	}
+	remainingPending := pending[0]
+	fixture.requireProfileTaskState(t, remainingPending, model.CustomerProfileTaskPending, 0)
+	inFlightBeforeCancel := taskIDs(model.CustomerProfileTaskProcessing)
 	cancel()
 	select {
 	case <-finished:
@@ -101,8 +130,10 @@ func TestCustomerProfileRecovery_ClaimsOnlyAvailableSlots(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("取消后恢复任务未退出")
 	}
-	fixture.requireProfileTaskState(t, queued, model.CustomerProfileTaskRetry, 1)
-	fixture.requireProfileTaskState(t, follower, model.CustomerProfileTaskPending, 0)
+	for _, hubID := range inFlightBeforeCancel {
+		fixture.requireProfileTaskState(t, hubID, model.CustomerProfileTaskRetry, 1)
+	}
+	fixture.requireProfileTaskState(t, remainingPending, model.CustomerProfileTaskPending, 0)
 }
 
 func TestCustomerProfileRecovery_FollowsCompletedHeadWithinBudget(t *testing.T) {

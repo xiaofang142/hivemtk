@@ -220,8 +220,13 @@ func newQQNativeReceiptFixture(t *testing.T, responseBody string) *qqNativeRecei
 	if err != nil || accountNumber == 0 {
 		t.Fatalf("隔离 canonical 账号 ID 非法: %q err=%v", accountID, err)
 	}
+	if err := database.WithContext(ctx).Model(&model.ChannelAccount{}).
+		Where("tenant_id = ? AND id = ?", tenantID, accountNumber).
+		Updates(map[string]any{"auto_reply_agent_id": 1, "private_reply_enabled": true}).Error; err != nil {
+		t.Fatalf("配置隔离账号自动回复策略失败: %v", err)
+	}
 	if err := database.WithContext(ctx).Create(&model.AdapterAccount{
-		ID: uint(accountNumber), TenantID: tenantID, AccountName: "qq-native-receipts-" + identity,
+		ID: uint(accountNumber), TenantID: tenantID, GroupCode: "sagex", AccountName: "qq-native-receipts-" + identity,
 		AppID: platform.applicationID, AppSecret: platform.secret, Status: 1,
 	}).Error; err != nil {
 		t.Fatalf("播种隔离 QQ 账号失败: %v", err)
@@ -229,15 +234,18 @@ func newQQNativeReceiptFixture(t *testing.T, responseBody string) *qqNativeRecei
 	correlationID := "qq-receipts-correlation-" + identity
 	ctx = OutboundCorrelationToContext(ctx, correlationID)
 	source := &model.MessageHub{
-		TenantID: tenantID, Platform: "qq", AccountID: accountID,
+		TenantID: tenantID, GroupCode: "qq", AccountID: accountID,
 		MsgID: "qq-internal-source-" + identity, Direction: "inbound", Status: "received", MsgType: model.MsgTypeText,
 		ConversationID: platform.conversationID, SenderID: platform.conversationID,
 		ReceiverID: accountID, Content: "synthetic inbound question", SentAt: time.Now(),
 		Extra: model.JSONMap{"channel_msg_id": platform.sourceID, "account_namespace": "platform"},
 	}
-	source.Extra["turn_id"] = tracing.BusinessTurnID(tenantID, source.Platform, accountID, source.ConversationID, source.MsgID)
 	if err := database.WithContext(ctx).Create(source).Error; err != nil {
 		t.Fatalf("播种隔离入站消息失败: %v", err)
+	}
+	source.Extra["turn_id"] = tracing.BusinessTurnID(tenantID, source.GroupCode, accountID, source.ConversationID, source.MsgID)
+	if err := database.WithContext(ctx).Model(source).Where("tenant_id = ?", tenantID).Update("extra", source.Extra).Error; err != nil {
+		t.Fatalf("保存隔离入站回合标识失败: %v", err)
 	}
 	payload := &ParsedPayload{
 		EventID: "qq-receipts-event-" + identity,
@@ -268,7 +276,7 @@ func newQQBridgeReceiptFixture(t *testing.T) *qqNativeReceiptFixture {
 func (fixture *qqNativeReceiptFixture) outboundQuery() *gorm.DB {
 	return fixture.database.WithContext(fixture.ctx).
 		Where("tenant_id = ? AND group_code = ? AND account_id = ? AND conversation_id = ? AND direction = ?",
-			fixture.source.TenantID, "qq", fixture.accountID, fixture.source.ConversationID, "outbound")
+			fixture.source.TenantID, fixture.source.GroupCode, fixture.accountID, fixture.source.ConversationID, "outbound")
 }
 
 func (fixture *qqNativeReceiptFixture) canonical(t *testing.T) *model.MessageHub {
@@ -299,7 +307,7 @@ func (fixture *qqNativeReceiptFixture) assertNoRetry(t *testing.T) {
 	var retries int64
 	if err := fixture.database.WithContext(fixture.ctx).Model(&DelayedOutboundReply{}).
 		Where("tenant_id = ? AND group_code = ? AND account_id = ? AND conversation_id = ?",
-			fixture.source.TenantID, "qq", fixture.accountID, fixture.source.ConversationID).
+			fixture.source.TenantID, fixture.source.GroupCode, fixture.accountID, fixture.source.ConversationID).
 		Count(&retries).Error; err != nil {
 		t.Fatalf("查询隔离出站重试队列失败: %v", err)
 	}
@@ -438,7 +446,7 @@ func TestQQOutboundReceipts_BridgeAckIsTerminalAndIdempotent(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			fixture := newQQBridgeReceiptFixture(t)
 			batches := repository.NewReplyMessageBatchRepositoryWithDB(fixture.database)
-			identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: fixture.qqAccountID, Platform: "qq", Namespace: "platform", AccountID: fixture.accountID, ConversationID: fixture.source.ConversationID}
+			identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: fixture.qqAccountID, GroupCode: "qq", Namespace: "platform", AccountID: fixture.accountID, ConversationID: fixture.source.ConversationID}
 			if err := batches.Register(fixture.ctx, identity, int64(fixture.source.ID)); err != nil {
 				t.Fatal(err)
 			}
