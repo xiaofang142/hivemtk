@@ -639,26 +639,6 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
         }
       ]
     },
-    '/community/list': {
-      route: '/community/list',
-      pageKey: 'communityList',
-      steps: [
-        {
-          element: '.community-container .page-header',
-          title: t('setup.onboarding.page.common.overview'),
-          description: t('setup.onboarding.page.communityList.summary'),
-          side: 'bottom',
-          align: 'center'
-        },
-        {
-          element: '.community-container .search-form',
-          title: t('setup.onboarding.page.communityList.step2.title'),
-          description: t('setup.onboarding.page.communityList.step2.description'),
-          side: 'bottom',
-          align: 'center'
-        }
-      ]
-    },
     '/conversionFunnel/list': {
       route: '/conversionFunnel/list',
       pageKey: 'conversionFunnelList',

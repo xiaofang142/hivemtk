@@ -34,10 +34,6 @@ func setupWeComRouter(ctrl *WeComController) *gin.Engine {
 	router.GET("/wecom/accounts/:id", ctrl.GetAccountByID)
 	router.PUT("/wecom/accounts/:id", ctrl.UpdateAccount)
 	router.DELETE("/wecom/accounts/:id", ctrl.DeleteAccount)
-	router.GET("/wecom/accounts/:id/customers", ctrl.GetCustomerList)
-	router.GET("/wecom/accounts/:id/groups", ctrl.GetGroupList)
-	router.GET("/wecom/accounts/:id/messages", ctrl.GetMessageList)
-	router.GET("/wecom/accounts/:id/tags", ctrl.GetTagList)
 	router.POST("/wecom/accounts/:id/send-message", ctrl.SendMessage)
 	return router
 }
@@ -113,62 +109,6 @@ func TestWeComController_DeleteAccount_Success(t *testing.T) {
 
 	if w.Code != http.StatusOK && w.Code != http.StatusNotFound && w.Code != http.StatusInternalServerError {
 		t.Errorf("Expected 200, 404 or 500, got %d. Body: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestWeComController_GetCustomerList_Success(t *testing.T) {
-	setupWeComTestDB(t)
-	ctrl := NewWeComController(nil)
-	router := setupWeComRouter(ctrl)
-
-	req, _ := http.NewRequest("GET", "/wecom/accounts/test-id/customers", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("Expected 200, got %d. Body: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestWeComController_GetGroupList_Success(t *testing.T) {
-	setupWeComTestDB(t)
-	ctrl := NewWeComController(nil)
-	router := setupWeComRouter(ctrl)
-
-	req, _ := http.NewRequest("GET", "/wecom/accounts/test-id/groups", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("Expected 200, got %d. Body: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestWeComController_GetMessageList_Success(t *testing.T) {
-	setupWeComTestDB(t)
-	ctrl := NewWeComController(nil)
-	router := setupWeComRouter(ctrl)
-
-	req, _ := http.NewRequest("GET", "/wecom/accounts/test-id/messages", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("Expected 200, got %d. Body: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestWeComController_GetTagList_Success(t *testing.T) {
-	setupWeComTestDB(t)
-	ctrl := NewWeComController(nil)
-	router := setupWeComRouter(ctrl)
-
-	req, _ := http.NewRequest("GET", "/wecom/accounts/test-id/tags", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("Expected 200, got %d. Body: %s", w.Code, w.Body.String())
 	}
 }
 

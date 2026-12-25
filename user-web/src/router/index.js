@@ -65,7 +65,7 @@ const moduleNames = [
   'customerImportJob', 'aiInsightDraft', 'crossAccountSearch',
   'dashboardScreen', 'integration', 'marketingFlow', 'operationLog',
   'ragProductConfig', 'scriptTemplate', 'userSegment',
-  'community', 'messageHub',
+  'messageHub',
   "intentRecognition", 'dialogueMemory', 'sopAgent',
   "reachPipeline",
   'inbox',

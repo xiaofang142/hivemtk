@@ -1,22 +1,17 @@
-import { createRequire } from 'node:module'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus from 'element-plus'
-import { settle, settleBody } from './settle-helper'
+import { settle } from './settle-helper'
 import i18n from '@/i18n'
 import ClueList from '@/views/clue/List.vue'
 import CrossAccountSearch from '@/views/crossAccountSearch/List.vue'
-import Community from '@/views/community/List.vue'
 
-const { ElForm, ElFormItem } = createRequire(import.meta.url)('element-plus')
 const requests = vi.hoisted(() => ({
-  list: vi.fn(), statistics: vi.fn(), searchCustomers: vi.fn(),
-  getGroups: vi.fn(), getMembers: vi.fn(), getMessages: vi.fn(), getStats: vi.fn(), createGroup: vi.fn()
+  list: vi.fn(), statistics: vi.fn(), searchCustomers: vi.fn()
 }))
 vi.mock('@/api/clue', () => ({ clueApi: requests }))
 vi.mock('@/api/crossAccountSearch', () => ({ crossAccountSearchApi: requests }))
-vi.mock('@/api/community', () => ({ communityApi: requests }))
 vi.mock('@/api/crm', () => ({ crmApi: { businessDictionary: async () => ({ list: [] }) } }))
 vi.mock('@/stores/channelCatalog', () => ({
   useChannelCatalogStore: () => ({ ensure: vi.fn(), channelLabel: value => value, accountLabel: value => value, accountOptions: () => [] })
@@ -30,10 +25,9 @@ beforeEach(() => {
 })
 
 async function openPage(component) {
-  const stubs = component === Community ? { ElForm, ElFormItem } : {}
   const router = createRouter({ history: createMemoryHistory(), routes: [{ name: 'CrossAccountSearchList', path: '/', component }] })
   await router.push('/')
-  wrapper = mount(component, { attachTo: document.body, global: { plugins: [router, ElementPlus, i18n], stubs } })
+  wrapper = mount(component, { attachTo: document.body, global: { plugins: [router, ElementPlus, i18n] } })
   await settle(wrapper)
 }
 
@@ -93,66 +87,5 @@ describe('筛选结果归属', () => {
     expect(wrapper.text()).toContain('加载失败')
     expect(wrapper.text()).not.toContain('查询前客户')
     expect(wrapper.text()).not.toContain('全部授权账号')
-  })
-
-  it('社群先编辑后新增，名称描述均不继承编辑记录', async () => {
-    requests.getGroups.mockResolvedValue({ list: [{ id: 'a', name: '原分组', description: '原说明' }], total: 1 })
-    await openPage(Community)
-    await wrapper.get('.el-table__body .el-button--primary').trigger('click')
-    await settleBody()
-    expect(wrapper.get('.el-dialog input').element.value).toBe('原分组')
-    await wrapper.get('.el-dialog__footer button').trigger('click')
-    await settleBody()
-    await wrapper.get('.action-buttons .el-button--primary').trigger('click')
-    await settleBody()
-    expect(wrapper.get('.el-dialog input').element.value).toBe('')
-    expect(wrapper.get('.el-dialog textarea').element.value).toBe('')
-  })
-
-  it('社群空白名称给出独立必填错误，取消后重开不残留错误和描述', async () => {
-    requests.getGroups.mockResolvedValue({ list: [], total: 0 })
-    await openPage(Community)
-    await wrapper.get('.action-buttons .el-button--primary').trigger('click')
-    await settleBody()
-    await wrapper.get('.el-dialog input').setValue('   ')
-    await wrapper.get('.el-dialog textarea').setValue('草稿说明')
-    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
-    await vi.waitFor(() => expect(wrapper.get('.el-form-item__error').text()).toBe(i18n.global.t('请输入分组名称')))
-    expect(requests.createGroup).not.toHaveBeenCalled()
-    await wrapper.get('.el-dialog__footer button').trigger('click')
-    await settleBody()
-    expect(wrapper.get('.el-dialog').isVisible()).toBe(false)
-    await wrapper.get('.action-buttons .el-button--primary').trigger('click')
-    await settleBody()
-    expect(wrapper.get('.el-dialog textarea').element.value).toBe('')
-    await vi.waitFor(() => expect(wrapper.find('.el-form-item__error').exists()).toBe(false))
-  })
-
-  it('社群成员按服务端名称和加入日期展示，消息使用发送者、类型和时间', async () => {
-    requests.getGroups.mockResolvedValue(result('甲组'))
-    requests.getMembers.mockResolvedValue({ list: [{ id: 'm', name: '甲成员', join_date: '2026-10-01T00:00:00Z' }], total: 1 })
-    requests.getMessages.mockResolvedValue({ list: [{ id: 'msg', user_name: '甲发言人', message_type: 'notice', timestamp: '2025-03-01T00:00:00Z' }], total: 1 })
-    await openPage(Community)
-    await wrapper.get('.el-table__body .el-button--info').trigger('click')
-    await settleBody()
-    expect(wrapper.get('.el-dialog').text()).toContain('甲成员')
-    expect(wrapper.get('.el-dialog').text()).toContain('2026')
-    await wrapper.get('.el-dialog__headerbtn').trigger('click')
-    await settleBody()
-    await wrapper.get('.el-table__body .el-button--success').trigger('click')
-    await settleBody()
-    expect(wrapper.text()).toContain('甲发言人')
-    expect(wrapper.text()).toContain('notice')
-    expect(wrapper.text()).toContain('2025')
-  })
-
-  it('社群筛选请求失败后移除旧列表和旧总数', async () => {
-    requests.getGroups.mockResolvedValueOnce(result('原分组')).mockRejectedValueOnce(new Error('失败'))
-    await openPage(Community)
-    await wrapper.get('.search-form input').setValue('临时筛选')
-    await wrapper.get('.search-form .el-button--primary').trigger('click')
-    await settle(wrapper)
-    expect(wrapper.text()).not.toContain('原分组')
-    expect(wrapper.get('.el-pagination__total').text()).toContain('0')
   })
 })

@@ -20,10 +20,6 @@ package middleware
 // 否则三个月后没人分得清它为什么不生成。
 
 var ModuleRouteSupplement = []ModuleRouteRule{
-	{Pattern: "/api/whatsapp/group-messaging/senders", ModuleKey: "im-intl"},
-	{Pattern: "/api/whatsapp/group-messaging/send-confirmed", ModuleKey: "im-intl"},
-	{Pattern: "/api/whatsapp/group-messaging/send", ModuleKey: "im-intl"},
-	{Pattern: "/api/whatsapp/bulk-send", ModuleKey: "im-intl"},
 	{Pattern: "/api/channel-accounts", ModuleKey: "core"},
 	{Pattern: "/api/channel-accounts/**", ModuleKey: "core"},
 	{Pattern: "/api/inbox", ModuleKey: "inbox"},

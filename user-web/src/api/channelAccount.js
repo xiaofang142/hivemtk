@@ -6,16 +6,6 @@ export const channelAccountApi = {
   listChannels(params = {}) {
     return http.get('/api/channels', params)
   },
-  // 预设渠道 CRUD（FR-022/023，一次配置全系统生效）。
-  createChannel(data) {
-    return http.post('/api/channels', data)
-  },
-  updateChannel(id, data) {
-    return http.put(`/api/channels/${id}`, data)
-  },
-  deleteChannel(id) {
-    return http.delete(`/api/channels/${id}`)
-  },
   listAccounts(params = {}) {
     return http.get('/api/channel-accounts', params)
   },

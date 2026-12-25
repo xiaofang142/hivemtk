@@ -19,7 +19,7 @@ const groupApi = vi.hoisted(() => ({
 
 vi.mock('@/api/channelAccount', () => ({ default: {
   listChannels: vi.fn(), listAccounts: vi.fn(), getAccount: vi.fn(),
-  listLeadMiningAgents: vi.fn(), updateAccount: vi.fn(), updateChannel: vi.fn(),
+  listLeadMiningAgents: vi.fn(), updateAccount: vi.fn(),
   deleteAccount: vi.fn(), createAccount: vi.fn(), conversationContext: vi.fn()
 } }))
 vi.mock('@/api/channelCatalog', () => ({ default: {

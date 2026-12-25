@@ -370,7 +370,6 @@
     "smsDrafts": "SMS Drafts",
     "smsJobs": "SMS Tasks",
     "smsConfig": "SMS Config",
-    "community": "Community Management",
     "shortLink": "Short Link Management",
     "shortLinkList": "Short Link List",
     "shortLinkStats": "Short Link Statistics",
@@ -2084,13 +2083,6 @@
           "step2": {
             "title": "Filtern, importieren, zuweisen",
             "description": "Der Filter entscheidet, welche Leads Sie sehen: Das Stichwort trifft Name, Konto, Stadt oder Adresse, und „meine“ grenzt auf die eigenen ein. In den Zeilenaktionen weist „zuweisen“ den Lead einem Vertrieb zu, „nachfassen“ protokolliert den Kontakt, und „in Kunden umwandeln“ macht daraus einen echten Kunden und übernimmt die Historie — danach verlässt der Lead den Lead-Pool, er ist also nicht verschwunden."
-          }
-        },
-        "communityList": {
-          "summary": "Die Community-Seite betreut „Kunden als Gruppen betreiben“. Oben legen Sie eine Gruppe an, importieren Mitglieder und exportieren die Mitgliederliste; das Suchfeld filtert nach Gruppenname, Status und Plattform; die Liste darunter zeigt jede Community (WeChat-, WhatsApp-, Telegram-Gruppen usw.) mit Name, Plattform, Mitgliederzahl und Status, und erlaubt Bearbeiten, Namensabgleich und Mitgliederexport.",
-          "step2": {
-            "title": "Gruppen filtern und Mitglieder verwalten",
-            "description": "Nach Name und Status zu filtern ist der schnellste Weg zur gemeinten Gruppe; in der Gruppe fügen Sie Mitglieder hinzu oder entfernen sie und setzen deren Tags (Kundenstufe, Quellkanal usw.), die später in die gezielte Ansprache und die RFM-Segmentierung eingehen. Der Export liefert die Mitgliederliste für eine gezielte Ansage in der Gruppe."
           }
         },
         "conversionFunnelList": {

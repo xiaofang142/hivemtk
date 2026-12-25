@@ -118,10 +118,6 @@ func setupChatChannelAdminRoutes(auth *gin.RouterGroup, db *gorm.DB) {
 func setupWeComRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	wecomCtrl := controller.NewWeComController(service.NewWeComService())
 
-	auth.GET("/wecom/customers", wecomCtrl.GetCustomerList)
-	auth.GET("/wecom/groups", wecomCtrl.GetGroupList)
-	auth.GET("/wecom/messages", wecomCtrl.GetMessageList)
-	auth.GET("/wecom/tags", wecomCtrl.GetTagList)
 	admin := auth.Group("/wecom", middleware.AdminAuthMiddleware())
 	{
 		customerService := controller.NewWeComCSAccountController(service.NewWeComCSAccountService())
@@ -134,11 +130,8 @@ func setupWeComRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 		admin.POST("/accounts", wecomCtrl.CreateAccount)
 		admin.PUT("/accounts/:id", wecomCtrl.UpdateAccount)
 		admin.DELETE("/accounts/:id", wecomCtrl.DeleteAccount)
-		admin.POST("/accounts/:id/sync-customers", wecomCtrl.SyncCustomers)
-		admin.POST("/accounts/:id/sync-groups", wecomCtrl.SyncGroups)
 		admin.POST("/accounts/:id/send-message", wecomCtrl.SendMessage)
 		admin.POST("/accounts/:id/refresh", wecomCtrl.RefreshAccount)
-		admin.POST("/accounts/:id/sync-tags", wecomCtrl.SyncTags)
 	}
 }
 

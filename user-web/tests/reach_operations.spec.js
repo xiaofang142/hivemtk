@@ -18,8 +18,6 @@ const PAGES = [
   { group: '短信触达', name: '短信草稿', path: '/sms/drafts' },
   { group: '短信触达', name: '短信任务', path: '/sms/jobs' },
   { group: '短信触达', name: '短信配置', path: '/sms/config' },
-  // 社群管理
-  { group: '社群管理', name: '社群管理', path: '/community/list' },
   // 短链管理
   { group: '短链管理', name: '短链列表', path: '/shortLink' },
   { group: '短链管理', name: '短链统计', path: '/shortLink/stats' },

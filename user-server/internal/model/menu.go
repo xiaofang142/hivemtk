@@ -300,7 +300,6 @@ var SystemMenuTree = []SystemMenuNode{
 			},
 			{Key: "wecomApplication", Title: "企业微信自建应用", Icon: "ChatDotRound", Path: "/wecom/application", Roles: []string{"admin"}},
 			{Key: "wecomcsAccount", Title: "企业微信客服", Icon: "ChatDotRound", Path: "/wecomcs/account", Roles: []string{"admin"}},
-			{Key: "community", Title: "社群管理", Icon: "UserFilled", Path: "/community/list", Roles: []string{"admin"}},
 			{
 				Key: "shortLink", Title: "短链管理", Icon: "Link",
 				Roles: []string{"admin"},

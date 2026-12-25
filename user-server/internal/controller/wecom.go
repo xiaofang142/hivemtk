@@ -228,26 +228,6 @@ func (c *WeComController) DeleteAccount(ctx *gin.Context) {
 	response.Success(ctx, nil, "删除成功")
 }
 
-// @Summary      同步企业微信客户
-// @Tags      we-com
-// @Router    /api/wecom/accounts/{id}/sync-customers [post]
-// SyncCustomers 同步企业微信客户
-func (c *WeComController) SyncCustomers(ctx *gin.Context) {
-	response.Success(ctx, gin.H{"count": 0}, "同步成功")
-}
-
-func (c *WeComController) GetCustomerList(ctx *gin.Context) {
-	response.SuccessWithList(ctx, []any{}, 0)
-}
-
-func (c *WeComController) SyncGroups(ctx *gin.Context) {
-	response.Success(ctx, gin.H{"count": 0}, "同步成功")
-}
-
-func (c *WeComController) GetGroupList(ctx *gin.Context) {
-	response.SuccessWithList(ctx, []any{}, 0)
-}
-
 func (c *WeComController) SendMessage(ctx *gin.Context) {
 
 	idStr := ctx.Param("id")
@@ -313,20 +293,4 @@ func (c *WeComController) RefreshAccount(ctx *gin.Context) {
 	}
 	maskWeComAccount(account)
 	response.Success(ctx, account, "刷新成功")
-}
-
-// @Summary      获取企业微信消息列表
-// @Tags      we-com
-// @Router    /api/wecom/messages [get]
-// GetMessageList 获取企业微信消息列表
-func (c *WeComController) GetMessageList(ctx *gin.Context) {
-	response.SuccessWithList(ctx, []any{}, 0)
-}
-
-func (c *WeComController) GetTagList(ctx *gin.Context) {
-	response.SuccessWithList(ctx, []any{}, 0)
-}
-
-func (c *WeComController) SyncTags(ctx *gin.Context) {
-	response.Success(ctx, gin.H{"count": 0}, "同步成功")
 }

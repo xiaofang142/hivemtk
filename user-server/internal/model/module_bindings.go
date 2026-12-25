@@ -140,7 +140,7 @@ var ModuleCatalogMeta = []ModuleMeta{
 	{Key: ModuleIMWecom, Name: "企业微信", Category: ModuleCategoryPaid, PriceCents: 0, BillingCycle: BillingCycleYearly, Icon: "Promotion",
 		Summary: "企微账号托管、客户群运营与健康度风控", DependsOn: []string{ModuleCore, ModuleCustomer, ModuleInbox}},
 	{Key: ModuleIMIntl, Name: "海外与协作 IM", Category: ModuleCategoryPaid, PriceCents: 0, BillingCycle: BillingCycleYearly, Icon: "ChatDotRound",
-		Summary:   "WhatsApp / Telegram / QQ / 飞书 / 钉钉 / 社群 多通道收发",
+		Summary:   "WhatsApp / Telegram / QQ / 飞书 / 钉钉 多通道收发",
 		DependsOn: []string{ModuleCore, ModuleCustomer, ModuleInbox}},
 	{Key: ModuleAnalytics, Name: "数据分析", Category: ModuleCategoryPaid, PriceCents: 0, BillingCycle: BillingCycleYearly, Icon: "DataAnalysis",
 		Summary: "数据大屏、转化漏斗、AI 产能与自定义报表", DependsOn: []string{ModuleCore, ModuleCustomer, ModuleInbox}},
@@ -385,7 +385,6 @@ var ModuleMenuBindings = map[string][]string{
 		"feishu", "feishuAccount",
 		"whatsapp", "whatsappAccount", "whatsappDrafts", "whatsappJobs",
 		"whatsappLeadGroup", "whatsappBulkMatrix", "whatsappGroupMessaging",
-		"community",
 	},
 
 	// ========== analytics：数据分析（7 节点）==========

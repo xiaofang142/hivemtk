@@ -58,7 +58,6 @@ func TestD12_NoNewLegacyKVDirectQuery(t *testing.T) {
 		"agent_co_pilot.go":          true,
 		"agent_settings_config.go":   true,
 		"asset_bundle.go":            true,
-		"bridge_token.go":            true,
 		"handoff_chain.go":           true,
 		"intent_recognition.go":      true,
 		"kb_connectors.go":           true,

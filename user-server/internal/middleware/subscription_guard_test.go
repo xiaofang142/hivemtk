@@ -85,7 +85,7 @@ func TestSubscriptionGateLocksBusinessPaths(t *testing.T) {
 	for _, p := range []string{
 		"/api/customer/oneid/list", // customer 模块
 		"/api/geo/keywords/list",   // geo 模块
-		"/api/community/groups",    // im-intl 模块
+		"/api/shortlink/list",      // reach-link 模块
 	} {
 		if owner := ModuleOwnerOf(p); owner == "" {
 			t.Fatalf("测试靶子失效：路径 %s 在模式表里无归属，测不出「有归属→拦」", p)
@@ -245,7 +245,7 @@ func TestSubscriptionGateAllowsWhenNotLocked(t *testing.T) {
 	// 未到期（active/trial）：全部放行
 	withOnMode(t)
 	withLockChecker(t, fakeLockChecker{locked: false})
-	for _, p := range []string{"/api/customer/oneid/list", "/api/geo/keywords/list", "/api/community/groups"} {
+	for _, p := range []string{"/api/customer/oneid/list", "/api/geo/keywords/list", "/api/shortlink/list"} {
 		if runThroughAny(GuardSubscriptionPath(), p) {
 			t.Fatalf("未到期态下 %s 被拦（应放行）", p)
 		}

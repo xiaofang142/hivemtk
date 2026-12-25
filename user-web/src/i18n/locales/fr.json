@@ -370,7 +370,6 @@
     "smsDrafts": "SMS Drafts",
     "smsJobs": "SMS Tasks",
     "smsConfig": "SMS Config",
-    "community": "Community Management",
     "shortLink": "Short Link Management",
     "shortLinkList": "Short Link List",
     "shortLinkStats": "Short Link Statistics",
@@ -2084,13 +2083,6 @@
           "step2": {
             "title": "Filtrer, importer et affecter",
             "description": "Le filtre décide des prospects affichés : le mot-clé porte sur le nom, le compte, la ville ou l'adresse, et « les miens » ne laisse que ceux que vous suivez. Dans les actions de ligne, « affecter » rattache le prospect à un commercial, « suivre » consigne le contact, et « convertir en client » le transforme en conservant son historique : après conversion il quitte le vivier des prospects, il n'a pas disparu."
-          }
-        },
-        "communityList": {
-          "summary": "La page des communautés couvre « opérer des groupes de clients comme des communautés ». En haut on crée un groupe, importe ses membres et exporte la liste ; la zone de recherche filtre par nom, statut et plateforme ; la liste en dessous montre chaque communauté (WeChat, WhatsApp, Telegram...) avec son nom, sa plateforme, son nombre de membres et son statut, et permet de la modifier, de synchroniser son nom ou d'exporter ses membres.",
-          "step2": {
-            "title": "Filtrer les groupes et gérer les membres",
-            "description": "Filtrer par nom et statut est le chemin le plus rapide vers la bonne communauté ; à l'intérieur, on ajoute ou retire des membres et on renseigne leurs étiquettes (segment client, canal d'origine...), qui servent ensuite à la prospection ciblée et à la segmentation RFM. L'export donne la liste des membres pour une annonce ciblée dans le groupe."
           }
         },
         "conversionFunnelList": {
