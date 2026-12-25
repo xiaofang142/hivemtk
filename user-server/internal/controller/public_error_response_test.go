@@ -13,14 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestPublicErrorResponse_EditionManagedByPlatform(t *testing.T) {
-	recorder := httptest.NewRecorder()
-	ctx, _ := gin.CreateTestContext(recorder)
-	ctx.Request = httptest.NewRequest(http.MethodPut, "/api/channels/edition", nil)
-	ChannelEditionController{}.RejectWrite(ctx)
-	assertPublicError(t, recorder, http.StatusForbidden, utils.ErrorCodeForbidden, "版本类型由平台商户管理统一设置")
-}
-
 func TestPublicErrorResponse_JourneyUnavailable(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)

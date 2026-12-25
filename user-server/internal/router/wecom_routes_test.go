@@ -23,16 +23,11 @@ func TestSetup_WeComRoutes(t *testing.T) {
 	routes := r.Routes()
 
 	expectedRoutes := map[string]bool{
-		"/api/wecom/accounts":                    false,
-		"/api/wecom/accounts/:id":                false,
-		"/api/wecom/accounts/:id/sync-customers": false,
-		"/api/wecom/customers":                   false,
-		"/api/wecom/accounts/:id/sync-groups":    false,
-		"/api/wecom/groups":                      false,
-		"/api/wecom/accounts/:id/send-message":   false,
-		"/api/wecom/messages":                    false,
-		"/api/wecom/tags":                        false,
-		"/api/wecom/accounts/:id/sync-tags":      false,
+		"/api/wecom/accounts":                  false,
+		"/api/wecom/accounts/:id":              false,
+		"/api/wecom/accounts/:id/send-message": false,
+		"/api/wecom/messages/ingest":           false,
+		"/api/wecom/messages/send":             false,
 	}
 
 	wecomCount := 0

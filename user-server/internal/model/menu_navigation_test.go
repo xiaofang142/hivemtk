@@ -40,15 +40,17 @@ func TestMenuNavigation_AllLeafKeysAndPathsPreserved(t *testing.T) {
 	// 只是不再占侧栏位置（企微聚合与客服渠道已被渠道账号/渠道目录覆盖）。
 	// 2026-12-07 消息旅程监测（/message-journey）：新增 1 个 admin 叶子，
 	// 是任务四要求的整链路排障入口，不是业务页重复。204 → 205。
-	const want = "b1f923a9b20427e7478853f0f94032a325860546fd6c7c2e1ac997c090003b07"
-	if len(leaves) != 207 || got != want {
-		t.Fatalf("207 个业务叶子的 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
+	// 2026-12-25 P2 兼容债务清理：删除社群管理（/community/list）死页菜单，205 → 206
+	// 为后续增量后的实测计数；叶子与路径指纹按删除社群页后的注册表更新。
+	const want = "0ac3daa44215a40400c021adf22b5ecbda6e11870be064b4ce149d858c25a60b"
+	if len(leaves) != 206 || got != want {
+		t.Fatalf("206 个业务叶子的 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
 	}
 	sort.Strings(paths)
 	got = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(paths, "\n"))))
-	const wantPaths = "34148f7979b6582e8638fe0bb860502fe08bf51fec7b147554dd690a62e39eb3"
-	if len(paths) != 214 || got != wantPaths {
-		t.Fatalf("含带页目录的 214 个 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s", len(paths), got)
+	const wantPaths = "64c515caa6c52f703b4f21c0a21fd8d0d339cf601d086091634c4c3fc500af5e"
+	if len(paths) != 213 || got != wantPaths {
+		t.Fatalf("含带页目录的 213 个 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s", len(paths), got)
 	}
 }
 
@@ -67,7 +69,7 @@ func TestMenuNavigation_AllRoleCeilingsPreserved(t *testing.T) {
 		count  int
 		digest string
 	}{
-		{SystemRoleCodeAdmin, 258, "f84528d2e4222ba21cb34f9d5d9310f0bfff8d4c2e36370692576160a97b4b10"},
+		{SystemRoleCodeAdmin, 257, "2006a4db0934ef18e6b33eb6a40748303aef30c7bfcbdc3feaabd8dd80c74d0d"},
 		{SystemRoleCodeCustomerService, 65, "dd29c4db464f5fe9d4c6583338383fe16812faa1a915d1fb5614f87e5d555ed4"},
 		{SystemRoleCodeStaff, 71, "7acf0ba7acea3c3359f4fc136ad164ec5d5695e88cadaa04dac225a0b8a373ce"},
 	}

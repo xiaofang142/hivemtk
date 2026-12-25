@@ -19,7 +19,6 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	// T054：共享对话上下文只读口（两智能体交叉引用展示数据源）。
 	ctxCtl := controller.NewConversationContextController(service.NewConversationContextService())
 	adapterAccountCtl := controller.NewAdapterAccountController(service.NewAdapterAccountService())
-	editionCtl := controller.ChannelEditionController{}
 	scopeAdminCtl := controller.NewSupplyChainScopeAdminController(service.NewSupplyChainScopeAdminService(
 		repository.NewSupplyChainScopeAdminRepository(), repository.NewChannelAccountRepository(),
 	))
@@ -29,15 +28,9 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	auth.GET("/channel-groups", groupCtl.List)
 	auth.GET("/channel-groups/options", groupCtl.Options)
 	auth.GET("/channel-groups/:group_code", groupCtl.Get)
-	auth.GET("/channels/edition", editionCtl.Get)
-	auth.PUT("/channels/edition", editionCtl.RejectWrite)
-	auth.DELETE("/channels/edition", editionCtl.RejectWrite)
 	auth.GET("/channels/catalog", opsCtl.Catalog)
 	auth.PUT("/channels/:id/tenant-enabled", opsCtl.SetTenantEnabled)
 	auth.GET("/channels/:id", channelCtl.Get)
-	auth.POST("/channels", channelCtl.LegacyWrite)
-	auth.PUT("/channels/:id", channelCtl.LegacyWrite)
-	auth.DELETE("/channels/:id", channelCtl.LegacyWrite)
 
 	adapterAdmin := auth.Group("", middleware.AdminAuthMiddleware())
 	adapterAccountCtl.RegisterRoutes(adapterAdmin)

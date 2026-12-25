@@ -100,13 +100,13 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	privatePolicy := fmt.Sprintf(`{"group_code":%q,"name":"售后","private_reply_message_threshold":1}`, linked.GroupCode)
 	move := fmt.Sprintf(`{"channel_id":%d,"name":"售后"}`, other.ID)
 	call(7, "POST", "/channel-accounts", privatePolicy, 400)
-	call(7, "POST", "/channels", `{"name":"重名","code":"wecomcs"}`, 200)
-	call(7, "PUT", fmt.Sprintf("/channels/%d", other.ID), `{"name":"改绑","code":"wecomcs"}`, 200)
+	call(7, "POST", "/channels", `{"name":"重名","code":"wecomcs"}`, 404)
+	call(7, "PUT", fmt.Sprintf("/channels/%d", other.ID), `{"name":"改绑","code":"wecomcs"}`, 404)
 	call(7, "PUT", linkedPath, move, 400)
 	call(7, "PUT", linkedPath+"/managed", move, 400)
 	call(7, "PUT", linkedPath+"/managed", `{"type":"group"}`, 400)
 	call(7, "DELETE", linkedPath, "", 400)
-	call(7, "DELETE", "/channels/0", "", 200)
+	call(7, "DELETE", "/channels/0", "", 404)
 	for _, path := range []string{"/channels", "/channels/options", "/channels/catalog"} {
 		body := call(7, "GET", path, "", 200)
 		if path == "/channels/catalog" && !strings.Contains(body, linked.IdentifyCode) {

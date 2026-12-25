@@ -437,10 +437,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		})
 	}))
 
-	bridgeTokenCtrl := controller.NewBridgeTokenController()
-	auth.GET("/bridge/token/status", middleware.JWTAuthMiddleware(), middleware.RequireAdminMiddleware(), bridgeTokenCtrl.GetStatus)
-	auth.POST("/bridge/token/reset", middleware.JWTAuthMiddleware(), middleware.RequireAdminMiddleware(), bridgeTokenCtrl.ResetBridgeToken)
-
 	auth.Use(middleware.JWTAuthMiddleware())
 	// 租户上下文中间件（specs/001-saas-multi-tenant T009）：必须在 JWT 之后——
 	// 消费其写入的 tenant_id claim。off 模式绑定默认租户（等价现状）；
@@ -477,9 +473,8 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 	// 代他人重置口令……）集中升档的那一道守卫，判据见 middleware.RoutePolicyGuard。
 	//
 	// 位置必须在 JWT 之后：守卫从 ctx 读 role，早于 JWT 就等于每条命中都走"无身份 ⇒ 401"。
-	// 也必须在任何 auth 路由注册之后、注册动作之前：gin 在注册时快照当时的 handler 链，
-	// 这一行之前注册的那两条 /api/bridge/token/* 带不到它，它们靠内联
-	// RequireAdminMiddleware 收口；任何在能力表里有归属的接口都不许注册在这一行之前。
+	// 也必须在任何 auth 路由注册动作之前：gin 在注册时快照当时的 handler 链，
+	// 早于这一行注册的接口带不到守卫；任何在能力表里有归属的接口都不许注册在这一行之前。
 	// 能力面守卫的第二档判据要先有数据源：菜单授予来自库里的 role_menu_permissions，
 	// 装配期注一次，守卫内自带 60s 缓存与 stale-while-error。
 	// 漏这一行的后果是**拦**（守卫把"查不到授予"按无授予判），不是放行，
@@ -667,8 +662,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		setupRagRoutes(auth, gormDB)
 
 		setupKnowledgeBaseRoutes(auth, gormDB)
-
-		setupWhatsappRoutes(auth, gormDB)
 
 		whatsappCloudSvc = service.NewWhatsAppCloudService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", gormDB))
 		setupWhatsAppCloudRoutes(auth, whatsappCloudSvc, gormDB)
@@ -917,8 +910,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		setupPromptRoutes(auth)
 
 		setupTypingPredictRoutes(auth)
-
-		setupCommunityRoutes(auth, gormDB)
 
 		setupBackupRoutes(systemAdmin, gormDB)
 

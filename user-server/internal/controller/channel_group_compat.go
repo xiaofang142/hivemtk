@@ -86,10 +86,3 @@ func (c *ChannelCompatController) Get(ctx *gin.Context) {
 	}
 	response.Success(ctx, row, "ok")
 }
-
-func (c *ChannelCompatController) LegacyWrite(ctx *gin.Context) {
-	if _, ok := channelTenantID(ctx); !ok {
-		return
-	}
-	response.Success(ctx, nil, "ok")
-}

@@ -180,19 +180,3 @@ type ChannelEditionView struct {
 	VersionType string `json:"version_type"`
 	Source      string `json:"source"`
 }
-
-// ChannelEditionStatus 版本类型三态回显：生效值、本地设置、平台心跳下发值。
-// 运营需要同时看到「本地是否设过」与「平台下发的是什么」，才能判断该保存还是该重置。
-type ChannelEditionStatus struct {
-	Effective          string   `json:"effective"`
-	Source             string   `json:"source"`
-	Local              string   `json:"local"`
-	HasLocal           bool     `json:"has_local"`
-	Heartbeat          string   `json:"heartbeat"`
-	HeartbeatConfirmed bool     `json:"heartbeat_confirmed"`
-	Options            []string `json:"options"`
-}
-
-type ChannelEditionSave struct {
-	VersionType string `json:"version_type" binding:"required"`
-}

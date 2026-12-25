@@ -30,7 +30,7 @@ type MenuCapability struct {
 	MenuKeys []string
 }
 
-// MenuCapabilities 生成件：共 324 条。
+// MenuCapabilities 生成件：共 309 条。
 var MenuCapabilities = []MenuCapability{
 	{Pattern: "/api/ai-tools", MenuKeys: []string{"aiToolManagement", "knowledgeManagement"}},
 	{Pattern: "/api/ai-tools/*", MenuKeys: []string{"aiToolManagement", "knowledgeManagement"}},
@@ -57,11 +57,6 @@ var MenuCapabilities = []MenuCapability{
 	{Pattern: "/api/capabilities", MenuKeys: []string{"capabilityDiagnostics", "capabilityMatrix", "kbImportConnectors", "knowledgeConnectors"}},
 	{Pattern: "/api/channel-agent-bindings", MenuKeys: []string{"qq", "qqAccount", "telegramAccount"}},
 	{Pattern: "/api/channel-agent-bindings/by-agent/*", MenuKeys: []string{"qq", "qqAccount", "telegramAccount"}},
-	{Pattern: "/api/community/groups", MenuKeys: []string{"community"}},
-	{Pattern: "/api/community/groups/*", MenuKeys: []string{"community"}},
-	{Pattern: "/api/community/members", MenuKeys: []string{"community"}},
-	{Pattern: "/api/community/messages", MenuKeys: []string{"community"}},
-	{Pattern: "/api/community/stats", MenuKeys: []string{"community"}},
 	{Pattern: "/api/customer-import-jobs", MenuKeys: []string{"customerImportJob"}},
 	{Pattern: "/api/customer-oneid/*/identities", MenuKeys: []string{"oneidConflicts", "oneidList"}},
 	{Pattern: "/api/customer/oneid/conflicts", MenuKeys: []string{"oneidConflicts", "oneidList"}},
@@ -346,14 +341,4 @@ var MenuCapabilities = []MenuCapability{
 	{Pattern: "/api/unknown-questions/clusters/*/review", MenuKeys: []string{"unknownQuestions"}},
 	{Pattern: "/api/unknown-questions/stats", MenuKeys: []string{"unknownQuestions"}},
 	{Pattern: "/api/upload", MenuKeys: []string{"aiAgentCreate", "assetBundleList", "assetBundleMerchant", "assetBundlePlayground", "emailDrafts", "emailJobs", "emailList", "emailSmtp"}},
-	{Pattern: "/api/whatsapp/accounts", MenuKeys: []string{"whatsappAccount", "whatsappDrafts", "whatsappGroupMessaging", "whatsappJobs"}},
-	{Pattern: "/api/whatsapp/accounts/*/login/status", MenuKeys: []string{"whatsappAccount", "whatsappDrafts", "whatsappGroupMessaging", "whatsappJobs"}},
-	{Pattern: "/api/whatsapp/drafts", MenuKeys: []string{"whatsappAccount", "whatsappDrafts", "whatsappGroupMessaging", "whatsappJobs"}},
-	{Pattern: "/api/whatsapp/group-messaging/records", MenuKeys: []string{"whatsappGroupMessaging"}},
-	{Pattern: "/api/whatsapp/group-messaging/status/*", MenuKeys: []string{"whatsappGroupMessaging"}},
-	{Pattern: "/api/whatsapp/jobs", MenuKeys: []string{"whatsappAccount", "whatsappDrafts", "whatsappGroupMessaging", "whatsappJobs"}},
-	{Pattern: "/api/whatsapp/jobs/*", MenuKeys: []string{"whatsappAccount", "whatsappDrafts", "whatsappGroupMessaging", "whatsappJobs"}},
-	{Pattern: "/api/whatsapp/jobs/*/progress", MenuKeys: []string{"whatsappBulkMatrix"}},
-	{Pattern: "/api/whatsapp/templates", MenuKeys: []string{"whatsappBulkMatrix", "whatsappGroupMessaging"}},
-	{Pattern: "/api/whatsapp/templates/*", MenuKeys: []string{"whatsappGroupMessaging"}},
 }
