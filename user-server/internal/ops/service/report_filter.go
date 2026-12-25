@@ -12,12 +12,12 @@ var filterFieldWhitelist = map[string]map[string]string{
 	"sessions": {
 		"status":       "status",
 		"agent_name":   "agent_name",
-		"platform":     "platform",
+		"platform":     "group_code",
 		"handler_type": "handler_type",
 	},
 	"messages": {
 		"content_type": "COALESCE(content_type, 'unknown')",
-		"platform":     "platform",
+		"platform":     "group_code",
 		"status":       "status",
 	},
 	"clues": {

@@ -14,6 +14,7 @@ import (
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
 	dbpkg "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
@@ -145,12 +146,13 @@ func indexOfCardChannel(channel string) int {
 // 仅为已登记的抖音文本格提供本地合成证据，不装配生产授权源。
 func localReachCardSubmitContext(t *testing.T, ctx context.Context, account string) context.Context {
 	t.Helper()
-	definition, ok := capregistry.FindCellDefinition("douyin", "CN", "message.text.send", capregistry.ModeBridge)
+	product := sourcechannel.GroupCode("douyin")
+	definition, ok := capregistry.FindCellDefinition(product, "CN", "message.text.send", capregistry.ModeBridge)
 	if !ok {
-		t.Fatal("本地正例要求已登记的抖音文本格")
+		t.Fatal("本地正例要求已登记的 SageX 文本格")
 	}
 	expires := time.Now().Add(time.Hour)
-	key := capregistry.CellKey{TenantID: tenant.DefaultTenantID, ShopID: "local-card-fixture-shop", Product: "douyin", Region: "CN", Action: "message.text.send", Carrier: capregistry.ModeBridge}
+	key := capregistry.CellKey{TenantID: tenant.DefaultTenantID, ShopID: "local-card-fixture-shop", Product: product, Region: "CN", Action: "message.text.send", Carrier: capregistry.ModeBridge}
 	binding := capregistry.SubmissionBinding{Source: capregistry.SubmissionSourceBridge, Platform: key.Product, ResourceID: account, Key: key}
 	evidence := capregistry.CellEvidence{
 		TenantID: key.TenantID, ShopID: key.ShopID, Product: key.Product, Region: key.Region, Action: key.Action, Carrier: key.Carrier,

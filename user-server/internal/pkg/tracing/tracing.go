@@ -12,6 +12,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/protocolhash"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/trace"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -800,6 +801,7 @@ func RecordDownlinkClaimBatch(
 	hubs []*model.MessageHub,
 	started, completed *time.Time,
 ) {
+	groupCode = sourcechannel.GroupCode(groupCode)
 	tenantID, _ := tenant.FromContext(ctx)
 	if tenantID == 0 {
 		if tenant.IsMultiTenant() {
@@ -829,6 +831,8 @@ func RecordDownlinkClaimBatch(
 		copyHub.TenantID = tenantID
 		if copyHub.GroupCode == "" {
 			copyHub.GroupCode = groupCode
+		} else {
+			copyHub.GroupCode = sourcechannel.GroupCode(copyHub.GroupCode)
 		}
 		if copyHub.AccountID == "" {
 			copyHub.AccountID = accountID

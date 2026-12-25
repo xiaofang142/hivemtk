@@ -109,8 +109,8 @@ func TestAggregateSessionsByDim(t *testing.T) {
 	for _, r := range rows {
 		byPlatform[r.DimValue] = r.SessionCount
 	}
-	if byPlatform["wechat"] != 2 || byPlatform["douyin"] != 1 {
-		t.Fatalf("platform 分组期望 wechat×2/douyin×1，got %+v", byPlatform)
+	if byPlatform["wechat_official"] != 2 || byPlatform["sagex"] != 1 {
+		t.Fatalf("platform 分组期望 wechat_official×2/sagex×1，got %+v", byPlatform)
 	}
 
 	// agent_name 分支：AgentName 为空的行归「未分配」。
@@ -174,8 +174,8 @@ func TestAggregateMessagesByDim(t *testing.T) {
 	for _, r := range rows {
 		got[r.DimValue] += r.Count
 	}
-	if got[""] != 3 || got["douyin"] != 1 {
-		t.Fatalf("platform 分组期望 \"\"×3/douyin×1，got %+v", got)
+	if got[""] != 3 || got["sagex"] != 1 {
+		t.Fatalf("platform 分组期望 \"\"×3/sagex×1，got %+v", got)
 	}
 }
 
