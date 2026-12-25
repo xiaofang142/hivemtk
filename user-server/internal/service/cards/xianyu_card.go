@@ -20,7 +20,7 @@ type XianyuCardService interface {
 	GetByIDWithRefresh(ctx context.Context, id uint) (*dto.XianyuCardResponse, error)
 	GetList(ctx context.Context, req *dto.XianyuCardListRequest) (*dto.XianyuCardListResponse, error)
 	GenerateCardChatPage(ctx context.Context, id uint, baseURL string) (string, error)
-	GenerateShortLink(ctx context.Context, card *model.XianyuCard) error
+	GenerateShortLink(ctx context.Context, card *model.Card) error
 }
 
 type xianyuCardService struct {
@@ -44,7 +44,7 @@ func NewXianyuCardService(db any) XianyuCardService {
 }
 
 func (s *xianyuCardService) Create(ctx context.Context, req *dto.XianyuCardCreateRequest) (*dto.XianyuCardResponse, error) {
-	card := &model.XianyuCard{
+	card := &model.Card{
 		Title:        req.Title,
 		Description:  req.Description,
 		ImageURL:     req.ImageURL,
@@ -169,7 +169,7 @@ func (s *xianyuCardService) GenerateCardChatPage(ctx context.Context, id uint, b
 	return s.templateService.RenderCardChatPage("xianyu", card.ID, card.Title, card.Description, card.ImageURL, card.Tags, baseURL)
 }
 
-func (s *xianyuCardService) GenerateShortLink(ctx context.Context, card *model.XianyuCard) error {
+func (s *xianyuCardService) GenerateShortLink(ctx context.Context, card *model.Card) error {
 	// 跳转地址校验必须发生在删除旧短链之前：否则「重新生成短链」会把已经分发出去的
 	// /s/xxxxxx 删掉、然后因为没目标地址直接返回，旧链接 404 而接口仍报成功（D-44）。
 	if card.RedirectURL == "" {
@@ -213,7 +213,7 @@ func (s *xianyuCardService) GenerateShortLink(ctx context.Context, card *model.X
 	return s.repo.Update(ctx, card)
 }
 
-func (s *xianyuCardService) convertToResponse(ctx context.Context, card *model.XianyuCard) *dto.XianyuCardResponse {
+func (s *xianyuCardService) convertToResponse(ctx context.Context, card *model.Card) *dto.XianyuCardResponse {
 	shortLinkURL := ""
 	shortCode := ""
 	if card.ShortLinkID > 0 {

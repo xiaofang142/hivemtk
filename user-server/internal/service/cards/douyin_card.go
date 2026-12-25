@@ -17,12 +17,12 @@ type DouyinCardService interface {
 	Delete(ctx context.Context, id uint) error
 	GetByID(ctx context.Context, id uint) (*dto.DouyinCardResponse, error)
 	GetByIDWithRefresh(ctx context.Context, id uint) (*dto.DouyinCardResponse, error)
-	GetCardModelByID(ctx context.Context, id uint) (*model.DouyinCard, error)
+	GetCardModelByID(ctx context.Context, id uint) (*model.Card, error)
 	GetList(ctx context.Context, req *dto.DouyinCardListRequest) (*dto.DouyinCardListResponse, error)
 	ShareCard(ctx context.Context, id uint, platform string) error
 	GenerateHTMLPage(ctx context.Context, id uint) (string, error)
 	GenerateCardChatPage(ctx context.Context, id uint, baseURL string) (string, error)
-	GenerateShortLink(ctx context.Context, card *model.DouyinCard) error
+	GenerateShortLink(ctx context.Context, card *model.Card) error
 }
 
 type douyinCardService struct {
@@ -51,7 +51,7 @@ func (s *douyinCardService) Create(ctx context.Context, req *dto.DouyinCardCreat
 		redirectURL = "https://www.douyin.com"
 	}
 
-	card := &model.DouyinCard{
+	card := &model.Card{
 		Title:        req.Title,
 		Description:  req.Description,
 		ImageURL:     req.ImageURL,
@@ -177,7 +177,7 @@ func (s *douyinCardService) GetByIDWithRefresh(ctx context.Context, id uint) (*d
 	return s.toResponseWithShortLink(ctx, card, shortCode), nil
 }
 
-func (s *douyinCardService) GetCardModelByID(ctx context.Context, id uint) (*model.DouyinCard, error) {
+func (s *douyinCardService) GetCardModelByID(ctx context.Context, id uint) (*model.Card, error) {
 	card, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -250,7 +250,7 @@ func (s *douyinCardService) GenerateCardChatPage(ctx context.Context, id uint, b
 	return s.templateService.RenderCardChatPage("douyin", card.ID, card.Title, card.Description, card.ImageURL, card.Tags, baseURL)
 }
 
-func (s *douyinCardService) toResponseWithShortLink(ctx context.Context, card *model.DouyinCard, shortCode string) *dto.DouyinCardResponse {
+func (s *douyinCardService) toResponseWithShortLink(ctx context.Context, card *model.Card, shortCode string) *dto.DouyinCardResponse {
 	shortLinkURL := ""
 	if shortCode != "" {
 		shortLinkURL = "/s/" + shortCode
@@ -273,7 +273,7 @@ func (s *douyinCardService) toResponseWithShortLink(ctx context.Context, card *m
 	}
 }
 
-func (s *douyinCardService) GenerateShortLink(ctx context.Context, card *model.DouyinCard) error {
+func (s *douyinCardService) GenerateShortLink(ctx context.Context, card *model.Card) error {
 	if card.RedirectURL == "" {
 		return ErrCardRedirectURLRequired
 	}

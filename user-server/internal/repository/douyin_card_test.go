@@ -12,7 +12,7 @@ import (
 
 func setupDouyinCardTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
-		&model.DouyinCard{},
+		&model.Card{},
 	)
 }
 
@@ -28,12 +28,12 @@ func TestDouyinCardRepository_Create(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		card    *model.DouyinCard
+		card    *model.Card
 		wantErr bool
 	}{
 		{
 			name: "create card success",
-			card: &model.DouyinCard{Platform: model.CardPlatformDouyin,
+			card: &model.Card{Platform: model.CardPlatformDouyin,
 				Title:        "Test Card",
 				Description:  "Test Description",
 				ImageURL:     "https://example.com/image.jpg",
@@ -47,7 +47,7 @@ func TestDouyinCardRepository_Create(t *testing.T) {
 		},
 		{
 			name: "create card with minimal fields",
-			card: &model.DouyinCard{Platform: model.CardPlatformDouyin,
+			card: &model.Card{Platform: model.CardPlatformDouyin,
 				Title:    "Minimal Card",
 				IsActive: true,
 			},
@@ -80,7 +80,7 @@ func TestDouyinCardRepository_GetByID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
+	card := &model.Card{Platform: model.CardPlatformDouyin,
 		Title:       "GetByID Card",
 		Description: "GetByID Description",
 		IsActive:    true,
@@ -131,7 +131,7 @@ func TestDouyinCardRepository_GetList(t *testing.T) {
 	activeFalse := false
 
 	for i := 1; i <= 5; i++ {
-		card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
+		card := &model.Card{Platform: model.CardPlatformDouyin,
 			Title:    "Active Card " + string(rune('A'+i-1)),
 			IsActive: true,
 		}
@@ -140,18 +140,18 @@ func TestDouyinCardRepository_GetList(t *testing.T) {
 		}
 	}
 
-	inactiveCard := &model.DouyinCard{Platform: model.CardPlatformDouyin,
+	inactiveCard := &model.Card{Platform: model.CardPlatformDouyin,
 		Title:    "Inactive Card",
 		IsActive: true,
 	}
 	if err := database.Create(inactiveCard).Error; err != nil {
 		t.Fatalf("Failed to create inactive card: %v", err)
 	}
-	if err := database.Model(&model.DouyinCard{}).Where("id = ?", inactiveCard.ID).Update("is_active", false).Error; err != nil {
+	if err := database.Model(&model.Card{}).Where("id = ?", inactiveCard.ID).Update("is_active", false).Error; err != nil {
 		t.Fatalf("Failed to update inactive card IsActive: %v", err)
 	}
 
-	var verifyCard model.DouyinCard
+	var verifyCard model.Card
 	if err := database.First(&verifyCard, inactiveCard.ID).Error; err != nil {
 		t.Fatalf("Failed to verify inactive card: %v", err)
 	}
@@ -239,7 +239,7 @@ func TestDouyinCardRepository_Update(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
+	card := &model.Card{Platform: model.CardPlatformDouyin,
 		Title:       "Original Title",
 		Description: "Original Description",
 		IsActive:    true,
@@ -268,7 +268,7 @@ func TestDouyinCardRepository_Delete(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
+	card := &model.Card{Platform: model.CardPlatformDouyin,
 		Title:    "To Delete",
 		IsActive: true,
 	}
@@ -290,7 +290,7 @@ func TestDouyinCardRepository_IncrementViewCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
+	card := &model.Card{Platform: model.CardPlatformDouyin,
 		Title:     "View Count Test",
 		ViewCount: 0,
 	}
@@ -311,7 +311,7 @@ func TestDouyinCardRepository_IncrementShareCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
+	card := &model.Card{Platform: model.CardPlatformDouyin,
 		Title:      "Share Count Test",
 		ShareCount: 0,
 	}

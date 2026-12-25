@@ -161,7 +161,7 @@ func (s *douyinCardStatsService) RecordActivity(ctx context.Context, cardID uint
 		return nil
 	}
 
-	activity := &model.DouyinCardActivity{
+	activity := &model.CardActivity{
 		CardID:       cardID,
 		UserID:       userID,
 		ActivityType: action,

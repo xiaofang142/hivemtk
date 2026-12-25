@@ -18,7 +18,7 @@ type TikTokCardService interface {
 	Update(ctx context.Context, req *dto.TikTokCardUpdateRequest) (*dto.TikTokCardResponse, error)
 	Delete(ctx context.Context, id uint) error
 	GetByID(ctx context.Context, id uint) (*dto.TikTokCardResponse, error)
-	GetCardModelByID(ctx context.Context, id uint) (*model.TikTokCard, error)
+	GetCardModelByID(ctx context.Context, id uint) (*model.Card, error)
 	GetList(ctx context.Context, req *dto.TikTokCardListRequest) (*dto.TikTokCardListResponse, error)
 	GenerateShortLink(ctx context.Context, cardID uint) (*dto.TikTokCardResponse, error)
 	StatsOverall(ctx context.Context, filters ...dto.TikTokCardStatsRequest) (*dto.TikTokCardStatsOverallResponse, error)
@@ -53,7 +53,7 @@ func (s *tiktokCardService) Create(ctx context.Context, req *dto.TikTokCardCreat
 		redirectURL = "https://www.tiktok.com"
 	}
 
-	card := &model.TikTokCard{
+	card := &model.Card{
 		Title:        req.Title,
 		Description:  req.Description,
 		ImageURL:     req.ImageURL,
@@ -137,7 +137,7 @@ func (s *tiktokCardService) GetByID(ctx context.Context, id uint) (*dto.TikTokCa
 	return s.toResponse(ctx, card, shortCode), nil
 }
 
-func (s *tiktokCardService) GetCardModelByID(ctx context.Context, id uint) (*model.TikTokCard, error) {
+func (s *tiktokCardService) GetCardModelByID(ctx context.Context, id uint) (*model.Card, error) {
 	return s.repo.GetByID(ctx, id)
 }
 
@@ -370,7 +370,7 @@ func (s *tiktokCardService) RecordView(ctx context.Context, cardID uint, ip, use
 	if err := s.repo.IncrementViewCount(ctx, cardID); err != nil {
 		return err
 	}
-	activity := &model.TikTokCardActivity{
+	activity := &model.CardActivity{
 		CardID:       cardID,
 		ActivityType: "view",
 		IPAddress:    ip,
@@ -380,7 +380,7 @@ func (s *tiktokCardService) RecordView(ctx context.Context, cardID uint, ip, use
 	return s.repo.CreateActivity(ctx, activity)
 }
 
-func (s *tiktokCardService) toResponse(ctx context.Context, card *model.TikTokCard, shortCode string) *dto.TikTokCardResponse {
+func (s *tiktokCardService) toResponse(ctx context.Context, card *model.Card, shortCode string) *dto.TikTokCardResponse {
 	shortLinkURL := ""
 	if shortCode != "" {
 		shortLinkURL = "/s/" + shortCode

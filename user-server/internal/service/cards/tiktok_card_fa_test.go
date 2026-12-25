@@ -13,15 +13,15 @@ import (
 // faCardRepo 假卡片仓储：嵌入接口只覆写用到的方法。
 type faCardRepo struct {
 	repository.TikTokCardRepository
-	card        *model.TikTokCard
+	card        *model.Card
 	updateErr   error
 	updateCalls int
 }
 
-func (f *faCardRepo) GetByID(_ context.Context, _ uint) (*model.TikTokCard, error) {
+func (f *faCardRepo) GetByID(_ context.Context, _ uint) (*model.Card, error) {
 	return f.card, nil
 }
-func (f *faCardRepo) Update(_ context.Context, c *model.TikTokCard) (*model.TikTokCard, error) {
+func (f *faCardRepo) Update(_ context.Context, c *model.Card) (*model.Card, error) {
 	f.updateCalls++
 	if f.updateErr != nil {
 		return nil, f.updateErr
@@ -112,8 +112,8 @@ func faNewSvc(cardRepo *faCardRepo, slRepo *faShortLinkRepo) *tiktokCardService 
 	}
 }
 
-func faCard(oldLink uint) *model.TikTokCard {
-	return &model.TikTokCard{Platform: model.CardPlatformTiktok,
+func faCard(oldLink uint) *model.Card {
+	return &model.Card{Platform: model.CardPlatformTiktok,
 		ID: 7, ShortLinkID: oldLink, RedirectURL: "https://example.com/go",
 		Title: "t", Description: "d", DomainPoolID: 1,
 	}

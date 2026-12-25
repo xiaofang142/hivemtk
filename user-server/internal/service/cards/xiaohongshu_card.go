@@ -14,10 +14,10 @@ type XiaohongshuCardService interface {
 	Update(ctx context.Context, req *dto.XiaohongshuCardUpdateRequest) (*dto.XiaohongshuCardResponse, error)
 	Delete(ctx context.Context, id uint) error
 	GetByID(ctx context.Context, id uint) (*dto.XiaohongshuCardResponse, error)
-	GetCardModelByID(ctx context.Context, id uint) (*model.XiaohongshuCard, error)
+	GetCardModelByID(ctx context.Context, id uint) (*model.Card, error)
 	GetList(ctx context.Context, req *dto.XiaohongshuCardListRequest) (*dto.XiaohongshuCardListResponse, error)
 	GenerateCardChatPage(ctx context.Context, id uint, baseURL string) (string, error)
-	GenerateShortLink(ctx context.Context, card *model.XiaohongshuCard) error
+	GenerateShortLink(ctx context.Context, card *model.Card) error
 }
 
 type xiaohongshuCardService struct {
@@ -42,7 +42,7 @@ func (s *xiaohongshuCardService) Create(ctx context.Context, req *dto.Xiaohongsh
 		redirectURL = "https://www.xiaohongshu.com"
 	}
 
-	card := &model.XiaohongshuCard{
+	card := &model.Card{
 		Title:        req.Title,
 		Description:  req.Description,
 		ImageURL:     req.ImageURL,
@@ -212,11 +212,11 @@ func (s *xiaohongshuCardService) GenerateCardChatPage(ctx context.Context, id ui
 	return s.templateService.RenderCardChatPage("xiaohongshu", card.ID, card.Title, card.Description, card.ImageURL, card.Tags, baseURL)
 }
 
-func (s *xiaohongshuCardService) GetCardModelByID(ctx context.Context, id uint) (*model.XiaohongshuCard, error) {
+func (s *xiaohongshuCardService) GetCardModelByID(ctx context.Context, id uint) (*model.Card, error) {
 	return s.repo.GetByID(ctx, id)
 }
 
-func (s *xiaohongshuCardService) GenerateShortLink(ctx context.Context, card *model.XiaohongshuCard) error {
+func (s *xiaohongshuCardService) GenerateShortLink(ctx context.Context, card *model.Card) error {
 	if card.ShortLinkID != 0 {
 		return nil
 	}
@@ -259,7 +259,7 @@ func (s *xiaohongshuCardService) GenerateShortLink(ctx context.Context, card *mo
 	return nil
 }
 
-func (s *xiaohongshuCardService) toResponse(ctx context.Context, card *model.XiaohongshuCard) *dto.XiaohongshuCardResponse {
+func (s *xiaohongshuCardService) toResponse(ctx context.Context, card *model.Card) *dto.XiaohongshuCardResponse {
 	shortCode := ""
 	shortLinkURL := ""
 	if card.ShortLinkID != 0 {
@@ -287,7 +287,7 @@ func (s *xiaohongshuCardService) toResponse(ctx context.Context, card *model.Xia
 	}
 }
 
-func (s *xiaohongshuCardService) toResponseWithShortLink(ctx context.Context, card *model.XiaohongshuCard, shortCode string) *dto.XiaohongshuCardResponse {
+func (s *xiaohongshuCardService) toResponseWithShortLink(ctx context.Context, card *model.Card, shortCode string) *dto.XiaohongshuCardResponse {
 	shortLinkURL := ""
 	if shortCode != "" {
 		shortLinkURL = "/s/" + shortCode

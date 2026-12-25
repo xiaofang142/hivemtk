@@ -16,17 +16,17 @@ type XiaohongshuCardStatsTempStat struct {
 }
 
 type XiaohongshuCardStatsRepository interface {
-	GetCardByID(ctx context.Context, cardID uint) (*model.XiaohongshuCard, error)
+	GetCardByID(ctx context.Context, cardID uint) (*model.Card, error)
 	CountCardViews(ctx context.Context, cardID uint) (int64, error)
 	GetCardDailyStats(ctx context.Context, cardID uint, startDate, endDate, groupBy string) ([]XiaohongshuCardStatsTempStat, error)
-	GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]model.XiaohongshuCardActivity, error)
+	GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]model.CardActivity, error)
 	CountTotalCards(ctx context.Context) (int64, error)
 	CountActiveCards(ctx context.Context) (int64, error)
 	CountTotalViews(ctx context.Context) (int64, error)
-	GetTopCards(ctx context.Context, limit int) ([]model.XiaohongshuCard, error)
+	GetTopCards(ctx context.Context, limit int) ([]model.Card, error)
 	GetOverallDailyStats(ctx context.Context, startDate, endDate, groupBy string) ([]XiaohongshuCardStatsTempStat, error)
-	GetRecentActivities(ctx context.Context, limit int) ([]model.XiaohongshuCardActivity, error)
-	CreateActivity(ctx context.Context, activity *model.XiaohongshuCardActivity) error
+	GetRecentActivities(ctx context.Context, limit int) ([]model.CardActivity, error)
+	CreateActivity(ctx context.Context, activity *model.CardActivity) error
 	IncrementCardViewCount(ctx context.Context, cardID uint) error
 }
 
@@ -38,7 +38,7 @@ func NewXiaohongshuCardStatsRepository(db *gorm.DB) XiaohongshuCardStatsReposito
 	return &xiaohongshuCardStatsRepository{db: db}
 }
 
-func (r *xiaohongshuCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.XiaohongshuCard, error) {
+func (r *xiaohongshuCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.Card, error) {
 	return findCardRecord(ctx, r.db, model.CardPlatformXiaohongshu, cardID)
 }
 
@@ -89,8 +89,8 @@ func clampStatsLimit(limit int) int {
 	return limit
 }
 
-func (r *xiaohongshuCardStatsRepository) GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]model.XiaohongshuCardActivity, error) {
-	var activities []model.XiaohongshuCardActivity
+func (r *xiaohongshuCardStatsRepository) GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]model.CardActivity, error) {
+	var activities []model.CardActivity
 	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXiaohongshu).
 		Where("card_id = ? AND activity_type = ?", cardID, "view").
 		Order("created_at DESC").Limit(clampStatsLimit(limit)).Find(&activities).Error
@@ -115,8 +115,8 @@ func (r *xiaohongshuCardStatsRepository) CountTotalViews(ctx context.Context) (i
 	return n, err
 }
 
-func (r *xiaohongshuCardStatsRepository) GetTopCards(ctx context.Context, limit int) ([]model.XiaohongshuCard, error) {
-	var cards []model.XiaohongshuCard
+func (r *xiaohongshuCardStatsRepository) GetTopCards(ctx context.Context, limit int) ([]model.Card, error) {
+	var cards []model.Card
 	err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXiaohongshu).
 		Order("view_count DESC").Limit(clampStatsLimit(limit)).Find(&cards).Error
 	return cards, err
@@ -138,15 +138,15 @@ func (r *xiaohongshuCardStatsRepository) GetOverallDailyStats(ctx context.Contex
 	return stats, nil
 }
 
-func (r *xiaohongshuCardStatsRepository) GetRecentActivities(ctx context.Context, limit int) ([]model.XiaohongshuCardActivity, error) {
-	var activities []model.XiaohongshuCardActivity
+func (r *xiaohongshuCardStatsRepository) GetRecentActivities(ctx context.Context, limit int) ([]model.CardActivity, error) {
+	var activities []model.CardActivity
 	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXiaohongshu).
 		Where("activity_type = ?", "view").
 		Order("created_at DESC").Limit(clampStatsLimit(limit)).Find(&activities).Error
 	return activities, err
 }
 
-func (r *xiaohongshuCardStatsRepository) CreateActivity(ctx context.Context, activity *model.XiaohongshuCardActivity) error {
+func (r *xiaohongshuCardStatsRepository) CreateActivity(ctx context.Context, activity *model.CardActivity) error {
 	activity.Platform = model.CardPlatformXiaohongshu
 	if err := r.db.WithContext(ctx).Create(activity).Error; err != nil {
 		return fmt.Errorf("记录活动失败: %w", err)

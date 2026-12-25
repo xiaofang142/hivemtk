@@ -16,11 +16,11 @@ import (
 
 func setupDouyinCardServiceTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
-		&model.DouyinCard{},
+		&model.Card{},
 		&model.ShortLink{},
 		&model.DomainPool{},
 		&model.ShortLinkAccess{},
-		&model.DouyinCardActivity{},
+		&model.CardActivity{},
 	)
 	db.SetTestDB(database)
 	if err := database.Create(&model.DomainPool{
@@ -493,7 +493,7 @@ func TestDouyinCardService_ToResponse(t *testing.T) {
 	database := setupDouyinCardServiceTestDB(t)
 	service := NewDouyinCardService(database)
 
-	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
+	card := &model.Card{Platform: model.CardPlatformDouyin,
 		ID:           1,
 		Title:        "Test Card",
 		Description:  "Test Description",

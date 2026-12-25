@@ -15,11 +15,11 @@ import (
 
 func setupKuaishouCardServiceTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
-		&model.KuaishouCard{},
+		&model.Card{},
 		&model.ShortLink{},
 		&model.DomainPool{},
 		&model.ShortLinkAccess{},
-		&model.KuaishouCardActivity{},
+		&model.CardActivity{},
 	)
 	db.SetTestDB(database)
 	return database

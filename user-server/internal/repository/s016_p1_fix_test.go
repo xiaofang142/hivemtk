@@ -125,11 +125,11 @@ func TestFAQListCandidates_AgentORGroupKeepsEnabled(t *testing.T) {
 
 // F-S016-01：抖音卡片关键词 OR 组加括号后 is_active 仍生效（Count 与 Find 同步）。
 func TestDouyinCardGetList_ORGroupScopedByIsActive(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.DouyinCard{})
+	db := testutil.NewTestDB(t, &model.Card{})
 	repo := NewDouyinCardRepository(db)
 	ctx := context.Background()
 
-	rows := []*model.DouyinCard{
+	rows := []*model.Card{
 		{Platform: model.CardPlatformDouyin, Title: "年度好物推荐", IsActive: true},
 		{Platform: model.CardPlatformDouyin, Title: "年度好物清仓", IsActive: false},
 		{Platform: model.CardPlatformDouyin, Title: "普通卡片", Description: "年度好物详情", IsActive: false},

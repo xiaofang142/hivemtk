@@ -140,7 +140,7 @@ func (c *XiaohongshuCardController) GenerateShortLink(ctx *gin.Context) {
 		return
 	}
 
-	// 必须取真实实体：只传 `&model.XiaohongshuCard{ID: id}` 空壳时，
+	// 必须取真实实体：只传 `&model.Card{ID: id}` 空壳时，
 	// redirect_url/title/domain_pool_id 全为零值，GenerateShortLink 永远提前返回，
 	// 接口 200 但既没建链也没报错（D-45）。
 	card, err := c.service.GetCardModelByID(ctx.Request.Context(), uint(id))

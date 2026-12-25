@@ -12,8 +12,8 @@ import (
 
 func setupXiaohongshuCardTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
-		&model.XiaohongshuCard{},
-		&model.XiaohongshuCardActivity{},
+		&model.Card{},
+		&model.CardActivity{},
 	)
 }
 
@@ -29,12 +29,12 @@ func TestXiaohongshuCardRepository_Create(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		card    *model.XiaohongshuCard
+		card    *model.Card
 		wantErr bool
 	}{
 		{
 			name: "create card success",
-			card: &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+			card: &model.Card{Platform: model.CardPlatformXiaohongshu,
 				Title:       "Test Card",
 				Description: "Test Description",
 				ImageURL:    "https://example.com/image.jpg",
@@ -47,7 +47,7 @@ func TestXiaohongshuCardRepository_Create(t *testing.T) {
 		},
 		{
 			name: "create card with minimal fields",
-			card: &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+			card: &model.Card{Platform: model.CardPlatformXiaohongshu,
 				Title:    "Minimal Card",
 				IsActive: true,
 			},
@@ -80,7 +80,7 @@ func TestXiaohongshuCardRepository_GetByID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+	card := &model.Card{Platform: model.CardPlatformXiaohongshu,
 		Title:       "GetByID Card",
 		Description: "GetByID Description",
 		IsActive:    true,
@@ -131,7 +131,7 @@ func TestXiaohongshuCardRepository_GetList(t *testing.T) {
 	activeFalse := false
 
 	for i := 1; i <= 5; i++ {
-		card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+		card := &model.Card{Platform: model.CardPlatformXiaohongshu,
 			Title:    "Active Card " + string(rune('A'+i-1)),
 			IsActive: true,
 		}
@@ -140,14 +140,14 @@ func TestXiaohongshuCardRepository_GetList(t *testing.T) {
 		}
 	}
 
-	inactiveCard := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+	inactiveCard := &model.Card{Platform: model.CardPlatformXiaohongshu,
 		Title:    "Inactive Card",
 		IsActive: true,
 	}
 	if err := database.Create(inactiveCard).Error; err != nil {
 		t.Fatalf("Failed to create inactive card: %v", err)
 	}
-	if err := database.Model(&model.XiaohongshuCard{}).Where("id = ?", inactiveCard.ID).Update("is_active", false).Error; err != nil {
+	if err := database.Model(&model.Card{}).Where("id = ?", inactiveCard.ID).Update("is_active", false).Error; err != nil {
 		t.Fatalf("Failed to update inactive card IsActive: %v", err)
 	}
 
@@ -231,7 +231,7 @@ func TestXiaohongshuCardRepository_Update(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+	card := &model.Card{Platform: model.CardPlatformXiaohongshu,
 		Title:       "Original Title",
 		Description: "Original Description",
 		IsActive:    true,
@@ -260,7 +260,7 @@ func TestXiaohongshuCardRepository_Delete(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+	card := &model.Card{Platform: model.CardPlatformXiaohongshu,
 		Title:    "To Delete",
 		IsActive: true,
 	}
@@ -282,7 +282,7 @@ func TestXiaohongshuCardRepository_IncrementViewCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+	card := &model.Card{Platform: model.CardPlatformXiaohongshu,
 		Title:     "View Count Test",
 		ViewCount: 0,
 	}
@@ -303,13 +303,13 @@ func TestXiaohongshuCardRepository_CreateActivity(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+	card := &model.Card{Platform: model.CardPlatformXiaohongshu,
 		Title:    "Activity Test Card",
 		IsActive: true,
 	}
 	repo.Create(ctx, card)
 
-	activity := &model.XiaohongshuCardActivity{Platform: model.CardPlatformXiaohongshu,
+	activity := &model.CardActivity{Platform: model.CardPlatformXiaohongshu,
 		CardID:       card.ID,
 		UserID:       1,
 		Username:     "test_user",
@@ -336,7 +336,7 @@ func TestXiaohongshuCardRepository_UpdateShortLinkID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
+	card := &model.Card{Platform: model.CardPlatformXiaohongshu,
 		Title: "ShortLink Test",
 	}
 	repo.Create(ctx, card)

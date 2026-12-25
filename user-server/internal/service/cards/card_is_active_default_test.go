@@ -32,7 +32,7 @@ func boolPtr(v bool) *bool { return &v }
 // readDouyinCardIsActive 用独立零值 struct 读回（复用已填充 struct 会把旧字段并进 WHERE）。
 func readDouyinCardIsActive(t *testing.T, db *gorm.DB, id uint) bool {
 	t.Helper()
-	var got model.DouyinCard
+	var got model.Card
 	if err := db.WithContext(context.Background()).Where("id = ?", id).First(&got).Error; err != nil {
 		t.Fatalf("读回卡片 %d 失败：%v", id, err)
 	}

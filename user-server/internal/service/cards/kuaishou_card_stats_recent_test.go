@@ -21,8 +21,8 @@ import (
 func setupKuaishouCardStatsTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	database := testutil.NewTestDB(t,
-		&model.KuaishouCard{},
-		&model.KuaishouCardActivity{},
+		&model.Card{},
+		&model.CardActivity{},
 	)
 	db.SetTestDB(database)
 	return database
@@ -30,7 +30,7 @@ func setupKuaishouCardStatsTestDB(t *testing.T) *gorm.DB {
 
 func seedKuaishouCard(t *testing.T, database *gorm.DB, title string) uint {
 	t.Helper()
-	card := model.KuaishouCard{Platform: model.CardPlatformKuaishou, Title: title, Description: "audit", IsActive: true}
+	card := model.Card{Platform: model.CardPlatformKuaishou, Title: title, Description: "audit", IsActive: true}
 	if err := database.Create(&card).Error; err != nil {
 		t.Fatalf("播种快手卡片失败: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestKuaishouCardStats_GetCardStats_RecentActivityPresent(t *testing.T) {
 	cardID := seedKuaishouCard(t, database, "audit-card")
 
 	// 播一条 view 活动（activity_type='view' 才是仓储认的类型）
-	if err := database.Create(&model.KuaishouCardActivity{Platform: model.CardPlatformKuaishou,
+	if err := database.Create(&model.CardActivity{Platform: model.CardPlatformKuaishou,
 		CardID:       cardID,
 		UserID:       0,
 		ActivityType: "view",
@@ -60,7 +60,7 @@ func TestKuaishouCardStats_GetCardStats_RecentActivityPresent(t *testing.T) {
 		t.Fatalf("播种快手卡片活动失败: %v", err)
 	}
 	// 再播一条非 view 活动，确认过滤生效（仓储 Where 里带了 activity_type='view'）
-	if err := database.Create(&model.KuaishouCardActivity{Platform: model.CardPlatformKuaishou,
+	if err := database.Create(&model.CardActivity{Platform: model.CardPlatformKuaishou,
 		CardID:       cardID,
 		ActivityType: "like",
 		IPAddress:    "127.0.0.1",
@@ -143,7 +143,7 @@ func TestKuaishouCardStats_GetCardStats_RecentActivityScopedToCard(t *testing.T)
 	cardB := seedKuaishouCard(t, database, "audit-card-B")
 
 	for _, id := range []uint{cardA, cardB} {
-		if err := database.Create(&model.KuaishouCardActivity{Platform: model.CardPlatformKuaishou,
+		if err := database.Create(&model.CardActivity{Platform: model.CardPlatformKuaishou,
 			CardID: id, ActivityType: "view", IPAddress: "10.0.0.1", CreatedAt: time.Now(),
 		}).Error; err != nil {
 			t.Fatalf("播种活动失败(card=%d): %v", id, err)

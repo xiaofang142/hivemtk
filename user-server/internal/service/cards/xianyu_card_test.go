@@ -16,7 +16,7 @@ import (
 
 func setupXianyuCardServiceTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
-		&model.XianyuCard{},
+		&model.Card{},
 		&model.ShortLink{},
 		&model.DomainPool{},
 		&model.ShortLinkAccess{},
@@ -306,7 +306,7 @@ func TestXianyuCardService_GetByIDWithRefresh_RequiresRedirectURL(t *testing.T) 
 	}
 
 	// 模拟「跳转地址被清空」的卡片（PUT 全量更新可以做到）。
-	if err := database.Model(&model.XianyuCard{}).
+	if err := database.Model(&model.Card{}).
 		Where("id = ?", createdCard.ID).
 		Update("redirect_url", "").Error; err != nil {
 		t.Fatalf("清空 redirect_url 失败: %v", err)

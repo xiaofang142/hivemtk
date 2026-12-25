@@ -23,16 +23,16 @@ type TikTokDailyViews struct {
 }
 
 type TikTokCardRepository interface {
-	Create(ctx context.Context, card *model.TikTokCard) (*model.TikTokCard, error)
-	Update(ctx context.Context, card *model.TikTokCard) (*model.TikTokCard, error)
+	Create(ctx context.Context, card *model.Card) (*model.Card, error)
+	Update(ctx context.Context, card *model.Card) (*model.Card, error)
 	Delete(ctx context.Context, id uint) error
-	GetByID(ctx context.Context, id uint) (*model.TikTokCard, error)
-	GetList(ctx context.Context, req CardListFilter) ([]model.TikTokCard, int64, error)
+	GetByID(ctx context.Context, id uint) (*model.Card, error)
+	GetList(ctx context.Context, req CardListFilter) ([]model.Card, int64, error)
 	IncrementViewCount(ctx context.Context, id uint) error
-	CreateActivity(ctx context.Context, activity *model.TikTokCardActivity) error
-	GetOverallStats(ctx context.Context) (int64, int64, int64, []model.TikTokCard, error)
+	CreateActivity(ctx context.Context, activity *model.CardActivity) error
+	GetOverallStats(ctx context.Context) (int64, int64, int64, []model.Card, error)
 	CountViewsByDate(ctx context.Context, filter TikTokActivityFilter) ([]TikTokDailyViews, error)
-	ListRecentActivities(ctx context.Context, filter TikTokActivityFilter, limit int) ([]model.TikTokCardActivity, error)
+	ListRecentActivities(ctx context.Context, filter TikTokActivityFilter, limit int) ([]model.CardActivity, error)
 }
 
 type tiktokCardRepository struct {
@@ -47,7 +47,7 @@ func NewTikTokCardRepository(db *gorm.DB) TikTokCardRepository {
 	return &tiktokCardRepository{db: db}
 }
 
-func (r *tiktokCardRepository) Create(ctx context.Context, card *model.TikTokCard) (*model.TikTokCard, error) {
+func (r *tiktokCardRepository) Create(ctx context.Context, card *model.Card) (*model.Card, error) {
 	card.Platform = model.CardPlatformTiktok
 	if err := r.db.WithContext(ctx).Create(card).Error; err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func (r *tiktokCardRepository) Create(ctx context.Context, card *model.TikTokCar
 	return card, nil
 }
 
-func (r *tiktokCardRepository) Update(ctx context.Context, card *model.TikTokCard) (*model.TikTokCard, error) {
+func (r *tiktokCardRepository) Update(ctx context.Context, card *model.Card) (*model.Card, error) {
 	if card == nil {
 		return nil, errors.New("tiktok card: nil 不是更新对象")
 	}
@@ -70,12 +70,12 @@ func (r *tiktokCardRepository) Delete(ctx context.Context, id uint) error {
 	return _db.EnsureAffected(cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok).Where("id = ?", id).Delete(&model.Card{}))
 }
 
-func (r *tiktokCardRepository) GetByID(ctx context.Context, id uint) (*model.TikTokCard, error) {
+func (r *tiktokCardRepository) GetByID(ctx context.Context, id uint) (*model.Card, error) {
 	return findCardRecord(ctx, r.db, model.CardPlatformTiktok, id)
 }
 
-func (r *tiktokCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.TikTokCard, int64, error) {
-	var cards []model.TikTokCard
+func (r *tiktokCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.Card, int64, error) {
+	var cards []model.Card
 	var total int64
 
 	page := 1
@@ -120,12 +120,12 @@ func (r *tiktokCardRepository) IncrementViewCount(ctx context.Context, id uint) 
 		UpdateColumn("view_count", gorm.Expr("view_count + 1")).Error
 }
 
-func (r *tiktokCardRepository) CreateActivity(ctx context.Context, activity *model.TikTokCardActivity) error {
+func (r *tiktokCardRepository) CreateActivity(ctx context.Context, activity *model.CardActivity) error {
 	activity.Platform = model.CardPlatformTiktok
 	return r.db.WithContext(ctx).Create(activity).Error
 }
 
-func (r *tiktokCardRepository) GetOverallStats(ctx context.Context) (int64, int64, int64, []model.TikTokCard, error) {
+func (r *tiktokCardRepository) GetOverallStats(ctx context.Context) (int64, int64, int64, []model.Card, error) {
 	var totalCards, activeCards, totalViews int64
 
 	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok).Count(&totalCards).Error; err != nil {
@@ -138,7 +138,7 @@ func (r *tiktokCardRepository) GetOverallStats(ctx context.Context) (int64, int6
 		return 0, 0, 0, nil, err
 	}
 
-	var popular []model.TikTokCard
+	var popular []model.Card
 	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok).Order("view_count DESC").Limit(5).Find(&popular).Error; err != nil {
 		return 0, 0, 0, nil, err
 	}
@@ -168,14 +168,14 @@ func (r *tiktokCardRepository) CountViewsByDate(ctx context.Context, filter TikT
 	return counts, err
 }
 
-func (r *tiktokCardRepository) ListRecentActivities(ctx context.Context, filter TikTokActivityFilter, limit int) ([]model.TikTokCardActivity, error) {
+func (r *tiktokCardRepository) ListRecentActivities(ctx context.Context, filter TikTokActivityFilter, limit int) ([]model.CardActivity, error) {
 	if limit < 1 {
 		limit = 10
 	}
 	if limit > 200 {
 		limit = 200
 	}
-	var list []model.TikTokCardActivity
+	var list []model.CardActivity
 	if err := r.activities(ctx, filter).Order("created_at DESC, id DESC").Limit(limit).Find(&list).Error; err != nil {
 		return nil, err
 	}

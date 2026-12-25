@@ -11,7 +11,7 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/service"
+	cardsvc "hivemtk-user/internal/service/cards"
 
 	"hivemtk-user/internal/pkg/testutil"
 
@@ -20,17 +20,17 @@ import (
 
 func setupKuaishouCardTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
-		&model.KuaishouCard{},
+		&model.Card{},
 		&model.ShortLink{},
 		&model.DomainPool{},
-		&model.KuaishouCardActivity{},
+		&model.CardActivity{},
 	)
 }
 
 // TestKuaishouCardController_Create_Success 测试创建快手卡片成功
 func TestKuaishouCardController_Create_Success(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards", ctrl.Create)
 
@@ -58,7 +58,7 @@ func TestKuaishouCardController_Create_Success(t *testing.T) {
 // TestKuaishouCardController_Create_InvalidJSON 测试无效 JSON 请求
 func TestKuaishouCardController_Create_InvalidJSON(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards", ctrl.Create)
 
@@ -75,7 +75,7 @@ func TestKuaishouCardController_Create_InvalidJSON(t *testing.T) {
 // TestKuaishouCardController_Create_EmptyTitle 测试空标题
 func TestKuaishouCardController_Create_EmptyTitle(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards", ctrl.Create)
 
@@ -98,7 +98,7 @@ func TestKuaishouCardController_Create_EmptyTitle(t *testing.T) {
 // TestKuaishouCardController_Create_InvalidImageURL 测试无效图片 URL
 func TestKuaishouCardController_Create_InvalidImageURL(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards", ctrl.Create)
 
@@ -122,7 +122,7 @@ func TestKuaishouCardController_Create_InvalidImageURL(t *testing.T) {
 // TestKuaishouCardController_Create_DefaultRedirectURL 测试默认跳转链接
 func TestKuaishouCardController_Create_DefaultRedirectURL(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards", ctrl.Create)
 
@@ -146,7 +146,7 @@ func TestKuaishouCardController_Create_DefaultRedirectURL(t *testing.T) {
 // TestKuaishouCardController_Update_Success 测试更新卡片成功
 func TestKuaishouCardController_Update_Success(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
@@ -186,7 +186,7 @@ func TestKuaishouCardController_Update_Success(t *testing.T) {
 // TestKuaishouCardController_Update_InvalidJSON 测试无效 JSON
 func TestKuaishouCardController_Update_InvalidJSON(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.PUT("/kuaishou/cards/:id", ctrl.Update)
 
@@ -203,7 +203,7 @@ func TestKuaishouCardController_Update_InvalidJSON(t *testing.T) {
 // TestKuaishouCardController_Update_IDMismatch 测试 ID 不匹配
 func TestKuaishouCardController_Update_IDMismatch(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.PUT("/kuaishou/cards/:id", ctrl.Update)
 
@@ -226,7 +226,7 @@ func TestKuaishouCardController_Update_IDMismatch(t *testing.T) {
 // TestKuaishouCardController_Delete_Success 测试删除卡片成功
 func TestKuaishouCardController_Delete_Success(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
@@ -252,7 +252,7 @@ func TestKuaishouCardController_Delete_Success(t *testing.T) {
 // TestKuaishouCardController_Delete_InvalidID 测试无效 ID
 func TestKuaishouCardController_Delete_InvalidID(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.DELETE("/kuaishou/cards/:id", ctrl.Delete)
 
@@ -268,7 +268,7 @@ func TestKuaishouCardController_Delete_InvalidID(t *testing.T) {
 // TestKuaishouCardController_GetByID_Success 测试根据 ID 获取卡片成功
 func TestKuaishouCardController_GetByID_Success(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
@@ -294,7 +294,7 @@ func TestKuaishouCardController_GetByID_Success(t *testing.T) {
 // TestKuaishouCardController_GetByID_NotFound 测试卡片不存在
 func TestKuaishouCardController_GetByID_NotFound(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.GET("/kuaishou/cards/:id", ctrl.GetByID)
 
@@ -310,7 +310,7 @@ func TestKuaishouCardController_GetByID_NotFound(t *testing.T) {
 // TestKuaishouCardController_GetByID_InvalidID 测试无效 ID 格式
 func TestKuaishouCardController_GetByID_InvalidID(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.GET("/kuaishou/cards/:id", ctrl.GetByID)
 
@@ -326,7 +326,7 @@ func TestKuaishouCardController_GetByID_InvalidID(t *testing.T) {
 // TestKuaishouCardController_GetList_Success 测试获取卡片列表成功
 func TestKuaishouCardController_GetList_Success(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
@@ -354,7 +354,7 @@ func TestKuaishouCardController_GetList_Success(t *testing.T) {
 // TestKuaishouCardController_GetList_DefaultPagination 测试默认分页
 func TestKuaishouCardController_GetList_DefaultPagination(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
@@ -380,7 +380,7 @@ func TestKuaishouCardController_GetList_DefaultPagination(t *testing.T) {
 // TestKuaishouCardController_GetList_InvalidPage 测试无效分页参数
 func TestKuaishouCardController_GetList_InvalidPage(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 	router.GET("/kuaishou/cards", ctrl.GetList)
@@ -397,7 +397,7 @@ func TestKuaishouCardController_GetList_InvalidPage(t *testing.T) {
 // TestKuaishouCardController_ViewCard_Success 测试浏览卡片成功
 func TestKuaishouCardController_ViewCard_Success(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
@@ -423,7 +423,7 @@ func TestKuaishouCardController_ViewCard_Success(t *testing.T) {
 // TestKuaishouCardController_ViewCard_InvalidID 测试无效 ID
 func TestKuaishouCardController_ViewCard_InvalidID(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards/:id/view", ctrl.ViewCard)
 
@@ -439,7 +439,7 @@ func TestKuaishouCardController_ViewCard_InvalidID(t *testing.T) {
 // TestKuaishouCardController_LikeCard_Success 测试点赞卡片成功
 func TestKuaishouCardController_LikeCard_Success(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
@@ -465,7 +465,7 @@ func TestKuaishouCardController_LikeCard_Success(t *testing.T) {
 // TestKuaishouCardController_LikeCard_InvalidID 测试无效 ID
 func TestKuaishouCardController_LikeCard_InvalidID(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards/:id/like", ctrl.LikeCard)
 
@@ -481,7 +481,7 @@ func TestKuaishouCardController_LikeCard_InvalidID(t *testing.T) {
 // TestKuaishouCardController_ShareCard_Success 测试分享卡片成功
 func TestKuaishouCardController_ShareCard_Success(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
@@ -507,7 +507,7 @@ func TestKuaishouCardController_ShareCard_Success(t *testing.T) {
 // TestKuaishouCardController_ShareCard_InvalidID 测试无效 ID
 func TestKuaishouCardController_ShareCard_InvalidID(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards/:id/share", ctrl.ShareCard)
 
@@ -523,7 +523,7 @@ func TestKuaishouCardController_ShareCard_InvalidID(t *testing.T) {
 // TestKuaishouCardController_GenerateShortLink_Success 测试生成短链成功
 func TestKuaishouCardController_GenerateShortLink_Success(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
@@ -556,7 +556,7 @@ func TestKuaishouCardController_GenerateShortLink_Success(t *testing.T) {
 // TestKuaishouCardController_GenerateShortLink_InvalidID 测试无效 ID
 func TestKuaishouCardController_GenerateShortLink_InvalidID(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards/:id/shortlink", ctrl.GenerateShortLink)
 
@@ -572,7 +572,7 @@ func TestKuaishouCardController_GenerateShortLink_InvalidID(t *testing.T) {
 // TestKuaishouCardController_GenerateShortLink_NotFound 测试卡片不存在
 func TestKuaishouCardController_GenerateShortLink_NotFound(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards/:id/shortlink", ctrl.GenerateShortLink)
 
@@ -588,7 +588,7 @@ func TestKuaishouCardController_GenerateShortLink_NotFound(t *testing.T) {
 // TestKuaishouCardController_Create_WithTags 测试创建带标签的卡片
 func TestKuaishouCardController_Create_WithTags(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards", ctrl.Create)
 
@@ -615,7 +615,7 @@ func TestKuaishouCardController_Create_WithTags(t *testing.T) {
 // TestKuaishouCardController_Create_InactiveCard 测试创建非激活卡片
 func TestKuaishouCardController_Create_InactiveCard(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	ctrl := NewKuaishouCardController(service.NewKuaishouCardService(database))
+	ctrl := NewKuaishouCardController(cardsvc.NewKuaishouCardService(database))
 	router := setupGinEngine()
 	router.POST("/kuaishou/cards", ctrl.Create)
 
@@ -641,7 +641,7 @@ func TestKuaishouCardController_Create_InactiveCard(t *testing.T) {
 // TestKuaishouCardController_Update_ViewCount 测试更新浏览次数
 func TestKuaishouCardController_Update_ViewCount(t *testing.T) {
 	database := setupKuaishouCardTestDB(t)
-	svc := service.NewKuaishouCardService(database)
+	svc := cardsvc.NewKuaishouCardService(database)
 	ctrl := NewKuaishouCardController(svc)
 	router := setupGinEngine()
 
