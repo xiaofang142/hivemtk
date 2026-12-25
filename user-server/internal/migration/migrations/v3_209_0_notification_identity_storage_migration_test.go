@@ -22,26 +22,58 @@ func TestNotificationIdentityStorageMigrationBackfillsLegacyColumns(t *testing.T
 	cleanup := func() {
 		_ = database.Exec("DELETE FROM system_users WHERE tenant_id = ?", tenantID).Error
 		_ = database.Exec("DELETE FROM employee_notify_preferences WHERE tenant_id = ?", tenantID).Error
+		for _, column := range []string{"wecom_user_id", "feishu_open_id", "telegram_chat_id"} {
+			_ = database.Exec("ALTER TABLE system_users DROP COLUMN IF EXISTS " + quoteIdent(column)).Error
+		}
+		for _, column := range []string{"wecom_sender_id", "feishu_sender_id", "telegram_sender_id"} {
+			_ = database.Exec("ALTER TABLE employee_notify_preferences DROP COLUMN IF EXISTS " + quoteIdent(column)).Error
+		}
 	}
 	cleanup()
 	t.Cleanup(cleanup)
+	for _, statement := range []string{
+		"ALTER TABLE system_users ADD COLUMN IF NOT EXISTS wecom_user_id varchar(100) NOT NULL DEFAULT ''",
+		"ALTER TABLE system_users ADD COLUMN IF NOT EXISTS feishu_open_id varchar(100) NOT NULL DEFAULT ''",
+		"ALTER TABLE system_users ADD COLUMN IF NOT EXISTS telegram_chat_id varchar(128) NOT NULL DEFAULT ''",
+		"ALTER TABLE employee_notify_preferences ADD COLUMN IF NOT EXISTS wecom_sender_id integer NOT NULL DEFAULT 0",
+		"ALTER TABLE employee_notify_preferences ADD COLUMN IF NOT EXISTS feishu_sender_id integer NOT NULL DEFAULT 0",
+		"ALTER TABLE employee_notify_preferences ADD COLUMN IF NOT EXISTS telegram_sender_id integer NOT NULL DEFAULT 0",
+	} {
+		if err := database.Exec(statement).Error; err != nil {
+			t.Fatalf("add legacy notify column: %v", err)
+		}
+	}
 	users := []model.SystemUser{
-		{TenantID: tenantID, Username: "notify-storage-legacy", Password: "x", WeComUserID: "zhangsan", FeishuOpenID: "ou_legacy", TelegramChatID: "-1001"},
-		{TenantID: tenantID, Username: "notify-storage-existing", Password: "x", NotifyIdentities: model.JSONMap{"wecom": "generic"}, WeComUserID: "legacy"},
+		{TenantID: tenantID, Username: "notify-storage-legacy", Password: "x"},
+		{TenantID: tenantID, Username: "notify-storage-existing", Password: "x", NotifyIdentities: model.JSONMap{"wecom": "generic"}},
 	}
 	for i := range users {
 		if err := database.Create(&users[i]).Error; err != nil {
 			t.Fatalf("seed user: %v", err)
 		}
 	}
+	if err := database.Exec("UPDATE system_users SET wecom_user_id = ?, feishu_open_id = ?, telegram_chat_id = ? WHERE tenant_id = ? AND username = ?",
+		"zhangsan", "ou_legacy", "-1001", tenantID, "notify-storage-legacy").Error; err != nil {
+		t.Fatalf("seed legacy identity: %v", err)
+	}
+	if err := database.Exec("UPDATE system_users SET wecom_user_id = ? WHERE tenant_id = ? AND username = ?",
+		"legacy", tenantID, "notify-storage-existing").Error; err != nil {
+		t.Fatalf("seed existing identity legacy value: %v", err)
+	}
 	preferences := []model.EmployeeNotifyPreference{
-		{TenantID: tenantID, UserID: 1, WeComSenderID: 4, FeishuSenderID: 7, TelegramSenderID: 2},
-		{TenantID: tenantID, UserID: 2, SenderBindings: model.JSONUintMap{"wecom": 5}, WeComSenderID: 4},
+		{TenantID: tenantID, UserID: 1},
+		{TenantID: tenantID, UserID: 2, SenderBindings: model.JSONUintMap{"wecom": 5}},
 	}
 	for i := range preferences {
 		if err := database.Create(&preferences[i]).Error; err != nil {
 			t.Fatalf("seed preference: %v", err)
 		}
+	}
+	if err := database.Exec("UPDATE employee_notify_preferences SET wecom_sender_id = 4, feishu_sender_id = 7, telegram_sender_id = 2 WHERE tenant_id = ? AND user_id = 1", tenantID).Error; err != nil {
+		t.Fatalf("seed legacy sender binding: %v", err)
+	}
+	if err := database.Exec("UPDATE employee_notify_preferences SET wecom_sender_id = 4 WHERE tenant_id = ? AND user_id = 2", tenantID).Error; err != nil {
+		t.Fatalf("seed existing sender binding legacy value: %v", err)
 	}
 
 	group := &model.ChannelGroup{TenantID: 0, Code: "wecom", Name: "企业微信自建应用", Direction: "both", OutboundPath: "direct_api", MineMode: "direct", Capabilities: model.JSONMap{"webhook": true}, Enabled: true}

@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -12,6 +13,7 @@ import (
 	"hivemtk-user/internal/repository"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func douyinLeadFeishuRoute(target string) model.LeadMiningNotifyRoute {
@@ -34,8 +36,7 @@ func newLeadRouteDeliveryFixture(t *testing.T, route model.LeadMiningNotifyRoute
 		OwnerUserIDs: model.JSONStrings{"12"}, Status: 1, DataScope: "{}",
 	}).Error, "创建来源账号失败")
 	fixture.addUser(t, 12, 11, true, 1)
-	require.NoError(t, database.Model(&model.SystemUser{}).Where("id = ?", 12).
-		Update("feishu_open_id", "ou_current").Error, "配置现任负责人飞书身份失败")
+	updateLeadRouteUserNotifyIdentity(t, database, 12, "feishu", "ou_current")
 	require.NoError(t, database.Create(&[]model.AdapterAccount{
 		{TenantID: 11, ID: 41, AccountName: "与来源同号的应用", AppID: "app_other", AppSecret: "test_other", Status: 1},
 		{TenantID: 11, ID: 52, AccountName: "线索通知应用", AppID: "app_leads", AppSecret: "secret_leads", Status: 1},
@@ -153,8 +154,7 @@ func TestLeadRouteDeliveryPolicy_SenderMustMatchChannelAndTenant(t *testing.T) {
 	require.NoError(t, fixture.db.WithContext(fixture.ctx).Create(&model.AdapterAccount{
 		TenantID: 11, ID: 61, CorpID: "test_corp", CorpSecret: "test_secret", AgentID: 9, Status: 1,
 	}).Error)
-	require.NoError(t, fixture.db.WithContext(fixture.ctx).Model(&model.SystemUser{}).Where("id = ?", 12).
-		Update("wecom_user_id", "current_owner").Error)
+	updateLeadRouteUserNotifyIdentity(t, fixture.db.WithContext(fixture.ctx), 12, "wecom", "current_owner")
 	wecomRoute := douyinLeadFeishuRoute("61")
 	wecomRoute.RouteID = "wecom-owner"
 	wecomRoute.NotifyChannel = model.LeadNotifyChannelWeCom
@@ -215,8 +215,7 @@ func TestLeadRouteDeliveryPolicy_AccountRouteUsesCurrentOwner(t *testing.T) {
 	route.NotifyUserIDs = model.JSONStrings{"13"}
 	fixture, input := newLeadRouteDeliveryFixture(t, route)
 	fixture.addUser(t, 13, 11, true, 1)
-	require.NoError(t, fixture.db.WithContext(fixture.ctx).Model(&model.SystemUser{}).Where("id = ?", 13).
-		Update("feishu_open_id", "ou_former").Error, "配置前任负责人飞书身份失败")
+	updateLeadRouteUserNotifyIdentity(t, fixture.db.WithContext(fixture.ctx), 13, "feishu", "ou_former")
 	require.NoError(t, fixture.svc.EnqueueOwner(fixture.ctx, input, input.CustomerID))
 	items, err := fixture.svc.ListOutboxByEvent(fixture.ctx, 11, input.ClueID)
 	require.NoError(t, err)
@@ -229,8 +228,7 @@ func TestLeadRouteDeliveryPolicy_WorkerRevalidatesCurrentOwner(t *testing.T) {
 	route.NotifyUserIDs = model.JSONStrings{"13"}
 	fixture, input := newLeadRouteDeliveryFixture(t, route)
 	fixture.addUser(t, 13, 11, true, 1)
-	require.NoError(t, fixture.db.WithContext(fixture.ctx).Model(&model.SystemUser{}).Where("id = ?", 13).
-		Update("feishu_open_id", "ou_former").Error, "配置路由旧负责人飞书身份失败")
+	updateLeadRouteUserNotifyIdentity(t, fixture.db.WithContext(fixture.ctx), 13, "feishu", "ou_former")
 	require.NoError(t, fixture.svc.EnqueueOwner(fixture.ctx, input, input.CustomerID))
 	items, err := fixture.svc.ListOutboxByEvent(fixture.ctx, 11, input.ClueID)
 	require.NoError(t, err)
@@ -302,4 +300,12 @@ func TestLeadRouteDeliveryPolicy_ReadinessRequiresSenderAndActiveOwner(t *testin
 			require.Equal(t, scenario.wantReady, len(views[0].ReadinessGaps) == 0, "路由就绪缺口为 %v", views[0].ReadinessGaps)
 		})
 	}
+}
+
+func updateLeadRouteUserNotifyIdentity(t *testing.T, database *gorm.DB, userID uint, code, value string) {
+	t.Helper()
+	payload, err := json.Marshal(map[string]string{code: value})
+	require.NoError(t, err, "编码通知身份失败")
+	require.NoError(t, database.Model(&model.SystemUser{}).Where("id = ?", userID).
+		Update("notify_identities", gorm.Expr("COALESCE(notify_identities, '{}'::jsonb) || ?::jsonb", string(payload))).Error, "更新通知身份失败")
 }

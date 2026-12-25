@@ -37,7 +37,7 @@ func TestGetIdentityOptionsSelectsSenderAndListsDirectories(t *testing.T) {
 	const tenantID uint = 41
 	ctx := tenant.WithTenantID(context.Background(), tenantID)
 	expires := time.Now().Add(time.Hour)
-	if err := database.Create(&model.SystemUser{TenantID: tenantID, Username: "feishu-user", Password: "secret", RealName: "飞书员工", FeishuOpenID: "ou_sender_user"}).Error; err != nil {
+	if err := database.Create(&model.SystemUser{TenantID: tenantID, Username: "feishu-user", Password: "secret", RealName: "飞书员工", NotifyIdentities: model.JSONMap{"feishu": "ou_sender_user"}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	wecomFallback := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", AccessToken: "fallback-token", TokenExpires: &expires, Status: 1}
@@ -139,7 +139,7 @@ func TestGetSelfIdentityOptionsUsesEmployeeSenderOverride(t *testing.T) {
 	const tenantID uint = 43
 	ctx := tenant.WithTenantID(context.Background(), tenantID)
 	expires := time.Now().Add(time.Hour)
-	if err := database.Create(&model.SystemUser{TenantID: tenantID, Username: "self-user", Password: "secret", RealName: "员工", FeishuOpenID: "ou_self"}).Error; err != nil {
+	if err := database.Create(&model.SystemUser{TenantID: tenantID, Username: "self-user", Password: "secret", RealName: "员工", NotifyIdentities: model.JSONMap{"feishu": "ou_self"}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	tenantWeCom := &model.AdapterAccount{TenantID: tenantID, CorpID: "ww-tenant", CorpSecret: "corp-secret", AgentID: 100, AgentSecret: "agent-secret", AccessToken: "tenant-token", TokenExpires: &expires, Status: 1}
@@ -164,7 +164,7 @@ func TestGetSelfIdentityOptionsUsesEmployeeSenderOverride(t *testing.T) {
 	if err := database.Create(&model.TenantNotifySender{TenantID: tenantID, GroupCode: model.LeadNotifyChannelFeishu, PlatformAccountID: tenantFeishu.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
-	withOverride := &model.EmployeeNotifyPreference{TenantID: tenantID, UserID: 301, WeComSenderID: overrideWeCom.ID, FeishuSenderID: overrideFeishu.ID}
+	withOverride := &model.EmployeeNotifyPreference{TenantID: tenantID, UserID: 301, SenderBindings: model.JSONUintMap{"wecom": overrideWeCom.ID, "feishu": overrideFeishu.ID}}
 	withoutOverride := &model.EmployeeNotifyPreference{TenantID: tenantID, UserID: 302}
 	if err := database.Create(withOverride).Error; err != nil {
 		t.Fatal(err)

@@ -22,7 +22,7 @@ func TestSupplyChainConfigRepository_RepeatedSaveIsIdempotentAndLegacyUpsertReen
 		&model.SupplyChainNotificationTemplateRevision{},
 	).WithContext(ctx)
 	admin := model.SystemUser{TenantID: 7, Username: "compat-admin", Password: "x", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true}
-	owner := model.SystemUser{TenantID: 7, Username: "compat-owner", Password: "x", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "compat-wecom"}
+	owner := model.SystemUser{TenantID: 7, Username: "compat-owner", Password: "x", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "compat-wecom"}}
 	for _, user := range []*model.SystemUser{&admin, &owner} {
 		if err := database.Create(user).Error; err != nil {
 			t.Fatal(err)

@@ -32,8 +32,8 @@ func TestSupplyChainConfigRepository_SaveAccountBindingUsesOwnerGroupAndNoManual
 	).WithContext(ctx)
 
 	admin := model.SystemUser{TenantID: 7, Username: "owner-save-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true}
-	owner := model.SystemUser{TenantID: 7, Username: "owner-save-owner", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "owner-wecom-7"}
-	otherOwner := model.SystemUser{TenantID: 7, Username: "owner-save-other", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, FeishuOpenID: "ou_owner_other_7"}
+	owner := model.SystemUser{TenantID: 7, Username: "owner-save-owner", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "owner-wecom-7"}}
+	otherOwner := model.SystemUser{TenantID: 7, Username: "owner-save-other", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"feishu": "ou_owner_other_7"}}
 	for _, user := range []*model.SystemUser{&admin, &owner, &otherOwner} {
 		if err := database.Create(user).Error; err != nil {
 			t.Fatal(err)

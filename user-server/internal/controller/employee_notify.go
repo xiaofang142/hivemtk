@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -174,37 +173,5 @@ func parseNotifySenderBindingQuery(ctx *gin.Context) (map[string]uint, error) {
 			return nil, fmt.Errorf("sender_bindings 参数无效")
 		}
 	}
-	legacyParams := []struct {
-		param string
-		code  string
-	}{
-		{param: "wecom_sender_id", code: "wecom"},
-		{param: "feishu_sender_id", code: "feishu"},
-		{param: "telegram_sender_id", code: "telegram"},
-	}
-	for _, legacy := range legacyParams {
-		if strings.TrimSpace(ctx.Query(legacy.param)) == "" {
-			continue
-		}
-		value, err := parseOptionalQueryUint(ctx, legacy.param)
-		if err != nil {
-			return nil, fmt.Errorf("%s 参数无效", legacy.param)
-		}
-		if value > 0 {
-			bindings[legacy.code] = value
-		}
-	}
 	return bindings, nil
-}
-
-func parseOptionalQueryUint(ctx *gin.Context, name string) (uint, error) {
-	raw := ctx.Query(name)
-	if raw == "" {
-		return 0, nil
-	}
-	value, err := strconv.ParseUint(raw, 10, strconv.IntSize)
-	if err != nil {
-		return 0, err
-	}
-	return uint(value), nil
 }

@@ -286,7 +286,7 @@ func TestSupplyChainMatchItemTriggerWorkerBackoffExhaustionAndRecovery(t *testin
 	fixture.create(&model.SupplyChainAccountGroupSnapshot{
 		TenantID: fixture.tenantID, ChannelAccountID: "70199",
 		GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
-		EmployeeUserID: fixture.employee.ID, ChannelIdentity: fixture.employee.WeComUserID, IdentitySource: "wecom",
+		EmployeeUserID: fixture.employee.ID, ChannelIdentity: model.SystemUserNotifyIdentity(&fixture.employee, model.LeadNotifyChannelWeCom), IdentitySource: "wecom",
 	})
 	scopeAccounts := `["` + fixture.buyerAccountID + `","` + fixture.sellerAccountID + `","70199"]`
 	if err := fixture.db.WithContext(fixture.ctx).Model(&model.SupplyChainMatchScopeAuthorization{}).

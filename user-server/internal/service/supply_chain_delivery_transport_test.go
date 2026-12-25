@@ -11,10 +11,10 @@ import (
 func TestSupplyChainProductionChannelTransport_ExternalRequiresPreferenceAndReadyAccount(t *testing.T) {
 	ctx := context.Background()
 	preference := &model.EmployeeNotifyPreference{
-		TenantID:      41,
-		UserID:        17,
-		Channels:      model.JSONStrings{"wecom"},
-		WeComSenderID: 9,
+		TenantID:       41,
+		UserID:         17,
+		Channels:       model.JSONStrings{"wecom"},
+		SenderBindings: model.JSONUintMap{"wecom": 9},
 	}
 	weComAccount := &model.AdapterAccount{TenantID: 41, ID: 9, Status: 1, CorpID: "corp", AgentSecret: "secret", AgentID: 3}
 	baseRequest := SupplyChainOutboxSendRequest{

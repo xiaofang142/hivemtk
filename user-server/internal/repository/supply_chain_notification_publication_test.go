@@ -491,9 +491,9 @@ func newSupplyChainPublicationFixtureWithAccounts(t *testing.T, buyerAccountID, 
 		sellerMessageID:      9102,
 	}
 	fixture.pairID = supplyChainPublicationPairID(tenantID, fixture.buyerItemID, 1, fixture.sellerItemID, 1)
-	buyerEmployee := model.SystemUser{TenantID: tenantID, Username: "publication-buyer-employee-91", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "wecom-buyer-91"}
-	sellerEmployee := model.SystemUser{TenantID: tenantID, Username: "publication-seller-employee-91", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "wecom-seller-91"}
-	bothEmployee := model.SystemUser{TenantID: tenantID, Username: "publication-both-employee-91", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "wecom-both-91"}
+	buyerEmployee := model.SystemUser{TenantID: tenantID, Username: "publication-buyer-employee-91", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-buyer-91"}}
+	sellerEmployee := model.SystemUser{TenantID: tenantID, Username: "publication-seller-employee-91", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-seller-91"}}
+	bothEmployee := model.SystemUser{TenantID: tenantID, Username: "publication-both-employee-91", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-both-91"}}
 	for _, employee := range []*model.SystemUser{&buyerEmployee, &sellerEmployee, &bothEmployee} {
 		if err := database.WithContext(ctx).Create(employee).Error; err != nil {
 			t.Fatal(err)

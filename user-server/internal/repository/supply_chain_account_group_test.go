@@ -49,7 +49,7 @@ func TestSupplyChainAccountGroupTenantAdminCheckRejectsCrossTenantActor(t *testi
 func TestSupplyChainAccountGroupRepository_ReplaceMembersRejectsDisabledChannelAccount(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	database := testutil.NewTestDB(t, &model.SystemUser{}, &model.ChannelAccount{}, &model.SupplyChainAccountNotificationGroup{}).WithContext(ctx)
-	admin := model.SystemUser{TenantID: 7, Username: "supply-chain-group-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, WeComUserID: "synthetic-admin-wecom"}
+	admin := model.SystemUser{TenantID: 7, Username: "supply-chain-group-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "synthetic-admin-wecom"}}
 	if err := database.Create(&admin).Error; err != nil {
 		t.Fatal(err)
 	}

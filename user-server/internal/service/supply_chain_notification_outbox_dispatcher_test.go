@@ -117,7 +117,7 @@ func TestSupplyChainOutboxDispatcherSendsOnceAndRecordsHistory(t *testing.T) {
 		t.Fatalf("unexpected dispatch report %+v requests=%d", report, len(sender.requests))
 	}
 	for _, request := range sender.requests {
-		if request.Channel != SupplyChainNotificationChannelWeCom || request.ChannelIdentity != fixture.employee.WeComUserID ||
+		if request.Channel != SupplyChainNotificationChannelWeCom || request.ChannelIdentity != model.SystemUserNotifyIdentity(&fixture.employee, model.LeadNotifyChannelWeCom) ||
 			request.IdempotencyKey == "" || request.AttemptKey == "" || request.Title == "" ||
 			!strings.Contains(request.Body, "/supply-chain/notifications/") || request.TemplateVersion != 1 {
 			t.Fatalf("sender request must bind rendered safe notification and idempotency: %+v", request)
@@ -340,7 +340,7 @@ func TestSupplyChainOutboxDispatcherPreflightRechecksGroupScopeACLAndItemValidit
 			t.Fatalf("unproven object/source ACL must still allow generic safe task delivery: %+v requests=%d", report, len(sender.requests))
 		}
 		for _, request := range sender.requests {
-			if request.Channel != SupplyChainNotificationChannelWeCom || request.ChannelIdentity != fixture.employee.WeComUserID ||
+			if request.Channel != SupplyChainNotificationChannelWeCom || request.ChannelIdentity != model.SystemUserNotifyIdentity(&fixture.employee, model.LeadNotifyChannelWeCom) ||
 				request.IdempotencyKey == "" || request.AttemptKey == "" || request.Title == "" || request.TemplateVersion != 1 ||
 				!strings.Contains(request.Body, "/supply-chain/notifications/") {
 				t.Fatalf("invalid safe task request: %+v", request)
@@ -905,14 +905,14 @@ func TestSupplyChainOutboxDispatcherSendsPendingPeerAfterUnknownDelivery(t *test
 	fixture := newSupplyChainLegacyGroupRuntimeFixture(t)
 	secondEmployee := model.SystemUser{
 		TenantID: fixture.tenantID, Username: "worker-employee-peer", Password: "synthetic",
-		Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "worker-employee-peer-wecom",
+		Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "worker-employee-peer-wecom"},
 	}
 	fixture.create(&secondEmployee)
 	for _, accountID := range []string{fixture.buyerAccountID, fixture.sellerAccountID} {
 		fixture.create(&model.SupplyChainAccountGroupSnapshot{
 			TenantID: fixture.tenantID, ChannelAccountID: accountID, GroupID: fixture.group.GroupID,
 			GroupVersion: fixture.group.Version, EmployeeUserID: secondEmployee.ID,
-			ChannelIdentity: secondEmployee.WeComUserID, IdentitySource: "wecom",
+			ChannelIdentity: model.SystemUserNotifyIdentity(&secondEmployee, model.LeadNotifyChannelWeCom), IdentitySource: "wecom",
 		})
 	}
 	result, err := NewSupplyChainMatchWorker(fixture.config(&supplyChainWorkerVisibilityStub{})).RunTaskMatch(fixture.context(), fixture.tenantID, fixture.task.ID)

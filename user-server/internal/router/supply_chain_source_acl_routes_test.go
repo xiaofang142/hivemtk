@@ -89,10 +89,10 @@ func newSupplyChainACLRoutesFixture(t *testing.T) *supplyChainACLRoutesFixture {
 		}
 	}
 	users := []*model.SystemUser{
-		{TenantID: tid, ID: bothID, Username: "acl-both-731", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Status: 1, Enabled: true, WeComUserID: "wecom-both-731"},
-		{TenantID: tid, ID: buyerOnlyID, Username: "acl-buyer-731", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Status: 1, Enabled: true, WeComUserID: "wecom-buyer-731"},
-		{TenantID: tid, ID: sellerOnlyID, Username: "acl-seller-731", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Status: 1, Enabled: true, WeComUserID: "wecom-seller-731"},
-		{TenantID: tid, ID: outsiderID, Username: "acl-outsider-731", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Status: 1, Enabled: true, WeComUserID: "wecom-outsider-731"},
+		{TenantID: tid, ID: bothID, Username: "acl-both-731", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-both-731"}},
+		{TenantID: tid, ID: buyerOnlyID, Username: "acl-buyer-731", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-buyer-731"}},
+		{TenantID: tid, ID: sellerOnlyID, Username: "acl-seller-731", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-seller-731"}},
+		{TenantID: tid, ID: outsiderID, Username: "acl-outsider-731", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-outsider-731"}},
 	}
 	for _, user := range users {
 		create(user)
@@ -496,7 +496,7 @@ func TestSupplyChainACLRoutesNotificationDetailAllowsFullAndFailsClosed(t *testi
 		fixture := newSupplyChainACLRoutesFixture(t)
 		if err := fixture.database.WithContext(fixture.ctx).Model(&model.SystemUser{}).
 			Where("tenant_id = ? AND id = ?", fixture.tenantID, fixture.bothUserID).
-			Update("wecom_user_id", "wecom-changed-731").Error; err != nil {
+			Update("notify_identities", model.JSONMap{"wecom": "wecom-changed-731"}).Error; err != nil {
 			t.Fatal(err)
 		}
 		recorder := fixture.detailRequest(fixture.tenantID, fixture.bothUserID, fixture.notificationID, fixture.bothRecipientID)

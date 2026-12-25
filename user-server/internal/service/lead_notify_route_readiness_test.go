@@ -24,7 +24,7 @@ func TestNotifyRouteReadiness_ReportsMissingChannelIdentity(t *testing.T) {
 	}
 	account := &model.ChannelAccount{TenantID: 1, ID: 7, Status: 1, Name: "飞书账号", OwnerUserIDs: model.JSONStrings{"18"}}
 	users := map[uint]*model.SystemUser{
-		18: {TenantID: 1, ID: 18, RealName: "张三", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "zhangsan"},
+		18: {TenantID: 1, ID: 18, RealName: "张三", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "zhangsan"}},
 	}
 	gaps := notifyRouteReadiness(route, account, users)
 	if len(gaps) != 1 || !strings.Contains(gaps[0], "open_id") {
@@ -44,11 +44,11 @@ func TestNotifyRouteReadiness_InAppRequiresActiveOwner(t *testing.T) {
 func TestNotifyRouteReadiness_LegacyChannelChecksOwnerIdentity(t *testing.T) {
 	route := &model.LeadMiningNotifyRoute{Scope: "account", ChannelAccountID: 7, NotifyChannel: "TG", Target: "52"}
 	account := &model.ChannelAccount{TenantID: 1, ID: 7, Status: 1, OwnerUserIDs: model.JSONStrings{"18"}}
-	users := map[uint]*model.SystemUser{18: {TenantID: 1, ID: 18, Role: model.SystemUserRoleUser, Status: 1, Enabled: true, TelegramChatID: "invalid"}}
+	users := map[uint]*model.SystemUser{18: {TenantID: 1, ID: 18, Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"telegram": "invalid"}}}
 	if gaps := notifyRouteReadiness(route, account, users); len(gaps) != 1 || !strings.Contains(gaps[0], "chat_id") {
 		t.Fatalf("旧 TG 路由应提示无效的 chat_id，实得 %v", gaps)
 	}
-	users[18].TelegramChatID = "-10012345"
+	model.SetSystemUserNotifyIdentity(users[18], model.LeadNotifyChannelTelegram, "-10012345")
 	if gaps := notifyRouteReadiness(route, account, users); len(gaps) != 0 {
 		t.Fatalf("有效的负数 chat_id 应可投递，实得 %v", gaps)
 	}
@@ -92,7 +92,7 @@ func TestNotifyRouteReadiness_HealthyRoutesHaveNoGaps(t *testing.T) {
 	users := map[uint]*model.SystemUser{
 		18: {
 			TenantID: 1, ID: 18, RealName: "张三", Role: model.SystemUserRoleUser, Status: 1, Enabled: true,
-			WeComUserID: "zhangsan", FeishuOpenID: "ou_xxx", TelegramChatID: "778899",
+			NotifyIdentities: model.JSONMap{"wecom": "zhangsan", "feishu": "ou_xxx", "telegram": "778899"},
 		},
 	}
 	cases := []*model.LeadMiningNotifyRoute{

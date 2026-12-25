@@ -42,9 +42,9 @@ func supplyChainConfigTestDatabase(t *testing.T) (*gorm.DB, context.Context) {
 
 func createSupplyChainConfigUsers(t *testing.T, database *gorm.DB) (model.SystemUser, model.SystemUser, model.SystemUser) {
 	t.Helper()
-	admin := model.SystemUser{TenantID: 7, Username: "supply-chain-config-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, WeComUserID: "synthetic-wecom-admin"}
-	staff := model.SystemUser{TenantID: 7, Username: "supply-chain-config-staff", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "synthetic-wecom-staff"}
-	foreignAdmin := model.SystemUser{TenantID: 8, Username: "supply-chain-config-foreign-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, WeComUserID: "synthetic-wecom-foreign"}
+	admin := model.SystemUser{TenantID: 7, Username: "supply-chain-config-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "synthetic-wecom-admin"}}
+	staff := model.SystemUser{TenantID: 7, Username: "supply-chain-config-staff", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "synthetic-wecom-staff"}}
+	foreignAdmin := model.SystemUser{TenantID: 8, Username: "supply-chain-config-foreign-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "synthetic-wecom-foreign"}}
 	for _, user := range []*model.SystemUser{&admin, &staff, &foreignAdmin} {
 		if err := database.Create(user).Error; err != nil {
 			t.Fatal(err)

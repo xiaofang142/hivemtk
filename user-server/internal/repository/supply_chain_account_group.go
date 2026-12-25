@@ -310,9 +310,9 @@ func supplyChainEmployeeNotificationIdentities(user model.SystemUser) [][2]strin
 		source string
 		value  string
 	}{
-		{source: "wecom", value: strings.TrimSpace(user.WeComUserID)},
-		{source: "feishu", value: strings.TrimSpace(user.FeishuOpenID)},
-		{source: "telegram", value: strings.TrimSpace(user.TelegramChatID)},
+		{source: "wecom", value: strings.TrimSpace(model.SystemUserNotifyIdentity(&user, model.LeadNotifyChannelWeCom))},
+		{source: "feishu", value: strings.TrimSpace(model.SystemUserNotifyIdentity(&user, model.LeadNotifyChannelFeishu))},
+		{source: "telegram", value: strings.TrimSpace(model.SystemUserNotifyIdentity(&user, model.LeadNotifyChannelTelegram))},
 	}
 	identities := make([][2]string, 0, len(candidates))
 	for _, candidate := range candidates {
