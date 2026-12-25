@@ -3,6 +3,7 @@ package router
 import (
 	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/middleware"
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/service"
 	cardsvc "hivemtk-user/internal/service/cards"
 
@@ -82,7 +83,7 @@ func setupCardRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 // 租户归属仍由 PublicIDTenant 按卡片 id 反查后绑定，统计写入落在卡片所属租户。
 func setupXianyuCardTrackRoutes(public *gin.RouterGroup, gormDB *gorm.DB) {
 	xianyuCardCtrl := controller.NewXianyuCardController(cardsvc.NewXianyuCardService(gormDB), cardsvc.NewXianyuCardStatsService(gormDB))
-	track := public.Group("/xianyu/:id", middleware.PublicIDTenant(gormDB, "xianyu_cards"))
+	track := public.Group("/xianyu/:id", middleware.PublicPlatformIDTenant(gormDB, "cards", model.CardPlatformXianyu))
 	track.POST("/click", xianyuCardCtrl.RecordClick)
 	track.POST("/share", xianyuCardCtrl.RecordShare)
 	track.POST("/view", xianyuCardCtrl.RecordView)

@@ -130,10 +130,10 @@ func TestDouyinCardGetList_ORGroupScopedByIsActive(t *testing.T) {
 	ctx := context.Background()
 
 	rows := []*model.DouyinCard{
-		{Title: "年度好物推荐", IsActive: true},
-		{Title: "年度好物清仓", IsActive: false},
-		{Title: "普通卡片", Description: "年度好物详情", IsActive: false},
-		{Title: "普通卡片二", Tags: "年度好物", IsActive: true},
+		{Platform: model.CardPlatformDouyin, Title: "年度好物推荐", IsActive: true},
+		{Platform: model.CardPlatformDouyin, Title: "年度好物清仓", IsActive: false},
+		{Platform: model.CardPlatformDouyin, Title: "普通卡片", Description: "年度好物详情", IsActive: false},
+		{Platform: model.CardPlatformDouyin, Title: "普通卡片二", Tags: "年度好物", IsActive: true},
 	}
 	for _, row := range rows {
 		if err := db.Create(row).Error; err != nil {

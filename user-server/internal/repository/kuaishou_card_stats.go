@@ -10,14 +10,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// KuaishouCardStatsDailyResult 按日期分组的统计结果（repository 层本地类型）
 type KuaishouCardStatsDailyResult struct {
 	Date         string
 	ActivityType string
 	Count        int
 }
 
-// KuaishouRecentActivity 快手最近活动记录（JOIN 查询结果）
 type KuaishouRecentActivity struct {
 	ID        uint
 	CardID    uint
@@ -32,8 +30,6 @@ type KuaishouRecentActivity struct {
 type KuaishouCardStatsRepository interface {
 	GetCardByID(ctx context.Context, cardID uint) (*model.KuaishouCard, error)
 	CountCardViews(ctx context.Context, cardID uint) (int64, error)
-	// CountCardViewsInRange 区间内的浏览数：单卡统计页的「总浏览量」旁边的日期范围
-	// 也控制着「访问趋势」，两块口径必须一致，否则窄区间下 KPI 有值而趋势为空。
 	CountCardViewsInRange(ctx context.Context, cardID uint, startDate, endDate time.Time) (int64, error)
 	GetCardDailyStats(ctx context.Context, cardID uint, startDate, endDate time.Time, groupBy string) ([]KuaishouCardStatsDailyResult, error)
 	CountTotalCards(ctx context.Context) (int64, error)
@@ -42,8 +38,6 @@ type KuaishouCardStatsRepository interface {
 	GetPopularCards(ctx context.Context, limit int) ([]model.KuaishouCard, error)
 	GetOverallDailyStats(ctx context.Context, startDate, endDate time.Time, groupBy string) ([]KuaishouCardStatsDailyResult, error)
 	GetRecentActivitiesWithJoin(ctx context.Context, limit int) ([]KuaishouRecentActivity, error)
-	// GetRecentActivitiesByCard 单卡维度的最近浏览记录（抖音/小红书两仓都有
-	// 同名方法，快手此前漏实现导致单卡统计页「最近活动」恒空）。
 	GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]KuaishouRecentActivity, error)
 	CreateActivity(ctx context.Context, activity *model.KuaishouCardActivity) error
 	IncrementViewCount(ctx context.Context, id uint) error
@@ -58,23 +52,17 @@ func NewKuaishouCardStatsRepository(db *gorm.DB) KuaishouCardStatsRepository {
 }
 
 func (r *kuaishouCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.KuaishouCard, error) {
-	var card model.KuaishouCard
-	if err := r.db.WithContext(ctx).First(&card, cardID).Error; err != nil {
-		return nil, err
-	}
-	return &card, nil
+	return findCardRecord(ctx, r.db, model.CardPlatformKuaishou, cardID)
 }
 
 func (r *kuaishouCardStatsRepository) CountCardViews(ctx context.Context, cardID uint) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&model.KuaishouCardActivity{}).
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).
 		Where("card_id = ? AND activity_type = ?", cardID, "view").
 		Count(&n).Error
 	return n, err
 }
 
-// dateGroupExpr 把分组粒度翻译成 SQL 日期表达式。
-// 之前单卡统计直接 DATE(created_at)，页面上的「按周/按月」等于没选。
 func dateGroupExpr(groupBy string) string {
 	switch groupBy {
 	case "week":
@@ -88,7 +76,7 @@ func dateGroupExpr(groupBy string) string {
 
 func (r *kuaishouCardStatsRepository) CountCardViewsInRange(ctx context.Context, cardID uint, startDate, endDate time.Time) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&model.KuaishouCardActivity{}).
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).
 		Where("card_id = ? AND activity_type = ? AND created_at >= ? AND created_at <= ?", cardID, "view", startDate, endDate).
 		Count(&n).Error
 	return n, err
@@ -97,7 +85,7 @@ func (r *kuaishouCardStatsRepository) CountCardViewsInRange(ctx context.Context,
 func (r *kuaishouCardStatsRepository) GetCardDailyStats(ctx context.Context, cardID uint, startDate, endDate time.Time, groupBy string) ([]KuaishouCardStatsDailyResult, error) {
 	var results []KuaishouCardStatsDailyResult
 	expr := dateGroupExpr(groupBy)
-	err := r.db.WithContext(ctx).Table("kuaishou_card_activities").
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).
 		Select(expr+" as date, activity_type, COUNT(*) as count").
 		Where("card_id = ? AND created_at BETWEEN ? AND ?", cardID, startDate, endDate).
 		Group(expr + ", activity_type").
@@ -108,19 +96,19 @@ func (r *kuaishouCardStatsRepository) GetCardDailyStats(ctx context.Context, car
 
 func (r *kuaishouCardStatsRepository) CountTotalCards(ctx context.Context) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&model.KuaishouCard{}).Count(&n).Error
+	err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Count(&n).Error
 	return n, err
 }
 
 func (r *kuaishouCardStatsRepository) CountActiveCards(ctx context.Context) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&model.KuaishouCard{}).Where("is_active = ?", true).Count(&n).Error
+	err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("is_active = ?", true).Count(&n).Error
 	return n, err
 }
 
 func (r *kuaishouCardStatsRepository) CountTotalViews(ctx context.Context, startDate, endDate time.Time) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&model.KuaishouCardActivity{}).
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).
 		Where("activity_type = ? AND created_at BETWEEN ? AND ?", "view", startDate, endDate).
 		Count(&n).Error
 	return n, err
@@ -128,14 +116,11 @@ func (r *kuaishouCardStatsRepository) CountTotalViews(ctx context.Context, start
 
 func (r *kuaishouCardStatsRepository) GetPopularCards(ctx context.Context, limit int) ([]model.KuaishouCard, error) {
 	var cards []model.KuaishouCard
-	err := r.db.WithContext(ctx).Where("is_active = ?", true).
+	err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("is_active = ?", true).
 		Order("view_count DESC").Limit(limit).Find(&cards).Error
 	return cards, err
 }
 
-// GetOverallDailyStats 按时间粒度聚合全部卡片的浏览事件。
-// groupBy 之前被服务层丢掉，导致前端「按天/按周/按月」切换毫无效果；
-// 这里按 day/week/month 选不同的日期表达式，与抖音/小红书同口径。
 func (r *kuaishouCardStatsRepository) GetOverallDailyStats(ctx context.Context, startDate, endDate time.Time, groupBy string) ([]KuaishouCardStatsDailyResult, error) {
 	dateExpr := "TO_CHAR(DATE(created_at), 'YYYY-MM-DD')"
 	switch groupBy {
@@ -146,7 +131,7 @@ func (r *kuaishouCardStatsRepository) GetOverallDailyStats(ctx context.Context, 
 	}
 
 	var results []KuaishouCardStatsDailyResult
-	err := r.db.WithContext(ctx).Table("kuaishou_card_activities").
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).
 		Select(dateExpr+" as date, activity_type, COUNT(*) as count").
 		Where("created_at BETWEEN ? AND ?", startDate, endDate).
 		Group(dateExpr + ", activity_type").
@@ -157,11 +142,12 @@ func (r *kuaishouCardStatsRepository) GetOverallDailyStats(ctx context.Context, 
 
 func (r *kuaishouCardStatsRepository) GetRecentActivitiesWithJoin(ctx context.Context, limit int) ([]KuaishouRecentActivity, error) {
 	var results []KuaishouRecentActivity
-	err := r.db.WithContext(ctx).Table("kuaishou_card_activities").
-		Select("kuaishou_card_activities.id, kuaishou_card_activities.card_id, kuaishou_cards.title as card_title, kuaishou_card_activities.activity_type as action, kuaishou_card_activities.ip_address as user_ip, kuaishou_card_activities.user_agent, kuaishou_card_activities.extra_data, kuaishou_card_activities.created_at").
-		Joins("LEFT JOIN kuaishou_cards ON kuaishou_card_activities.card_id = kuaishou_cards.id").
-		Where("kuaishou_card_activities.activity_type = ?", "view").
-		Order("kuaishou_card_activities.created_at DESC").
+	err := r.db.WithContext(ctx).
+		Table("card_activities AS ca").
+		Select("ca.id, ca.card_id, c.title as card_title, ca.activity_type as action, ca.ip_address as user_ip, ca.user_agent, ca.extra_data, ca.created_at").
+		Joins("LEFT JOIN cards AS c ON ca.platform = c.platform AND ca.card_id = c.id").
+		Where("ca.platform = ? AND c.platform = ? AND ca.activity_type = ?", model.CardPlatformKuaishou, model.CardPlatformKuaishou, "view").
+		Order("ca.created_at DESC").
 		Limit(limit).
 		Scan(&results).Error
 	return results, err
@@ -169,17 +155,19 @@ func (r *kuaishouCardStatsRepository) GetRecentActivitiesWithJoin(ctx context.Co
 
 func (r *kuaishouCardStatsRepository) GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]KuaishouRecentActivity, error) {
 	var results []KuaishouRecentActivity
-	err := r.db.WithContext(ctx).Table("kuaishou_card_activities").
-		Select("kuaishou_card_activities.id, kuaishou_card_activities.card_id, kuaishou_cards.title as card_title, kuaishou_card_activities.activity_type as action, kuaishou_card_activities.ip_address as user_ip, kuaishou_card_activities.user_agent, kuaishou_card_activities.extra_data, kuaishou_card_activities.created_at").
-		Joins("LEFT JOIN kuaishou_cards ON kuaishou_card_activities.card_id = kuaishou_cards.id").
-		Where("kuaishou_card_activities.card_id = ? AND kuaishou_card_activities.activity_type = ?", cardID, "view").
-		Order("kuaishou_card_activities.created_at DESC").
+	err := r.db.WithContext(ctx).
+		Table("card_activities AS ca").
+		Select("ca.id, ca.card_id, c.title as card_title, ca.activity_type as action, ca.ip_address as user_ip, ca.user_agent, ca.extra_data, ca.created_at").
+		Joins("LEFT JOIN cards AS c ON ca.platform = c.platform AND ca.card_id = c.id").
+		Where("ca.platform = ? AND c.platform = ? AND ca.card_id = ? AND ca.activity_type = ?", model.CardPlatformKuaishou, model.CardPlatformKuaishou, cardID, "view").
+		Order("ca.created_at DESC").
 		Limit(limit).
 		Scan(&results).Error
 	return results, err
 }
 
 func (r *kuaishouCardStatsRepository) CreateActivity(ctx context.Context, activity *model.KuaishouCardActivity) error {
+	activity.Platform = model.CardPlatformKuaishou
 	if err := r.db.WithContext(ctx).Create(activity).Error; err != nil {
 		return fmt.Errorf("记录活动失败: %w", err)
 	}
@@ -187,7 +175,7 @@ func (r *kuaishouCardStatsRepository) CreateActivity(ctx context.Context, activi
 }
 
 func (r *kuaishouCardStatsRepository) IncrementViewCount(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Model(&model.KuaishouCard{}).
+	return cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).
 		Where("id = ?", id).
 		UpdateColumn("view_count", gorm.Expr("view_count + 1")).Error
 }

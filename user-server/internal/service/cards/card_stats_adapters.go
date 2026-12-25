@@ -368,18 +368,18 @@ func (a *tiktokCardStatsAdapter) RecordActivity(ctx context.Context, cardID uint
 		return err
 	}
 	if a.activity != nil && (userID > 0 || username != "") {
-		uidStr := fmt.Sprintf("%d", userID)
 		ua := userAgent
 		if username != "" {
 			ua = "[" + username + "] " + userAgent
 		}
 		activity := &model.TikTokCardActivity{
-			CardID:       cardID,
-			ActivityType: action,
-			UserID:       uidStr,
-			IPAddress:    ipAddress,
-			UserAgent:    ua,
-			Platform:     PlatformCardStatsTiktok,
+			CardID:         cardID,
+			ActivityType:   action,
+			UserID:         userID,
+			ExternalUserID: fmt.Sprintf("%d", userID),
+			IPAddress:      ipAddress,
+			UserAgent:      ua,
+			Platform:       PlatformCardStatsTiktok,
 		}
 		if err := a.activity.CreateActivity(ctx, activity); err != nil {
 			return err

@@ -11,7 +11,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// XianyuCardRepository 闲鱼卡片仓库接口
 type XianyuCardRepository interface {
 	Create(ctx context.Context, card *model.XianyuCard) error
 	Update(ctx context.Context, card *model.XianyuCard) error
@@ -24,12 +23,12 @@ type xianyuCardRepository struct {
 	db *gorm.DB
 }
 
-// NewXianyuCardRepository 创建闲鱼卡片仓库
 func NewXianyuCardRepository(db *gorm.DB) XianyuCardRepository {
 	return &xianyuCardRepository{db: db}
 }
 
 func (r *xianyuCardRepository) Create(ctx context.Context, card *model.XianyuCard) error {
+	card.Platform = model.CardPlatformXianyu
 	if err := r.db.WithContext(ctx).Create(card).Error; err != nil {
 		return fmt.Errorf("创建闲鱼卡片失败: %w", err)
 	}
@@ -40,6 +39,7 @@ func (r *xianyuCardRepository) Update(ctx context.Context, card *model.XianyuCar
 	if card == nil || card.ID == 0 {
 		return fmt.Errorf("闲鱼卡片: 缺主键，不能整行回写")
 	}
+	card.Platform = model.CardPlatformXianyu
 	if err := _db.SaveWholeRow(r.db.WithContext(ctx), card); err != nil {
 		return fmt.Errorf("更新闲鱼卡片失败: %w", err)
 	}
@@ -47,7 +47,7 @@ func (r *xianyuCardRepository) Update(ctx context.Context, card *model.XianyuCar
 }
 
 func (r *xianyuCardRepository) Delete(ctx context.Context, id uint) error {
-	result := r.db.WithContext(ctx).Delete(&model.XianyuCard{}, id)
+	result := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).Where("id = ?", id).Delete(&model.Card{})
 	if result.Error != nil {
 		return fmt.Errorf("删除闲鱼卡片失败: %w", result.Error)
 	}
@@ -58,21 +58,21 @@ func (r *xianyuCardRepository) Delete(ctx context.Context, id uint) error {
 }
 
 func (r *xianyuCardRepository) GetByID(ctx context.Context, id uint) (*model.XianyuCard, error) {
-	var card model.XianyuCard
-	if err := r.db.WithContext(ctx).First(&card, id).Error; err != nil {
+	card, err := findCardRecord(ctx, r.db, model.CardPlatformXianyu, id)
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("闲鱼卡片不存在")
 		}
 		return nil, fmt.Errorf("获取闲鱼卡片失败: %w", err)
 	}
-	return &card, nil
+	return card, nil
 }
 
 func (r *xianyuCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.XianyuCard, int64, error) {
 	var cards []model.XianyuCard
 	var total int64
 
-	query := r.db.WithContext(ctx).Model(&model.XianyuCard{})
+	query := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu)
 
 	if req.Keyword != "" {
 		query = query.Where("title LIKE ? OR description LIKE ?", "%"+req.Keyword+"%", "%"+req.Keyword+"%")
@@ -86,8 +86,6 @@ func (r *xianyuCardRepository) GetList(ctx context.Context, req CardListFilter) 
 		return nil, 0, fmt.Errorf("获取闲鱼卡片总数失败: %w", err)
 	}
 
-	// 分页夹取：controller 侧有默认值兜底（page=1/pageSize=10），但仓储不设防
-	// `pageSize=100000`；`page=0` 时 offset 为负 ⇒ PG 报错。
 	page, pageSize := req.Page, req.PageSize
 	if page < 1 {
 		page = 1

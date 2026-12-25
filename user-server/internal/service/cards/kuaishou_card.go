@@ -75,8 +75,8 @@ func (s *kuaishouCardService) Create(ctx context.Context, req *dto.KuaishouCardC
 	}
 
 	shortCode := ""
-	if card.ShortLinkID != nil && *card.ShortLinkID != 0 {
-		shortLink, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		shortLink, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID)
 		if err == nil {
 			shortCode = shortLink.ShortCode
 		}
@@ -116,14 +116,14 @@ func (s *kuaishouCardService) Update(ctx context.Context, req *dto.KuaishouCardU
 		return nil, err
 	}
 
-	if originalDomainPoolID != req.DomainPoolID || card.ShortLinkID == nil || *card.ShortLinkID == 0 {
+	if originalDomainPoolID != req.DomainPoolID || card.ShortLinkID == 0 {
 		if err := s.GenerateShortLink(ctx, updatedCard); err != nil {
 			logger.Errorf("警告：生成短链失败：%v", err)
 		}
 	}
 
-	if updatedCard.ShortLinkID != nil && *updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
-		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, *updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
+	if updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
+		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
 			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
 		}
 	}
@@ -134,8 +134,8 @@ func (s *kuaishouCardService) Update(ctx context.Context, req *dto.KuaishouCardU
 	}
 
 	shortCode := ""
-	if card.ShortLinkID != nil && *card.ShortLinkID != 0 {
-		shortLink, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		shortLink, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID)
 		if err == nil {
 			shortCode = shortLink.ShortCode
 		}
@@ -150,9 +150,9 @@ func (s *kuaishouCardService) Delete(ctx context.Context, id uint) error {
 		return err
 	}
 
-	if card.ShortLinkID != nil && *card.ShortLinkID != 0 {
-		if _, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID); err == nil {
-			_ = s.shortLinkService.Delete(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		if _, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID); err == nil {
+			_ = s.shortLinkService.Delete(ctx, card.ShortLinkID)
 		}
 	}
 
@@ -166,8 +166,8 @@ func (s *kuaishouCardService) GetByID(ctx context.Context, id uint) (*dto.Kuaish
 	}
 
 	shortCode := ""
-	if card.ShortLinkID != nil && *card.ShortLinkID != 0 {
-		shortLink, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		shortLink, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID)
 		if err == nil {
 			shortCode = shortLink.ShortCode
 		}
@@ -183,8 +183,8 @@ func (s *kuaishouCardService) GetByIDWithRefresh(ctx context.Context, id uint) (
 	}
 
 	shortCode := ""
-	if card.ShortLinkID != nil && *card.ShortLinkID != 0 {
-		shortLink, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		shortLink, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID)
 		if err == nil {
 			shortCode = shortLink.ShortCode
 		}
@@ -207,8 +207,8 @@ func (s *kuaishouCardService) GetList(ctx context.Context, req *dto.KuaishouCard
 	var responseList []dto.KuaishouCardResponse
 	for _, card := range cards {
 		shortCode := ""
-		if card.ShortLinkID != nil && *card.ShortLinkID != 0 {
-			shortLink, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID)
+		if card.ShortLinkID != 0 {
+			shortLink, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID)
 			if err == nil {
 				shortCode = shortLink.ShortCode
 			}
@@ -314,8 +314,8 @@ func (s *kuaishouCardService) GenerateShortLink(ctx context.Context, card *model
 		return ErrCardRedirectURLRequired
 	}
 
-	if card.ShortLinkID != nil && *card.ShortLinkID != 0 {
-		_ = s.shortLinkService.Delete(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		_ = s.shortLinkService.Delete(ctx, card.ShortLinkID)
 	}
 
 	generateReq := &dto.GenerateShortCodeRequest{
@@ -348,24 +348,24 @@ func (s *kuaishouCardService) GenerateShortLink(ctx context.Context, card *model
 
 	logger.Infof("创建的短链ID: %d", shortLinkResp.ID)
 
-	card.ShortLinkID = &shortLinkResp.ID
+	card.ShortLinkID = shortLinkResp.ID
 	_, err = s.repo.Update(ctx, card)
 	if err != nil {
 		return fmt.Errorf("更新卡片短链ID失败: %v", err)
 	}
 
-	logger.Infof("更新卡片短链ID成功: %d", *card.ShortLinkID)
+	logger.Infof("更新卡片短链ID成功: %d", card.ShortLinkID)
 
 	updatedCard, err := s.repo.GetByID(ctx, card.ID)
 	if err != nil {
 		return fmt.Errorf("获取更新后的卡片失败: %v", err)
 	}
 
-	if updatedCard.ShortLinkID == nil || *updatedCard.ShortLinkID != shortLinkResp.ID {
+	if updatedCard.ShortLinkID != shortLinkResp.ID {
 		return fmt.Errorf("短链ID更新失败")
 	}
 
-	logger.Infof("验证更新后的卡片短链ID: %d", *updatedCard.ShortLinkID)
+	logger.Infof("验证更新后的卡片短链ID: %d", updatedCard.ShortLinkID)
 
 	return nil
 }
@@ -373,8 +373,8 @@ func (s *kuaishouCardService) GenerateShortLink(ctx context.Context, card *model
 func (s *kuaishouCardService) toResponse(ctx context.Context, card *model.KuaishouCard) *dto.KuaishouCardResponse {
 	shortCode := ""
 	shortLinkURL := ""
-	if card.ShortLinkID != nil && *card.ShortLinkID != 0 {
-		shortLink, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		shortLink, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID)
 		if err == nil {
 			shortCode = shortLink.ShortCode
 			shortLinkURL = "/s/" + shortCode

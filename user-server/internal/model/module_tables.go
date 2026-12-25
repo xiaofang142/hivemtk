@@ -161,9 +161,7 @@ var reachEmailOwnedTables = []string{
 }
 
 var reachSocialOwnedTables = []string{
-	"douyin_cards", "douyin_card_activities", "kuaishou_cards",
-	"kuaishou_card_activities", "xiaohongshu_cards", "xiaohongshu_card_activities",
-	"xianyu_cards", "xianyu_card_activities", "tiktok_cards", "tiktok_card_activities",
+	"cards", "card_activities",
 	"wechat_accounts",
 }
 

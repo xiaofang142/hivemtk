@@ -47,7 +47,7 @@ func (s *xiaohongshuCardService) Create(ctx context.Context, req *dto.Xiaohongsh
 		Description:  req.Description,
 		ImageURL:     req.ImageURL,
 		RedirectURL:  redirectURL,
-		DomainPoolID: req.DomainPoolID,
+		DomainPoolID: domainPoolIDValue(req.DomainPoolID),
 		Tags:         req.Tags,
 		ViewCount:    0,
 		IsActive:     dto.BoolPtrOrDefaultTrue(req.IsActive),
@@ -69,8 +69,8 @@ func (s *xiaohongshuCardService) Create(ctx context.Context, req *dto.Xiaohongsh
 	}
 
 	shortCode := ""
-	if card.ShortLinkID != nil {
-		shortLink, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		shortLink, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID)
 		if err == nil {
 			shortCode = shortLink.ShortCode
 		}
@@ -100,7 +100,7 @@ func (s *xiaohongshuCardService) Update(ctx context.Context, req *dto.Xiaohongsh
 	card.Description = req.Description
 	card.ImageURL = req.ImageURL
 	card.RedirectURL = redirectURL
-	card.DomainPoolID = req.DomainPoolID
+	card.DomainPoolID = domainPoolIDValue(req.DomainPoolID)
 	card.Tags = req.Tags
 	if req.IsActive != nil {
 		card.IsActive = *req.IsActive
@@ -111,7 +111,7 @@ func (s *xiaohongshuCardService) Update(ctx context.Context, req *dto.Xiaohongsh
 		return nil, err
 	}
 
-	if originalDomainPoolID != req.DomainPoolID {
+	if originalDomainPoolID != card.DomainPoolID {
 		err = s.GenerateShortLink(ctx, updatedCard)
 		if err != nil {
 			return nil, err
@@ -123,15 +123,15 @@ func (s *xiaohongshuCardService) Update(ctx context.Context, req *dto.Xiaohongsh
 		}
 	}
 
-	if updatedCard.ShortLinkID != nil && *updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
-		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, *updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
+	if updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
+		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
 			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
 		}
 	}
 
 	shortCode := ""
-	if updatedCard.ShortLinkID != nil {
-		shortLink, err := s.shortLinkService.GetByID(ctx, *updatedCard.ShortLinkID)
+	if updatedCard.ShortLinkID != 0 {
+		shortLink, err := s.shortLinkService.GetByID(ctx, updatedCard.ShortLinkID)
 		if err == nil {
 			shortCode = shortLink.ShortCode
 		}
@@ -146,8 +146,8 @@ func (s *xiaohongshuCardService) Delete(ctx context.Context, id uint) error {
 		return err
 	}
 
-	if card.ShortLinkID != nil {
-		_ = s.shortLinkService.Delete(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		_ = s.shortLinkService.Delete(ctx, card.ShortLinkID)
 	}
 
 	return s.repo.Delete(ctx, id)
@@ -173,8 +173,8 @@ func (s *xiaohongshuCardService) GetList(ctx context.Context, req *dto.Xiaohongs
 	for i, card := range cards {
 		shortCode := ""
 		shortLinkURL := ""
-		if card.ShortLinkID != nil {
-			shortLink, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID)
+		if card.ShortLinkID != 0 {
+			shortLink, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID)
 			if err == nil {
 				shortCode = shortLink.ShortCode
 				shortLinkURL = "/s/" + shortCode
@@ -187,7 +187,7 @@ func (s *xiaohongshuCardService) GetList(ctx context.Context, req *dto.Xiaohongs
 			Description:  card.Description,
 			ImageURL:     card.ImageURL,
 			RedirectURL:  card.RedirectURL,
-			DomainPoolID: card.DomainPoolID,
+			DomainPoolID: domainPoolIDPointer(card.DomainPoolID),
 			ShortLinkURL: shortLinkURL,
 			ShortCode:    shortCode,
 			Tags:         card.Tags,
@@ -217,7 +217,7 @@ func (s *xiaohongshuCardService) GetCardModelByID(ctx context.Context, id uint) 
 }
 
 func (s *xiaohongshuCardService) GenerateShortLink(ctx context.Context, card *model.XiaohongshuCard) error {
-	if card.ShortLinkID != nil {
+	if card.ShortLinkID != 0 {
 		return nil
 	}
 
@@ -226,8 +226,8 @@ func (s *xiaohongshuCardService) GenerateShortLink(ctx context.Context, card *mo
 	}
 
 	var domainID uint = 0
-	if card.DomainPoolID != nil {
-		domainID = *card.DomainPoolID
+	if card.DomainPoolID != 0 {
+		domainID = card.DomainPoolID
 	}
 
 	shortCodeReq := &dto.GenerateShortCodeRequest{
@@ -251,7 +251,7 @@ func (s *xiaohongshuCardService) GenerateShortLink(ctx context.Context, card *mo
 		return err
 	}
 
-	err = s.repo.UpdateShortLinkID(ctx, card.ID, &shortLinkResp.ID)
+	err = s.repo.UpdateShortLinkID(ctx, card.ID, shortLinkResp.ID)
 	if err != nil {
 		return err
 	}
@@ -262,8 +262,8 @@ func (s *xiaohongshuCardService) GenerateShortLink(ctx context.Context, card *mo
 func (s *xiaohongshuCardService) toResponse(ctx context.Context, card *model.XiaohongshuCard) *dto.XiaohongshuCardResponse {
 	shortCode := ""
 	shortLinkURL := ""
-	if card.ShortLinkID != nil {
-		shortLink, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID)
+	if card.ShortLinkID != 0 {
+		shortLink, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID)
 		if err == nil {
 			shortCode = shortLink.ShortCode
 			shortLinkURL = "/s/" + shortCode
@@ -276,7 +276,7 @@ func (s *xiaohongshuCardService) toResponse(ctx context.Context, card *model.Xia
 		Description:  card.Description,
 		ImageURL:     card.ImageURL,
 		RedirectURL:  card.RedirectURL,
-		DomainPoolID: card.DomainPoolID,
+		DomainPoolID: domainPoolIDPointer(card.DomainPoolID),
 		ShortLinkURL: shortLinkURL,
 		ShortCode:    shortCode,
 		Tags:         card.Tags,
@@ -299,7 +299,7 @@ func (s *xiaohongshuCardService) toResponseWithShortLink(ctx context.Context, ca
 		Description:  card.Description,
 		ImageURL:     card.ImageURL,
 		RedirectURL:  card.RedirectURL,
-		DomainPoolID: card.DomainPoolID,
+		DomainPoolID: domainPoolIDPointer(card.DomainPoolID),
 		ShortLinkURL: shortLinkURL,
 		ShortCode:    shortCode,
 		Tags:         card.Tags,
@@ -308,4 +308,18 @@ func (s *xiaohongshuCardService) toResponseWithShortLink(ctx context.Context, ca
 		CreatedAt:    card.CreatedAt.Format("2006-01-02 15:04:05"),
 		UpdatedAt:    card.UpdatedAt.Format("2006-01-02 15:04:05"),
 	}
+}
+
+func domainPoolIDValue(id *uint) uint {
+	if id == nil {
+		return 0
+	}
+	return *id
+}
+
+func domainPoolIDPointer(id uint) *uint {
+	if id == 0 {
+		return nil
+	}
+	return &id
 }

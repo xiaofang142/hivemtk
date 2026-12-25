@@ -144,14 +144,14 @@ func setupWeComRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 
 func setupCardShareRoutes(r *gin.Engine, gormDB *gorm.DB) {
 	douyinCardCtrl := controller.NewDouyinCardController(cardsvc.NewDouyinCardService(gormDB))
-	r.GET("/share/douyin/:id", middleware.PublicIDTenant(gormDB, "douyin_cards"), douyinCardCtrl.SharePage)
+	r.GET("/share/douyin/:id", middleware.PublicPlatformIDTenant(gormDB, "cards", model.CardPlatformDouyin), douyinCardCtrl.SharePage)
 
 	kuaishouCardCtrl := controller.NewKuaishouCardController(cardsvc.NewKuaishouCardService(gormDB))
-	r.GET("/share/kuaishou/:id", middleware.PublicIDTenant(gormDB, "kuaishou_cards"), kuaishouCardCtrl.SharePage)
+	r.GET("/share/kuaishou/:id", middleware.PublicPlatformIDTenant(gormDB, "cards", model.CardPlatformKuaishou), kuaishouCardCtrl.SharePage)
 
 	xiaohongshuCardCtrl := controller.NewXiaohongshuCardController(cardsvc.NewXiaohongshuCardService(repository.NewXiaohongshuCardRepository(gormDB), cardsvc.NewShortLinkService(repository.NewShortLinkRepository(gormDB), repository.NewDomainPoolRepository(gormDB), repository.NewShortLinkAccessRepository(gormDB)), service.NewDomainPoolService(repository.NewDomainPoolRepository(gormDB), repository.NewDomainBlacklistRepository(gormDB))))
-	r.GET("/share/xiaohongshu/:id", middleware.PublicIDTenant(gormDB, "xiaohongshu_cards"), xiaohongshuCardCtrl.SharePage)
+	r.GET("/share/xiaohongshu/:id", middleware.PublicPlatformIDTenant(gormDB, "cards", model.CardPlatformXiaohongshu), xiaohongshuCardCtrl.SharePage)
 
 	xianyuCardCtrl := controller.NewXianyuCardController(cardsvc.NewXianyuCardService(gormDB), cardsvc.NewXianyuCardStatsService(gormDB))
-	r.GET("/share/xianyu/:id", middleware.PublicIDTenant(gormDB, "xianyu_cards"), xianyuCardCtrl.SharePage)
+	r.GET("/share/xianyu/:id", middleware.PublicPlatformIDTenant(gormDB, "cards", model.CardPlatformXianyu), xianyuCardCtrl.SharePage)
 }

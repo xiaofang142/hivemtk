@@ -53,7 +53,7 @@ func (s *douyinCardStatsService) GetCardStats(ctx context.Context, req *dto.Douy
 		recentActivity = append(recentActivity, dto.Activity{
 			ID:        a.ID,
 			CardID:    a.CardID,
-			Action:    a.Action,
+			Action:    a.ActivityType,
 			Username:  a.Username,
 			IPAddress: a.IPAddress,
 			CreatedAt: a.CreatedAt.Format(time.RFC3339),
@@ -139,7 +139,7 @@ func (s *douyinCardStatsService) GetOverallStats(ctx context.Context, req *dto.D
 		activities = append(activities, dto.Activity{
 			ID:        activity.ID,
 			CardID:    activity.CardID,
-			Action:    activity.Action,
+			Action:    activity.ActivityType,
 			Username:  activity.Username,
 			IPAddress: activity.IPAddress,
 			CreatedAt: activity.CreatedAt.Format(time.RFC3339),
@@ -162,13 +162,13 @@ func (s *douyinCardStatsService) RecordActivity(ctx context.Context, cardID uint
 	}
 
 	activity := &model.DouyinCardActivity{
-		CardID:    cardID,
-		UserID:    userID,
-		Action:    action,
-		Username:  username,
-		IPAddress: ipAddress,
-		UserAgent: userAgent,
-		CreatedAt: time.Now(),
+		CardID:       cardID,
+		UserID:       userID,
+		ActivityType: action,
+		Username:     username,
+		IPAddress:    ipAddress,
+		UserAgent:    userAgent,
+		CreatedAt:    time.Now(),
 	}
 
 	if err := s.repo.CreateActivity(ctx, activity); err != nil {

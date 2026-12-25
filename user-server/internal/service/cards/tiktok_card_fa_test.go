@@ -113,7 +113,7 @@ func faNewSvc(cardRepo *faCardRepo, slRepo *faShortLinkRepo) *tiktokCardService 
 }
 
 func faCard(oldLink uint) *model.TikTokCard {
-	return &model.TikTokCard{
+	return &model.TikTokCard{Platform: model.CardPlatformTiktok,
 		ID: 7, ShortLinkID: oldLink, RedirectURL: "https://example.com/go",
 		Title: "t", Description: "d", DomainPoolID: 1,
 	}

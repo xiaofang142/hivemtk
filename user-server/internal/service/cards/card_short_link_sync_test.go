@@ -153,7 +153,7 @@ func TestDouyinCardShortLinkSyncOnRedirectEdit(t *testing.T) {
 		},
 	}
 	repo := &fakeDouyinSyncRepo{
-		card: &model.DouyinCard{
+		card: &model.DouyinCard{Platform: model.CardPlatformDouyin,
 			ID:           1,
 			ShortLinkID:  7,
 			DomainPoolID: domainID,

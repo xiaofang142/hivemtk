@@ -94,7 +94,7 @@ func TestXianyuCardStatsRepository_GetCardStats(t *testing.T) {
 	repo := setupXianyuCardStatsRepository(t)
 	ctx := context.Background()
 
-	card := &model.XianyuCard{
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "Test Card",
 		Description: "Test description",
 		IsActive:    true,
@@ -102,28 +102,28 @@ func TestXianyuCardStatsRepository_GetCardStats(t *testing.T) {
 	db.GetDB().Create(card)
 
 	for i := 1; i <= 5; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card.ID,
 			ActivityType: "view",
-			IP:           "192.168.1." + string(rune('0'+i)),
+			IPAddress:    "192.168.1." + string(rune('0'+i)),
 			UserAgent:    "Mozilla/5.0",
 		})
 	}
 
 	for i := 1; i <= 3; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card.ID,
 			ActivityType: "click",
-			IP:           "192.168.1." + string(rune('0'+i)),
+			IPAddress:    "192.168.1." + string(rune('0'+i)),
 			UserAgent:    "Chrome/90.0",
 		})
 	}
 
 	for i := 1; i <= 2; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card.ID,
 			ActivityType: "share",
-			IP:           "192.168.1." + string(rune('0'+i)),
+			IPAddress:    "192.168.1." + string(rune('0'+i)),
 			UserAgent:    "Safari/14.0",
 		})
 	}
@@ -158,7 +158,7 @@ func TestXianyuCardStatsRepository_GetCardStats_WithDateRange(t *testing.T) {
 	repo := setupXianyuCardStatsRepository(t)
 	ctx := context.Background()
 
-	card := &model.XianyuCard{
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "Date Range Card",
 		Description: "Test with date range",
 		IsActive:    true,
@@ -166,20 +166,20 @@ func TestXianyuCardStatsRepository_GetCardStats_WithDateRange(t *testing.T) {
 	db.GetDB().Create(card)
 
 	for i := 1; i <= 3; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card.ID,
 			ActivityType: "view",
-			IP:           "192.168.1." + string(rune('0'+i)),
+			IPAddress:    "192.168.1." + string(rune('0'+i)),
 			CreatedAt:    time.Now(),
 		})
 	}
 
 	oldDate := time.Now().AddDate(0, 0, -30)
 	for i := 1; i <= 10; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card.ID,
 			ActivityType: "view",
-			IP:           "192.168.2." + string(rune('0'+i)),
+			IPAddress:    "192.168.2." + string(rune('0'+i)),
 			CreatedAt:    oldDate,
 		})
 	}
@@ -202,7 +202,7 @@ func TestXianyuCardStatsRepository_GetCardStats_EmptyResult(t *testing.T) {
 	repo := setupXianyuCardStatsRepository(t)
 	ctx := context.Background()
 
-	card := &model.XianyuCard{
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "Empty Stats Card",
 		Description: "No activities",
 		IsActive:    true,
@@ -231,14 +231,14 @@ func TestXianyuCardStatsRepository_GetOverallStats(t *testing.T) {
 	repo := setupXianyuCardStatsRepository(t)
 	ctx := context.Background()
 
-	card1 := &model.XianyuCard{
+	card1 := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "Popular Card",
 		Description: "Most viewed card",
 		IsActive:    true,
 	}
 	db.GetDB().Create(card1)
 
-	card2 := &model.XianyuCard{
+	card2 := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "Normal Card",
 		Description: "Regular card",
 		IsActive:    true,
@@ -246,26 +246,26 @@ func TestXianyuCardStatsRepository_GetOverallStats(t *testing.T) {
 	db.GetDB().Create(card2)
 
 	for i := 1; i <= 10; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card1.ID,
 			ActivityType: "view",
-			IP:           "192.168.1." + string(rune('0'+i%10)),
+			IPAddress:    "192.168.1." + string(rune('0'+i%10)),
 		})
 	}
 
 	for i := 1; i <= 5; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card1.ID,
 			ActivityType: "click",
-			IP:           "192.168.1." + string(rune('0'+i)),
+			IPAddress:    "192.168.1." + string(rune('0'+i)),
 		})
 	}
 
 	for i := 1; i <= 5; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card2.ID,
 			ActivityType: "view",
-			IP:           "192.168.2." + string(rune('0'+i)),
+			IPAddress:    "192.168.2." + string(rune('0'+i)),
 		})
 	}
 
@@ -304,7 +304,7 @@ func TestXianyuCardStatsRepository_GetOverallStats_WithTopCards(t *testing.T) {
 	ctx := context.Background()
 
 	for i := 1; i <= 3; i++ {
-		db.GetDB().Create(&model.XianyuCard{
+		db.GetDB().Create(&model.XianyuCard{Platform: model.CardPlatformXianyu,
 			Title:       "Card " + string(rune('0'+i)),
 			Description: "Description " + string(rune('0'+i)),
 			IsActive:    true,
@@ -312,26 +312,26 @@ func TestXianyuCardStatsRepository_GetOverallStats_WithTopCards(t *testing.T) {
 	}
 
 	for i := 1; i <= 100; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       1,
 			ActivityType: "view",
-			IP:           "192.168.1." + string(rune('0'+i%10)),
+			IPAddress:    "192.168.1." + string(rune('0'+i%10)),
 		})
 	}
 
 	for i := 1; i <= 50; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       2,
 			ActivityType: "view",
-			IP:           "192.168.2." + string(rune('0'+i%10)),
+			IPAddress:    "192.168.2." + string(rune('0'+i%10)),
 		})
 	}
 
 	for i := 1; i <= 10; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       3,
 			ActivityType: "view",
-			IP:           "192.168.3." + string(rune('0'+i%10)),
+			IPAddress:    "192.168.3." + string(rune('0'+i%10)),
 		})
 	}
 
@@ -383,7 +383,7 @@ func TestXianyuCardStatsRepository_RecordActivity_WithDeviceType(t *testing.T) {
 	repo := setupXianyuCardStatsRepository(t)
 	ctx := context.Background()
 
-	card := &model.XianyuCard{
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "Device Test Card",
 		Description: "Test device tracking",
 		IsActive:    true,
@@ -409,7 +409,7 @@ func TestXianyuCardStatsRepository_GetCardStats_StatsByDate(t *testing.T) {
 	repo := setupXianyuCardStatsRepository(t)
 	ctx := context.Background()
 
-	card := &model.XianyuCard{
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "Daily Stats Card",
 		Description: "Test daily stats",
 		IsActive:    true,
@@ -417,20 +417,20 @@ func TestXianyuCardStatsRepository_GetCardStats_StatsByDate(t *testing.T) {
 	db.GetDB().Create(card)
 
 	for i := 1; i <= 3; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card.ID,
 			ActivityType: "view",
-			IP:           "192.168.1." + string(rune('0'+i)),
+			IPAddress:    "192.168.1." + string(rune('0'+i)),
 			CreatedAt:    time.Now(),
 		})
 	}
 
 	yesterday := time.Now().AddDate(0, 0, -1)
 	for i := 1; i <= 5; i++ {
-		db.GetDB().Create(&model.XianyuCardActivity{
+		db.GetDB().Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu,
 			CardID:       card.ID,
 			ActivityType: "view",
-			IP:           "192.168.2." + string(rune('0'+i)),
+			IPAddress:    "192.168.2." + string(rune('0'+i)),
 			CreatedAt:    yesterday,
 		})
 	}
@@ -459,7 +459,7 @@ func TestXianyuCardStatsRepository_RecordActivity_WithContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	card := &model.XianyuCard{
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "Context Test Card",
 		Description: "Test context cancellation",
 		IsActive:    true,

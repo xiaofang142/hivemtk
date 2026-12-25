@@ -33,7 +33,7 @@ func TestDouyinCardRepository_Create(t *testing.T) {
 	}{
 		{
 			name: "create card success",
-			card: &model.DouyinCard{
+			card: &model.DouyinCard{Platform: model.CardPlatformDouyin,
 				Title:        "Test Card",
 				Description:  "Test Description",
 				ImageURL:     "https://example.com/image.jpg",
@@ -47,7 +47,7 @@ func TestDouyinCardRepository_Create(t *testing.T) {
 		},
 		{
 			name: "create card with minimal fields",
-			card: &model.DouyinCard{
+			card: &model.DouyinCard{Platform: model.CardPlatformDouyin,
 				Title:    "Minimal Card",
 				IsActive: true,
 			},
@@ -80,7 +80,7 @@ func TestDouyinCardRepository_GetByID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{
+	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
 		Title:       "GetByID Card",
 		Description: "GetByID Description",
 		IsActive:    true,
@@ -131,7 +131,7 @@ func TestDouyinCardRepository_GetList(t *testing.T) {
 	activeFalse := false
 
 	for i := 1; i <= 5; i++ {
-		card := &model.DouyinCard{
+		card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
 			Title:    "Active Card " + string(rune('A'+i-1)),
 			IsActive: true,
 		}
@@ -140,7 +140,7 @@ func TestDouyinCardRepository_GetList(t *testing.T) {
 		}
 	}
 
-	inactiveCard := &model.DouyinCard{
+	inactiveCard := &model.DouyinCard{Platform: model.CardPlatformDouyin,
 		Title:    "Inactive Card",
 		IsActive: true,
 	}
@@ -239,7 +239,7 @@ func TestDouyinCardRepository_Update(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{
+	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
 		Title:       "Original Title",
 		Description: "Original Description",
 		IsActive:    true,
@@ -268,7 +268,7 @@ func TestDouyinCardRepository_Delete(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{
+	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
 		Title:    "To Delete",
 		IsActive: true,
 	}
@@ -290,7 +290,7 @@ func TestDouyinCardRepository_IncrementViewCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{
+	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
 		Title:     "View Count Test",
 		ViewCount: 0,
 	}
@@ -311,7 +311,7 @@ func TestDouyinCardRepository_IncrementShareCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupDouyinCardRepository(t)
 
-	card := &model.DouyinCard{
+	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
 		Title:      "Share Count Test",
 		ShareCount: 0,
 	}

@@ -16,7 +16,7 @@ func TestKuaishouCardStatsUseSameShanghaiBusinessDay(t *testing.T) {
 	start := time.Date(2026, 11, 30, 16, 0, 0, 0, time.UTC)
 	end := start.AddDate(0, 0, 1)
 	for _, instant := range []time.Time{start.Add(-time.Microsecond), start, end.Add(-time.Microsecond), end} {
-		view := model.KuaishouCardActivity{CardID: cardID, ActivityType: "view", CreatedAt: instant}
+		view := model.KuaishouCardActivity{Platform: model.CardPlatformKuaishou, CardID: cardID, ActivityType: "view", CreatedAt: instant}
 		if err := database.Create(&view).Error; err != nil {
 			t.Fatal(err)
 		}

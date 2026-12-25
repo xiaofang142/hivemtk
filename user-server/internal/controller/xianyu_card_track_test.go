@@ -86,7 +86,7 @@ func newXianyuTrackTestRouter(stats service.XianyuCardStatsService) *gin.Engine 
 
 func seedXianyuTrackCard(t *testing.T, database *gorm.DB) uint {
 	t.Helper()
-	card := &model.XianyuCard{Title: "track-test", Description: "d"}
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu, Title: "track-test", Description: "d"}
 	if err := database.Create(card).Error; err != nil {
 		t.Fatalf("种卡片失败: %v", err)
 	}
@@ -217,7 +217,7 @@ func TestXianyuTrack_ValidToken_Writes(t *testing.T) {
 	if err := database.Where("card_id = ? AND activity_type = ?", cardID, "view").First(&act).Error; err != nil {
 		t.Fatalf("读回活动失败: %v", err)
 	}
-	if act.IP != "203.0.113.7" || act.UserAgent != "ua-test" || act.Referer != "https://ref.example" {
-		t.Errorf("请求体字段应原样落库，实际 ip=%q ua=%q referer=%q", act.IP, act.UserAgent, act.Referer)
+	if act.IPAddress != "203.0.113.7" || act.UserAgent != "ua-test" || act.Referer != "https://ref.example" {
+		t.Errorf("请求体字段应原样落库，实际 ip=%q ua=%q referer=%q", act.IPAddress, act.UserAgent, act.Referer)
 	}
 }

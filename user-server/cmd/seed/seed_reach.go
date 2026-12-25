@@ -36,14 +36,14 @@ func (s *reachSeeder) Description() string {
 }
 
 func (s *reachSeeder) Clean(database *gorm.DB) error {
-	if _, err := cleanByCondition(database, &model.KuaishouCard{}, "title LIKE ?", "%"+seedTag+"%"); err != nil {
-		return fmt.Errorf("清空 kuaishou_cards 失败: %w", err)
+	if _, err := cleanByCondition(database, &model.Card{}, "platform = ? AND title LIKE ?", model.CardPlatformKuaishou, "%"+seedTag+"%"); err != nil {
+		return fmt.Errorf("清空 kuaishou 卡片失败: %w", err)
 	}
-	if _, err := cleanByCondition(database, &model.XiaohongshuCard{}, "title LIKE ?", "%"+seedTag+"%"); err != nil {
-		return fmt.Errorf("清空 xiaohongshu_cards 失败: %w", err)
+	if _, err := cleanByCondition(database, &model.Card{}, "platform = ? AND title LIKE ?", model.CardPlatformXiaohongshu, "%"+seedTag+"%"); err != nil {
+		return fmt.Errorf("清空 xiaohongshu 卡片失败: %w", err)
 	}
-	if _, err := cleanByCondition(database, &model.DouyinCard{}, "title LIKE ?", "%"+seedTag+"%"); err != nil {
-		return fmt.Errorf("清空 douyin_cards 失败: %w", err)
+	if _, err := cleanByCondition(database, &model.Card{}, "platform = ? AND title LIKE ?", model.CardPlatformDouyin, "%"+seedTag+"%"); err != nil {
+		return fmt.Errorf("清空 douyin 卡片失败: %w", err)
 	}
 	if _, err := cleanByCondition(database, &model.SmsRecord{}, "content LIKE ?", "%"+seedTag+"%"); err != nil {
 		return fmt.Errorf("清空 sms_records 失败: %w", err)
@@ -137,18 +137,27 @@ func (s *reachSeeder) Seed(database *gorm.DB, ctx *SeedContext) error {
 	}
 
 	douyinCards := s.buildDouyinCards()
+	for i := range douyinCards {
+		douyinCards[i].Platform = model.CardPlatformDouyin
+	}
 	if err := batchInsert(database, douyinCards, 50); err != nil {
-		return fmt.Errorf("写入 douyin_cards 失败: %w", err)
+		return fmt.Errorf("写入 douyin 卡片失败: %w", err)
 	}
 
 	xhsCards := s.buildXiaohongshuCards()
+	for i := range xhsCards {
+		xhsCards[i].Platform = model.CardPlatformXiaohongshu
+	}
 	if err := batchInsert(database, xhsCards, 50); err != nil {
-		return fmt.Errorf("写入 xiaohongshu_cards 失败: %w", err)
+		return fmt.Errorf("写入 xiaohongshu 卡片失败: %w", err)
 	}
 
 	ksCards := s.buildKuaishouCards()
+	for i := range ksCards {
+		ksCards[i].Platform = model.CardPlatformKuaishou
+	}
 	if err := batchInsert(database, ksCards, 50); err != nil {
-		return fmt.Errorf("写入 kuaishou_cards 失败: %w", err)
+		return fmt.Errorf("写入 kuaishou 卡片失败: %w", err)
 	}
 
 	log.Printf("  ✓ 已写入 Pipeline%d+任务%d+收件箱%d+分配%d+邮件任务%d+邮件发送%d+短信任务%d+短信详情%d+短信记录%d+抖音%d+小红书%d+快手%d",

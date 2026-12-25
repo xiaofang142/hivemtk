@@ -92,7 +92,7 @@ func (f *shortLinkGenerationRecorder) Delete(_ context.Context, id uint) error {
 }
 
 func newTikTokCardForShortLink(oldLink uint, redirect string) *faCardRepo {
-	return &faCardRepo{card: &model.TikTokCard{
+	return &faCardRepo{card: &model.TikTokCard{Platform: model.CardPlatformTiktok,
 		ID:           7,
 		ShortLinkID:  oldLink,
 		RedirectURL:  redirect,

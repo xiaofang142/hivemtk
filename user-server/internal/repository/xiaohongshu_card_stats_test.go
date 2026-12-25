@@ -26,7 +26,7 @@ func setupXiaohongshuCardStatsRepo(t *testing.T) (XiaohongshuCardStatsRepository
 func newTestCard(t *testing.T, repo XiaohongshuCardStatsRepository, title string, viewCount int, isActive bool) *model.XiaohongshuCard {
 	t.Helper()
 	r := repo.(*xiaohongshuCardStatsRepository)
-	card := &model.XiaohongshuCard{
+	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 		Title:       title,
 		ViewCount:   viewCount,
 		Tags:        "test,card",
@@ -41,7 +41,7 @@ func newTestCard(t *testing.T, repo XiaohongshuCardStatsRepository, title string
 func newTestActivity(t *testing.T, repo XiaohongshuCardStatsRepository, cardID, userID uint, actType string, createdAt time.Time) *model.XiaohongshuCardActivity {
 	t.Helper()
 	r := repo.(*xiaohongshuCardStatsRepository)
-	act := &model.XiaohongshuCardActivity{
+	act := &model.XiaohongshuCardActivity{Platform: model.CardPlatformXiaohongshu,
 		CardID:       cardID,
 		UserID:       userID,
 		ActivityType: actType,
@@ -178,7 +178,7 @@ func TestXiaohongshuCardStats_CreateActivity(t *testing.T) {
 	repo, ctx := setupXiaohongshuCardStatsRepo(t)
 	card := newTestCard(t, repo, "ACT", 0, true)
 
-	act := &model.XiaohongshuCardActivity{
+	act := &model.XiaohongshuCardActivity{Platform: model.CardPlatformXiaohongshu,
 		CardID:       card.ID,
 		UserID:       1,
 		Username:     "u1",

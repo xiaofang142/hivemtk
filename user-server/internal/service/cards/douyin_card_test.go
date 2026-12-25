@@ -493,7 +493,7 @@ func TestDouyinCardService_ToResponse(t *testing.T) {
 	database := setupDouyinCardServiceTestDB(t)
 	service := NewDouyinCardService(database)
 
-	card := &model.DouyinCard{
+	card := &model.DouyinCard{Platform: model.CardPlatformDouyin,
 		ID:           1,
 		Title:        "Test Card",
 		Description:  "Test Description",

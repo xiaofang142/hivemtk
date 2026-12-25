@@ -543,31 +543,31 @@ func (a *IntegrationReachAdapter) cardTemplateByID(ctx context.Context, channel 
 	switch channel {
 	case bridge.ChannelDouyinWeb:
 		var row model.DouyinCard
-		if err := a.db.WithContext(ctx).First(&row, id).Error; err != nil {
+		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformDouyin, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(douyin#%d) 读取失败: %w", id, err)
 		}
 		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: row.ShortLinkID, IsActive: row.IsActive}, nil
 	case bridge.ChannelKuaishouWeb:
 		var row model.KuaishouCard
-		if err := a.db.WithContext(ctx).First(&row, id).Error; err != nil {
+		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformKuaishou, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(kuaishou#%d) 读取失败: %w", id, err)
 		}
-		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: derefUint(row.ShortLinkID), IsActive: row.IsActive}, nil
+		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: row.ShortLinkID, IsActive: row.IsActive}, nil
 	case bridge.ChannelXHSWeb:
 		var row model.XiaohongshuCard
-		if err := a.db.WithContext(ctx).First(&row, id).Error; err != nil {
+		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformXiaohongshu, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(xiaohongshu#%d) 读取失败: %w", id, err)
 		}
-		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: derefUint(row.ShortLinkID), IsActive: row.IsActive}, nil
+		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: row.ShortLinkID, IsActive: row.IsActive}, nil
 	case bridge.ChannelTikTok:
 		var row model.TikTokCard
-		if err := a.db.WithContext(ctx).First(&row, id).Error; err != nil {
+		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformTiktok, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(tiktok#%d) 读取失败: %w", id, err)
 		}
 		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: row.ShortLinkID, IsActive: row.IsActive}, nil
 	case bridge.ChannelXianyuWeb:
 		var row model.XianyuCard
-		if err := a.db.WithContext(ctx).First(&row, id).Error; err != nil {
+		if err := a.db.WithContext(ctx).Where("platform = ? AND id = ?", model.CardPlatformXianyu, id).First(&row).Error; err != nil {
 			return nil, fmt.Errorf("card(xianyu#%d) 读取失败: %w", id, err)
 		}
 		return &cardTemplate{Title: row.Title, Description: row.Description, ShortLinkID: row.ShortLinkID, IsActive: row.IsActive}, nil
@@ -607,13 +607,6 @@ func (a *IntegrationReachAdapter) cardShareURL(ctx context.Context, channel stri
 // shortLinkStatusDisabled 与 internal/controller/redirect.go 的 410 判据同一个值：
 // 短链状态里 2 才是"停用"，0 是存量行的默认空值，不能当停用处理。
 const shortLinkStatusDisabled = 2
-
-func derefUint(v *uint) uint {
-	if v == nil {
-		return 0
-	}
-	return *v
-}
 
 // composeCardMessage 卡片消息体：标题 + 描述 + 链接，和富卡片出站的既有文案同一形状
 // （见 DouyinIntegrationService.SendCard），运营在会话里看到的仍是认得出的那段话。

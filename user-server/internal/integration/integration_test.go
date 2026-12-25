@@ -76,7 +76,7 @@ func TestIntegration_AccountManagement(t *testing.T) {
 func TestIntegration_DouyinCardManagement(t *testing.T) {
 	setupIntegrationTestDB(t)
 
-	card := model.DouyinCard{
+	card := model.DouyinCard{Platform: model.CardPlatformDouyin,
 		Title:       "集成测试卡片",
 		Description: "这是一个集成测试卡片",
 		ImageURL:    "https://example.com/image.jpg",

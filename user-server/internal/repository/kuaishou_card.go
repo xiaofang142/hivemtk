@@ -1,10 +1,10 @@
 package repository
 
 import (
-	"hivemtk-user/internal/model"
-
 	"context"
+	"errors"
 
+	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
 
 	"gorm.io/gorm"
@@ -20,7 +20,7 @@ type KuaishouCardRepository interface {
 	IncrementLikeCount(ctx context.Context, id uint) error
 	IncrementShareCount(ctx context.Context, id uint) error
 	CreateActivity(ctx context.Context, activity *model.KuaishouCardActivity) error
-	UpdateShortLinkID(ctx context.Context, id uint, shortLinkID *uint) error
+	UpdateShortLinkID(ctx context.Context, id uint, shortLinkID uint) error
 }
 
 type kuaishouCardRepository struct {
@@ -28,12 +28,11 @@ type kuaishouCardRepository struct {
 }
 
 func NewKuaishouCardRepository(db *gorm.DB) KuaishouCardRepository {
-	return &kuaishouCardRepository{
-		db: db,
-	}
+	return &kuaishouCardRepository{db: db}
 }
 
 func (r *kuaishouCardRepository) Create(ctx context.Context, card *model.KuaishouCard) (*model.KuaishouCard, error) {
+	card.Platform = model.CardPlatformKuaishou
 	if err := r.db.WithContext(ctx).Create(card).Error; err != nil {
 		return nil, err
 	}
@@ -41,8 +40,7 @@ func (r *kuaishouCardRepository) Create(ctx context.Context, card *model.Kuaisho
 }
 
 func (r *kuaishouCardRepository) Update(ctx context.Context, card *model.KuaishouCard) (*model.KuaishouCard, error) {
-	// 整行回写走 saveWholeRow：裸 Save 命中 0 行会回退成 INSERT，
-	// 卡片被删/别租户时会凭空插出一条同主键新行（详见 pkg/db.SaveWholeRow）。
+	card.Platform = model.CardPlatformKuaishou
 	if err := _db.SaveWholeRow(r.db.WithContext(ctx), card); err != nil {
 		return nil, err
 	}
@@ -50,22 +48,18 @@ func (r *kuaishouCardRepository) Update(ctx context.Context, card *model.Kuaisho
 }
 
 func (r *kuaishouCardRepository) Delete(ctx context.Context, id uint) error {
-	return _db.EnsureAffected(r.db.WithContext(ctx).Delete(&model.KuaishouCard{}, id))
+	return _db.EnsureAffected(cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("id = ?", id).Delete(&model.Card{}))
 }
 
 func (r *kuaishouCardRepository) GetByID(ctx context.Context, id uint) (*model.KuaishouCard, error) {
-	var card model.KuaishouCard
-	if err := r.db.WithContext(ctx).First(&card, id).Error; err != nil {
-		return nil, err
-	}
-	return &card, nil
+	return findCardRecord(ctx, r.db, model.CardPlatformKuaishou, id)
 }
 
 func (r *kuaishouCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.KuaishouCard, int64, error) {
 	var cards []model.KuaishouCard
 	var total int64
 
-	query := r.db.WithContext(ctx).Model(&model.KuaishouCard{})
+	query := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou)
 
 	if req.Keyword != "" {
 		query = query.Where("title LIKE ? OR tags LIKE ?", "%"+req.Keyword+"%", "%"+req.Keyword+"%")
@@ -78,8 +72,15 @@ func (r *kuaishouCardRepository) GetList(ctx context.Context, req CardListFilter
 		return nil, 0, err
 	}
 
-	offset := (req.Page - 1) * req.PageSize
-	if err := query.Order("created_at DESC").Offset(offset).Limit(req.PageSize).Find(&cards).Error; err != nil {
+	page, pageSize := req.Page, req.PageSize
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
+	if err := query.Order("created_at DESC").Offset(offset).Limit(pageSize).Find(&cards).Error; err != nil {
 		return nil, 0, err
 	}
 
@@ -87,30 +88,32 @@ func (r *kuaishouCardRepository) GetList(ctx context.Context, req CardListFilter
 }
 
 func (r *kuaishouCardRepository) IncrementViewCount(ctx context.Context, id uint) (*model.KuaishouCard, error) {
-	var card model.KuaishouCard
-	if err := r.db.WithContext(ctx).Model(&card).Where("id = ?", id).UpdateColumn("view_count", gorm.Expr("view_count + 1")).Error; err != nil {
+	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("id = ?", id).
+		UpdateColumn("view_count", gorm.Expr("view_count + 1")).Error; err != nil {
 		return nil, err
 	}
 	return r.GetByID(ctx, id)
 }
 
 func (r *kuaishouCardRepository) IncrementLikeCount(ctx context.Context, id uint) error {
-
-	var card model.KuaishouCard
-	if err := r.db.WithContext(ctx).First(&card, id).Error; err != nil {
+	if _, err := findCardRecord(ctx, r.db, model.CardPlatformKuaishou, id); err != nil {
 		return err
 	}
-	return r.db.WithContext(ctx).Model(&model.KuaishouCard{}).Where("id = ?", id).UpdateColumn("like_count", gorm.Expr("like_count + 1")).Error
+	return cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("id = ?", id).UpdateColumn("like_count", gorm.Expr("like_count + 1")).Error
 }
 
 func (r *kuaishouCardRepository) IncrementShareCount(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Model(&model.KuaishouCard{}).Where("id = ?", id).UpdateColumn("share_count", gorm.Expr("share_count + 1")).Error
+	return cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("id = ?", id).UpdateColumn("share_count", gorm.Expr("share_count + 1")).Error
 }
 
 func (r *kuaishouCardRepository) CreateActivity(ctx context.Context, activity *model.KuaishouCardActivity) error {
+	activity.Platform = model.CardPlatformKuaishou
+	if activity.ActivityType == "" {
+		return errors.New("kuaishou card activity type required")
+	}
 	return r.db.WithContext(ctx).Create(activity).Error
 }
 
-func (r *kuaishouCardRepository) UpdateShortLinkID(ctx context.Context, id uint, shortLinkID *uint) error {
-	return r.db.WithContext(ctx).Model(&model.KuaishouCard{}).Where("id = ?", id).Update("short_link_id", shortLinkID).Error
+func (r *kuaishouCardRepository) UpdateShortLinkID(ctx context.Context, id uint, shortLinkID uint) error {
+	return cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformKuaishou).Where("id = ?", id).Update("short_link_id", shortLinkID).Error
 }

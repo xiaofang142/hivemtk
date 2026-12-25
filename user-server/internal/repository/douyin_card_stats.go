@@ -9,7 +9,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// DouyinCardStatsTempStat 按时间分组的临时统计结果（repository 层本地类型）
 type DouyinCardStatsTempStat struct {
 	Date   string
 	Action string
@@ -40,23 +39,17 @@ func NewDouyinCardStatsRepository(db *gorm.DB) DouyinCardStatsRepository {
 }
 
 func (r *douyinCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.DouyinCard, error) {
-	var card model.DouyinCard
-	if err := r.db.WithContext(ctx).First(&card, cardID).Error; err != nil {
-		return nil, err
-	}
-	return &card, nil
+	return findCardRecord(ctx, r.db, model.CardPlatformDouyin, cardID)
 }
 
 func (r *douyinCardStatsRepository) CountCardViews(ctx context.Context, cardID uint) (int64, error) {
 	var views int64
-	err := r.db.WithContext(ctx).Model(&model.DouyinCardActivity{}).
-		Where("card_id = ? AND action = ?", cardID, "view").
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).
+		Where("card_id = ? AND activity_type = ?", cardID, "view").
 		Count(&views).Error
 	return views, err
 }
 
-// applyDouyinStatsGroupBy 分桶表达式必须在 SELECT 与 GROUP BY 里逐字一致
-// （否则 PG 报 42803）；与 applyXiaohongshuStatsGroupBy 需同步修改。
 func applyDouyinStatsGroupBy(query *gorm.DB, groupBy string) *gorm.DB {
 	bucket := "DATE(created_at)"
 	switch groupBy {
@@ -65,14 +58,13 @@ func applyDouyinStatsGroupBy(query *gorm.DB, groupBy string) *gorm.DB {
 	case "month":
 		bucket = "TO_CHAR(created_at, 'YYYY-MM')"
 	}
-	return query.Select(bucket + " as date, action, COUNT(*) as count").
-		Group(bucket + ", action").
+	return query.Select(bucket + " as date, activity_type as action, COUNT(*) as count").
+		Group(bucket + ", activity_type").
 		Order("date, action")
 }
 
 func (r *douyinCardStatsRepository) GetCardDailyStats(ctx context.Context, cardID uint, startDate, endDate, groupBy string) ([]DouyinCardStatsTempStat, error) {
-	query := r.db.WithContext(ctx).Model(&model.DouyinCardActivity{}).Where("card_id = ?", cardID)
-	// 日期边界为半开区间（结束日全天计入），口径说明见 xiaohongshu_card_stats.go。
+	query := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).Where("card_id = ?", cardID)
 	if startDate != "" {
 		query = query.Where("created_at >= ?::date", startDate)
 	}
@@ -89,38 +81,38 @@ func (r *douyinCardStatsRepository) GetCardDailyStats(ctx context.Context, cardI
 
 func (r *douyinCardStatsRepository) GetRecentActivitiesByCard(ctx context.Context, cardID uint, limit int) ([]model.DouyinCardActivity, error) {
 	var activities []model.DouyinCardActivity
-	err := r.db.WithContext(ctx).Where("card_id = ? AND action = ?", cardID, "view").
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).
+		Where("card_id = ? AND activity_type = ?", cardID, "view").
 		Order("created_at DESC").Limit(limit).Find(&activities).Error
 	return activities, err
 }
 
 func (r *douyinCardStatsRepository) CountTotalCards(ctx context.Context) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&model.DouyinCard{}).Count(&n).Error
+	err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).Count(&n).Error
 	return n, err
 }
 
 func (r *douyinCardStatsRepository) CountActiveCards(ctx context.Context) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&model.DouyinCard{}).Where("is_active = ?", true).Count(&n).Error
+	err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).Where("is_active = ?", true).Count(&n).Error
 	return n, err
 }
 
 func (r *douyinCardStatsRepository) CountTotalViews(ctx context.Context) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Model(&model.DouyinCardActivity{}).Where("action = ?", "view").Count(&n).Error
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).Where("activity_type = ?", "view").Count(&n).Error
 	return n, err
 }
 
 func (r *douyinCardStatsRepository) GetTopCards(ctx context.Context, limit int) ([]model.DouyinCard, error) {
 	var cards []model.DouyinCard
-	err := r.db.WithContext(ctx).Order("view_count DESC").Limit(limit).Find(&cards).Error
+	err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).Order("view_count DESC").Limit(limit).Find(&cards).Error
 	return cards, err
 }
 
 func (r *douyinCardStatsRepository) GetOverallDailyStats(ctx context.Context, startDate, endDate, groupBy string) ([]DouyinCardStatsTempStat, error) {
-	query := r.db.WithContext(ctx).Model(&model.DouyinCardActivity{})
-	// 半开区间：`<= 'YYYY-MM-DD'` 只到当天 00:00，会把结束日整天丢掉。
+	query := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin)
 	if startDate != "" {
 		query = query.Where("created_at >= ?::date", startDate)
 	}
@@ -137,12 +129,13 @@ func (r *douyinCardStatsRepository) GetOverallDailyStats(ctx context.Context, st
 
 func (r *douyinCardStatsRepository) GetRecentActivities(ctx context.Context, limit int) ([]model.DouyinCardActivity, error) {
 	var activities []model.DouyinCardActivity
-	err := r.db.WithContext(ctx).Where("action = ?", "view").
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).Where("activity_type = ?", "view").
 		Order("created_at DESC").Limit(limit).Find(&activities).Error
 	return activities, err
 }
 
 func (r *douyinCardStatsRepository) CreateActivity(ctx context.Context, activity *model.DouyinCardActivity) error {
+	activity.Platform = model.CardPlatformDouyin
 	if err := r.db.WithContext(ctx).Create(activity).Error; err != nil {
 		return fmt.Errorf("记录活动失败: %w", err)
 	}
@@ -150,7 +143,7 @@ func (r *douyinCardStatsRepository) CreateActivity(ctx context.Context, activity
 }
 
 func (r *douyinCardStatsRepository) IncrementCardViewCount(ctx context.Context, cardID uint) error {
-	return r.db.WithContext(ctx).Model(&model.DouyinCard{}).
+	return cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformDouyin).
 		Where("id = ?", cardID).
 		Update("view_count", gorm.Expr("view_count + 1")).Error
 }

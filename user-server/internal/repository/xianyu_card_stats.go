@@ -3,13 +3,13 @@ package repository
 import (
 	"context"
 	"fmt"
-	"hivemtk-user/internal/model"
 	"time"
+
+	"hivemtk-user/internal/model"
 
 	"gorm.io/gorm"
 )
 
-// CardStatsByDate 按日期统计数据（repository 层本地类型）
 type CardStatsByDate struct {
 	Date   string
 	Views  int
@@ -17,7 +17,6 @@ type CardStatsByDate struct {
 	Shares int
 }
 
-// CardTopStats 热门卡片统计（repository 层本地类型）
 type CardTopStats struct {
 	ID        uint
 	Title     string
@@ -25,7 +24,6 @@ type CardTopStats struct {
 	CreatedAt string
 }
 
-// CardStatsResult 卡片统计数据结果（repository 层本地类型，service 层负责转 dto）
 type CardStatsResult struct {
 	CardID      uint
 	Views       int
@@ -34,7 +32,6 @@ type CardStatsResult struct {
 	StatsByDate []CardStatsByDate
 }
 
-// CardOverallStatsResult 整体统计数据结果（repository 层本地类型，service 层负责转 dto）
 type CardOverallStatsResult struct {
 	TotalViewCount  int
 	TotalClickCount int
@@ -45,7 +42,6 @@ type CardOverallStatsResult struct {
 	TopCards        []CardTopStats
 }
 
-// XianyuCardStatsRepository 闲鱼卡片统计仓库接口
 type XianyuCardStatsRepository interface {
 	GetCardByID(ctx context.Context, cardID uint) (*model.XianyuCard, error)
 	GetCardStats(ctx context.Context, cardID uint, startDate, endDate time.Time) (*CardStatsResult, error)
@@ -57,23 +53,16 @@ type xianyuCardStatsRepository struct {
 	db *gorm.DB
 }
 
-// NewXianyuCardStatsRepository 创建闲鱼卡片统计仓库
 func NewXianyuCardStatsRepository(db *gorm.DB) XianyuCardStatsRepository {
 	return &xianyuCardStatsRepository{db: db}
 }
 
 func (r *xianyuCardStatsRepository) GetCardByID(ctx context.Context, cardID uint) (*model.XianyuCard, error) {
-	var card model.XianyuCard
-	if err := r.db.WithContext(ctx).First(&card, cardID).Error; err != nil {
-		return nil, err
-	}
-	return &card, nil
+	return findCardRecord(ctx, r.db, model.CardPlatformXianyu, cardID)
 }
 
 func (r *xianyuCardStatsRepository) GetCardStats(ctx context.Context, cardID uint, startDate, endDate time.Time) (*CardStatsResult, error) {
 	var stats CardStatsResult
-	// endDate 是**含端点**的日历日 ⇒ 对时间戳列用半开区间 `>= start AND < 次日零点`
-	// （`<= 次日零点` 会把次日 00:00:00 那一瞬也算进来）。
 	endExclusive := endDate.AddDate(0, 0, 1)
 
 	type basicStats struct {
@@ -83,24 +72,21 @@ func (r *xianyuCardStatsRepository) GetCardStats(ctx context.Context, cardID uin
 	}
 	var basic basicStats
 
-	err := r.db.WithContext(ctx).
-		Model(&model.XianyuCardActivity{}).
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Where("card_id = ? AND activity_type = ? AND created_at >= ? AND created_at < ?", cardID, "view", startDate, endExclusive).
 		Count(&basic.ViewCount).Error
 	if err != nil {
 		return nil, fmt.Errorf("获取浏览数失败: %w", err)
 	}
 
-	err = r.db.WithContext(ctx).
-		Model(&model.XianyuCardActivity{}).
+	err = cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Where("card_id = ? AND activity_type = ? AND created_at >= ? AND created_at < ?", cardID, "click", startDate, endExclusive).
 		Count(&basic.ClickCount).Error
 	if err != nil {
 		return nil, fmt.Errorf("获取点击数失败: %w", err)
 	}
 
-	err = r.db.WithContext(ctx).
-		Model(&model.XianyuCardActivity{}).
+	err = cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Where("card_id = ? AND activity_type = ? AND created_at >= ? AND created_at < ?", cardID, "share", startDate, endExclusive).
 		Count(&basic.ShareCount).Error
 	if err != nil {
@@ -115,8 +101,7 @@ func (r *xianyuCardStatsRepository) GetCardStats(ctx context.Context, cardID uin
 	}
 	var dateStatsList []dateStats
 
-	err = r.db.WithContext(ctx).
-		Model(&model.XianyuCardActivity{}).
+	err = cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Select("DATE(created_at) as date, "+
 			"SUM(CASE WHEN activity_type = 'view' THEN 1 ELSE 0 END) as view_count, "+
 			"SUM(CASE WHEN activity_type = 'click' THEN 1 ELSE 0 END) as click_count, "+
@@ -151,7 +136,6 @@ func (r *xianyuCardStatsRepository) GetCardStats(ctx context.Context, cardID uin
 
 func (r *xianyuCardStatsRepository) GetOverallStats(ctx context.Context, startDate, endDate time.Time) (*CardOverallStatsResult, error) {
 	var stats CardOverallStatsResult
-	// 同 GetCardStats：日历日含端点 ⇒ 半开区间上界。
 	endExclusive := endDate.AddDate(0, 0, 1)
 
 	type totalStats struct {
@@ -163,8 +147,7 @@ func (r *xianyuCardStatsRepository) GetOverallStats(ctx context.Context, startDa
 	}
 	var total totalStats
 
-	err := r.db.WithContext(ctx).
-		Model(&model.XianyuCardActivity{}).
+	err := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Where("created_at >= ? AND created_at < ?", startDate, endExclusive).
 		Where("activity_type = ?", "view").
 		Count(&total.TotalViewCount).Error
@@ -172,8 +155,7 @@ func (r *xianyuCardStatsRepository) GetOverallStats(ctx context.Context, startDa
 		return nil, fmt.Errorf("获取总浏览数失败: %w", err)
 	}
 
-	err = r.db.WithContext(ctx).
-		Model(&model.XianyuCardActivity{}).
+	err = cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Where("created_at >= ? AND created_at < ?", startDate, endExclusive).
 		Where("activity_type = ?", "click").
 		Count(&total.TotalClickCount).Error
@@ -181,8 +163,7 @@ func (r *xianyuCardStatsRepository) GetOverallStats(ctx context.Context, startDa
 		return nil, fmt.Errorf("获取总点击数失败: %w", err)
 	}
 
-	err = r.db.WithContext(ctx).
-		Model(&model.XianyuCardActivity{}).
+	err = cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Where("created_at >= ? AND created_at < ?", startDate, endExclusive).
 		Where("activity_type = ?", "share").
 		Count(&total.TotalShareCount).Error
@@ -190,15 +171,13 @@ func (r *xianyuCardStatsRepository) GetOverallStats(ctx context.Context, startDa
 		return nil, fmt.Errorf("获取总分享数失败: %w", err)
 	}
 
-	err = r.db.WithContext(ctx).
-		Model(&model.XianyuCard{}).
+	err = cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Count(&total.TotalCards).Error
 	if err != nil {
 		return nil, fmt.Errorf("获取总卡片数失败: %w", err)
 	}
 
-	err = r.db.WithContext(ctx).
-		Model(&model.XianyuCard{}).
+	err = cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Where("is_active = ?", true).
 		Count(&total.ActiveCards).Error
 	if err != nil {
@@ -213,8 +192,7 @@ func (r *xianyuCardStatsRepository) GetOverallStats(ctx context.Context, startDa
 	}
 	var dateStatsList []dateStats
 
-	err = r.db.WithContext(ctx).
-		Model(&model.XianyuCardActivity{}).
+	err = cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 		Select("DATE(created_at) as date, "+
 			"SUM(CASE WHEN activity_type = 'view' THEN 1 ELSE 0 END) as view_count, "+
 			"SUM(CASE WHEN activity_type = 'click' THEN 1 ELSE 0 END) as click_count, "+
@@ -237,13 +215,14 @@ func (r *xianyuCardStatsRepository) GetOverallStats(ctx context.Context, startDa
 	var topCards []topCard
 
 	err = r.db.WithContext(ctx).
-		Table("xianyu_cards c").
+		Table("cards c").
 		Select("c.id as card_id, c.title as card_title, "+
 			"SUM(CASE WHEN ca.activity_type = 'view' THEN 1 ELSE 0 END) as view_count, "+
 			"SUM(CASE WHEN ca.activity_type = 'click' THEN 1 ELSE 0 END) as click_count, "+
 			"SUM(CASE WHEN ca.activity_type = 'share' THEN 1 ELSE 0 END) as share_count").
-		Joins("LEFT JOIN xianyu_card_activities ca ON c.id = ca.card_id").
-		Where("ca.created_at >= ? AND ca.created_at < ?", startDate, endExclusive).
+		Joins("LEFT JOIN card_activities ca ON c.platform = ca.platform AND c.id = ca.card_id").
+		Where("c.platform = ? AND ca.platform = ? AND ca.created_at >= ? AND ca.created_at < ?",
+			model.CardPlatformXianyu, model.CardPlatformXianyu, startDate, endExclusive).
 		Group("c.id, c.title").
 		Order("view_count DESC").
 		Limit(10).
@@ -286,9 +265,10 @@ func (r *xianyuCardStatsRepository) GetOverallStats(ctx context.Context, startDa
 
 func (r *xianyuCardStatsRepository) RecordActivity(ctx context.Context, cardID uint, activityType, ip, userAgent, referer string) error {
 	activity := &model.XianyuCardActivity{
+		Platform:     model.CardPlatformXianyu,
 		CardID:       cardID,
 		ActivityType: activityType,
-		IP:           ip,
+		IPAddress:    ip,
 		UserAgent:    userAgent,
 		Referer:      referer,
 		CreatedAt:    time.Now(),
@@ -299,7 +279,7 @@ func (r *xianyuCardStatsRepository) RecordActivity(ctx context.Context, cardID u
 	}
 
 	if activityType == "view" {
-		if err := r.db.WithContext(ctx).Model(&model.XianyuCard{}).
+		if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXianyu).
 			Where("id = ?", cardID).
 			UpdateColumn("view_count", gorm.Expr("view_count + 1")).Error; err != nil {
 			return fmt.Errorf("递增卡片浏览数失败: %w", err)
