@@ -190,12 +190,9 @@ const mergeRows = computed(() => {
   return ids.map((id, idx) => ({ role: idx === 0 ? '主档案' : '从属', id }))
 })
 
-function channelLabel(t) {
-  const map = {
-    phone: '手机号', email: '邮箱', wechat_open_id: '微信',
-    douyin_open_id: '抖音', xiaohongshu_id: '小红书'
-  }
-  return map[t] || t
+function channelLabel(type) {
+  const labels = { phone: '手机号', email: '邮箱' }
+  return labels[type] || '身份标识'
 }
 function typeTag() { return 'warning' }
 function short(id) { return id ? id.slice(0, 8) : '-' }

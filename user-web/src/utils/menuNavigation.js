@@ -1,3 +1,5 @@
+import legacyRedirectRoutes from '@/router/modules/legacyRedirects'
+
 // 展示规则不是授权规则。只收起已在对应列表提供入口的动作。
 const listActions = new Map([
   ['/aiAgent/create', { owner: '/aiAgent/list', key: 'aiAgentCreate' }],
@@ -8,34 +10,16 @@ const listActions = new Map([
 
 const channelPaths = ['/channels/manage', '/channels/accounts', '/channels/identify-codes']
 
-const legacyBrandPaths = new Set([
-  '/businessAccountAuth/list',
-  '/feishu', '/feishu/account',
-  '/telegram', '/telegram/account', '/telegram/gate',
-  '/qq', '/qq/account',
-  '/whatsapp', '/whatsapp/account', '/whatsapp/drafts', '/whatsapp/jobs',
-  '/whatsapp/lead-group-selection', '/whatsapp/group-messaging', '/whatsapp/bulk-matrix', '/whatsapp-cloud',
-  '/wecomAccount', '/wecomAccount/list', '/wecomAccount/data',
-  '/wecom', '/wecom/application', '/wecomcs', '/wecomcs/account',
-  '/dingtalk-app',
-  '/douyinCard', '/douyin/stats', '/douyin-card-stats/:id',
-  '/kuaishouCard', '/kuaishou/stats', '/kuaishou-card-stats/:id',
-  '/xiaohongshuCard', '/xiaohongshu/stats', '/xiaohongshu-card-stats/:id',
-  '/xianyuCard', '/xianyu/stats', '/xianyu-card-stats/:id',
-  '/tiktok', '/tiktok/list', '/tiktok/stats', '/tiktok-card-stats/:id',
-  '/platformAccount', '/platformAccount/list'
-])
+const legacyMenuPaths = new Set(
+  legacyRedirectRoutes
+    .map(route => route.path)
+    .filter(path => !path.includes(':'))
+)
 
 export function isLegacyBrandPath(path) {
-  return legacyBrandPaths.has(path)
+  return legacyMenuPaths.has(path)
 }
 
-// 外部知识源的两段能力（2026-11-27 菜单审计）：
-//   /knowledge/connectors —— Notion/飞书/钉钉/CRM 凭据与连通测试（/api/knowledge/connectors）
-//   /kb/connectors        —— IMA/HTTP 导入连接器，拉取落库（/api/kb-connectors）
-// 两者互补而非重复：前者能测连通但不落库，后者能落库但没有连通测试。
-// 后端两套都保留，前端收敛为一个入口 + 两个 tab（views/KnowledgeWorkspace/ExternalSources.vue），
-// 否则侧栏并列两个语义相同的「连接器」项，用户无法判断该进哪个。
 const connectorPaths = ['/knowledge/connectors', '/kb/connectors']
 
 // 同一工作流的非子路径；使用路由记录而非猜测 URL 字段或相邻菜单。

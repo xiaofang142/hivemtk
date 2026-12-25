@@ -415,14 +415,7 @@ import {
   testIntegration,
   getIntegrationLogs
 } from '@/api/integration.js'
-
-const PLATFORM_LABELS = {
-  crm_xiaoshouyi: '销售易 CRM',
-  crm_fenxiangxiao: '纷享销客 CRM',
-  ecommerce_taobao: '淘宝',
-  ecommerce_jd: '京东',
-  douyin: '抖音'
-}
+import { INTEGRATION_PLATFORM_LABELS, DEFAULT_INTEGRATION_PLATFORM } from '@/config/integrationPlatforms'
 
 const LOG_PAGE_SIZE = 100
 
@@ -444,7 +437,7 @@ const currentLogDetail = ref(null)
 
 const emptyForm = () => ({
   id: 0,
-  platform: 'crm_xiaoshouyi',
+  platform: DEFAULT_INTEGRATION_PLATFORM,
   account_name: '',
   api_key: '',
   api_secret: '',
@@ -482,7 +475,7 @@ const formRules = {
 }
 
 const platformOptions = computed(() => {
-  const known = Object.entries(PLATFORM_LABELS).map(([value, label]) => ({ value, label }))
+  const known = Object.entries(INTEGRATION_PLATFORM_LABELS).map(([value, label]) => ({ value, label }))
   const seen = new Set(known.map(o => o.value))
   integrations.value.forEach(row => {
     if (row.platform && !seen.has(row.platform)) {
@@ -495,7 +488,7 @@ const platformOptions = computed(() => {
 
 const displayName = (row) => row.account_name || row.platform || `#${row.id}`
 
-const platformLabel = (platform) => PLATFORM_LABELS[platform] || platform || '-'
+const platformLabel = (platform) => INTEGRATION_PLATFORM_LABELS[platform] || platform || '-'
 
 const formatTime = (value) => {
   const text = value ? formatDate(value, undefined, { dateStyle: 'short', timeStyle: 'short' }) : ''

@@ -17,7 +17,7 @@
         :closable="false"
         style="margin-bottom: 16px"
       >
-        <p>配置自动合并规则。确定性规则：手机号 / 邮箱 / 微信 OpenID 完全匹配。概率规则：昵称 + 地区 + 设备指纹相似度。</p>
+        <p>配置自动合并规则。确定性规则：手机号 / 邮箱 / 外部渠道标识完全匹配。概率规则：昵称 + 地区 + 设备指纹相似度。</p>
         <p>合并后可在「OneID 列表」/「OneID 冲突」页审核，规则置信度低于阈值时进入人工审核队列。</p>
       </el-alert>
 
@@ -132,26 +132,12 @@
         </el-form-item>
         <el-form-item label="匹配字段">
           <el-checkbox-group v-model="editing.fields">
-            <el-checkbox label="phone">
-              手机号
-            </el-checkbox>
-            <el-checkbox label="email">
-              邮箱
-            </el-checkbox>
-            <el-checkbox label="wechat_open_id">
-              微信 OpenID
-            </el-checkbox>
-            <el-checkbox label="douyin_id">
-              抖音 ID
-            </el-checkbox>
-            <el-checkbox label="nickname">
-              昵称
-            </el-checkbox>
-            <el-checkbox label="region">
-              地区
-            </el-checkbox>
-            <el-checkbox label="device_fingerprint">
-              设备指纹
+            <el-checkbox
+              v-for="option in mergeRuleFieldOptions"
+              :key="option.value"
+              :label="option.value"
+            >
+              {{ option.label }}
             </el-checkbox>
           </el-checkbox-group>
         </el-form-item>
@@ -242,17 +228,10 @@ import { ref, reactive, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { http } from '@/utils/request'
 import { isUserReportedError } from '@/utils/errorReporting'
+import { MERGE_RULE_FIELD_OPTIONS, formatMergeRuleField } from '@/api/oneid'
 
-const FIELD_LABELS = {
-  phone: '手机号',
-  email: '邮箱',
-  wechat_open_id: '微信',
-  douyin_id: '抖音',
-  nickname: '昵称',
-  region: '地区',
-  device_fingerprint: '设备指纹'
-}
-const fieldLabel = (k) => FIELD_LABELS[k] || k
+const mergeRuleFieldOptions = MERGE_RULE_FIELD_OPTIONS
+const fieldLabel = formatMergeRuleField
 
 const loading = ref(false)
 const rules = ref([])

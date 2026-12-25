@@ -287,7 +287,6 @@ const CATEGORY_LABEL = {
   live_code: '活码页',
   reply: '回复话术',
   integration: '第三方对接',
-  whatsapp: 'WhatsApp',
   mcp: 'MCP 工具',
   routing: '智能路由',
   assignment: '会话分配',
