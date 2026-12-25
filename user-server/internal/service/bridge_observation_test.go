@@ -61,6 +61,7 @@ func TestBridgeObservation_EnqueueStartsAfterPersistence(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageTrace{})
 	accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, "douyin", "observation-account")
 	hub := bridgeInboundHub("douyin", accountID, "observation-conversation", "observation-customer")
+	hub.GroupCode = normalizeServiceGroupCode(hub.GroupCode)
 	hub.TenantID = c01TenantA
 	turnID := tracing.BusinessTurnID(c01TenantA, hub.GroupCode, hub.AccountID, hub.ConversationID, hub.MsgID)
 	ctx := tracing.WithCarrier(tenant.WithTenantID(baseCtx, c01TenantA), &tracing.Carrier{

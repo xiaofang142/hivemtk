@@ -12,6 +12,7 @@ import (
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
 )
 
 func adapterStringPtr(value string) *string { return &value }
@@ -50,7 +51,20 @@ func TestAdapterAccountServiceTelegramCreateRegisterAndIsolation(t *testing.T) {
 		return nil
 	}
 
-	svc := NewAdapterAccountServiceWithDB(database)
+	svc := NewAdapterAccountServiceWithRepositories(
+		map[string]*repository.AdapterAccountRepository{
+			"feishu":   repository.NewAdapterAccountRepositoryWithDB("feishu", database),
+			"wecom":    repository.NewAdapterAccountRepositoryWithDB("wecom", database),
+			"wecomcs":  repository.NewAdapterAccountRepositoryWithDB("wecomcs", database),
+			"telegram": repository.NewAdapterAccountRepositoryWithDB("telegram", database),
+		},
+		NewPlatformAccountLinkerWithDeps(
+			repository.NewChannelAccountRepositoryWithDB(database),
+			repository.NewPlatformChannelAccountRepositoryWithDB(database),
+			NewChannelIdentifyServiceWithRepos(repository.NewChannelAccountRepositoryWithDB(database)),
+		),
+		NewEmployeeNotifyServiceWithRepos(repository.NewEmployeeNotifyRepositoryWithDB(database), nil),
+	)
 	ctx := context.Background()
 	created, err := svc.Create(ctx, 7, 99, "telegram", AdapterAccountRequest{
 		AccountName:    adapterStringPtr("TG 测试"),

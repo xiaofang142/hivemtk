@@ -23,6 +23,7 @@ import (
 	"hivemtk-user/internal/pkg/httpclient"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 )
 
@@ -56,7 +57,20 @@ func setupAdapterAccountControllerTest(t *testing.T) *adapterTestEnv {
 	db.SetTestDB(database)
 	previousEdition := edition.Current()
 	edition.SetCurrent(edition.TypeCustom)
-	svc := service.NewAdapterAccountServiceWithDB(database)
+	svc := service.NewAdapterAccountServiceWithRepositories(
+		map[string]*repository.AdapterAccountRepository{
+			"feishu":   repository.NewAdapterAccountRepositoryWithDB("feishu", database),
+			"wecom":    repository.NewAdapterAccountRepositoryWithDB("wecom", database),
+			"wecomcs":  repository.NewAdapterAccountRepositoryWithDB("wecomcs", database),
+			"telegram": repository.NewAdapterAccountRepositoryWithDB("telegram", database),
+		},
+		service.NewPlatformAccountLinkerWithDeps(
+			repository.NewChannelAccountRepositoryWithDB(database),
+			repository.NewPlatformChannelAccountRepositoryWithDB(database),
+			service.NewChannelIdentifyServiceWithRepos(repository.NewChannelAccountRepositoryWithDB(database)),
+		),
+		service.NewEmployeeNotifyServiceWithRepos(repository.NewEmployeeNotifyRepositoryWithDB(database), nil),
+	)
 	ctrl := NewAdapterAccountController(svc)
 	engine := gin.New()
 	api := engine.Group("/api", func(ctx *gin.Context) {

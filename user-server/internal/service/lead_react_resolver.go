@@ -84,7 +84,7 @@ func leadReactFrozenScope(ctx context.Context, task LeadReactTask) (repository.L
 	identity := bound.scope.Identity
 	if !ok || !frozen || task.RawFallback || task.Scope == nil || *task.Scope != bound.conversation || task.ContextView.Scope != bound.conversation ||
 		task.TenantID != tid || tid != bound.conversation.TenantID || task.CanonicalAccountID != identity.CanonicalAccountID ||
-		task.GroupCode != identity.GroupCode || task.SourceRef != identity.AccountID || task.IsGroup != identity.IsGroup ||
+		normalizeServiceGroupCode(task.GroupCode) != normalizeServiceGroupCode(identity.GroupCode) || task.SourceRef != identity.AccountID || task.IsGroup != identity.IsGroup ||
 		task.ConversationID != bound.conversation.ConversationID || task.GroupID != bound.conversation.GroupID || task.SenderID != bound.scope.SenderID {
 		// 逐项比对并记录不符字段：只回一个 tool_unavailable 无法定位是哪一项失配，
 		// 线上 68% 的 ReAct 降级都停在这里，缺这条日志就只能靠猜。
@@ -244,7 +244,7 @@ func leadReactScopeDiffs(task LeadReactTask, bound leadReactFrozenHistory, tid u
 	}
 	add("tenant", task.TenantID != tid || tid != bound.conversation.TenantID)
 	add("canonical_account", task.CanonicalAccountID != bound.scope.Identity.CanonicalAccountID)
-	add("platform", task.GroupCode != bound.scope.Identity.GroupCode)
+	add("platform", normalizeServiceGroupCode(task.GroupCode) != normalizeServiceGroupCode(bound.scope.Identity.GroupCode))
 	add("source_ref", task.SourceRef != bound.scope.Identity.AccountID)
 	add("is_group", task.IsGroup != bound.scope.Identity.IsGroup)
 	add("conversation", task.ConversationID != bound.conversation.ConversationID)

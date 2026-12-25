@@ -175,19 +175,7 @@ func NewAdapterAccountService() AdapterAccountService {
 	return newAdapterAccountService(repos, NewPlatformAccountLinker(), NewEmployeeNotifyService())
 }
 
-func NewAdapterAccountServiceWithDB(db *gorm.DB) AdapterAccountService {
-	repos := map[string]*repository.AdapterAccountRepository{
-		"feishu":   repository.NewAdapterAccountRepositoryWithDB("feishu", db),
-		"wecom":    repository.NewAdapterAccountRepositoryWithDB("wecom", db),
-		"wecomcs":  repository.NewAdapterAccountRepositoryWithDB("wecomcs", db),
-		"telegram": repository.NewAdapterAccountRepositoryWithDB("telegram", db),
-	}
-	linker := NewPlatformAccountLinkerWithDeps(
-		repository.NewChannelAccountRepositoryWithDB(db),
-		repository.NewPlatformChannelAccountRepositoryWithDB(db),
-		NewChannelIdentifyServiceWithRepos(repository.NewChannelAccountRepositoryWithDB(db)),
-	)
-	notify := NewEmployeeNotifyServiceWithRepos(repository.NewEmployeeNotifyRepositoryWithDB(db), nil)
+func NewAdapterAccountServiceWithRepositories(repos map[string]*repository.AdapterAccountRepository, linker *PlatformAccountLinker, notify *EmployeeNotifyService) AdapterAccountService {
 	return newAdapterAccountService(repos, linker, notify)
 }
 
