@@ -337,25 +337,21 @@ func Allows(first interface{}, rest ...interface{}) bool {
 	return true
 }
 
-// domesticChannelCodes 是开源版需要隐藏的国内渠道码集合。
+// domesticGroupCodes 是开源版需要隐藏的国内渠道分组集合。
 // 企业微信（wecom）与飞书（feishu）属于公开支持的国内渠道，不在此集合内。
-var domesticChannelCodes = []string{
-	"douyin", "xiaohongshu", "kuaishou", "xianyu",
-	"weixin", "personal_wx", "wechat", "qq", "onebot", "dingtalk",
-	"jd", "bilibili", "weibo", "pdd", "taobao",
-	"douyin_shop", "kuaishou_shop", "wecom_listener",
+var domesticGroupCodes = []string{
+	"sagex", "wechat_official", "onebot", "dingtalk",
 }
 
-// DomesticChannelCodes 返回国内渠道码集合的副本，供 repository 构造参数化
-// 版本门。调用方修改返回值不得影响 edition 单一事实源。
-func DomesticChannelCodes() []string {
-	return append([]string(nil), domesticChannelCodes...)
+// DomesticGroupCodes 返回国内渠道分组集合的副本。
+func DomesticGroupCodes() []string {
+	return append([]string(nil), domesticGroupCodes...)
 }
 
-// IsDomesticChannel 判断渠道码是否属于国内渠道（开源版需过滤）。
-func IsDomesticChannel(code string) bool {
+// IsDomesticGroupCode 判断渠道分组是否属于国内渠道（开源版需过滤）。
+func IsDomesticGroupCode(code string) bool {
 	code = strings.ToLower(strings.TrimSpace(code))
-	for _, domestic := range domesticChannelCodes {
+	for _, domestic := range domesticGroupCodes {
 		if code == domestic {
 			return true
 		}

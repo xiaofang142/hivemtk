@@ -18,7 +18,6 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/metrics"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
@@ -883,7 +882,7 @@ func channelgwMessageToEvent(channel, accountID string, tenantID uint, m *channe
 		ev.EventID = uuid.NewString()
 	}
 	if ev.GroupCode == "" {
-		ev.GroupCode = channelgroup.LegacyChannelGroupCode(channel)
+		ev.GroupCode = bridgeGroupCode(channel)
 	}
 	if ev.MsgType == "" {
 		ev.MsgType = model.MsgTypeText

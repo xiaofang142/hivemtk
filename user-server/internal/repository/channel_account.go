@@ -66,17 +66,7 @@ func NewChatChannelRepositoryForAccounts(accounts ChannelAccountRepository) *Cha
 }
 
 func hiddenDomesticGroupCodes() []string {
-	seen := make(map[string]struct{})
-	codes := make([]string, 0)
-	for _, legacyCode := range edition.DomesticChannelCodes() {
-		groupCode := channelgroup.LegacyChannelGroupCode(legacyCode)
-		if _, ok := seen[groupCode]; ok {
-			continue
-		}
-		seen[groupCode] = struct{}{}
-		codes = append(codes, groupCode)
-	}
-	return codes
+	return edition.DomesticGroupCodes()
 }
 
 func applyChannelEditionGate(ctx context.Context, q *gorm.DB) *gorm.DB {

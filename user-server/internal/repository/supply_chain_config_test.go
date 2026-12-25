@@ -251,18 +251,18 @@ func TestSupplyChainConfigRepository_ListBindingsReturnsAccountMetadataAndTenant
 		byAccountID[binding.ChannelAccountID] = binding
 	}
 	enabledBinding := byAccountID[enabledAccountID]
-	if enabledBinding.AccountName != "启用账号" || enabledBinding.AccountStatus != 1 || enabledBinding.ChannelCode != "wecom" ||
+	if enabledBinding.AccountName != "启用账号" || enabledBinding.AccountStatus != 1 || enabledBinding.GroupCode != "wecom" ||
 		enabledBinding.AgentID != 11 || !enabledBinding.Enabled || enabledBinding.Version != 3 ||
 		enabledBinding.AccountGroupID != "group-enabled" || enabledBinding.AccountGroupVersion != 2 {
 		t.Fatalf("enabled binding metadata mismatch: %+v", enabledBinding)
 	}
 	disabledBinding := byAccountID[disabledAccountID]
-	if disabledBinding.AccountName != "停用账号" || disabledBinding.AccountStatus != 0 || disabledBinding.ChannelCode != "wecom" ||
+	if disabledBinding.AccountName != "停用账号" || disabledBinding.AccountStatus != 0 || disabledBinding.GroupCode != "wecom" ||
 		disabledBinding.AgentID != 12 || disabledBinding.Enabled || disabledBinding.Version != 2 {
 		t.Fatalf("disabled binding metadata mismatch: %+v", disabledBinding)
 	}
 	orphanBinding := byAccountID[orphanAccountID]
-	if orphanBinding.AccountName != "" || orphanBinding.AccountStatus != 0 || orphanBinding.ChannelCode != "" || orphanBinding.AgentID != 13 {
+	if orphanBinding.AccountName != "" || orphanBinding.AccountStatus != 0 || orphanBinding.GroupCode != "" || orphanBinding.AgentID != 13 {
 		t.Fatalf("orphan binding must keep empty joined metadata: %+v", orphanBinding)
 	}
 }

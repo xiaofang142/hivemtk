@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 )
 
 // 入站契约归一化（四链路统一的收敛层）。
@@ -58,8 +59,8 @@ var inboundSenderTypeWhitelist = map[string]struct{}{
 // channel_accounts.id —— 所以本函数只在「未显式声明 namespace」时按渠道猜默认值，
 // 显式声明永远优先，不做覆盖。
 var platformAccountChannels = map[string]struct{}{
-	"wecom": {}, "wechat": {}, "feishu": {}, "telegram": {}, "whatsapp": {},
-	"dingtalk": {}, "qq": {}, "wecomcs": {}, "onebot": {},
+	"wecom": {}, "wechat_official": {}, "feishu": {}, "telegram": {}, "whatsapp": {},
+	"dingtalk": {}, "sagex": {}, "wecomcs": {}, "onebot": {},
 	"slack": {}, "wecombot": {}, "custom": {},
 }
 
@@ -68,7 +69,7 @@ var platformAccountChannels = map[string]struct{}{
 // 与 defaultAccountNamespace 同源：只为「取凭据该去哪张表」这一件事暴露判断，
 // 避免调用方各自复制一份渠道清单（复制过就会漂移）。
 func IsPlatformAccountChannel(channel string) bool {
-	_, ok := platformAccountChannels[strings.ToLower(strings.TrimSpace(channel))]
+	_, ok := platformAccountChannels[sourcechannel.GroupCode(channel)]
 	return ok
 }
 

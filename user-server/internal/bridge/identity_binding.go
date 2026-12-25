@@ -10,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/channelgw"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
@@ -137,9 +136,8 @@ func BridgeRequestIdentity(r *http.Request, channel, accountID string) (context.
 		return rctx, nil, ErrBridgeIdentityUnavailable
 	}
 	groupCode := strings.ToLower(strings.TrimSpace(identity.GroupCode))
-	legacyGroup, legacyMatched := channelgroup.ResolveLegacyChannelGroupCode(normChannel)
 	channelMatches := normChannel == "" || canonicalChannel == normChannel ||
-		(groupCode != "" && (normChannel == NormalizeBridgeChannel(groupCode) || legacyMatched && legacyGroup == groupCode))
+		(groupCode != "" && bridgeGroupCode(normChannel) == groupCode)
 	if !channelMatches {
 		return rctx, nil, ErrBridgeIdentityMismatch
 	}

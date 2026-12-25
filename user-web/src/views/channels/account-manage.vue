@@ -224,7 +224,7 @@
               交叉引用
             </el-button>
             <el-button
-              v-if="row.group_code || catalog.channelById[row.channel_id]"
+              v-if="row.group_code"
               link
               type="warning"
               size="small"
@@ -243,7 +243,7 @@
               {{ row.status === 1 ? '停用' : '启用' }}
             </el-button>
             <el-button
-              v-if="row.group_code || catalog.channelById[row.channel_id]"
+              v-if="row.group_code"
               link
               type="danger"
               size="small"
@@ -759,7 +759,7 @@ function accountGroupLabel(row) {
   const group = groupOptions.value.find((item) => item.group_code === row.group_code)
   if (group) return group.name || group.group_code
   if (row.group_code) return row.group_code
-  return row.channel_id ? catalog.channelLabel(row.channel_id) : '-'
+  return row.group_code ? catalog.channelLabel(row.group_code) : '-'
 }
 
 function mergeOwnerUserIDs(selected) {
@@ -813,7 +813,6 @@ const replyGrantPlatform = computed(() => form.group_code || '')
 const form = reactive({
   ...defaultMessagePolicy,
   group_code: '',
-  channel_id: null,
   name: '',
   remark: '',
   self_identify_name: '',
@@ -846,7 +845,7 @@ const replyStateLabels = computed(() => ({
 }))
 
 function replyState(row) {
-  if (row.channel_id ? !catalog.channelById[row.channel_id] : !row.group_code) return 'unknown'
+  if (!row.group_code) return 'unknown'
   return accountModuleEnabled(row, 'reply') ? 'enabled' : 'disabled'
 }
 
@@ -901,7 +900,7 @@ function resetFilter() {
 function resetForm() {
   Object.assign(form, {
     ...defaultMessagePolicy,
-    group_code: '', channel_id: null, name: '', remark: '', self_identify_name: '',
+    group_code: '', name: '', remark: '', self_identify_name: '',
     statusOn: true, autoReplyOn: false, leadMiningOn: false, profileAgentOn: false,
     auto_reply_agent_id: null, lead_mining_agent_id: null, customer_profile_agent_id: null,
     supplyChainOn: false, supply_chain_agent_id: null,
@@ -922,7 +921,6 @@ function fillAccountForm(row) {
   Object.assign(form, {
     ...messagePolicyFrom(row),
     group_code: row.group_code || '',
-    channel_id: row.channel_id || null,
     name: row.name || '',
     remark: row.remark || '',
     self_identify_name: row.self_identify_name || '',
@@ -1083,7 +1081,6 @@ async function onSave() {
   const payload = {
     ...messagePolicyFrom(form),
     group_code: form.group_code,
-    ...(form.channel_id ? { channel_id: form.channel_id } : {}),
     name: form.name,
     remark: form.remark,
     self_identify_name: form.self_identify_name,
@@ -1170,7 +1167,7 @@ async function onRotateCode(row) {
       '提示',
       { type: 'warning' }
     )
-    const res = await channelIdentifyCodeApi.rotateForAccount(row.channel_id || 0, row.id)
+    const res = await channelIdentifyCodeApi.rotateForAccount(row.id)
     const code = res?.code || res?.data?.code || ''
     ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
     await refreshAccounts()

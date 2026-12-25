@@ -41,7 +41,7 @@ import (
 type routerInboxAcceptance struct {
 	database  *gorm.DB
 	server    *httptest.Server
-	channelID uint
+	groupCode string
 	tokens    map[uint]string
 	password  string
 }
@@ -112,7 +112,7 @@ func newRouterInboxAcceptance(t *testing.T) *routerInboxAcceptance {
 	if err := systemDB.Where("code = ? AND tenant_id = ?", "sagex", 0).First(&group).Error; err != nil {
 		t.Fatalf("生产版本迁移未创建规范渠道分组：%v", err)
 	}
-	f.channelID = group.ID
+	f.groupCode = group.Code
 	end := time.Now().Add(24 * time.Hour)
 	for id := uint(1); id <= 2; id++ {
 		tenantRow := model.Tenant{ID: id, Code: fmt.Sprintf("029-router-%d", id), Name: "029隔离租户", Status: model.TenantStatusActive}
@@ -211,7 +211,7 @@ func (f *routerInboxAcceptance) login(t *testing.T, id uint) {
 }
 
 func (f *routerInboxAcceptance) accountPayload(name string) map[string]any {
-	return map[string]any{"channel_id": f.channelID, "name": name, "type": "dm", "data_scope": "{}", "status": 1}
+	return map[string]any{"group_code": f.groupCode, "name": name, "type": "dm", "data_scope": "{}", "status": 1}
 }
 
 func (f *routerInboxAcceptance) detail(t *testing.T, tenantID, accountID uint) dto.ChannelAccountDetail {
@@ -293,7 +293,7 @@ func TestInboxPolicyRouterAcceptance_ProductionAssembly(t *testing.T) {
 	}
 	t.Run("management_catalog_and_managed_accounts", func(t *testing.T) {
 		for _, tenantID := range []uint{1, 2} {
-			f.request(t, http.MethodGet, "/api/channels/catalog", tenantID, nil, "", http.StatusOK, "0")
+			f.request(t, http.MethodGet, "/api/channel-groups/catalog", tenantID, nil, "", http.StatusOK, "0")
 			response, _, _ := f.request(t, http.MethodGet, "/api/channel-accounts/managed?page_size=200", tenantID, nil, "", http.StatusOK, "0")
 			page := decodeRouterAcceptance[routerAcceptancePage[dto.ChannelAccountDetail]](t, response.Data)
 			if page.Total != int64(len(accounts[tenantID])) || len(page.List) != len(accounts[tenantID]) {

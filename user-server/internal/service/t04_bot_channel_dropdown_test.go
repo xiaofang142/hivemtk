@@ -34,7 +34,7 @@ func TestT04BotChannelsAreInUnifiedDropdownSource(t *testing.T) {
 		"qq":             channelgroup.CodeSageX,
 		"wecom_listener": channelgroup.CodeSageX,
 	} {
-		if got := channelgroup.LegacyChannelGroupCode(legacy); got != groupCode {
+		if got := canonicalTestGroupCode(legacy); got != groupCode {
 			t.Errorf("旧机器人渠道码 %s 应映射到 %s，实际 %s", legacy, groupCode, got)
 		}
 	}

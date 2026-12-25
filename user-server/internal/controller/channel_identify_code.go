@@ -51,11 +51,6 @@ func (c *ChannelIdentifyCodeController) RotateForAccount(ctx *gin.Context) {
 	if !ok {
 		return
 	}
-	channelID, err := strconv.ParseUint(ctx.Param("channel_id"), 10, 32)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "无效的渠道 ID")
-		return
-	}
 	var accountID uint64
 	if v := strings.TrimSpace(ctx.Query("account_id")); v != "" {
 		n, perr := strconv.ParseUint(v, 10, 32)
@@ -76,14 +71,14 @@ func (c *ChannelIdentifyCodeController) RotateForAccount(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "无效的账号 ID")
 		return
 	}
-	row, err := c.svc.RotateForUser(ctx.Request.Context(), tid, uint(channelID), uint(accountID), currentUserIsAdmin(ctx))
+	row, err := c.svc.RotateForUser(ctx.Request.Context(), tid, uint(accountID), currentUserIsAdmin(ctx))
 	if err != nil {
 		if errors.Is(err, service.ErrWeComRotationForbidden) {
 			response.Error(ctx, http.StatusForbidden, "仅管理员可重置企业微信应用或微信客服识别码")
 			return
 		}
 		if errors.Is(err, service.ErrIdentifyAccountRequired) {
-			response.Error(ctx, http.StatusBadRequest, "账号与渠道不匹配")
+			response.Error(ctx, http.StatusBadRequest, "账号不存在")
 			return
 		}
 		response.ErrorFromDB(ctx, err, "生成识别码失败")

@@ -13,7 +13,9 @@ import (
 	"hivemtk-user/internal/aiagent/agent/portcontract"
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -24,6 +26,9 @@ import (
 // 所有合成证据仅用于本地测试；生产中没有任何代码装载这些夹具。
 func localSubmitFixture(t *testing.T, source, product, resource, action, carrier string) (capregistry.SubmissionBinding, capregistry.CellEvidence) {
 	t.Helper()
+	if source == capregistry.SubmissionSourceBridge {
+		product = sourcechannel.GroupCode(product)
+	}
 	key := capregistry.CellKey{TenantID: 501, ShopID: "local-fixture-shop", Product: product, Region: "CN", Action: action, Carrier: carrier}
 	definition, found := capregistry.FindCellDefinition(product, key.Region, action, carrier)
 	if !found {
@@ -309,21 +314,30 @@ func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) 
 	for _, channel := range channels {
 		t.Run(channel, func(t *testing.T) {
 			channelAccountID := seedCanonicalOutboundAccount(t, db, 501, channel, "local-account")
+			canonicalChannel := sourcechannel.GroupCode(channel)
+			if !channelgroup.KnownGroupCode(canonicalChannel) {
+				seed := model.ChannelGroup{Code: canonicalChannel, Name: canonicalChannel, Direction: "both", Enabled: true}
+				if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(&seed).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
 			binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceBridge, "douyin_shop", channelAccountID, "message.text.send", capregistry.ModeBridge)
-			binding.Platform, binding.Key.Product, evidence.Product = channel, channel, channel
+			shopID := "local-fixture-shop-" + channel
+			binding.Platform, binding.Key.Product, evidence.Product = canonicalChannel, canonicalChannel, canonicalChannel
+			binding.Key.ShopID, evidence.ShopID = shopID, shopID
 			ctx := localSubmitContext(binding, evidence)
 			ctx = edition.WithContext(ctx, edition.TypeCustom) // 国内渠道账号在开源版 edition gate 下不可读
 			expires := time.Now().Add(time.Hour)
-			conn := model.MerchantConnection{TenantID: 501, Provider: channel, ShopID: binding.Key.ShopID, Version: 1, CredentialVersion: 1, ConsentVersion: 1, CredentialContract: "local-contract", ExpiresAt: &expires}
+			conn := model.MerchantConnection{TenantID: 501, Provider: canonicalChannel, ShopID: shopID, Version: 1, CredentialVersion: 1, ConsentVersion: 1, CredentialContract: "local-contract", ExpiresAt: &expires}
 			if err := db.WithContext(ctx).Create(&conn).Error; err != nil {
 				t.Fatal(err)
 			}
-			source := model.CapabilitySourceBinding{TenantID: 501, Source: binding.Source, Product: channel, ResourceID: binding.ResourceID, ShopID: conn.ShopID, Region: "CN", ConnectionID: conn.ID, ConsentVersion: 1}
+			source := model.CapabilitySourceBinding{TenantID: 501, Source: binding.Source, Product: canonicalChannel, ResourceID: binding.ResourceID, ShopID: conn.ShopID, Region: "CN", ConnectionID: conn.ID, ConsentVersion: 1}
 			if err := db.WithContext(ctx).Create(&source).Error; err != nil {
 				t.Fatal(err)
 			}
 			reason := "unknown_capability"
-			if _, known := capregistry.FindCellDefinition(channel, "CN", "message.text.send", capregistry.ModeBridge); known {
+			if _, known := capregistry.FindCellDefinition(canonicalChannel, "CN", "message.text.send", capregistry.ModeBridge); known {
 				reason = "shop_evidence_missing"
 			}
 			_, _, err := DeliverBridgeOutboundMedia(ctx, channel, channelAccountID, "local-conversation", "text", "blocked", "", "")

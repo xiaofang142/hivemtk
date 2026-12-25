@@ -10,7 +10,6 @@ import (
 )
 
 func setupChannelRoutes(auth *gin.RouterGroup) {
-	channelCtl := controller.NewChannelCompatController(service.NewChannelGroupService())
 	groupCtl := controller.NewChannelGroupController(service.NewChannelGroupService())
 	accountCtl := controller.NewChannelAccountController(service.NewChannelAccountService())
 	identifyCtl := controller.NewChannelIdentifyCodeController(service.NewChannelIdentifyService())
@@ -23,13 +22,10 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 		repository.NewSupplyChainScopeAdminRepository(), repository.NewChannelAccountRepository(),
 	))
 
-	auth.GET("/channels", channelCtl.List)
-	auth.GET("/channels/options", channelCtl.Options)
 	auth.GET("/channel-groups", groupCtl.List)
 	auth.GET("/channel-groups/options", groupCtl.Options)
+	auth.GET("/channel-groups/catalog", opsCtl.Catalog)
 	auth.GET("/channel-groups/:group_code", groupCtl.Get)
-	auth.GET("/channels/catalog", opsCtl.Catalog)
-	auth.GET("/channels/:id", channelCtl.Get)
 
 	adapterAdmin := auth.Group("", middleware.AdminAuthMiddleware())
 	adapterAccountCtl.RegisterRoutes(adapterAdmin)
@@ -43,7 +39,6 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	grantAdmin.PUT("/channel-groups/:group_code", groupCtl.Update)
 	grantAdmin.DELETE("/channel-groups/:group_code", groupCtl.Delete)
 	grantAdmin.PUT("/channel-groups/:group_code/tenant-enabled", groupCtl.SetTenantEnabled)
-	grantAdmin.PUT("/channels/:id/tenant-enabled", opsCtl.SetTenantEnabled)
 	grantAdmin.GET("/channel-accounts/authorization-options", opsCtl.AuthorizationAvailable)
 	grantAdmin.GET("/channel-accounts/:id/authorizations", opsCtl.AuthorizationList)
 	grantAdmin.POST("/channel-accounts/:id/authorizations", opsCtl.AuthorizationSave)
@@ -65,5 +60,5 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	auth.GET("/conversation-context", ctxCtl.Get)
 
 	auth.GET("/identify-codes", identifyCtl.List)
-	auth.POST("/identify-codes/:channel_id/rotate-for-account", identifyCtl.RotateForAccount)
+	auth.POST("/identify-codes/rotate-for-account", identifyCtl.RotateForAccount)
 }

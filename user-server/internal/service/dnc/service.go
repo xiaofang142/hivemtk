@@ -186,7 +186,7 @@ func (s *DoNotContactService) Block(ctx context.Context, oneID, channel, source 
 
 	groupCode := ""
 	if strings.TrimSpace(channel) != "" {
-		groupCode = channelgroup.LegacyChannelGroupCode(channel)
+		groupCode = channelgroup.Normalize(channel)
 	}
 	record := &model.CustomerDoNotContact{
 		OneID:     oneID,

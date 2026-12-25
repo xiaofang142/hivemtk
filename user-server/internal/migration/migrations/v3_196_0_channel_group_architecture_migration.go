@@ -129,7 +129,7 @@ func backfillChannelAccountGroupCodes(tx *gorm.DB) error {
 		return err
 	}
 	for i := range accounts {
-		groupCode := channelgroup.LegacyChannelGroupCode(channelCodes[accounts[i].ChannelID])
+		groupCode := migrationLegacyGroupCode(channelCodes[accounts[i].ChannelID])
 		if err := tx.Model(&model.ChannelAccount{}).
 			Where("id = ? AND tenant_id = ? AND (group_code = '' OR group_code IS NULL)", accounts[i].ID, accounts[i].TenantID).
 			Update("group_code", groupCode).Error; err != nil {

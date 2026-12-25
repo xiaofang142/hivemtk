@@ -17,7 +17,6 @@ type ChannelAccountManageService interface {
 }
 
 type ChannelAccountManagedSave struct {
-	ChannelID                      *uint
 	GroupCode                      *string
 	Name                           *string
 	Remark                         *string
@@ -40,7 +39,6 @@ type ChannelAccountManagedSave struct {
 type channelAccountManageService struct {
 	repo             repository.ChannelAccountRepository
 	groups           ChannelGroupService
-	channelGroups    repository.ChannelGroupRepository
 	agents           accountBindingStore
 	mgmt             repository.ChannelAccountManageRepository
 	platformMappings repository.PlatformChannelAccountRepository
@@ -50,7 +48,6 @@ func NewChannelAccountManageService() ChannelAccountManageService {
 	return &channelAccountManageService{
 		repo:             repository.NewChannelAccountRepository(),
 		groups:           NewChannelGroupService(),
-		channelGroups:    repository.NewChannelGroupRepository(),
 		agents:           repository.NewAIAgentRepository(),
 		mgmt:             repository.NewChannelAccountManageRepository(),
 		platformMappings: repository.NewPlatformChannelAccountRepository(),
@@ -62,7 +59,7 @@ func NewChannelAccountManageServiceWithRepos(repo repository.ChannelAccountRepos
 }
 
 func NewChannelAccountManageServiceWithRepositories(repo repository.ChannelAccountRepository, mgmt repository.ChannelAccountManageRepository, agents *repository.AIAgentRepository) ChannelAccountManageService {
-	return &channelAccountManageService{repo: repo, groups: NewChannelGroupService(), channelGroups: repository.NewChannelGroupRepository(), mgmt: mgmt, agents: agents}
+	return &channelAccountManageService{repo: repo, groups: NewChannelGroupService(), mgmt: mgmt, agents: agents}
 }
 
 func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID uint, q dto.ChannelAccountListQuery) ([]dto.ChannelAccountDetail, int64, error) {
@@ -80,14 +77,7 @@ func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID 
 			return nil, 0, err
 		}
 	}
-	groupCode := strings.TrimSpace(q.GroupCode)
-	if groupCode == "" && q.ChannelID != 0 {
-		resolved, err := s.groups.ResolveAccountGroup(ctx, tenantID, "", q.ChannelID)
-		if err != nil {
-			return nil, 0, err
-		}
-		groupCode = resolved
-	}
+	groupCode := normalizeServiceGroupCode(q.GroupCode)
 	opts := repository.ChannelAccountListOptions{
 		TenantID: tenantID, GroupCode: groupCode, Status: q.Status,
 		Keyword: q.Keyword, IDs: q.IDs, Limit: q.Limit, Offset: q.Offset,
@@ -101,9 +91,8 @@ func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID 
 		return nil, 0, err
 	}
 	out := make([]dto.ChannelAccountDetail, 0, len(rows))
-	groupIDs := loadChannelGroupIDByCode(ctx, s.channelGroups)
 	for i := range rows {
-		out = append(out, toAccountDetail(&rows[i], groupIDs))
+		out = append(out, toAccountDetail(&rows[i]))
 	}
 	return out, total, nil
 }
@@ -122,7 +111,7 @@ func (s *channelAccountManageService) GetDetail(ctx context.Context, tenantID, i
 	if acc == nil {
 		return nil, ErrChannelAccountNotFound
 	}
-	detail := toAccountDetail(acc, loadChannelGroupIDByCode(ctx, s.channelGroups))
+	detail := toAccountDetail(acc)
 	return &detail, nil
 }
 
@@ -145,26 +134,20 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 	}
 	updates := map[string]any{}
 	groupCode := existing.GroupCode
-	var requestedGroupCode string
-	var requestedGroupID uint
 	if in.GroupCode != nil {
-		requestedGroupCode = strings.TrimSpace(*in.GroupCode)
-	}
-	if in.ChannelID != nil {
-		requestedGroupID = *in.ChannelID
-	}
-	if requestedGroupCode != "" || requestedGroupID != 0 {
+		requestedGroupCode := strings.TrimSpace(*in.GroupCode)
+		if requestedGroupCode == "" {
+			return ErrChannelAccountInvalid
+		}
 		if s.groups == nil {
 			return repository.ErrChannelGroupStoreUnavailable
 		}
-		resolved, err := s.groups.ResolveAccountGroup(ctx, tenantID, requestedGroupCode, requestedGroupID)
+		resolved, err := s.groups.ResolveAccountGroup(ctx, tenantID, requestedGroupCode)
 		if err != nil {
 			return err
 		}
 		groupCode = resolved
-		if groupCode != existing.GroupCode || (in.GroupCode != nil && requestedGroupCode != "") || in.ChannelID != nil {
-			updates["group_code"] = resolved
-		}
+		updates["group_code"] = resolved
 	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)

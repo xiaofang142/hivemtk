@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -71,18 +72,15 @@ var groupBusinessCapabilities = map[string]map[string]bool{
 }
 
 func channelGroupCodeOf(raw string) string {
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(raw); ok {
-		return mapped
-	}
-	return ""
+	return sourcechannel.GroupCode(raw)
 }
 
 func channelGroupCodeOrNormalized(raw string) string {
-	return channelgroup.Normalize(raw)
+	return sourcechannel.GroupCode(raw)
 }
 
 func normalizeServiceGroupCode(code string) string {
-	return channelgroup.Normalize(code)
+	return sourcechannel.GroupCode(code)
 }
 
 func groupHasCapability(groupCode, capability string) bool {
@@ -116,7 +114,7 @@ func groupHasCapability(groupCode, capability string) bool {
 }
 
 func channelHasGroupCapability(rawChannel, capability string) bool {
-	return groupHasCapability(channelgroup.Normalize(rawChannel), capability)
+	return groupHasCapability(normalizeServiceGroupCode(rawChannel), capability)
 }
 
 func (s *WebhookService) resolveWebhookAccountGroupCode(ctx context.Context, channel WebhookChannel, accountID string) (string, bool) {

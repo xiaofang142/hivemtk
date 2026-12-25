@@ -26,7 +26,6 @@ vi.mock('@/api/channelCatalog.js', () => ({ default: {
   managedAccounts: vi.fn().mockResolvedValue({ list: [] })
 } }))
 vi.mock('@/api/channelAccount.js', () => ({ default: {
-  listChannels: vi.fn().mockResolvedValue([]),
   listAccounts: vi.fn().mockResolvedValue([])
 } }))
 vi.mock('@/utils/echarts', () => ({

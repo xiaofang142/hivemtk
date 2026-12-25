@@ -374,7 +374,7 @@ func migrateLegacyChannelPresetStates(tx *gorm.DB) error {
 		if code == "" {
 			continue
 		}
-		groupCode, ok := channelgroup.ResolveLegacyChannelGroupCode(code)
+		groupCode, ok := resolveMigrationLegacyGroupCode(code)
 		if !ok {
 			groupCode = strings.ToLower(strings.TrimSpace(code))
 		}

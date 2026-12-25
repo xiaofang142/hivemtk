@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/service"
 )
@@ -84,7 +83,7 @@ func TestShopChannels_FiveChannelIngressFullChain(t *testing.T) {
 			if !res.PerEvent[0].QueuedForAI {
 				t.Errorf("%s queued_for_ai = false，reason=%q", ch, res.PerEvent[0].Reason)
 			}
-			canonicalGroup := channelgroup.LegacyChannelGroupCode(ch)
+			canonicalGroup := Default.GroupCodeOf(ch)
 			if snap := tr.snapshot(); snap["channel"] != ch {
 				t.Errorf("%s AI 触发身份元组 channel=%q，期望 canonical %q（别名归一后）", ch, snap["channel"], ch)
 			}

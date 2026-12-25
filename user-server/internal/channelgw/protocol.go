@@ -7,7 +7,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
-	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 // 协议版本：
@@ -448,7 +447,7 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 		EventID:         m.EventID,
 		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, conversationKey, groupID, m.SenderID, senderName, isGroup),
 		BusLLMSessionID: m.BusLLMSessionID,
-		GroupCode:       channelgroup.LegacyChannelGroupCode(m.Channel),
+		GroupCode:       Default.GroupCodeOf(m.Channel),
 		SenderID:        m.SenderID,
 		SenderName:      senderName,
 		SenderAvatar:    model.TruncateMediaURL(m.SenderAvatar),
@@ -614,7 +613,7 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 		EventID:         it.EventID,
 		SessionID:       bridgeSessionKey(parent.Channel, parent.AccountID, conversationKey, groupID, parent.SenderID, parent.SenderName, isGroup),
 		BusLLMSessionID: parent.BusLLMSessionID,
-		GroupCode:       channelgroup.LegacyChannelGroupCode(parent.Channel),
+		GroupCode:       Default.GroupCodeOf(parent.Channel),
 		SenderID:        it.SenderID,
 		SenderName:      it.SenderName,
 		SenderAvatar:    model.TruncateMediaURL(it.SenderAvatar),

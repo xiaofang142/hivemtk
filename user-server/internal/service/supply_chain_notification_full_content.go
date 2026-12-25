@@ -113,7 +113,7 @@ func supplyChainFormatCustomerProfile(
 			accountName = accountID
 		}
 		add("渠道账号名", accountName)
-		add("渠道", account.ChannelCode)
+		add("渠道", account.GroupCode)
 		add("渠道账号ID", accountID)
 	}
 	return strings.Join(lines, "\n")
@@ -161,7 +161,7 @@ func supplyChainFormatContentItems(
 				accountName = strings.TrimSpace(item.SourceAccountID)
 			}
 			add("渠道账号名", accountName)
-			add("渠道", contentItem.Account.ChannelCode)
+			add("渠道", contentItem.Account.GroupCode)
 		}
 		add("标题", revision.Title)
 		add("产品服务类型", revision.ProductServiceType)
@@ -261,7 +261,7 @@ func supplyChainFormatCompactLead(
 	if account != nil {
 		channel := strings.TrimSpace(account.ChannelName)
 		if channel == "" {
-			channel = strings.TrimSpace(account.ChannelCode)
+			channel = strings.TrimSpace(account.GroupCode)
 		}
 		add("渠道", channel)
 		add("账号", account.Account.Name)

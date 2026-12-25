@@ -14,7 +14,7 @@ import (
 )
 
 func TestNotificationExternalChannelsDeriveFromGroupCapabilities(t *testing.T) {
-	codes := notificationExternalChannelCodes()
+	codes := notificationExternalGroupCodes()
 	if len(codes) != 3 {
 		t.Fatalf("external channel codes=%v", codes)
 	}

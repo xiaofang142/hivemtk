@@ -20,7 +20,6 @@ import (
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -218,7 +217,7 @@ func cg06NewLLM(t *testing.T) *llm.Dispatcher {
 func cg06SeedCanonicalAccounts(t *testing.T, d *gorm.DB, tenantID uint, accountIDs ...string) uint {
 	t.Helper()
 	ctx := tenant.WithSystemScope(context.Background())
-	channel := &model.ChannelGroup{TenantID: 0, Name: cg06Channel, Code: channelgroup.LegacyChannelGroupCode(cg06Channel), Enabled: true}
+	channel := &model.ChannelGroup{TenantID: 0, Name: cg06Channel, Code: Default.GroupCodeOf(cg06Channel), Enabled: true}
 	if err := d.WithContext(ctx).Create(channel).Error; err != nil {
 		t.Fatalf("灌 canonical 渠道分组失败: %v", err)
 	}
@@ -228,7 +227,7 @@ func cg06SeedCanonicalAccounts(t *testing.T, d *gorm.DB, tenantID uint, accountI
 			t.Fatalf("CS06 canonical 账号 ID 必须为正数，实际 %q", rawID)
 		}
 		account := &model.ChannelAccount{
-			TenantID: tenantID, ID: uint(id), GroupCode: channelgroup.LegacyChannelGroupCode(cg06Channel),
+			TenantID: tenantID, ID: uint(id), GroupCode: Default.GroupCodeOf(cg06Channel),
 			Name: "cs06-account-" + rawID, IdentifyCode: fmt.Sprintf("cs06-identify-%d-%s", tenantID, rawID),
 			Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 		}
@@ -394,7 +393,7 @@ func TestCS06_PipelineSampleA_KnowledgeHit_FullChainWithTraceReconciliation(t *t
 		t.Fatalf("douyin open_id 未建客户档案（身份格断裂）: %v", err)
 	}
 	var sess model.CustomerSession
-	if err := d.Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(cg06Channel), cg06AccountA1).First(&sess).Error; err != nil {
+	if err := d.Where("group_code = ? AND account_id = ?", Default.GroupCodeOf(cg06Channel), cg06AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("客户会话未落库: %v", err)
 	}
 	if sess.OneID != cg06CustA {
@@ -619,7 +618,7 @@ func TestCS06_PipelineSampleB_LowConfidence_HandoffNoticeNotModelReply(t *testin
 	drain.Wait(t)
 
 	var sess model.CustomerSession
-	if err := d.Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(cg06Channel), cg06AccountA1).First(&sess).Error; err != nil {
+	if err := d.Where("group_code = ? AND account_id = ?", Default.GroupCodeOf(cg06Channel), cg06AccountA1).First(&sess).Error; err != nil {
 		t.Fatalf("会话未落库: %v", err)
 	}
 	if sess.Status != model.SessionStatusWaiting {
@@ -861,7 +860,7 @@ func TestCS06_PipelineCrossTenantNegative_TenantBIsolated(t *testing.T) {
 		t.Fatalf("CS06 B canonical 账号 ID 非法: %q", cg06AccountB1)
 	}
 	accountB := &model.ChannelAccount{
-		TenantID: cg06TenantB, ID: uint(bID), GroupCode: channelgroup.LegacyChannelGroupCode(cg06Channel),
+		TenantID: cg06TenantB, ID: uint(bID), GroupCode: Default.GroupCodeOf(cg06Channel),
 		Name: "cs06-account-b", IdentifyCode: "cs06-identify-602-b",
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}

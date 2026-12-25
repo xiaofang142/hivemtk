@@ -76,7 +76,7 @@ var domesticCommerceCapabilityProducts = map[string]bool{
 }
 
 func hiddenFromPublicMatrix(product string) bool {
-	return edition.IsDomesticChannel(product) || domesticCommerceCapabilityProducts[product]
+	return edition.IsDomesticGroupCode(product) || domesticCommerceCapabilityProducts[product]
 }
 
 // MatrixMarkdown 生成能力矩阵文档（文档 = 注册表的渲染，禁止手改）。

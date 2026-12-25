@@ -51,14 +51,13 @@ vi.mock('element-plus', async importOriginal => ({
   ElMessageBox: { confirm: vi.fn() }
 }))
 
-const catalog = reactive({ channelById: {}, ensure: api.ensure, channelLabel: () => 'Channel' })
-const account = { id: 81, channel_id: 4, group_code: 'relay_direct', name: 'Team assistant', status: 1 }
-const identification = { id: 19, channel_id: 4, account_id: 81, account_name: account.name, code: 'old-code' }
+const catalog = reactive({ ensure: api.ensure, channelLabel: () => 'Channel' })
+const account = { id: 81, group_code: 'relay_direct', name: 'Team assistant', status: 1 }
+const identification = { id: 19, account_id: 81, account_name: account.name, code: 'old-code' }
 let wrapper
 let previousLocale
 
 async function mountPage(component, channelCode = 'relay_direct') {
-  catalog.channelById = channelCode ? { 4: { id: 4, code: channelCode } } : {}
   wrapper = mount(component, { global: { plugins: [ElementPlus, i18n] } })
   await settle(wrapper)
 }
@@ -93,7 +92,7 @@ describe('现存账号操作消费分组翻译资源', () => {
       GENERIC_ROTATE_CONFIRM,
       expect.any(String), expect.any(Object)
     )
-    expect(api.rotate).toHaveBeenCalledExactlyOnceWith(4, 81)
+    expect(api.rotate).toHaveBeenCalledExactlyOnceWith(81)
     expect(ElMessage.success).toHaveBeenCalledWith('已重置，新识别码：new-code')
   })
 
@@ -103,7 +102,7 @@ describe('现存账号操作消费分组翻译资源', () => {
     await wrapper.get('button.el-button--warning').trigger('click')
     await settle(wrapper)
     expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(GENERIC_ROTATE_CONFIRM)
-    expect(api.rotate).toHaveBeenCalledExactlyOnceWith(4, 81)
+    expect(api.rotate).toHaveBeenCalledExactlyOnceWith(81)
     expect(ElMessage.success).toHaveBeenCalledWith('已重置，新识别码：new-code')
   })
 
@@ -143,11 +142,6 @@ describe('现存账号操作消费分组翻译资源', () => {
     expect(ElMessage.success).not.toHaveBeenCalled()
   })
 
-  it('渠道目录缺项时仍翻译动态未知状态', async () => {
-    i18n.global.locale.value = 'en'
-    await mountPage(AccountManage, '')
-    expect(wrapper.get('[data-testid="reply-state-81"]').text()).toBe('Unconfirmed')
-  })
 })
 
 describe('现存分类新增按钮消费九语言原译文', () => {

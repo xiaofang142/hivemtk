@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"io"
 	"net/http"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 
 	"hivemtk-user/internal/bridge"
 	"hivemtk-user/internal/channelbot/telegram"
+	"hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/dto"
 	email "hivemtk-user/internal/email/service"
@@ -1292,7 +1292,7 @@ func (a *IntegrationReachAdapter) apiAccountHealth(ctx context.Context, channel,
 // listBridgeAccounts 读 bridge_accounts 里该渠道的账号，在线与否用桥接侧同一份判据。
 func (a *IntegrationReachAdapter) listBridgeAccounts(ctx context.Context, channel string) ([]tooluse.AccountInfo, error) {
 	var list []model.BridgeAccount
-	if err := a.db.WithContext(ctx).Where("group_code = ?", channelgroup.LegacyChannelGroupCode(channel)).Order("id").Find(&list).Error; err != nil {
+	if err := a.db.WithContext(ctx).Where("group_code = ?", channelgw.Default.GroupCodeOf(channel)).Order("id").Find(&list).Error; err != nil {
 		return nil, err
 	}
 	out := make([]tooluse.AccountInfo, 0, len(list))
@@ -1312,7 +1312,7 @@ func (a *IntegrationReachAdapter) listBridgeAccounts(ctx context.Context, channe
 func (a *IntegrationReachAdapter) bridgeHealth(ctx context.Context, channel, accountID string) (*tooluse.AccountHealthInfo, error) {
 	var row model.BridgeAccount
 	err := a.db.WithContext(ctx).
-		Where("group_code = ? AND account_id = ?", channelgroup.LegacyChannelGroupCode(channel), accountID).
+		Where("group_code = ? AND account_id = ?", channelgw.Default.GroupCodeOf(channel), accountID).
 		First(&row).Error
 	if err != nil {
 		return nil, err

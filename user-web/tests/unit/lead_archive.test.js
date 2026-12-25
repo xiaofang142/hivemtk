@@ -9,10 +9,10 @@ import { leadsApi } from '@/api/leads'
 import { settle } from './settle-helper'
 
 vi.mock('@/api/leads', () => ({ leadsApi: { archiveClue: vi.fn().mockResolvedValue({}) } }))
-vi.mock('@/api/channelAccount', () => ({ default: { listChannels: async () => [] } }))
+vi.mock('@/api/channelAccount', () => ({ default: {} }))
 vi.mock('@/api/channelCatalog', () => ({ default: { catalog: async () => ({
   channels: [{ id: 7, code: 'legacy_a', name: '历史接入 A' }, { id: 8, code: 'legacy_b', name: '历史接入 B' }],
-  accounts: [{ id: 41, channel_code: 'legacy_a', name: '测试账号' }]
+  accounts: [{ id: 41, group_code: 'legacy_a', name: '测试账号' }]
 }) } }))
 
 let wrapper

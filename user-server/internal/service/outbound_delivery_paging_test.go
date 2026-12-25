@@ -45,7 +45,7 @@ func seedDeliveryRows(t *testing.T, db *gorm.DB, ctx context.Context, account, m
 	for i := range rows {
 		row := &rows[i]
 		row.TenantID = tenantID
-		row.GroupCode = "douyin_shop"
+		row.GroupCode = canonicalTestGroupCode("douyin_shop")
 		row.AccountID = account
 		row.Direction = "outbound"
 		row.MsgType = msgType

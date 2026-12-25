@@ -29,7 +29,7 @@ func TestSupplyChainConfigRepository_ListBindingsIncludesAccountGroupCode(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(bindings) != 1 || bindings[0].ChannelCode != "feishu" || bindings[0].AccountName != "共享渠道账号" {
+	if len(bindings) != 1 || bindings[0].GroupCode != "feishu" || bindings[0].AccountName != "共享渠道账号" {
 		t.Fatalf("shared channel binding metadata must include channel code: %+v", bindings)
 	}
 }

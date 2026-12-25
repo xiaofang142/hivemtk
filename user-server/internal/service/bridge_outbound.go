@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/dbstate"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -195,14 +194,6 @@ func bridgeOutboundUndeliverable(accountID, conversationID string) (bool, string
 }
 
 func isBridgeChannel(channel string) bool {
-	if _, ok := bridgeChannels[channel]; ok {
-		return true
-	}
-	normalized := channelgroup.LegacyChannelGroupCode(channel)
-	for name := range bridgeChannels {
-		if channelgroup.LegacyChannelGroupCode(name) == normalized {
-			return true
-		}
-	}
-	return false
+	_, ok := bridgeChannels[strings.ToLower(strings.TrimSpace(channel))]
+	return ok
 }

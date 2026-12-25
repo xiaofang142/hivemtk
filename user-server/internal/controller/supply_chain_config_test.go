@@ -139,7 +139,7 @@ func TestSupplyChainConfigController_ListBindingsReturnsAccountMetadata(t *testi
 	stub := &configServiceStub{
 		bindings: []model.SupplyChainAccountBinding{{
 			ID: 9, TenantID: 17, ChannelAccountID: "31", AgentID: 7, Enabled: true, Version: 2,
-			AccountName: "账号甲", AccountStatus: 1, ChannelCode: "wecom",
+			AccountName: "账号甲", AccountStatus: 1, GroupCode: "wecom",
 		}},
 	}
 	controller := NewSupplyChainConfigController(stub)
@@ -152,7 +152,7 @@ func TestSupplyChainConfigController_ListBindingsReturnsAccountMetadata(t *testi
 		t.Fatalf("list bindings must pass authenticated tenant and actor: tenant=%d actor=%d", stub.tenantID, stub.actor)
 	}
 	for _, responseText := range []string{
-		`"channel_account_id":"31"`, `"account_name":"账号甲"`, `"account_status":1`, `"channel_code":"wecom"`,
+		`"channel_account_id":"31"`, `"account_name":"账号甲"`, `"account_status":1`, `"group_code":"wecom"`,
 	} {
 		if !strings.Contains(recorder.Body.String(), responseText) {
 			t.Fatalf("binding response must include %s: %s", responseText, recorder.Body.String())

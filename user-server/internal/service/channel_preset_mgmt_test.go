@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/repository"
@@ -141,7 +140,7 @@ func TestChannelGroupService_TenantStateIsolation(t *testing.T) {
 	if err != nil || len(rows) != 3 || rows[0].GroupCode != "telegram" {
 		t.Fatalf("List default rows=%+v err=%v", rows, err)
 	}
-	if err := svc.SetTenantEnabled(ctx, 1, 2, false); err != nil {
+	if err := svc.SetTenantEnabledByCode(ctx, 1, "sagex", false); err != nil {
 		t.Fatalf("关闭租户 1 的 sagex 失败: %v", err)
 	}
 	ok1, err1 := svc.IsEnabledForTenant(ctx, 1, "sagex")
@@ -149,31 +148,31 @@ func TestChannelGroupService_TenantStateIsolation(t *testing.T) {
 	if err1 != nil || err2 != nil || ok1 || !ok2 {
 		t.Fatalf("两租户启停应互不影响，tenant1=%v/%v tenant2=%v/%v", ok1, err1, ok2, err2)
 	}
-	opts1, err := svc.ListOptions(ctx, 1, dto.ChannelListQuery{Enabled: &enabled})
+	opts1, err := svc.List(ctx, 1, "", &enabled)
 	if err != nil {
 		t.Fatalf("选项列表失败: %v", err)
 	}
-	opts2, err := svc.ListOptions(ctx, 2, dto.ChannelListQuery{Enabled: &enabled})
+	opts2, err := svc.List(ctx, 2, "", &enabled)
 	if err != nil {
 		t.Fatalf("选项列表失败: %v", err)
 	}
 	found1, found2 := false, false
 	for _, o := range opts1 {
-		found1 = found1 || o.Code == "sagex"
+		found1 = found1 || o.GroupCode == "sagex"
 	}
 	for _, o := range opts2 {
-		found2 = found2 || o.Code == "sagex"
+		found2 = found2 || o.GroupCode == "sagex"
 	}
 	if found1 || !found2 {
 		t.Fatalf("选项列表应反映租户启停，t1=%v t2=%v", found1, found2)
 	}
-	if err := svc.SetTenantEnabled(ctx, 1, 2, true); err != nil {
+	if err := svc.SetTenantEnabledByCode(ctx, 1, "sagex", true); err != nil {
 		t.Fatalf("恢复租户 1 的 sagex 失败: %v", err)
 	}
 	if ok, err := svc.IsEnabledForTenant(ctx, 1, "sagex"); err != nil || !ok {
 		t.Fatalf("恢复后 sagex 应启用: ok=%v err=%v", ok, err)
 	}
-	if _, err := svc.ResolveAccountGroup(ctx, 1, "disabled_group", 0); !errors.Is(err, ErrChannelGroupNotFound) {
+	if _, err := svc.ResolveAccountGroup(ctx, 1, "disabled_group"); !errors.Is(err, ErrChannelGroupNotFound) {
 		t.Fatalf("停用分组应拒绝解析: err=%v", err)
 	}
 }
@@ -214,10 +213,10 @@ func TestChannelGroupService_StateStoreFailureFailClosed(t *testing.T) {
 	if _, err := svc.List(ctx, 1, "", nil); !errors.Is(err, storeErr) {
 		t.Fatalf("List 必须上抛状态仓储故障: %v", err)
 	}
-	if _, err := svc.ListOptions(ctx, 1, dto.ChannelListQuery{}); !errors.Is(err, storeErr) {
+	if _, err := svc.List(ctx, 1, "", nil); !errors.Is(err, storeErr) {
 		t.Fatalf("ListOptions 必须上抛状态仓储故障: %v", err)
 	}
-	if err := svc.SetTenantEnabled(ctx, 1, 1, false); !errors.Is(err, storeErr) {
+	if err := svc.SetTenantEnabledByCode(ctx, 1, "telegram", false); !errors.Is(err, storeErr) {
 		t.Fatalf("SetTenantEnabled 必须上抛状态仓储故障: %v", err)
 	}
 }

@@ -22,7 +22,7 @@ import (
 
 const routerDocToken = "@" + "Router"
 
-const minE2EInventoryCoverage = 733
+const minE2EInventoryCoverage = 715
 
 const minLiveAnnotations = 1227
 

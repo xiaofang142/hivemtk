@@ -664,7 +664,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		setupKnowledgeBaseRoutes(auth, gormDB)
 
 		whatsappCloudSvc = service.NewWhatsAppCloudService(repository.NewAdapterAccountRepositoryWithDB("whatsapp", gormDB))
-		setupWhatsAppCloudRoutes(auth, whatsappCloudSvc, gormDB)
 
 		webhookSvc = service.NewWebhookService()
 		// T011：租户解析统一走 ChannelAccountResolver（识别码优先 + 旧自证链，歧义拒绝、
@@ -674,21 +673,9 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		webhookSvc.SetSmartOrchestrator(context.Background(), orchestrator)
 		dingtalkAppSvc = service.NewDingTalkAppService(webhookSvc)
 
-		setupDingTalkAppRoutes(auth, dingtalkAppSvc)
-
-		setupTelegramRoutes(auth, gormDB)
-
-		setupQQRoutes(auth, gormDB)
-
-		setupFeishuRoutes(auth, gormDB)
-
 		bridgeIngressSvc = service.NewInboxIngressService(service.NewBridgeAccountOutboundAuthorizer())
 
-		setupWechatRoutes(auth, gormDB, bridgeIngressSvc)
-
 		setupTiktokRoutes(auth, gormDB)
-
-		setupWeComRoutes(auth, gormDB)
 
 		setupCustomerServiceRoutes(auth, aiAgentSvcGlobal, langResolver, gormDB, webhookSvc)
 
@@ -801,10 +788,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupMessageRoutes(auth, gormDB, bridgeIngressSvc, webhookSvc)
 
-		setupPlatformAccountRoutes(auth)
-
-		setupWeComHealthRoutes(auth, gormDB)
-
 		setupIntentRoutes(auth, gormDB)
 
 		setupDialogueMemoryRoutes(auth, gormDB)
@@ -812,8 +795,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		setupReachPipelineRoutes(auth, gormDB)
 
 		setupProactiveReachRoutes(auth, gormDB)
-
-		setupChannelOverviewRoutes(auth, gormDB)
 
 		// T012/T013：渠道主数据 / 渠道账号 / 识别码管理路由（仅映射，无内联闭包）。
 		setupChannelRoutes(auth)

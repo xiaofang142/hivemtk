@@ -42,11 +42,6 @@ func channelAccountSaveError(ctx *gin.Context, err error, fallback string) bool 
 
 func channelAccountListQuery(ctx *gin.Context) dto.ChannelAccountListQuery {
 	q := dto.ChannelAccountListQuery{Keyword: ctx.Query("keyword"), GroupCode: ctx.Query("group_code")}
-	if v := ctx.Query("channel_id"); v != "" {
-		if id, err := strconv.ParseUint(v, 10, 32); err == nil {
-			q.ChannelID = uint(id)
-		}
-	}
 	if v := ctx.Query("status"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			q.Status = &n

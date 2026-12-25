@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 
@@ -245,8 +244,7 @@ func validateReplyDispatchScope(tx *gorm.DB, tenantID uint, outbound *model.Mess
 	}
 	groupCode := strings.ToLower(strings.TrimSpace(account.GroupCode))
 	normalizedPlatform := strings.ToLower(strings.TrimSpace(outbound.GroupCode))
-	legacyGroup, legacyMatched := channelgroup.ResolveLegacyChannelGroupCode(normalizedPlatform)
-	if groupCode == "" || (normalizedPlatform != groupCode && !(legacyMatched && legacyGroup == groupCode)) {
+	if groupCode == "" || normalizedPlatform != groupCode {
 		return nil, 0, 0, 0, 0, 0, ErrReplyAuthorizationUnavailable
 	}
 	var policy model.AgentQualityPolicy

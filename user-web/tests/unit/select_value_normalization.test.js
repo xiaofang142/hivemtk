@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeSelectValue } from '@/utils/selectValue'
 
-// 线上 T06 复核：CRM 客户行的 source_account_id 是后端的 bigint 字符串 "10"，
-// 而 /api/channels/catalog 的账号 id 是数字 10，el-select 严格相等匹配失败会显示裸 "10"。
 describe('外键下拉选中值归一化', () => {
   it('数字选项下把字符串 id 转成数字，选中后能显示关联名称', () => {
     const options = [{ value: 10, label: '示例公司微信账号' }]

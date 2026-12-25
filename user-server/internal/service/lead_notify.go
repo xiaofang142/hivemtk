@@ -214,7 +214,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 		return errors.New("通知事件缺少 clue_id/customer_id")
 	}
 
-	channel := repository.LeadNotifySourceChannelCode(in.SourceChannel)
+	channel := repository.LeadNotifySourceGroupCode(in.SourceChannel)
 	accountID := resolveLeadNotifyAccountID(ctx, channel, in.SourceAccountID)
 	if s.routes == nil {
 		return errors.New("通知服务未完整装配")
@@ -733,16 +733,16 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 	if tid == 0 {
 		return repository.ErrLeadTenantRequired
 	}
-	channelCode := repository.LeadNotifySourceChannelCode(clue.SourceChannel)
-	accountID := resolveLeadNotifyAccountID(ctx, channelCode, clue.SourceAccountID)
+	sourceGroupCode := repository.LeadNotifySourceGroupCode(clue.SourceChannel)
+	accountID := resolveLeadNotifyAccountID(ctx, sourceGroupCode, clue.SourceAccountID)
 	if s.routes == nil {
 		return errors.New("通知服务未完整装配")
 	}
-	routes, err := s.routes.ListByChannelAccount(ctx, accountID, channelCode)
+	routes, err := s.routes.ListByChannelAccount(ctx, accountID, sourceGroupCode)
 	if err != nil {
 		return err
 	}
-	selected := selectLeadNotifyRoutes(routes, accountID, channelCode)
+	selected := selectLeadNotifyRoutes(routes, accountID, sourceGroupCode)
 	if len(selected) == 0 {
 		return s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, "", "", "external", "", model.LeadNotifyStatusNoRoute, "无可用外部通知路由")
 	}
@@ -1245,7 +1245,7 @@ func canonicalLeadNotifyGroupCode(raw string) string {
 	if trimmed == "" {
 		return ""
 	}
-	return channelgroup.LegacyChannelGroupCode(repository.LeadNotifySourceChannelCode(trimmed))
+	return channelgroup.Normalize(repository.LeadNotifySourceGroupCode(trimmed))
 }
 
 func selectLeadNotifyRoutes(routes []model.LeadMiningNotifyRoute, accountID uint, channel string) []model.LeadMiningNotifyRoute {

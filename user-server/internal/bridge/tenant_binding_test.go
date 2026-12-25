@@ -194,7 +194,7 @@ func TestBindBridgeTenant_ChannelHintDoesNotOverrideIdentifyCode(t *testing.T) {
 func TestBindBridgeTenant_SageXServiceBindingUsesMessagePlatform(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	modeOn(t)
-	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex-t18", "service-binding")
+	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex", "service-binding")
 	for _, tc := range []struct {
 		platform    string
 		wantChannel string

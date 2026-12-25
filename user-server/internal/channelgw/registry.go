@@ -288,10 +288,17 @@ func (r *Registry) GroupNames() []string {
 func (r *Registry) GroupCodeOf(channel string) string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if spec, ok := r.specs[channel]; ok && spec.GroupCode != "" {
+	normalized := NormalizeChannel(channel)
+	if spec, ok := r.specs[normalized]; ok && spec.GroupCode != "" {
 		return spec.GroupCode
 	}
-	return channelgroup.LegacyChannelGroupCode(channel)
+	if channelgroup.KnownGroupCode(normalized) {
+		return normalized
+	}
+	if normalized == model.ChannelWeComListener {
+		return channelgroup.CodeSageX
+	}
+	return ""
 }
 
 func (r *Registry) ChannelsInGroup(groupCode string) []string {
@@ -356,7 +363,7 @@ func init() {
 		{Name: model.ChannelShopee, Transports: []Transport{TransportHTTP}, Label: "Shopee", Experimental: true, OutboundPath: OutboundPathBridgeOutbox, MineMode: MineModeBridge},
 		{Name: model.ChannelWalmartUS, Transports: []Transport{TransportHTTP}, Label: "Walmart", Experimental: true, OutboundPath: OutboundPathBridgeOutbox, MineMode: MineModeBridge},
 	} {
-		spec.GroupCode = channelgroup.LegacyChannelGroupCode(spec.Name)
+		spec.GroupCode = channelgroup.CodeSageX
 		Default.Register(spec)
 	}
 	for _, seed := range channelgroup.InitialSeeds() {

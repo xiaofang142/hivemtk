@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"sort"
 	"strings"
 	"time"
@@ -261,23 +260,7 @@ func authorizeSubmission(ctx context.Context, source, platform, resourceID, acti
 func CapabilityProductMatches(requested, stored string) bool {
 	req := strings.ToLower(strings.TrimSpace(requested))
 	store := strings.ToLower(strings.TrimSpace(stored))
-	if req == "" || store == "" {
-		return false
-	}
-	if req == store {
-		return true
-	}
-	if channelgroup.KnownGroupCode(req) {
-		if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(store); ok && mapped == req {
-			return true
-		}
-	}
-	if channelgroup.KnownGroupCode(store) {
-		if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(req); ok && mapped == store {
-			return true
-		}
-	}
-	return false
+	return req != "" && req == store
 }
 
 func bridgeActionForMessageType(msgType string) (string, bool) {

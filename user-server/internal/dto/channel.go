@@ -2,16 +2,6 @@ package dto
 
 import "time"
 
-// ChannelOption 渠道下拉项（所有内部渠道选择统一走本结构）。
-type ChannelOption struct {
-	ID      uint   `json:"id"`
-	Name    string `json:"name"`
-	Code    string `json:"code"`
-	Type    string `json:"type"`
-	Enabled bool   `json:"enabled"`
-	Remark  string `json:"remark"`
-}
-
 // ChannelGroupOption 分组下拉项。
 type ChannelGroupOption struct {
 	ID           uint           `json:"id"`
@@ -46,7 +36,6 @@ type ChannelGroupSave struct {
 // ChannelAccountOption 渠道账号下拉项（FR-029 唯一出参形态）。
 type ChannelAccountOption struct {
 	ID               uint     `json:"id"`
-	ChannelID        uint     `json:"channel_id"`
 	GroupCode        string   `json:"group_code"`
 	Name             string   `json:"name"`
 	IdentifyCode     string   `json:"identify_code"`
@@ -76,7 +65,6 @@ type ChannelAccountOption struct {
 // 比 ChannelAccountOption 多带 remark / owner_user_ids / data_scope / 时间戳。
 type ChannelAccountDetail struct {
 	ID                             uint     `json:"id"`
-	ChannelID                      uint     `json:"channel_id"`
 	GroupCode                      string   `json:"group_code"`
 	Name                           string   `json:"name"`
 	Remark                         string   `json:"remark"`
@@ -111,7 +99,6 @@ type ChannelAccountDetail struct {
 // 没有账号归属（AccountID=0），仅作历史兼容展示，管理面不可再重置。
 type ChannelIdentifyCodeView struct {
 	ID          uint       `json:"id"`
-	ChannelID   uint       `json:"channel_id"`
 	GroupCode   string     `json:"group_code"`
 	AccountID   uint       `json:"account_id"`
 	AccountName string     `json:"account_name,omitempty"`
@@ -120,18 +107,8 @@ type ChannelIdentifyCodeView struct {
 	ResetAt     *time.Time `json:"reset_at,omitempty"`
 }
 
-// ChannelSave 渠道新增/编辑入参。
-type ChannelSave struct {
-	Name    string `json:"name" binding:"required"`
-	Code    string `json:"code" binding:"required"`
-	Type    string `json:"type"`
-	Enabled *bool  `json:"enabled"`
-	Remark  string `json:"remark"`
-}
-
 // ChannelAccountSave 渠道账号新增/编辑入参（两类智能体绑定收口在此）。
 type ChannelAccountSave struct {
-	ChannelID                      uint     `json:"channel_id"`
 	GroupCode                      string   `json:"group_code"`
 	Name                           string   `json:"name" binding:"required"`
 	Remark                         string   `json:"remark"`
@@ -157,17 +134,8 @@ type ChannelAccountSave struct {
 	PrivateProfileMessageThreshold *int     `json:"private_profile_message_threshold"`
 }
 
-// ChannelListQuery 渠道列表查询条件（Controller 入参，Service 负责映射为仓储选项）。
-type ChannelListQuery struct {
-	Keyword string
-	Enabled *bool
-	Limit   int
-	Offset  int
-}
-
 // ChannelAccountListQuery 渠道账号列表/下拉查询条件。
 type ChannelAccountListQuery struct {
-	ChannelID uint
 	GroupCode string
 	Status    *int
 	Keyword   string

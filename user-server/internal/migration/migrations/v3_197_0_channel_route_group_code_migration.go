@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"hivemtk-user/internal/migration"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -70,7 +69,7 @@ func (m *ChannelRouteGroupCodeMigration) Up(ctx context.Context) error {
 				return fmt.Errorf("list legacy values for %s: %w", target.table, err)
 			}
 			for _, legacyCode := range legacyCodes {
-				groupCode := channelgroup.LegacyChannelGroupCode(legacyCode)
+				groupCode := migrationLegacyGroupCode(legacyCode)
 				if err := tx.Table(target.table).
 					Where("group_code = '' AND "+legacyColumnSQL+" = ?", legacyCode).
 					Update("group_code", groupCode).Error; err != nil {

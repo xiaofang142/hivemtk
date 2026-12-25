@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 
@@ -91,15 +90,9 @@ func (store *SupplyChainQuerySourceStore) LoadSupplyChainQuerySourceMessage(
 		var account model.ChannelAccount
 		if err := database.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, uint(parsedAccountID)).First(&account).Error; err == nil {
 			groupCode := strings.ToLower(strings.TrimSpace(account.GroupCode))
-			for sourceCode := range platformAccountSources {
-				if channelgroup.LegacyChannelGroupCode(sourceCode) != groupCode {
-					continue
-				}
-				if platformAccountID, lookupErr := (&platformChannelAccountRepo{db: database}).
-					PlatformAccountIDFor(ctx, sourceCode, uint(parsedAccountID)); lookupErr == nil {
-					queryAccountID = strconv.FormatUint(uint64(platformAccountID), 10)
-				}
-				break
+			if platformAccountID, lookupErr := (&platformChannelAccountRepo{db: database}).
+				PlatformAccountIDFor(ctx, groupCode, uint(parsedAccountID)); lookupErr == nil {
+				queryAccountID = strconv.FormatUint(uint64(platformAccountID), 10)
 			}
 		}
 	}

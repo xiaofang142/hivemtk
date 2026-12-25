@@ -1,55 +1,15 @@
 package model
 
 import (
-	"context"
 	"strings"
 
-	"hivemtk-user/internal/pkg/channelgroup"
-	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/sourcechannel"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
-func normalizedChannelGroupCode(db *gorm.DB, groupCode string) string {
-	normalized := strings.ToLower(strings.TrimSpace(groupCode))
-	if normalized == "" {
-		return ""
-	}
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
-		return mapped
-	}
-	if channelGroupCodeStored(db, normalized) {
-		return normalized
-	}
-	if strings.HasPrefix(normalized, "sagex") {
-		return channelgroup.CodeSageX
-	}
-	return channelgroup.CodeCustom
-}
-
-func channelGroupCodeStored(db *gorm.DB, code string) bool {
-	if db == nil {
-		return false
-	}
-	if !db.Migrator().HasTable(&ChannelGroup{}) {
-		return false
-	}
-	ctx := context.Background()
-	if db.Statement != nil && db.Statement.Context != nil {
-		ctx = db.Statement.Context
-	}
-	scoped := db.Session(&gorm.Session{NewDB: true})
-	scoped.Statement = &gorm.Statement{
-		DB:       scoped,
-		ConnPool: db.Statement.ConnPool,
-		Context:  tenant.WithSystemScope(ctx),
-		Clauses:  map[string]clause.Clause{},
-		Vars:     make([]any, 0, 8),
-	}
-	var rows []ChannelGroup
-	err := scoped.Model(&ChannelGroup{}).Where("code = ?", code).Limit(1).Find(&rows).Error
-	return err == nil && len(rows) == 1
+func normalizedChannelGroupCode(_ *gorm.DB, groupCode string) string {
+	return sourcechannel.GroupCode(groupCode)
 }
 
 func normalizedIntegrationGroupCode(groupCode string) string {

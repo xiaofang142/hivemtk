@@ -29,7 +29,7 @@ func TestSelectLeadNotifyRoutesCanonicalGroupMatchesLegacySourceChannels(t *test
 				ChannelAccountID: 41, GroupCode: scenario.routeGroup,
 				Enabled: true, NotifyTypes: model.JSONStrings{model.LeadNotifyChannelFeishu},
 			}
-			channel := repository.LeadNotifySourceChannelCode(scenario.source)
+			channel := repository.LeadNotifySourceGroupCode(scenario.source)
 			selected := selectLeadNotifyRoutes([]model.LeadMiningNotifyRoute{route}, 41, channel)
 			if len(selected) != 1 || selected[0].RouteID != route.RouteID {
 				t.Fatalf("source=%s route_group=%s selected=%+v", scenario.source, scenario.routeGroup, selected)
@@ -47,7 +47,7 @@ func TestSelectLeadNotifyRoutesCanonicalGroupRejectsDifferentGroup(t *testing.T)
 		GroupCode: "wechat_official", Enabled: true,
 		NotifyTypes: model.JSONStrings{model.LeadNotifyChannelFeishu},
 	}
-	channel := repository.LeadNotifySourceChannelCode("douyin")
+	channel := repository.LeadNotifySourceGroupCode("douyin")
 	if selected := selectLeadNotifyRoutes([]model.LeadMiningNotifyRoute{route}, 41, channel); len(selected) != 0 {
 		t.Fatalf("douyin must not match wechat_official route: %+v", selected)
 	}
@@ -59,7 +59,7 @@ func TestSelectLeadNotifyRoutesLegacyDisplayRouteMatchesCanonicalSource(t *testi
 		GroupCode: "抖音", Enabled: true,
 		NotifyTypes: model.JSONStrings{model.LeadNotifyChannelFeishu},
 	}
-	channel := repository.LeadNotifySourceChannelCode("douyin")
+	channel := repository.LeadNotifySourceGroupCode("douyin")
 	selected := selectLeadNotifyRoutes([]model.LeadMiningNotifyRoute{route}, 41, channel)
 	if len(selected) != 1 || selected[0].RouteID != route.RouteID {
 		t.Fatalf("legacy display route should match douyin source: %+v", selected)

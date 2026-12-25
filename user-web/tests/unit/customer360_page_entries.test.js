@@ -23,7 +23,6 @@ vi.mock('@/stores/channelCatalog', () => ({
     ensure: vi.fn(),
     channelLabel: (value) => value,
     channels: [],
-    allChannels: [],
     accountOptions: () => []
   })
 }))

@@ -11,7 +11,7 @@ vi.mock('@/api/leads', () => ({ leadsApi: {
   listScopedCustomers: vi.fn().mockResolvedValue({ list: [], total: 0 }),
   listScopedMessages: vi.fn()
 } }))
-vi.mock('@/api/channelAccount', () => ({ default: { listChannels: async () => [] } }))
+vi.mock('@/api/channelAccount', () => ({ default: {} }))
 vi.mock('@/api/channelCatalog', () => ({ default: { catalog: async () => ({ channels: [], accounts: [] }) } }))
 
 let wrapper

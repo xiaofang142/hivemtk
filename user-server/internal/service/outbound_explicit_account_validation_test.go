@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -31,7 +30,7 @@ func newExplicitOutboundFixture(t *testing.T, tenantID uint, channelCode string)
 		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.SessionMessage{},
 	)
 	account := &model.ChannelAccount{
-		TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channelCode), Name: "active-" + channelCode,
+		TenantID: tenantID, GroupCode: canonicalTestGroupCode(channelCode), Name: "active-" + channelCode,
 		IdentifyCode: fmt.Sprintf("explicit-code-%s-%d", channelCode, tenantID), Status: 1,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
@@ -47,7 +46,7 @@ func newExplicitOutboundFixture(t *testing.T, tenantID uint, channelCode string)
 func (f *explicitOutboundFixture) addAccount(t *testing.T, tenantID uint, groupCode, name string, status int) *model.ChannelAccount {
 	t.Helper()
 	account := &model.ChannelAccount{
-		TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(groupCode), Name: name,
+		TenantID: tenantID, GroupCode: canonicalTestGroupCode(groupCode), Name: name,
 		IdentifyCode: "explicit-code-" + name, Status: status,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}

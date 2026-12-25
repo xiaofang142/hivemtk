@@ -29,7 +29,7 @@ import (
 type accountPolicyAcceptance struct {
 	database  *gorm.DB
 	server    *httptest.Server
-	channelID uint
+	groupCode string
 	tokens    map[string]string
 }
 
@@ -101,7 +101,7 @@ func newAccountPolicyAcceptance(t *testing.T) *accountPolicyAcceptance {
 	auth.PUT("/channel-accounts/:id", controller.Update)
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
-	fixture := &accountPolicyAcceptance{database: database, server: server, channelID: channel.ID, tokens: make(map[string]string)}
+	fixture := &accountPolicyAcceptance{database: database, server: server, groupCode: channel.Code, tokens: make(map[string]string)}
 	jwtUtils := utils.NewJWTUtils(utils.DefaultJWTConfig)
 	for _, user := range users {
 		token, err := jwtUtils.GenerateTokenForTenant(user.ID, user.Username, user.Role, user.DataScope, 0, 0, user.TenantID)
@@ -176,7 +176,7 @@ func (f *accountPolicyAcceptance) request(t *testing.T, method, path, tokenKey s
 }
 
 func (f *accountPolicyAcceptance) payload() map[string]any {
-	return map[string]any{"channel_id": f.channelID, "name": "029账号策略🙂", "type": "dm", "data_scope": "{}", "status": 1, "auto_reply_agent_id": 290101, "lead_mining_agent_id": 290102}
+	return map[string]any{"group_code": f.groupCode, "name": "029账号策略🙂", "type": "dm", "data_scope": "{}", "status": 1, "auto_reply_agent_id": 290101, "lead_mining_agent_id": 290102}
 }
 
 func (f *accountPolicyAcceptance) assertPolicy(t *testing.T, id uint, groupReply, groupLead, privateReply, privateLead bool, groupReplyThreshold, groupLeadThreshold, privateReplyThreshold, privateLeadThreshold int) {

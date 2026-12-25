@@ -108,7 +108,7 @@ func TestBatchJ_DingTalkTokenLegShapes(t *testing.T) {
 }
 
 // TestBatchJ_DingTalkTokenErrorIsNotRetryable 凭证取不到这一格在出站重试里的档位。
-// 官方 v1.0 的失败体里没有 errcode= 数字（reChannelCode["dingtalk"] 认的是 `errcode=`），
+// 官方 v1.0 的失败体里没有 errcode= 数字（reGroupErrorCode["dingtalk"] 认的是 `errcode=`），
 // 所以错误串里没有可比对的码值 ⇒ 现状必然落 CategoryUnknown。
 // 这里钉的是**当前可证的边界**：它绝不能被读成"网络抖一下"以外的人手口径，
 // 也不能因为 Unknown 而漏掉轨迹。真正的"该判 auth、不重试"需要钉钉错误码 A 档原文，

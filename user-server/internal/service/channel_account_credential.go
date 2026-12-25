@@ -103,7 +103,6 @@ type ChannelAccountMigrationRecord struct {
 	Platform      string `json:"platform"`
 	LegacyID      string `json:"legacy_id"`
 	AccountID     uint   `json:"account_id"`
-	ChannelID     uint   `json:"channel_id"`
 	CredentialRef string `json:"credential_ref"`
 }
 

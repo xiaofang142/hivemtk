@@ -33,7 +33,7 @@ vi.mock('@/api/supplyChain', () => ({
 }))
 
 
-const catalog = reactive({ channelById: { 4: { id: 4, code: 'relay_direct' } }, ensure: api.ensureCatalog, channelLabel: () => 'Channel' })
+const catalog = reactive({ ensure: api.ensureCatalog, channelLabel: () => 'Channel' })
 const status = {
   requested_model: 'target', registered: 3, enabled: 2, loaded: 2, matching: 1,
   instance_id: 'node-test', load_version: 'version-test', reason: 'available',
@@ -70,11 +70,11 @@ beforeEach(() => {
   api.status.mockResolvedValue({ ...status })
   api.ensureCatalog.mockResolvedValue()
   api.managedAccounts.mockResolvedValue({ list: [
-    { id: 81, channel_id: 4, status: 1, auto_reply_agent_id: 8, private_reply_enabled: true },
-    { id: 82, channel_id: 4, status: 1, auto_reply_agent_id: 8, private_reply_enabled: false },
-    { id: 83, channel_id: 99, status: 1, auto_reply_agent_id: 8, private_reply_enabled: true },
-    { id: 84, channel_id: 4, status: 0, auto_reply_agent_id: 8, private_reply_enabled: true },
-    { id: 85, channel_id: 4, status: 1, private_reply_enabled: true }
+    { id: 81, group_code: 'sagex', status: 1, auto_reply_agent_id: 8, private_reply_enabled: true },
+    { id: 82, group_code: 'sagex', status: 1, auto_reply_agent_id: 8, private_reply_enabled: false },
+    { id: 83, group_code: '', status: 1, auto_reply_agent_id: 8, private_reply_enabled: true },
+    { id: 84, group_code: 'sagex', status: 0, auto_reply_agent_id: 8, private_reply_enabled: true },
+    { id: 85, group_code: 'sagex', status: 1, private_reply_enabled: true }
   ] })
 })
 

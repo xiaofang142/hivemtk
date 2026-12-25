@@ -6,7 +6,7 @@ import (
 	"errors"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -206,7 +206,7 @@ func CRMUnverifiedOrderCount(ctx context.Context, sources []CRMOrderSource) (int
 	for _, source := range sources {
 		scopeSQL, scopeArgs := integrationGroupCodeScopeSQLWithAlias("", source.Platform)
 		vars := append([]any{}, scopeArgs...)
-		vars = append(vars, source.AccountID, source.Phone, source.Phone, source.Name, source.Name, channelgroup.LegacyChannelGroupCode(source.Platform))
+		vars = append(vars, source.AccountID, source.Phone, source.Phone, source.Name, source.Name, sourcechannel.GroupCode(source.Platform))
 		conditions = append(conditions, clause.Expr{
 			SQL: "(" + scopeSQL + " AND source_account_id = ? AND ((CAST(? AS text) <> '' AND user_phone = ?) OR (CAST(? AS text) <> '' AND user_name = ?)) AND " +
 				"(source_account_id = '' OR COALESCE(user_id, '') = '' OR NOT EXISTS (" +

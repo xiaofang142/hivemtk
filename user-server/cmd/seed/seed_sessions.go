@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 
 	"gorm.io/gorm"
 )
@@ -134,7 +133,7 @@ func (s *sessionsSeeder) buildSessions(ctx *SeedContext) []model.CustomerSession
 		tags := []string{industries[i%5], "seed-demo"}
 		sessions = append(sessions, model.CustomerSession{
 			SessionID:       fmt.Sprintf("seed-sess-%04d", i+1),
-			GroupCode:       channelgroup.LegacyChannelGroupCode(string(plat)),
+			GroupCode:       seedGroupCode(string(plat)),
 			AccountID:       fmt.Sprintf("seed-acct-%02d", i%5+1),
 			UserID:          customerID,
 			UserName:        fmt.Sprintf("客户%d号", i+1),
@@ -290,7 +289,7 @@ func (s *sessionsSeeder) buildBlacklist(ctx *SeedContext) []model.UserBlacklist 
 		expires := daysAgo(-30)
 		blacklist = append(blacklist, model.UserBlacklist{
 			UserID:       ctx.CustomerIDs[i*5+3],
-			GroupCode:    channelgroup.LegacyChannelGroupCode(string(randPick([]model.Platform{model.PlatformDouyin, model.PlatformXiaohongshu, model.PlatformWeChat}))),
+			GroupCode:    seedGroupCode(string(randPick([]model.Platform{model.PlatformDouyin, model.PlatformXiaohongshu, model.PlatformWeChat}))),
 			Reason:       reasons[i],
 			Source:       randPick([]string{"manual", "auto", "risk"}),
 			OperatorID:   operID,

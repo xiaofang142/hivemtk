@@ -7,7 +7,6 @@ import (
 
 	"hivemtk-user/internal/migration"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -98,7 +97,7 @@ func backfillOnePlatform(db *gorm.DB, source backfillSource) error {
 		Where("tenant_id > 0").
 		Where("id NOT IN (?)",
 			db.Table("platform_channel_accounts").Select("platform_account_id").
-				Where("group_code = ?", channelgroup.LegacyChannelGroupCode(platform))).
+				Where("group_code = ?", migrationLegacyGroupCode(platform))).
 		Order("tenant_id ASC, id ASC")
 	if source.enabledColumn != "" {
 		query = query.Where(source.enabledColumn+" = ?", true)
@@ -124,7 +123,7 @@ func backfillOneAccount(db *gorm.DB, source backfillSource, platform string, pla
 	}
 	account := model.ChannelAccount{
 		TenantID:  tenantID,
-		GroupCode: channelgroup.LegacyChannelGroupCode(platform),
+		GroupCode: migrationLegacyGroupCode(platform),
 		Name:      name,
 		Type:      source.channelType,
 		DataScope: "{}",
@@ -148,7 +147,7 @@ func backfillOneAccount(db *gorm.DB, source backfillSource, platform string, pla
 
 	return db.Create(&model.PlatformChannelAccount{
 		TenantID:          tenantID,
-		GroupCode:         channelgroup.LegacyChannelGroupCode(platform),
+		GroupCode:         migrationLegacyGroupCode(platform),
 		PlatformAccountID: platformAccountID,
 		ChannelAccountID:  account.ID,
 	}).Error

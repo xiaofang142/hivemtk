@@ -12,7 +12,6 @@ import (
 
 type ChannelDirectoryService interface {
 	Catalog(ctx context.Context, tenantID uint) (*dto.ChannelCatalogResponse, error)
-	SetChannelEnabledForTenant(ctx context.Context, tenantID, groupID uint, enabled bool) error
 }
 
 type channelDirectoryService struct {
@@ -48,7 +47,7 @@ func (s *channelDirectoryService) Catalog(ctx context.Context, tenantID uint) (*
 		return nil, fmt.Errorf("channel directory service not initialized")
 	}
 	enabled := true
-	groups, err := s.groups.ListOptions(ctx, tenantID, dto.ChannelListQuery{Enabled: &enabled})
+	groups, err := s.groups.List(ctx, tenantID, "", &enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +55,7 @@ func (s *channelDirectoryService) Catalog(ctx context.Context, tenantID uint) (*
 	if err != nil {
 		return nil, err
 	}
-	byCode := make(map[string]dto.ChannelOption, len(groups))
+	byCode := make(map[string]dto.ChannelGroupOption, len(groups))
 	out := &dto.ChannelCatalogResponse{
 		Channels: make([]dto.ChannelCatalogItem, 0, len(groups)),
 		Accounts: make([]dto.ChannelAccountCatalogItem, 0, len(accounts)),
@@ -64,7 +63,7 @@ func (s *channelDirectoryService) Catalog(ctx context.Context, tenantID uint) (*
 	platforms := make(map[string]bool)
 	for i := range groups {
 		group := groups[i]
-		code := strings.ToLower(strings.TrimSpace(group.Code))
+		code := strings.ToLower(strings.TrimSpace(group.GroupCode))
 		if code == "" {
 			continue
 		}
@@ -74,7 +73,7 @@ func (s *channelDirectoryService) Catalog(ctx context.Context, tenantID uint) (*
 			label = code
 		}
 		out.Channels = append(out.Channels, dto.ChannelCatalogItem{
-			ID: group.ID, Code: code, Name: group.Name, Label: label, Enabled: group.Enabled, Type: group.Type,
+			ID: group.ID, Code: code, Name: group.Name, Label: label, Enabled: group.Enabled, Type: group.Direction,
 		})
 		if isCatalogTrackedPlatform(code) {
 			platforms[code] = true
@@ -131,8 +130,7 @@ func (s *channelDirectoryService) Catalog(ctx context.Context, tenantID uint) (*
 	for i := range accounts {
 		acc := accounts[i]
 		groupCode := strings.ToLower(strings.TrimSpace(acc.GroupCode))
-		group, ok := byCode[groupCode]
-		if !ok {
+		if _, ok := byCode[groupCode]; !ok {
 			continue
 		}
 		label := acc.Name
@@ -140,7 +138,7 @@ func (s *channelDirectoryService) Catalog(ctx context.Context, tenantID uint) (*
 			label = acc.IdentifyCode
 		}
 		item := dto.ChannelAccountCatalogItem{
-			ID: acc.ID, ChannelID: group.ID, ChannelCode: groupCode, GroupCode: groupCode,
+			ID: acc.ID, GroupCode: groupCode,
 			Name: acc.Name, Label: label, IdentifyCode: acc.IdentifyCode,
 			SelfIdentifyName: acc.SelfIdentifyName, Type: acc.Type,
 			CredentialReady: true,
@@ -172,14 +170,4 @@ var catalogTrackedPlatforms = map[string]struct{}{
 func isCatalogTrackedPlatform(code string) bool {
 	_, ok := catalogTrackedPlatforms[strings.ToLower(strings.TrimSpace(code))]
 	return ok
-}
-
-func (s *channelDirectoryService) SetChannelEnabledForTenant(ctx context.Context, tenantID, groupID uint, enabled bool) error {
-	if tenantID == 0 || groupID == 0 {
-		return ErrChannelAccountInvalid
-	}
-	if s == nil || s.groups == nil {
-		return fmt.Errorf("channel directory service not initialized")
-	}
-	return s.groups.SetTenantEnabled(ctx, tenantID, groupID, enabled)
 }

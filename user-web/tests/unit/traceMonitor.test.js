@@ -12,7 +12,7 @@ vi.mock('@/api/channelCatalog.js', () => ({
   default: { catalog: vi.fn().mockResolvedValue({ channels: [], accounts: [] }) }
 }))
 vi.mock('@/api/channelAccount.js', () => ({
-  default: { listChannels: vi.fn().mockResolvedValue([]) }
+  default: { }
 }))
 
 import TraceMonitor from '@/views/system/TraceMonitor.vue'

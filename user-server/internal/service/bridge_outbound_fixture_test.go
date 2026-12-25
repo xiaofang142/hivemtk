@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 
@@ -17,7 +16,7 @@ import (
 func seedCanonicalBridgeOutboundAccount(t *testing.T, db *gorm.DB, tenantID uint, channelCode, name string) string {
 	t.Helper()
 	account := &model.ChannelAccount{
-		TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channelCode), Name: name,
+		TenantID: tenantID, GroupCode: canonicalTestGroupCode(channelCode), Name: name,
 		IdentifyCode: fmt.Sprintf("bridge-fixture-%s-%d-%s", channelCode, tenantID, name), Status: 1,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}

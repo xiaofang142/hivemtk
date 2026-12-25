@@ -61,7 +61,7 @@ func defaultCapabilityResolver() capregistry.PersistentCapabilityResolver {
 }
 
 func authorizePersistentBridge(ctx context.Context, resolver capregistry.PersistentCapabilityResolver, channel, accountID, msgType string) error {
-	source, action, ok := capregistry.CapabilityBridgeTarget(channel, accountID, msgType)
+	source, action, ok := capregistry.CapabilityBridgeTarget(normalizeServiceGroupCode(channel), accountID, msgType)
 	if !ok {
 		return &capregistry.SubmissionDeniedError{ReasonCode: "unknown_capability"}
 	}
@@ -75,14 +75,15 @@ func authorizeBridgeOutboundSubmit(ctx context.Context, channel, accountID, msgT
 }
 
 func authorizeBridgeForIngress(ctx context.Context, ingress *InboxIngressService, channel, accountID, msgType string) error {
+	normalizedChannel := normalizeServiceGroupCode(channel)
 	check := ingress.bridgeCapabilityAuthorizer()
 	var err error
 	if check != nil {
-		err = check(ctx, channel, accountID, msgType, time.Now().UTC())
+		err = check(ctx, normalizedChannel, accountID, msgType, time.Now().UTC())
 	} else {
-		err = authorizePersistentBridge(ctx, defaultCapabilityResolver(), channel, accountID, msgType)
+		err = authorizePersistentBridge(ctx, defaultCapabilityResolver(), normalizedChannel, accountID, msgType)
 	}
-	logCapabilityDenial(ctx, "bridge", channel, err)
+	logCapabilityDenial(ctx, "bridge", normalizedChannel, err)
 	return err
 }
 

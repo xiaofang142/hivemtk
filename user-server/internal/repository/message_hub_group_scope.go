@@ -3,13 +3,13 @@ package repository
 import (
 	"strings"
 
-	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 
 	"gorm.io/gorm"
 )
 
 func resolvedGroupCode(channel string) string {
-	return channelgroup.LegacyChannelGroupCode(LeadNotifySourceChannelCode(channel))
+	return sourcechannel.GroupCode(channel)
 }
 
 func scopedColumn(alias, name string) string {

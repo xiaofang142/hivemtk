@@ -11,7 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
@@ -22,7 +21,7 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 		name, accountChannel, platform, declaration string
 		wantSageX                                   bool
 	}{
-		{"service_binding", "sagex-t18", "qq", ``, true},
+		{"service_binding", "sagex", "qq", ``, true},
 		{"qq_notification", "qq", "qq", `,"client_source":"sagex","source_package":"com.tencent.mobileqq"`, true},
 		{"wechat_notification", "personal_wx", "personal_wx", `,"client_source":"sagex","source_package":"com.tencent.mm"`, true},
 		{"ordinary_qq", "qq", "qq", ``, true},
@@ -57,7 +56,7 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 			if marked != tc.wantSageX {
 				t.Errorf("SageX notification marker=%v, want %v; extra=%v", marked, tc.wantSageX, got.Extra)
 			}
-			wantGroupCode := channelgroup.LegacyChannelGroupCode(tc.platform)
+			wantGroupCode := bridgeGroupCode(tc.platform)
 			if got.GroupCode != wantGroupCode || got.Extra["account_id"] != fixture.AccountID || got.Extra["tenant_id"] != "18" {
 				t.Fatalf("source changed authenticated identity: group_code=%q want=%q extra=%v", got.GroupCode, wantGroupCode, got.Extra)
 			}
@@ -79,7 +78,7 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 func TestGatewaySageXInstallation_RejectsOverlongID(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	modeOn(t)
-	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex-t18", "installation-too-long")
+	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex", "installation-too-long")
 	called := false
 	h := &BridgeIngestHandler{mockHandle: func(context.Context, *model.MessageEvent) (*service.InboxIngressResult, error) {
 		called = true
@@ -121,7 +120,7 @@ func TestGatewaySageXSource_InvalidCredentialNeverReachesIngress(t *testing.T) {
 func TestGatewaySageXInstallation_PropagatesOnlyAfterServiceBinding(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	modeOn(t)
-	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex-t18", "installation-bound")
+	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex", "installation-bound")
 	var got *model.MessageEvent
 	h := &BridgeIngestHandler{mockHandle: func(ctx context.Context, ev *model.MessageEvent) (*service.InboxIngressResult, error) {
 		got = ev

@@ -55,11 +55,8 @@ type ChannelGroupService interface {
 	List(ctx context.Context, tenantID uint, keyword string, enabled *bool) ([]dto.ChannelGroupOption, error)
 	GetByCode(ctx context.Context, code string) (*dto.ChannelGroupOption, error)
 	GetByCodeForTenant(ctx context.Context, tenantID uint, code string) (*dto.ChannelGroupOption, error)
-	ListOptions(ctx context.Context, tenantID uint, q dto.ChannelListQuery) ([]dto.ChannelOption, error)
-	GetOption(ctx context.Context, tenantID, id uint) (*dto.ChannelOption, error)
-	ResolveAccountGroup(ctx context.Context, tenantID uint, groupCode string, channelGroupID uint) (string, error)
+	ResolveAccountGroup(ctx context.Context, tenantID uint, groupCode string) (string, error)
 	IsEnabledForTenant(ctx context.Context, tenantID uint, groupCode string) (bool, error)
-	SetTenantEnabled(ctx context.Context, tenantID, groupID uint, enabled bool) error
 	SetTenantEnabledByCode(ctx context.Context, tenantID uint, groupCode string, enabled bool) error
 	Create(ctx context.Context, in *dto.ChannelGroupSave) (*dto.ChannelGroupOption, error)
 	Update(ctx context.Context, groupCode string, in *dto.ChannelGroupSave) (*dto.ChannelGroupOption, error)
@@ -96,17 +93,6 @@ func toChannelGroupOption(group *model.ChannelGroup) dto.ChannelGroupOption {
 		Enabled:      group.Enabled,
 		SortOrder:    group.SortOrder,
 		Remark:       group.Remark,
-	}
-}
-
-func toChannelOption(group *model.ChannelGroup, enabled bool) dto.ChannelOption {
-	return dto.ChannelOption{
-		ID:      group.ID,
-		Name:    group.Name,
-		Code:    group.Code,
-		Type:    group.Direction,
-		Enabled: enabled,
-		Remark:  group.Remark,
 	}
 }
 
@@ -204,59 +190,6 @@ func (s *channelGroupService) GetByCodeForTenant(ctx context.Context, tenantID u
 	return opt, nil
 }
 
-func (s *channelGroupService) ListOptions(ctx context.Context, tenantID uint, q dto.ChannelListQuery) ([]dto.ChannelOption, error) {
-	if tenantID == 0 {
-		return nil, ErrChannelAccountInvalid
-	}
-	rows, err := s.loadGroups(ctx, q.Keyword)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]dto.ChannelOption, 0, len(rows))
-	for i := range rows {
-		effective, err := s.tenantGroupEnabled(ctx, tenantID, &rows[i])
-		if err != nil {
-			return nil, err
-		}
-		if q.Enabled != nil && effective != *q.Enabled {
-			continue
-		}
-		out = append(out, toChannelOption(&rows[i], effective))
-	}
-	if q.Offset > 0 {
-		if q.Offset >= len(out) {
-			return []dto.ChannelOption{}, nil
-		}
-		out = out[q.Offset:]
-	}
-	if q.Limit > 0 && q.Limit < len(out) {
-		out = out[:q.Limit]
-	}
-	return out, nil
-}
-
-func (s *channelGroupService) GetOption(ctx context.Context, tenantID, id uint) (*dto.ChannelOption, error) {
-	if tenantID == 0 || id == 0 {
-		return nil, ErrChannelAccountInvalid
-	}
-	if s == nil || s.groups == nil || !s.groups.Available() {
-		return nil, repository.ErrChannelGroupStoreUnavailable
-	}
-	group, err := s.groups.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if group == nil {
-		return nil, ErrChannelGroupNotFound
-	}
-	effective, err := s.tenantGroupEnabled(ctx, tenantID, group)
-	if err != nil {
-		return nil, err
-	}
-	opt := toChannelOption(group, effective)
-	return &opt, nil
-}
-
 func (s *channelGroupService) lookupGroupID(ctx context.Context, id uint) (*model.ChannelGroup, error) {
 	if s == nil || s.groups == nil || !s.groups.Available() {
 		return nil, repository.ErrChannelGroupStoreUnavailable
@@ -271,43 +204,20 @@ func (s *channelGroupService) lookupGroupID(ctx context.Context, id uint) (*mode
 	return group, nil
 }
 
-func (s *channelGroupService) ResolveAccountGroup(ctx context.Context, tenantID uint, groupCode string, channelGroupID uint) (string, error) {
+func (s *channelGroupService) ResolveAccountGroup(ctx context.Context, tenantID uint, groupCode string) (string, error) {
 	normalized := normalizeServiceGroupCode(groupCode)
-	if normalized != "" {
-		if s == nil || s.groups == nil || !s.groups.Available() {
-			return "", repository.ErrChannelGroupStoreUnavailable
-		}
-		group, err := s.groups.GetByCode(ctx, normalized)
-		if err != nil {
-			return "", err
-		}
-		if group == nil {
-			return "", ErrChannelGroupNotFound
-		}
-		enabled, err := s.tenantGroupEnabled(ctx, tenantID, group)
-		if err != nil {
-			return "", err
-		}
-		if !enabled {
-			return "", ErrChannelGroupNotFound
-		}
-		if channelGroupID != 0 {
-			byID, err := s.lookupGroupID(ctx, channelGroupID)
-			if err != nil {
-				return "", err
-			}
-			if byID.Code != group.Code {
-				return "", ErrChannelAccountInvalid
-			}
-		}
-		return group.Code, nil
-	}
-	if channelGroupID == 0 {
+	if normalized == "" {
 		return "", ErrChannelAccountInvalid
 	}
-	group, err := s.lookupGroupID(ctx, channelGroupID)
+	if s == nil || s.groups == nil || !s.groups.Available() {
+		return "", repository.ErrChannelGroupStoreUnavailable
+	}
+	group, err := s.groups.GetByCode(ctx, normalized)
 	if err != nil {
 		return "", err
+	}
+	if group == nil {
+		return "", ErrChannelGroupNotFound
 	}
 	enabled, err := s.tenantGroupEnabled(ctx, tenantID, group)
 	if err != nil {
@@ -346,17 +256,6 @@ func (s *channelGroupService) setTenantEnabled(ctx context.Context, tenantID uin
 		value = channelGroupEnabledDefault
 	}
 	return s.states.Set(ctx, tenantID, group.Code, value)
-}
-
-func (s *channelGroupService) SetTenantEnabled(ctx context.Context, tenantID, groupID uint, enabled bool) error {
-	if tenantID == 0 || groupID == 0 {
-		return ErrChannelAccountInvalid
-	}
-	group, err := s.lookupGroupID(ctx, groupID)
-	if err != nil {
-		return err
-	}
-	return s.setTenantEnabled(ctx, tenantID, group, enabled)
 }
 
 func (s *channelGroupService) SetTenantEnabledByCode(ctx context.Context, tenantID uint, groupCode string, enabled bool) error {
@@ -469,9 +368,6 @@ func (s *channelGroupService) Create(ctx context.Context, in *dto.ChannelGroupSa
 		return nil, err
 	}
 	if channelgroup.KnownGroupCode(code) {
-		return nil, ErrChannelGroupInvalid
-	}
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(code); ok && mapped != code {
 		return nil, ErrChannelGroupInvalid
 	}
 	existing, err := s.groups.GetByCode(ctx, code)

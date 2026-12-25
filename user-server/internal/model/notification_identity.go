@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"hivemtk-user/internal/pkg/channelgroup"
-
 	"gorm.io/gorm"
 )
 
@@ -53,9 +51,6 @@ func normalizeNotifyIdentityCode(code string) string {
 	}
 	if normalized == "inapp" || normalized == LeadNotifyChannelInApp {
 		return LeadNotifyChannelInApp
-	}
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
-		return mapped
 	}
 	return normalized
 }

@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -91,7 +90,7 @@ func newChannelReplyPipeline(
 	)
 	agentID := uint(8)
 	if err := database.WithContext(ctx).Create(&model.ChannelAccount{
-		TenantID: tenant.DefaultTenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channelCode),
+		TenantID: tenant.DefaultTenantID, GroupCode: Default.GroupCodeOf(channelCode),
 		Name: accountName, IdentifyCode: "cid_" + accountName, DataScope: "{}",
 		Status: 1, AutoReplyAgentID: &agentID, PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1,
 	}).Error; err != nil {

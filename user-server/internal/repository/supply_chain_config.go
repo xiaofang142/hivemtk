@@ -117,7 +117,6 @@ type supplyChainBindingAccountRow struct {
 	AccountName         string    `gorm:"column:account_name"`
 	AccountStatus       int       `gorm:"column:account_status"`
 	GroupCode           string    `gorm:"column:group_code"`
-	ChannelCode         string    `gorm:"-"`
 }
 
 func (repository *supplyChainConfigRepository) ListBindings(ctx context.Context, tenantID uint) ([]model.SupplyChainAccountBinding, error) {
@@ -146,7 +145,7 @@ func (repository *supplyChainConfigRepository) ListBindings(ctx context.Context,
 			ID: row.ID, TenantID: row.TenantID, ChannelAccountID: row.ChannelAccountID, AgentID: row.AgentID,
 			AccountGroupID: row.AccountGroupID, AccountGroupVersion: row.AccountGroupVersion,
 			Enabled: row.Enabled, Version: row.Version,
-			AccountName: row.AccountName, AccountStatus: row.AccountStatus, ChannelCode: strings.TrimSpace(row.GroupCode),
+			AccountName: row.AccountName, AccountStatus: row.AccountStatus, GroupCode: strings.TrimSpace(row.GroupCode),
 			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		})
 	}

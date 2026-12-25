@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -75,8 +74,8 @@ func TestChannelGroupServiceList_AppliesTenantStateFilters(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].GroupCode != "telegram" {
 		t.Fatalf("停用筛选应匹配租户设置: %+v, %v", rows, err)
 	}
-	options, err := svc.ListOptions(ctx, 18, dto.ChannelListQuery{Enabled: &on})
-	if err != nil || len(options) != 1 || options[0].Code != "wecom" {
+	options, err := svc.List(ctx, 18, "", &on)
+	if err != nil || len(options) != 1 || options[0].GroupCode != "wecom" {
 		t.Fatalf("租户启停应进入下拉选项: %+v, %v", options, err)
 	}
 	ctx19 := edition.WithContext(tenant.WithTenantID(context.Background(), 19), edition.TypeOpensource)

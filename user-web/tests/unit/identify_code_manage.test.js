@@ -50,10 +50,10 @@ vi.mock('element-plus', async (importOriginal) => {
 import IdentifyCodeManage from '@/views/channels/identify-code-manage.vue'
 
 const ROWS = [
-  { id: 10, channel_id: 20, account_id: 10, account_name: '测试账号', code: 'cid_account', version: 1 },
-  { id: 99, channel_id: 20, account_id: 0, account_name: '存量渠道码（兼容）', code: 'cid_legacy', version: 2 }
+  { id: 10, group_code: 'wecom', account_id: 10, account_name: '测试账号', code: 'cid_account', version: 1 },
+  { id: 99, group_code: 'wecom', account_id: 0, account_name: '无归属历史码', code: 'cid_legacy', version: 2 }
 ]
-const CHANNELS = [{ id: 20, name: '历史接入' }]
+const CHANNELS = [{ id: 20, code: 'wecom', name: '企业微信', label: '企业微信' }]
 
 let wrapper
 
@@ -109,7 +109,7 @@ describe('账号级识别码管理：列表/重置/错误恢复/历史兼容', (
     const text = wrapper.text()
     expect(text).toContain('账号识别码')
     expect(text).toContain('测试账号')
-    expect(text).toContain('存量渠道码（兼容）')
+    expect(text).toContain('无归属历史码')
     expect(text).toContain('短暂在途窗口')
     expect(resetButtons()).toHaveLength(2)
     expect(resetButtons()[0].attributes('disabled')).toBeUndefined()
@@ -123,7 +123,7 @@ describe('账号级识别码管理：列表/重置/错误恢复/历史兼容', (
     await settle(wrapper)
 
     expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
-    expect(api.rotateForAccount).toHaveBeenCalledWith(20, 10)
+    expect(api.rotateForAccount).toHaveBeenCalledWith(10)
     expect(ElMessage.success).toHaveBeenCalledWith(expect.stringContaining('cid_account_new'))
     expect(api.list).toHaveBeenCalledTimes(2)
   })
@@ -139,7 +139,7 @@ describe('账号级识别码管理：列表/重置/错误恢复/历史兼容', (
   })
 
   it('任意分组重置均使用同一通用确认并提示同步上报端', async () => {
-    api.catalog.mockResolvedValue({ channels: [{ id: 20, code: 'relay_api', name: '接口中继' }], accounts: [] })
+    api.catalog.mockResolvedValue({ channels: [{ id: 20, code: 'relay_api', name: '接口中继', label: '接口中继' }], accounts: [] })
     await mountPage()
     await resetButtons()[0].trigger('click')
     await waitUntil(() => api.list.mock.calls.length === 2, '刷新账号识别码')

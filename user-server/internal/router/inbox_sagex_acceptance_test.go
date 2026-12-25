@@ -26,7 +26,6 @@ import (
 	"hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 type sagexAcceptanceAttempt struct {
@@ -69,7 +68,7 @@ func TestInboxPolicySageXUploaderAcceptance(t *testing.T) {
 		{"qq-listener", "com.tiswu.qqlistener", "qq"},
 	} {
 		t.Run(app.name, func(t *testing.T) {
-			expectedGroup := channelgroup.LegacyChannelGroupCode(app.platform)
+			expectedGroup := testGroupCode(app.platform)
 			var group model.ChannelGroup
 			if err := f.database.Where("code = ? AND tenant_id = ?", expectedGroup, 0).First(&group).Error; err != nil {
 				t.Fatalf("production migrations did not create the source channel group: %v", err)
@@ -239,7 +238,7 @@ func TestInboxPolicySageXUploaderAcceptance(t *testing.T) {
 func (f *routerInboxAcceptance) assertSageXInbox(t *testing.T, platform string, accountID uint, messages []*channelgw.IngestMessage) {
 	t.Helper()
 	account := strconv.FormatUint(uint64(accountID), 10)
-	expectedGroup := channelgroup.LegacyChannelGroupCode(platform)
+	expectedGroup := testGroupCode(platform)
 	expected := make(map[string]*channelgw.IngestMessage)
 	for _, message := range messages {
 		expected[message.EventID] = message

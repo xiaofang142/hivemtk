@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
   listChannelGroupOptions: vi.fn(),
   listChannelGroups: vi.fn(),
   catalog: vi.fn(),
-  listChannels: vi.fn()
+  listAccounts: vi.fn()
 }))
 
 vi.mock('@/api/channelGroup.js', () => ({
@@ -28,9 +28,6 @@ vi.mock('@/api/channelCatalog.js', () => ({
     setAccountStatus: vi.fn()
   }
 }))
-vi.mock('@/api/channelAccount.js', () => ({
-  default: { listChannels: api.listChannels }
-}))
 
 const GROUPS = [
   { group_code: 'sagex', name: 'SageX 采集与桥接', direction: 'both', capabilities: { bridge_outbox: true }, enabled: true },
@@ -45,7 +42,6 @@ describe('表驱动渠道分组下拉源', () => {
     api.listChannelGroupOptions.mockReset().mockResolvedValue({ list: GROUPS })
     api.listChannelGroups.mockReset().mockResolvedValue({ list: GROUPS })
     api.catalog.mockReset().mockResolvedValue({ channels: [], accounts: [] })
-    api.listChannels.mockReset().mockResolvedValue([])
   })
 
   it('分组下拉完全由 /api/channel-groups/options 驱动，选项值与展示名来自接口', async () => {
@@ -79,18 +75,18 @@ describe('表驱动渠道分组下拉源', () => {
         { id: 2, code: 'legacy_b', name: '历史接入 B', label: '历史接入 B' }
       ],
       accounts: [
-        { id: 7, channel_id: 31, channel_code: 'legacy_a', group_code: 'relay_inbound', name: '入站客服号' },
-        { id: 8, channel_id: 2, channel_code: 'legacy_b', group_code: 'relay_direct', name: '直连客服号' }
+        { id: 7, group_code: 'relay_inbound', name: '入站客服号' },
+        { id: 8, group_code: 'relay_direct', name: '直连客服号' }
       ]
     })
-    api.listChannels.mockResolvedValue([])
     const catalog = useChannelCatalogStore()
     await catalog.ensure()
 
     const inbound = catalog.accountOptions('relay_inbound')
     expect(inbound).toHaveLength(1)
-    expect(inbound[0]).toMatchObject({ value: 7, channel_code: 'legacy_a', group_code: 'relay_inbound' })
-    expect(catalog.accountOptions(31)[0].value).toBe(7)
+    expect(inbound[0]).toMatchObject({ value: 7, group_code: 'relay_inbound' })
+    expect(catalog.accountOptions('relay_direct')[0].value).toBe(8)
+    expect(catalog.accountOptions('legacy_a')).toHaveLength(0)
     expect(catalog.accountLabel(8)).toBe('直连客服号')
   })
 })

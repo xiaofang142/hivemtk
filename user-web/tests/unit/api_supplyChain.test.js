@@ -66,13 +66,13 @@ describe('supplyChain API', () => {
   it('绑定与预览接口使用账号查询参数', async () => {
     const enrichedBinding = {
       id: 9, channel_account_id: '31', agent_id: 7, enabled: true, version: 2,
-      account_name: '账号甲', account_status: 0, channel_code: 'wecom'
+      account_name: '账号甲', account_status: 0, group_code: 'wecom'
     }
     http.get.mockResolvedValueOnce({ list: [enrichedBinding], total: 1 })
     const bindingList = await listSupplyChainBindings()
     expect(http.get).toHaveBeenCalledWith('/api/supply-chain/config/bindings')
     expect(bindingList.list[0]).toMatchObject({
-      account_name: '账号甲', account_status: 0, channel_code: 'wecom'
+      account_name: '账号甲', account_status: 0, group_code: 'wecom'
     })
 
     const payload = { channel_account_id: '31', agent_id: 1, enabled: false, expected_version: 0, reason: '绑定' }

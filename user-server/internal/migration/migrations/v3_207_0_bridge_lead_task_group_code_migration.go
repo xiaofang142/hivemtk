@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"hivemtk-user/internal/migration"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -55,7 +54,7 @@ func (m *BridgeLeadTaskGroupCodeMigration) Up(ctx context.Context) error {
 				return fmt.Errorf("read bridge_lead_tasks.channel: %w", err)
 			}
 			for _, legacyCode := range legacyCodes {
-				groupCode := channelgroup.LegacyChannelGroupCode(legacyCode)
+				groupCode := migrationLegacyGroupCode(legacyCode)
 				if err := tx.Table("bridge_lead_tasks").
 					Where("group_code = '' AND channel = ?", legacyCode).
 					Update("group_code", groupCode).Error; err != nil {

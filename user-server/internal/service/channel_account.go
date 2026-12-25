@@ -51,7 +51,7 @@ func validateChannelAccountTextLengths(name, selfIdentifyName, remark string) er
 }
 
 func validateChannelAccountSave(in *dto.ChannelAccountSave) error {
-	if in == nil || (in.ChannelID == 0 && strings.TrimSpace(in.GroupCode) == "") || strings.TrimSpace(in.Name) == "" {
+	if in == nil || strings.TrimSpace(in.GroupCode) == "" || strings.TrimSpace(in.Name) == "" {
 		return ErrChannelAccountInvalid
 	}
 	name := strings.TrimSpace(in.Name)
@@ -160,9 +160,9 @@ func saveWithAccountBindings(ctx context.Context, agents accountBindingStore, te
 	})
 }
 
-func toAccountDetail(acc *model.ChannelAccount, groupIDs map[string]uint) dto.ChannelAccountDetail {
+func toAccountDetail(acc *model.ChannelAccount) dto.ChannelAccountDetail {
 	return dto.ChannelAccountDetail{
-		ID: acc.ID, ChannelID: channelIDFromGroupCode(groupIDs, acc.GroupCode), GroupCode: acc.GroupCode, Name: acc.Name, Remark: acc.Remark,
+		ID: acc.ID, GroupCode: acc.GroupCode, Name: acc.Name, Remark: acc.Remark,
 		SelfIdentifyName: acc.SelfIdentifyName, Type: acc.Type,
 		AutoReplyAgentID: acc.AutoReplyAgentID, LeadMiningAgentID: acc.LeadMiningAgentID,
 		CustomerProfileAgentID:         acc.CustomerProfileAgentID,
@@ -209,7 +209,6 @@ type channelAccountDisplayProvisioner interface {
 type channelAccountService struct {
 	repo             repository.ChannelAccountRepository
 	groups           ChannelGroupService
-	channelGroups    repository.ChannelGroupRepository
 	identify         ChannelIdentifyService
 	agents           accountBindingStore
 	platformMappings repository.PlatformChannelAccountRepository
@@ -227,7 +226,7 @@ func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) 
 }
 
 func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepository, agents *repository.AIAgentRepository) ChannelAccountService {
-	svc := &channelAccountService{repo: repo, groups: NewChannelGroupService(), channelGroups: repository.NewChannelGroupRepository(), identify: NewChannelIdentifyService(), agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
+	svc := &channelAccountService{repo: repo, groups: NewChannelGroupService(), identify: NewChannelIdentifyService(), agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
 	if chatRepo := repository.NewChatChannelRepositoryForAccounts(repo); chatRepo != nil {
 		if chatSvc, err := NewChatChannelService(chatRepo); err == nil {
 			svc.displayChannels = chatSvc
@@ -278,10 +277,9 @@ func channelGroupRequiresDisplay(groupCode string) bool {
 	return strings.ToLower(strings.TrimSpace(groupCode)) == channelgroup.CodeWeb
 }
 
-func toAccountOption(acc *model.ChannelAccount, groupIDs map[string]uint) dto.ChannelAccountOption {
+func toAccountOption(acc *model.ChannelAccount) dto.ChannelAccountOption {
 	return dto.ChannelAccountOption{
 		ID:                             acc.ID,
-		ChannelID:                      channelIDFromGroupCode(groupIDs, acc.GroupCode),
 		GroupCode:                      acc.GroupCode,
 		Name:                           acc.Name,
 		IdentifyCode:                   acc.IdentifyCode,
@@ -332,14 +330,7 @@ func (s *channelAccountService) ListOptions(ctx context.Context, tenantID uint, 
 		on := 1
 		status = &on
 	}
-	groupCode := q.GroupCode
-	if groupCode == "" && q.ChannelID != 0 {
-		resolved, err := s.resolveAccountGroup(ctx, tenantID, "", q.ChannelID)
-		if err != nil {
-			return nil, err
-		}
-		groupCode = resolved
-	}
+	groupCode := normalizeServiceGroupCode(q.GroupCode)
 	rows, err := s.ListAccounts(ctx, repository.ChannelAccountListOptions{
 		TenantID:  tenantID,
 		GroupCode: groupCode,
@@ -353,9 +344,8 @@ func (s *channelAccountService) ListOptions(ctx context.Context, tenantID uint, 
 		return nil, err
 	}
 	out := make([]dto.ChannelAccountOption, 0, len(rows))
-	groupIDs := loadChannelGroupIDByCode(ctx, s.channelGroups)
 	for i := range rows {
-		out = append(out, toAccountOption(&rows[i], groupIDs))
+		out = append(out, toAccountOption(&rows[i]))
 	}
 	return out, nil
 }
@@ -371,7 +361,7 @@ func (s *channelAccountService) Get(ctx context.Context, tenantID, id uint) (*dt
 	if acc == nil {
 		return nil, ErrChannelAccountNotFound
 	}
-	opt := toAccountOption(acc, loadChannelGroupIDByCode(ctx, s.channelGroups))
+	opt := toAccountOption(acc)
 	return &opt, nil
 }
 
@@ -386,15 +376,15 @@ func (s *channelAccountService) GetDetail(ctx context.Context, tenantID, id uint
 	if acc == nil {
 		return nil, ErrChannelAccountNotFound
 	}
-	detail := toAccountDetail(acc, loadChannelGroupIDByCode(ctx, s.channelGroups))
+	detail := toAccountDetail(acc)
 	return &detail, nil
 }
 
-func (s *channelAccountService) resolveAccountGroup(ctx context.Context, tenantID uint, groupCode string, channelGroupID uint) (string, error) {
+func (s *channelAccountService) resolveAccountGroup(ctx context.Context, tenantID uint, groupCode string) (string, error) {
 	if s.groups == nil {
 		return "", repository.ErrChannelGroupStoreUnavailable
 	}
-	return s.groups.ResolveAccountGroup(ctx, tenantID, groupCode, channelGroupID)
+	return s.groups.ResolveAccountGroup(ctx, tenantID, groupCode)
 }
 
 func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *dto.ChannelAccountSave) (*dto.ChannelAccountOption, error) {
@@ -404,7 +394,7 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	if err := validateChannelAccountSave(in); err != nil {
 		return nil, err
 	}
-	groupCode, err := s.resolveAccountGroup(ctx, tenantID, in.GroupCode, in.ChannelID)
+	groupCode, err := s.resolveAccountGroup(ctx, tenantID, in.GroupCode)
 	if err != nil {
 		return nil, err
 	}
@@ -488,7 +478,7 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	// 必须再点一次“重置识别码”才能接入（2026-11-28 深审计 D-11）。生成失败视为
 	// 创建失败，不把不可上报的账号交给调用方。
 	if s.identify != nil && strings.TrimSpace(acc.IdentifyCode) == "" {
-		view, err := s.identify.CreateOrRotateForAccount(ctx, tenantID, 0, acc.ID)
+		view, err := s.identify.CreateOrRotateForAccount(ctx, tenantID, acc.ID)
 		if err != nil {
 			return nil, fmt.Errorf("生成渠道账号识别码失败: %w", err)
 		}
@@ -502,7 +492,7 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 			return nil, fmt.Errorf("创建账号展示配置失败: %w", err)
 		}
 	}
-	opt := toAccountOption(acc, loadChannelGroupIDByCode(ctx, s.channelGroups))
+	opt := toAccountOption(acc)
 	return &opt, nil
 }
 
@@ -518,12 +508,9 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 		return ErrChannelAccountNotFound
 	}
 	validationInput := in
-	if in != nil && in.ChannelID == 0 && strings.TrimSpace(in.GroupCode) == "" {
+	if in != nil && strings.TrimSpace(in.GroupCode) == "" {
 		copied := *in
 		copied.GroupCode = existing.GroupCode
-		if strings.TrimSpace(copied.GroupCode) == "" {
-			copied.GroupCode = channelgroup.CodeCustom
-		}
 		validationInput = &copied
 	}
 	if err := validateChannelAccountSave(validationInput); err != nil {
@@ -532,10 +519,10 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
 	existingGroup := existing.GroupCode
 	targetGroup := strings.ToLower(strings.TrimSpace(in.GroupCode))
-	if targetGroup == "" && in.ChannelID == 0 {
+	if targetGroup == "" {
 		targetGroup = existingGroup
 	} else {
-		targetGroup, err = s.resolveAccountGroup(ctx, tenantID, targetGroup, in.ChannelID)
+		targetGroup, err = s.resolveAccountGroup(ctx, tenantID, targetGroup)
 		if err != nil {
 			return err
 		}
@@ -639,11 +626,10 @@ type authorizationUserReader interface {
 }
 
 type AccountAuthorizationService struct {
-	accounts      authorizationAccountReader
-	users         authorizationUserReader
-	store         accountAuthorizationStore
-	dicts         crmBusinessDictReader
-	channelGroups repository.ChannelGroupRepository
+	accounts authorizationAccountReader
+	users    authorizationUserReader
+	store    accountAuthorizationStore
+	dicts    crmBusinessDictReader
 }
 
 type accountAuthorizationStore interface {
@@ -656,12 +642,11 @@ func NewAccountAuthorizationService() *AccountAuthorizationService {
 	return &AccountAuthorizationService{
 		accounts: repository.NewChannelAccountRepository(), users: repository.NewSystemUserRepository(),
 		store: repository.NewChannelAccountGrantStore(), dicts: NewCRMBusinessDictionaryService(),
-		channelGroups: repository.NewChannelGroupRepository(),
 	}
 }
 
 func NewAccountAuthorizationServiceWithDeps(accounts authorizationAccountReader, users authorizationUserReader, store accountAuthorizationStore) *AccountAuthorizationService {
-	return &AccountAuthorizationService{accounts: accounts, users: users, store: store, dicts: NewSeedOnlyDictionaryService(), channelGroups: repository.NewChannelGroupRepository()}
+	return &AccountAuthorizationService{accounts: accounts, users: users, store: store, dicts: NewSeedOnlyDictionaryService()}
 }
 
 func (s *AccountAuthorizationService) currentTenant(ctx context.Context) (uint, error) {
@@ -686,9 +671,8 @@ func (s *AccountAuthorizationService) AvailableAccounts(ctx context.Context, key
 		return nil, err
 	}
 	out := make([]dto.ChannelAccountOption, 0, len(rows))
-	groupIDs := loadChannelGroupIDByCode(ctx, s.channelGroups)
 	for i := range rows {
-		out = append(out, toAccountOption(&rows[i], groupIDs))
+		out = append(out, toAccountOption(&rows[i]))
 	}
 	return out, nil
 }

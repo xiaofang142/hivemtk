@@ -122,7 +122,7 @@ func TestSupplyChainConfigService_ListBindingsReturnsAccountMetadataAndRequiresA
 		admin: true,
 		bindings: []model.SupplyChainAccountBinding{{
 			ID: 9, TenantID: 17, ChannelAccountID: "31", AgentID: 7, Enabled: true, Version: 2,
-			AccountName: "绑定账号甲", AccountStatus: 0, ChannelCode: "wecom",
+			AccountName: "绑定账号甲", AccountStatus: 0, GroupCode: "wecom",
 		}},
 	}
 	configService := service.NewSupplyChainConfigService(stub)
@@ -131,7 +131,7 @@ func TestSupplyChainConfigService_ListBindingsReturnsAccountMetadataAndRequiresA
 		t.Fatal(err)
 	}
 	if len(bindings) != 1 || bindings[0].AccountName != "绑定账号甲" || bindings[0].AccountStatus != 0 ||
-		bindings[0].ChannelCode != "wecom" || bindings[0].ChannelAccountID != "31" || bindings[0].Version != 2 {
+		bindings[0].GroupCode != "wecom" || bindings[0].ChannelAccountID != "31" || bindings[0].Version != 2 {
 		t.Fatalf("binding account metadata must pass through service: %+v", bindings)
 	}
 	if _, err := configService.ListBindings(ctx, 17, 0); !errors.Is(err, service.ErrSupplyChainConfigInvalid) {

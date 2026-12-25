@@ -9,8 +9,8 @@ import (
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/testutil/outboundfixture"
@@ -45,6 +45,7 @@ func seedClaimableHumanReply(
 		t.Fatal("人工回复夹具需要明确的普通租户上下文")
 	}
 	reply.TenantID = tenantID
+	reply.GroupCode = sourcechannel.GroupCode(reply.GroupCode)
 	reply.MsgID = service.ContentHashMsgID(reply.GroupCode, reply.ConversationID, reply.Content)
 	reply.Direction = "outbound"
 	reply.Status = "pending"
@@ -285,7 +286,7 @@ func ingressRawShiftClaimedAt(t *testing.T, ctx context.Context, channel, msgID 
 	}
 	stale := time.Now().Add(-2 * service.InboxOutboundClaimTimeout)
 	return database.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("group_code = ? AND msg_id = ?", channelgroup.LegacyChannelGroupCode(channel), msgID).
+		Where("group_code = ? AND msg_id = ?", Default.GroupCodeOf(channel), msgID).
 		Update("claimed_at", stale).Error
 }
 

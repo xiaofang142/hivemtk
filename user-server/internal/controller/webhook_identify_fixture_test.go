@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
@@ -59,7 +58,7 @@ func seedWebhookIdentifyTenantAccountWithPlatformID(t *testing.T, database *gorm
 	}
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
 	account := &model.ChannelAccount{
-		ID: channelAccountID, TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channel), Name: channel + " 回调账号",
+		ID: channelAccountID, TenantID: tenantID, GroupCode: testGroupCode(channel), Name: channel + " 回调账号",
 		DataScope: "{}", IdentifyCode: fmt.Sprintf("cid_controller_%s_%d", channel, channelAccountID), Status: 1,
 	}
 	if err := system.Create(account).Error; err != nil {

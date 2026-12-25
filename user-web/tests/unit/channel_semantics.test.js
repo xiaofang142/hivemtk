@@ -18,7 +18,7 @@ const groupApi = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/channelAccount', () => ({ default: {
-  listChannels: vi.fn(), listAccounts: vi.fn(), getAccount: vi.fn(),
+  listAccounts: vi.fn(), getAccount: vi.fn(),
   listLeadMiningAgents: vi.fn(), updateAccount: vi.fn(),
   deleteAccount: vi.fn(), createAccount: vi.fn(), conversationContext: vi.fn()
 } }))
@@ -53,15 +53,14 @@ beforeEach(() => {
   vi.clearAllMocks()
   groupApi.listChannelGroups.mockResolvedValue({ list: GROUPS })
   groupApi.listChannelGroupOptions.mockResolvedValue({ list: GROUPS })
-  channelAccountApi.listChannels.mockResolvedValue({ list: [{ id: 2, name: '历史渠道', code: 'legacy', type: 'dm', remark: '渠道备注', enabled: true }] })
-  channelAccountApi.listAccounts.mockResolvedValue({ list: [{ id: 1, channel_id: 2, group_code: 'sagex', name: '示例公司客服账号', type: 'group', status: 1, self_identify_name: '示例公司客服' }] })
+  channelAccountApi.listAccounts.mockResolvedValue({ list: [{ id: 1, group_code: 'sagex', name: '示例公司客服账号', type: 'group', status: 1, self_identify_name: '示例公司客服' }] })
   channelAccountApi.getAccount.mockResolvedValue({ remark: '账号备注', owner_user_ids: [], data_scope: '{}' })
   channelAccountApi.listLeadMiningAgents.mockResolvedValue([])
   channelCatalogApi.catalog.mockResolvedValue({
     channels: [{ id: 2, code: 'legacy', name: '历史渠道', label: '历史渠道', enabled: true }],
     accounts: []
   })
-  channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ id: 1, channel_id: 2, group_code: 'sagex', name: '示例公司客服账号', type: 'group', status: 1, self_identify_name: '示例公司客服' }] })
+  channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ id: 1, group_code: 'sagex', name: '示例公司客服账号', type: 'group', status: 1, self_identify_name: '示例公司客服' }] })
 })
 
 const mountPage = (Component) => mount(Component, { global: { plugins: [createPinia(), ElementPlus, i18n] } })

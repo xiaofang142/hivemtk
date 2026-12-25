@@ -16,7 +16,6 @@ vi.mock('@/api/channelCatalog.js', () => ({ default: {
   setAccountStatus: vi.fn()
 } }))
 vi.mock('@/api/channelAccount.js', () => ({ default: {
-  listChannels: vi.fn().mockResolvedValue([]),
   listAccounts: vi.fn().mockResolvedValue([]),
   accountOptions: vi.fn().mockResolvedValue([])
 } }))

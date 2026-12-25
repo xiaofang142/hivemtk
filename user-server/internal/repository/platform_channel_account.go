@@ -11,6 +11,7 @@ import (
 	"hivemtk-user/internal/pkg/channelgroup"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/edition"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"github.com/google/uuid"
@@ -56,35 +57,31 @@ type platformAccountSource struct {
 }
 
 var platformAccountSources = map[string]platformAccountSource{
-	"qq":       {"adapter_accounts", "account_name", "sagex"},
-	"feishu":   {"adapter_accounts", "account_name", "feishu"},
-	"telegram": {"adapter_accounts", "account_name", "telegram"},
-	"whatsapp": {"adapter_accounts", "account_name", "whatsapp"},
-	"wecom":    {"adapter_accounts", "account_name", "wecom"},
-	"wechat":   {"adapter_accounts", "account_name", "wechat_official"},
-	"dingtalk": {"adapter_accounts", "account_name", "dingtalk"},
-	"wecomcs":  {"adapter_accounts", "account_name", "wecomcs"},
-	"onebot":   {"adapter_accounts", "account_name", "onebot"},
-	"slack":    {"adapter_accounts", "account_name", "slack"},
-	"wecombot": {"adapter_accounts", "account_name", "wecombot"},
-	"custom":   {"adapter_accounts", "account_name", "custom"},
+	"sagex":           {"adapter_accounts", "account_name", "sagex"},
+	"feishu":          {"adapter_accounts", "account_name", "feishu"},
+	"telegram":        {"adapter_accounts", "account_name", "telegram"},
+	"whatsapp":        {"adapter_accounts", "account_name", "whatsapp"},
+	"wecom":           {"adapter_accounts", "account_name", "wecom"},
+	"wechat_official": {"adapter_accounts", "account_name", "wechat_official"},
+	"dingtalk":        {"adapter_accounts", "account_name", "dingtalk"},
+	"wecomcs":         {"adapter_accounts", "account_name", "wecomcs"},
+	"onebot":          {"adapter_accounts", "account_name", "onebot"},
+	"slack":           {"adapter_accounts", "account_name", "slack"},
+	"wecombot":        {"adapter_accounts", "account_name", "wecombot"},
+	"custom":          {"adapter_accounts", "account_name", "custom"},
 }
 
 func resolvePlatformAccountSource(platform string) (string, string, platformAccountSource, bool) {
-	normalized := strings.ToLower(strings.TrimSpace(platform))
-	if source, ok := platformAccountSources[normalized]; ok {
-		return normalized, source.groupCode, source, true
+	normalized := sourcechannel.GroupCode(platform)
+	source, ok := platformAccountSources[normalized]
+	if !ok {
+		return "", "", platformAccountSource{}, false
 	}
-	for sourceCode, source := range platformAccountSources {
-		if channelgroup.LegacyChannelGroupCode(sourceCode) == normalized {
-			return sourceCode, normalized, source, true
-		}
-	}
-	return "", "", platformAccountSource{}, false
+	return normalized, source.groupCode, source, true
 }
 
 func platformAccountGroupCode(platform string) string {
-	normalized := strings.ToLower(strings.TrimSpace(platform))
+	normalized := sourcechannel.GroupCode(platform)
 	if source, ok := platformAccountSources[normalized]; ok {
 		return source.groupCode
 	}
@@ -160,7 +157,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 		return nil, err
 	}
 	platform = strings.ToLower(strings.TrimSpace(platform))
-	sourceCode, groupCode, source, ok := resolvePlatformAccountSource(platform)
+	_, groupCode, source, ok := resolvePlatformAccountSource(platform)
 	id, parseErr := strconv.ParseUint(strings.TrimSpace(accountRef), 10, 64)
 	if !ok || parseErr != nil || id == 0 || uint64(uint(id)) != id {
 		return nil, ErrPlatformAccountIdentity
@@ -168,7 +165,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 	if r == nil || r.db == nil {
 		return nil, ErrChannelStoreUnavailable
 	}
-	if edition.IsDomesticChannel(sourceCode) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
+	if edition.IsDomesticGroupCode(groupCode) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
 		return nil, ErrChannelAccountChannelUnavailable
 	}
 	var account model.ChannelAccount
@@ -255,7 +252,7 @@ func (r *platformChannelAccountRepo) Synchronize(ctx context.Context) error {
 		return ErrChannelStoreUnavailable
 	}
 	for platform, source := range platformAccountSources {
-		if edition.IsDomesticChannel(platform) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
+		if edition.IsDomesticGroupCode(source.groupCode) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
 			continue
 		}
 		if !r.db.WithContext(ctx).Migrator().HasTable(source.table) {

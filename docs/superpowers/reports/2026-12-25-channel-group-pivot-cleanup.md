@@ -1,0 +1,67 @@
+# 渠道分组整改收尾：生产数据迁移验证与旧债清理
+
+- 日期：2026-12-25
+- 分支：`feat/channel-group-architecture`
+- 范围：`user-server/`、`user-web/`、`docs/`
+
+## 结论
+
+1. 已用生产库快照在本地真实 PostgreSQL 完成整链迁移验证：`v3.196.0`–`v3.220.0` 全部通过，生产旧账号、通知路由、群控/健康数据均保留并进入通用表。
+2. `channel_code` / `ChannelCode` 已从生产运行代码和前端源码彻底移除，统一为 `group_code` / `GroupCode`；旧品牌/旧渠道管理接口与 `/api/channels*` 路由整体删除，仅真实外部回调和协议实现保留。
+3. 运行时不再做旧别名兜底；历史别名映射仅保留在迁移包内，用于把旧库真实数据规范化为 canonical `group_code`。
+
+## 生产快照迁移验证
+
+验证方式：从 `mtk-prod` 的 `mtk-postgres` 导出 `user_db` 快照，恢复到本地测试容器独立库后执行迁移链，不触碰线上库。
+
+快照起始状态：`migration_records` 最新版本 `v3.195.0`，旧品牌表仍有真实数据（`channels` 29、`feishu_accounts` 2、`wecom_accounts` 3、`wecom_cs_accounts` 2、`telegram_accounts` 1、`platform_accounts` 1、`channel_accounts` 35、`lead_mining_notify_routes` 11 等）。
+
+### 发现并修复的迁移缺陷
+
+生产快照首次运行在 `v3.206.0` 失败：
+
+- 现象：重建唯一索引 `uk_bridge_sel_health` 失败（SQLSTATE 23505）。
+- 根因：多个旧 bridge 渠道（如 `douyin`、`bilibili`）归一为同一 `group_code=sagex` 后，旧唯一键冲突；原实现仅在 `CREATE UNIQUE INDEX` 失败后尝试去重，但 PostgreSQL 事务已因语句失败进入 aborted 状态，后续去重无法执行。
+- 修复：在创建唯一索引前先执行 `prepareLegacyUniqueIndexRows`；对 `bridge_selector_health` 的冲突行执行数据保留合并（`attempts`/`hits` 求和、起止时间取最小/最大、保留最小 id），对其余简单唯一索引在创建前预检重复并明确报错，避免事务静默回滚或丢行。
+- 测试：更新 `v3_206_0_legacy_brand_columns_drop_migration_test.go` 覆盖旧 `channel` 唯一索引与合并结果。
+
+### 迁移完成后的数据核对
+
+- `migration_records` 已包含 `v3.196.0`–`v3.220.0`。
+- `channel_accounts`：35 行全部保留，`group_code` 无空值；`sagex` 19、`web` 6、`wecom` 3、`feishu` 2、`wecomcs` 2、`whatsapp` 2、`telegram` 1。
+- `channel_groups`：16 个全局分组（`tenant_id=0`），含全部种子和 `custom`。
+- `adapter_accounts`：8 行全部保留（`feishu` 2、`wecom` 3、`wecomcs` 2、`telegram` 1）；`adapter_account_health` 2 行。
+- `group_gate_policies` 1 行、`group_gate_members` 0 行。
+- `bridge_selector_health`：冲突行由 13 行合并为 4 行，`attempts`/`hits` 求和与原始数据一致（如租户 18 sagex conversationList：71216/71202；messageItem：1017938/952847）。
+- `lead_mining_notify_routes`：11 行全部保留，迁移后 `group_code` 为 `custom` 3、`sagex` 8。
+- 旧品牌表/旧卡片表/旧 `channels` 已删除；`platform_accounts` 保留（销售驾驶舱仍依赖该通用表）。
+
+生产发布口径：不直接在旧进程仍运行时对线上库单独执行破坏性迁移；应由新版本发布流程在启动时自动执行整链迁移（脚本已通过生产快照验证）。发布前已保留线上快照用于回滚边界判断。
+
+## 运行时代码旧债清理
+
+### 彻底移除 `channel_code` / `ChannelCode`
+
+- 生产 Go 代码与前端源码 `channel_code|ChannelCode|channelCode` 命中为 0。
+- DTO、中间件视图、控制器、服务、接口参数中的 `ChannelID` / `ChannelCode` 字段已删除；渠道账号、分组目录、识别码轮换统一使用 `group_code`：
+  - `GET /api/channel-groups/catalog`
+  - `POST /api/identify-codes/rotate-for-account`（body `account_id`）
+- 供应链绑定、线索通知、来源渠道统计等字段统一为 `GroupCode` / `group_code`。
+- 运行时移除旧别名兜底：`channelgroup` 仅保留 canonical 分组常量/种子/能力；`sourcechannel` 以显式来源→分组映射给出 canonical 分组；模型保存钩子在持久化边界做显式 canonical 归一；不再用旧别名匹配权限/能力/选路。
+- `model/channel_group_code.go`、`capregistry`、`channelcaps`、`bridge`、`channelgw`、`service`、`repository`、`cmd/seed` 均改用 canonical 分组；历史别名表移入 `internal/migration/migrations/legacy_channel_group_code.go`，仅迁移使用。
+
+### 删除旧品牌管理接口与兼容入口
+
+已删除路由、控制器、服务与 DTO：
+
+- 旧品牌账号/群控/健康管理 API：`/api/feishu/accounts*`、`/api/wecom/accounts*`、`/api/wecom/cs-accounts*`、`/api/wecom/health/*`、`/api/telegram/accounts*`、`/api/telegram/gates*`、`/api/whatsapp-cloud/accounts*`、`/api/dingtalk-app/accounts*`、`/api/qq/accounts*`、`/api/wechat/accounts*`、`/api/platform-accounts*` 及其服务/控制器（如 `feishu_account.go`、`wecom.go`、`wecom_health.go`、`telegram_account.go`、`telegram_gate.go`、`whatsapp_cloud_account.go`、`dingtalk_app_account.go`、`qq_account.go`、`wechat.go` 管理段、`platform_account.go`、`platform_account_link.go`、`channel_overview.go` 等）。
+- 旧渠道兼容读取接口：`/api/channels`、`/api/channels/options`、`/api/channels/catalog`、`/api/channels/:id`、`/api/channels/:id/tenant-enabled`、`ChannelCompatController`、`controller/channel_group_compat.go`、`channel_overview_routes.go`、旧 edition 兼容接口。
+- 前端对应旧 API、旧 store 别名表与旧字段调用全部迁移为 `group_code`；`account-manage.vue`、`identify-code-manage.vue`、`leads/NotifyRoutes.vue`、`channel-manage.vue`、`channelCatalog` store/API 已改造。
+- 保留真实运行时边界：`/api/webhook/*`、`/api/channelbus/*`、`/api/chat/public/*`、协议发送/工厂实现及 webhook 处理代码；`router/platform_routes.go` 仅保留微信 webhook 与 TikTok 等非旧管理接口。
+
+## 验证记录
+
+- 生产快照整链迁移：PASS（`v3.195.0` → `v3.220.0`）。
+- `go test ./internal/migration/migrations`、`v3.206` 定向单测：待最终复跑记录。
+- 后端全包测试与静态门禁：待最终复跑记录。
+- 前端测试、i18n、build：待最终复跑记录。

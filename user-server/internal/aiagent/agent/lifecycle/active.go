@@ -86,7 +86,7 @@ func (l *PassiveAgentLifecycle) Run(ctx context.Context, agentCtx *dto.AgentCont
 		CustomerID:  req.CustomerID,
 		OneID:       req.OneID,
 		UserMessage: req.Content,
-		GroupCode:   channelgroup.LegacyChannelGroupCode(req.Channel),
+		GroupCode:   channelgroup.Normalize(req.Channel),
 	}
 	resp, err := l.runner.HandleWithAgent(ctx, salesReq, agentCtx)
 	if err != nil {

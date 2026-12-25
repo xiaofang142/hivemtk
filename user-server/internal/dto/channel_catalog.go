@@ -13,8 +13,6 @@ type ChannelCatalogItem struct {
 // ChannelAccountCatalogItem 统一渠道目录中的账号项（仅已启用且所属渠道已启用）。
 type ChannelAccountCatalogItem struct {
 	ID           uint   `json:"id"`
-	ChannelID    uint   `json:"channel_id"`
-	ChannelCode  string `json:"channel_code"`
 	GroupCode    string `json:"group_code"`
 	Name         string `json:"name"`
 	Label        string `json:"label"`
@@ -40,7 +38,6 @@ type ChannelToggleSave struct {
 
 // ChannelAccountManagedSaveDTO 管理面账号编辑入参（nil=不改，非 nil=明确写入）。
 type ChannelAccountManagedSaveDTO struct {
-	ChannelID                    *uint   `json:"channel_id"`
 	GroupCode                    *string `json:"group_code"`
 	Name                         *string `json:"name"`
 	Remark                       *string `json:"remark"`

@@ -42,7 +42,7 @@ func loadChannelGroupCodeSet(tx *gorm.DB) (map[string]bool, error) {
 
 func resolveChannelGroupCodeForMigration(raw string, knownCodes map[string]bool) string {
 	normalized := strings.ToLower(strings.TrimSpace(raw))
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
+	if mapped, ok := resolveMigrationLegacyGroupCode(normalized); ok {
 		return mapped
 	}
 	if knownCodes[normalized] {
@@ -59,7 +59,7 @@ func resolveLegacyChannelRowGroupCode(raw string) (string, bool) {
 	if normalized == "" {
 		return "", false
 	}
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
+	if mapped, ok := resolveMigrationLegacyGroupCode(normalized); ok {
 		return mapped, true
 	}
 	if strings.HasPrefix(normalized, "sagex") {

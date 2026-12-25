@@ -164,7 +164,7 @@ func TestS019UpsertFromMessageTx_ConcurrentIncrements(t *testing.T) {
 
 	var conv model.InboxConversation
 	if err := db.Where("group_code = ? AND account_id = ? AND customer_id = ?",
-		"custom", "acc", "cust").First(&conv).Error; err != nil {
+		"s019", "acc", "cust").First(&conv).Error; err != nil {
 		t.Fatal(err)
 	}
 	if conv.TotalCount != 3 {

@@ -35,8 +35,8 @@ func normalizeLeadNotifyChannel(raw string) string {
 	if normalized == "" || normalized == "inapp" || normalized == model.LeadNotifyChannelInApp {
 		return model.LeadNotifyChannelInApp
 	}
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
-		return mapped
+	if normalized == "" || normalized == "inapp" || normalized == model.LeadNotifyChannelInApp {
+		return model.LeadNotifyChannelInApp
 	}
 	return normalized
 }
@@ -53,7 +53,7 @@ func notificationChannelAdapterOf(channel string) (string, notificationChannelAd
 	return normalized, adapter, true
 }
 
-func notificationExternalChannelCodes() []string {
+func notificationExternalGroupCodes() []string {
 	result := make([]string, 0, len(notificationChannelAdapters))
 	for code := range notificationChannelAdapters {
 		if groupHasCapability(code, channelgroup.CapabilityNotifyExternal) {
@@ -65,7 +65,7 @@ func notificationExternalChannelCodes() []string {
 }
 
 func employeeNotifyChannelOrderValues() []string {
-	return append([]string{model.LeadNotifyChannelInApp}, notificationExternalChannelCodes()...)
+	return append([]string{model.LeadNotifyChannelInApp}, notificationExternalGroupCodes()...)
 }
 
 func isInternalLeadNotifyChannel(channel string) bool {

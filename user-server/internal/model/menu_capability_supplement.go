@@ -95,21 +95,11 @@ var MenuCapabilitySupplement = []MenuCapability{
 	{Pattern: "/api/manage/lead-mining-agents/*", MenuKeys: []string{"leadMiningAgents"}},
 	{Pattern: "/api/lead-mining/*", MenuKeys: []string{"leadMiningAgents"}},
 	{Pattern: "/api/lead-mining/*/*", MenuKeys: []string{"leadMiningAgents"}},
-	{Pattern: "/api/channels", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
-	{Pattern: "/api/channels/*", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/channel-groups", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/channel-groups/*", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/channel-accounts", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/channel-accounts/*", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/conversation-context", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
-	{Pattern: "/api/platform-accounts", MenuKeys: []string{"channelAccount"}},
-	{Pattern: "/api/platform-accounts/*", MenuKeys: []string{"channelAccount"}},
-	{Pattern: "/api/platform-accounts/*/status", MenuKeys: []string{"channelAccount"}},
-	{Pattern: "/api/platform-accounts/platforms", MenuKeys: []string{"channelAccount"}},
-	// 二次审核补充：/api/channels/customer/:customer_id 是 4 段形状，上面的
-	// /api/channels/*（3 段）接不住；它读的是某客户的渠道列表，与渠道管理同族，
-	// 不收口就等于任何登录角色都能按 customer_id 枚举渠道绑定。
-	{Pattern: "/api/channels/customer/*", MenuKeys: []string{"channelManage", "channelAccount"}},
 	// 电商操作台（订单/操作/证据/复核全链），归 commerceOperations 菜单。
 	{Pattern: "/api/v1/commerce/*", MenuKeys: []string{"commerceOperations"}},
 	{Pattern: "/api/v1/commerce/*/*", MenuKeys: []string{"commerceOperations"}},

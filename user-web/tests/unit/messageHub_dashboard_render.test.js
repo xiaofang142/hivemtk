@@ -20,8 +20,7 @@ vi.mock('@/api/channelCatalog.js', () => ({ default: {
   catalog: vi.fn().mockResolvedValue({ channels: [], accounts: [] })
 } }))
 vi.mock('@/api/channelAccount.js', () => ({ default: {
-  listChannels: vi.fn().mockResolvedValue([])
-} }))
+  } }))
 vi.mock('@/api/channelGroup.js', () => groupsApi)
 
 const GROUPS = [

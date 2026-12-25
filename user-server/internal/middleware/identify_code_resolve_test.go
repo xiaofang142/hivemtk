@@ -38,7 +38,7 @@ func newIdentifyTestRouter(r IdentifyCodeResolver) *gin.Engine {
 }
 
 func activeAccount() *ChannelAccountView {
-	return &ChannelAccountView{AccountID: 42, ChannelID: 101, ChatChannelID: "display-uuid", TenantID: 1, IdentifyCode: "cwc_ok", Active: true}
+	return &ChannelAccountView{AccountID: 42, ChatChannelID: "display-uuid", TenantID: 1, IdentifyCode: "cwc_ok", Active: true}
 }
 
 // TestIdentifyCodeResolve_RejectsMissing 无识别码必须 401，且**不得回落 default 渠道**。
@@ -79,7 +79,7 @@ func TestIdentifyCodeResolve_RejectsInvalid(t *testing.T) {
 
 // TestIdentifyCodeResolve_RejectsDisabled 停用渠道 403（不是 401，语义不同）。
 func TestIdentifyCodeResolve_RejectsDisabled(t *testing.T) {
-	stub := &stubIdentifyResolver{acc: &ChannelAccountView{AccountID: 42, ChannelID: 42, TenantID: 1, Active: false}}
+	stub := &stubIdentifyResolver{acc: &ChannelAccountView{AccountID: 42, TenantID: 1, Active: false}}
 	r := newIdentifyTestRouter(stub)
 
 	w := httptest.NewRecorder()

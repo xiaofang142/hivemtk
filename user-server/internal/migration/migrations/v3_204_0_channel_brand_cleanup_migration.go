@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/migration"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -391,7 +390,7 @@ func backfillChannelLegacyGroupCodes(tx *gorm.DB) error {
 			WHERE (group_code = '' OR group_code IS NULL) AND %s = ?`,
 			quoteIdent(target.table), quoteIdent(target.column))
 		for _, legacyValue := range legacyValues {
-			result := tx.Exec(updateSQL, channelgroup.LegacyChannelGroupCode(legacyValue), legacyValue)
+			result := tx.Exec(updateSQL, migrationLegacyGroupCode(legacyValue), legacyValue)
 			if result.Error != nil {
 				return fmt.Errorf("backfill group_code on %s for %s: %w", target.table, legacyValue, result.Error)
 			}
@@ -436,7 +435,7 @@ func normalizeChannelGroupCodeColumn(tx *gorm.DB, table string) (int64, error) {
 	var normalized int64
 	updateSQL := fmt.Sprintf("UPDATE %s SET group_code = ? WHERE group_code = ?", quoteIdent(table))
 	for _, current := range currentValues {
-		resolved, ok := channelgroup.ResolveLegacyChannelGroupCode(strings.ToLower(strings.TrimSpace(current)))
+		resolved, ok := resolveMigrationLegacyGroupCode(strings.ToLower(strings.TrimSpace(current)))
 		if !ok || resolved == current {
 			continue
 		}
@@ -477,7 +476,7 @@ func finalizeChannelAccountGroupCodes(tx *gorm.DB) error {
 				SET group_code = ?
 				WHERE (group_code = '' OR group_code IS NULL)
 				  AND channel_id IN (SELECT id FROM channels WHERE code = ?)`,
-				channelgroup.LegacyChannelGroupCode(channelCode), channelCode)
+				migrationLegacyGroupCode(channelCode), channelCode)
 			if result.Error != nil {
 				return fmt.Errorf("backfill channel_accounts group_code for %s: %w", channelCode, result.Error)
 			}

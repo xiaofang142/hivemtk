@@ -11,7 +11,7 @@ func TestDomesticChannelCodes_CoverHiddenChinaMarketChannels(t *testing.T) {
 		"douyin_shop", "kuaishou_shop", "wecom_listener",
 	}
 	for _, code := range hidden {
-		if !IsDomesticChannel(code) {
+		if !IsDomesticGroupCode(code) {
 			t.Errorf("%q 应归为隐藏的国内渠道（开源版需过滤）", code)
 		}
 	}
@@ -21,7 +21,7 @@ func TestDomesticChannelCodes_CoverHiddenChinaMarketChannels(t *testing.T) {
 		"sms", "email", "card", "web", "web_embed",
 	}
 	for _, code := range visible {
-		if IsDomesticChannel(code) {
+		if IsDomesticGroupCode(code) {
 			t.Errorf("%q 应对开源版可见，不应被过滤", code)
 		}
 	}

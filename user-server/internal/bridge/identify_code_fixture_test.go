@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/outboundfixture"
@@ -37,7 +36,7 @@ func seedCanonicalBridgeFixtureWithID(t *testing.T, db *gorm.DB, tenantID uint, 
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	channel = NormalizeBridgeChannel(channel)
 	account := &model.ChannelAccount{
-		ID: accountID, TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channel), Name: accountName,
+		ID: accountID, TenantID: tenantID, GroupCode: bridgeGroupCode(channel), Name: accountName,
 		IdentifyCode: fmt.Sprintf("account-fixture-%s-%d-%s", channel, tenantID, accountName), Status: 1,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}

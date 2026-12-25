@@ -104,8 +104,6 @@ func (r channelAccountIdentifyResolver) ResolveChannelAccountByIdentifyCode(ctx 
 		AccountID:      resolved.AccountID,
 		ChatChannelID:  ch.ChannelID,
 		GroupCode:      resolved.GroupCode,
-		ChannelCode:    resolved.GroupCode,
-		ChannelName:    ch.ChannelName,
 		IdentifyCode:   resolved.IdentifyCode,
 		TenantID:       resolved.TenantID,
 		Active:         resolved.AccountID != 0 && resolved.TenantID != 0 && service.ChatChannelIsActive(ch),

@@ -22,6 +22,7 @@ import (
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/channelbot/qq"
+
 	// QQ 出站走 bridge outbox：channelgw 的 init 会把 OutboundPath=bridge_outbox
 	// 的能力集合装配给 service，缺这个 import 出站会被判「不支持该渠道」。
 	_ "hivemtk-user/internal/channelgw"

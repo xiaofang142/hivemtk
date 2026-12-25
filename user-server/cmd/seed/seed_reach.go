@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -328,7 +327,7 @@ func (s *reachSeeder) buildInboxConversations(ctx *SeedContext) []model.InboxCon
 			conversationID = ctx.SessionIDs[i%len(ctx.SessionIDs)]
 		}
 		conv := model.InboxConversation{
-			GroupCode:          channelgroup.LegacyChannelGroupCode(platform),
+			GroupCode:          seedGroupCode(platform),
 			AccountID:          fmt.Sprintf("seed-account-%d", i+1),
 			CustomerID:         customerID,
 			CustomerName:       fmt.Sprintf("客户%d号", i+1),

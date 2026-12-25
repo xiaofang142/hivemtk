@@ -83,7 +83,7 @@ func TestChannelAccountPolicy_UpdatePreservesOmittedAndWritesFalse(t *testing.T)
 	svc := &channelAccountService{repo: repo, groups: fixedAccountGroupStub{code: "sagex"}, agents: policyLeadAgentStore{}}
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	var input dto.ChannelAccountSave
-	require.NoError(t, json.Unmarshal([]byte(`{"channel_id":3,"name":"account","group_reply_enabled":false,"group_reply_message_threshold":4,"group_lead_enabled":true,"lead_mining_agent_id":51,"group_lead_message_threshold":37,"private_reply_message_threshold":7,"private_lead_message_threshold":5}`), &input))
+	require.NoError(t, json.Unmarshal([]byte(`{"group_code":"sagex","name":"account","group_reply_enabled":false,"group_reply_message_threshold":4,"group_lead_enabled":true,"lead_mining_agent_id":51,"group_lead_message_threshold":37,"private_reply_message_threshold":7,"private_lead_message_threshold":5}`), &input))
 	require.NoError(t, svc.Update(ctx, 7, 41, &input))
 	require.Equal(t, false, repo.updates["group_reply_enabled"])
 	require.Equal(t, 4, repo.updates["group_reply_message_threshold"])
@@ -94,7 +94,7 @@ func TestChannelAccountPolicy_UpdatePreservesOmittedAndWritesFalse(t *testing.T)
 	require.NotContains(t, repo.updates, "private_reply_enabled")
 	require.NotContains(t, repo.updates, "private_lead_enabled")
 	var omitted dto.ChannelAccountSave
-	require.NoError(t, json.Unmarshal([]byte(`{"channel_id":3,"name":"account"}`), &omitted))
+	require.NoError(t, json.Unmarshal([]byte(`{"group_code":"sagex","name":"account"}`), &omitted))
 	require.NoError(t, svc.Update(ctx, 7, 41, &omitted))
 	require.NotContains(t, repo.updates, "group_reply_message_threshold")
 	require.NotContains(t, repo.updates, "private_reply_message_threshold")
@@ -102,11 +102,11 @@ func TestChannelAccountPolicy_UpdatePreservesOmittedAndWritesFalse(t *testing.T)
 
 func TestChannelAccountPolicy_RejectsInvalidThresholds(t *testing.T) {
 	for _, raw := range []string{
-		`{"channel_id":3,"name":"account","group_lead_message_threshold":0}`,
-		`{"channel_id":3,"name":"account","private_lead_message_threshold":-1}`,
-		`{"channel_id":3,"name":"account","group_lead_message_threshold":10001}`,
-		`{"channel_id":3,"name":"account","group_reply_message_threshold":0}`,
-		`{"channel_id":3,"name":"account","private_reply_message_threshold":10001}`,
+		`{"group_code":"sagex","name":"account","group_lead_message_threshold":0}`,
+		`{"group_code":"sagex","name":"account","private_lead_message_threshold":-1}`,
+		`{"group_code":"sagex","name":"account","group_lead_message_threshold":10001}`,
+		`{"group_code":"sagex","name":"account","group_reply_message_threshold":0}`,
+		`{"group_code":"sagex","name":"account","private_reply_message_threshold":10001}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
 			var input dto.ChannelAccountSave
@@ -147,8 +147,7 @@ func TestChannelAccountPolicy_PlatformLinkedAccountProtection(t *testing.T) {
 	svc := &channelAccountService{repo: repo, groups: fixedAccountGroupStub{code: "custom"}, platformMappings: policyMappedPlatformAccounts{mapped: true}}
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	require.ErrorIs(t, svc.Delete(ctx, 7, 41), ErrChannelAccountInvalid)
-	require.ErrorIs(t, svc.Update(ctx, 7, 41, &dto.ChannelAccountSave{ChannelID: 4, Name: "account"}), ErrChannelAccountInvalid)
+	require.ErrorIs(t, svc.Update(ctx, 7, 41, &dto.ChannelAccountSave{GroupCode: "custom", Name: "account"}), ErrChannelAccountInvalid)
 	managed := &channelAccountManageService{repo: repo, groups: fixedAccountGroupStub{code: "custom"}, platformMappings: policyMappedPlatformAccounts{mapped: true}}
-	newChannelID := uint(4)
-	require.ErrorIs(t, managed.UpdateManaged(ctx, 7, 41, &ChannelAccountManagedSave{ChannelID: &newChannelID}), ErrChannelAccountInvalid)
+	require.ErrorIs(t, managed.UpdateManaged(ctx, 7, 41, &ChannelAccountManagedSave{GroupCode: validationStrPtr("custom")}), ErrChannelAccountInvalid)
 }

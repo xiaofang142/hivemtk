@@ -165,7 +165,7 @@ func (s *LeadMiningNotifyRouteService) validateCreate(ctx context.Context, m *mo
 	}
 	m.TenantID = tid
 	tidCtx := leadNotifyOnlyTenant(ctx, tid)
-	m.GroupCode = repository.LeadNotifySourceChannelCode(m.GroupCode)
+	m.GroupCode = repository.LeadNotifySourceGroupCode(m.GroupCode)
 	if scope == "account" {
 		if m.ChannelAccountID == 0 {
 			return fmt.Errorf("%w: 账号级路由必须指定渠道账号", utils.ErrInvalidInput)

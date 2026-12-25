@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/tracing"
@@ -850,5 +850,5 @@ func TestOutboundDeliveryBarrier_GroupRequiresMatchingSourceAndBatchScope(t *tes
 }
 
 func channelGroupCodeForTest(platform string) string {
-	return channelgroup.LegacyChannelGroupCode(platform)
+	return sourcechannel.GroupCode(platform)
 }

@@ -234,36 +234,6 @@ func setupMessageRoutes(auth *gin.RouterGroup, db *gorm.DB, ingressSvc *service.
 	sagexCtrl.RegisterAdminRoutes(inboxAdmin)
 }
 
-func setupPlatformAccountRoutes(auth *gin.RouterGroup) {
-	platformAccountCtrl := controller.NewPlatformAccountController()
-	auth.GET("/platform-accounts", platformAccountCtrl.GetAccounts)
-	auth.GET("/platform-accounts/platforms", platformAccountCtrl.GetSupportedPlatforms)
-	auth.GET("/platform-accounts/:id", platformAccountCtrl.GetAccountByID)
-	auth.GET("/platform-accounts/:id/status", platformAccountCtrl.CheckLoginStatus)
-
-	admin := auth.Group("", middleware.AdminAuthMiddleware())
-	admin.POST("/platform-accounts", platformAccountCtrl.CreateAccount)
-	admin.PUT("/platform-accounts/:id", platformAccountCtrl.UpdateAccount)
-	admin.DELETE("/platform-accounts/:id", platformAccountCtrl.DeleteAccount)
-	admin.POST("/platform-accounts/:id/login", platformAccountCtrl.LoginAccount)
-}
-
-func setupWeComHealthRoutes(auth *gin.RouterGroup, db *gorm.DB) {
-	wcHCtrl := controller.NewWeComHealthController(service.NewAdapterAccountHealthService(), service.NewWeComIntegrationService())
-	auth.GET("/wecom/health/accounts", wcHCtrl.ListAccountsWithHealth)
-	auth.GET("/wecom/health/accounts/risks", wcHCtrl.GetRiskAccounts)
-	auth.GET("/wecom/health/accounts/select", wcHCtrl.SelectHealthyAccount)
-	auth.GET("/wecom/health/accounts/summary", wcHCtrl.GetHealthSummary)
-	auth.GET("/wecom/health/accounts/:id", wcHCtrl.GetLatestHealth)
-	auth.GET("/wecom/health/accounts/:id/history", wcHCtrl.ListHealthHistory)
-	auth.POST("/wecom/health/accounts/:id", wcHCtrl.ReportHealth)
-	auth.POST("/wecom/health/accounts/:id/status", wcHCtrl.UpdateAccountStatus)
-	auth.POST("/wecom/health/accounts/:id/quota/consume", wcHCtrl.ConsumeQuota)
-	auth.POST("/wecom/health/accounts/quota/reset", wcHCtrl.ResetDailyQuota)
-	auth.POST("/wecom/messages/ingest", wcHCtrl.IngestMessage)
-	auth.POST("/wecom/messages/send", wcHCtrl.SendMessage)
-}
-
 func setupIntentRoutes(auth *gin.RouterGroup, db *gorm.DB) {
 	rec := service.GetIntentRecognizer()
 	if rec == nil {

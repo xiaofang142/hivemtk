@@ -214,8 +214,8 @@ func (r *EmployeeNotifyRepository) notificationGroupSupportsSender(ctx context.C
 }
 
 func (r *EmployeeNotifyRepository) ClearSenderReferences(ctx context.Context, channel string, accountID uint) error {
-	normalized, ok := channelgroup.ResolveLegacyChannelGroupCode(channel)
-	if !ok || accountID == 0 {
+	normalized := channelgroup.Normalize(channel)
+	if normalized == "" || accountID == 0 {
 		return errors.New("employee notify sender reference invalid")
 	}
 	db, err := r.dbFor(ctx)

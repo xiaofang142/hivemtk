@@ -362,7 +362,7 @@ func (s *EmployeeNotifyService) GetTenantSettings(ctx context.Context) (*TenantN
 		selected[code] = row.PlatformAccountID
 	}
 	options := make([]NotifySenderOption, 0)
-	for _, channel := range notificationExternalChannelCodes() {
+	for _, channel := range notificationExternalGroupCodes() {
 		_, adapter, ok := notificationChannelAdapterOf(channel)
 		if !ok {
 			continue
@@ -470,7 +470,7 @@ func (s *EmployeeNotifyService) buildSettingsPtr(ctx context.Context, user *mode
 	}
 	identities := model.SystemUserNotifyIdentities(user)
 	senderBindings := map[string]uint{}
-	for _, channel := range notificationExternalChannelCodes() {
+	for _, channel := range notificationExternalGroupCodes() {
 		senderBindings[channel] = model.EmployeeNotifySenderBinding(pref, channel)
 	}
 	gaps := []string{}

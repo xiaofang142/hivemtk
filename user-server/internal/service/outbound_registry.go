@@ -84,7 +84,7 @@ func RegisterChannelSender(ch WebhookChannel, f OutboundSenderFactory) {
 		panic("service: duplicate outbound sender registration for channel " + string(ch))
 	}
 	outboundSenderFactories[ch] = f
-	if groupCode, ok := channelgroup.ResolveLegacyChannelGroupCode(string(ch)); ok {
+	if groupCode := channelgroup.Normalize(string(ch)); groupCode != "" {
 		if _, exists := groupSenderFactories[groupCode]; !exists {
 			groupSenderFactories[groupCode] = f
 		}

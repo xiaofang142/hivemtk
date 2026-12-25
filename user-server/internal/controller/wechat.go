@@ -11,7 +11,6 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
-	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -33,177 +32,12 @@ func (c *WechatController) SetIngressSvc(ingress *service.InboxIngressService) {
 	c.ingressSvc = ingress
 }
 
-// RegisterRoutes 注册路由
-func (c *WechatController) RegisterRoutes(auth *gin.RouterGroup) {
-
-	auth.GET("/wechat/accounts", c.ListAccounts)
-	auth.POST("/wechat/accounts", c.CreateAccount)
-	auth.PUT("/wechat/accounts/:id", c.UpdateAccount)
-	auth.DELETE("/wechat/accounts/:id", c.DeleteAccount)
-
-	auth.POST("/wechat/send", c.SendMessage)
-}
-
 // RegisterWebhookRoutes 注册 webhook 路由（不需要认证）
 func (c *WechatController) RegisterWebhookRoutes(r *gin.RouterGroup) {
 
 	r.GET("/webhook/wechat/:account_id", c.VerifyURL)
 
 	r.POST("/webhook/wechat/:account_id", c.ReceiveMessage)
-}
-
-// @Summary      查询微信账号列表
-// @Tags      wechat
-// @Router    /api/wechat/accounts [get]
-// ListAccounts 列出公众号账号
-type wechatAccountVO struct {
-	ID         uint      `json:"id"`
-	TenantID   uint      `json:"tenant_id"`
-	AppID      string    `json:"app_id"`
-	OriginalID string    `json:"original_id"`
-	AgentID    string    `json:"agent_id"`
-	Status     string    `json:"status"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
-}
-
-func (c *WechatController) ListAccounts(ctx *gin.Context) {
-	accounts, err := c.svc.ListAccounts(ctx.Request.Context())
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "查询失败，请稍后重试")
-		return
-	}
-	out := make([]wechatAccountVO, 0, len(accounts))
-	for _, acc := range accounts {
-		status := acc.LifecycleStatus
-		if status == "" {
-			if acc.Status == 1 {
-				status = "active"
-			} else {
-				status = "inactive"
-			}
-		}
-		out = append(out, wechatAccountVO{
-			ID: acc.ID, TenantID: acc.TenantID, AppID: acc.AppID, OriginalID: acc.OriginalID,
-			AgentID: acc.AgentKey, Status: status, CreatedAt: acc.CreatedAt, UpdatedAt: acc.UpdatedAt,
-		})
-	}
-	response.Success(ctx, out, "查询成功")
-}
-
-type createWechatAccountReq struct {
-	AppID          string `json:"app_id" binding:"required"`
-	AppSecret      string `json:"app_secret" binding:"required"`
-	OriginalID     string `json:"original_id,omitempty"`
-	Token          string `json:"token" binding:"required"`
-	EncodingAESKey string `json:"encoding_aes_key,omitempty"`
-	AgentID        string `json:"agent_id,omitempty"`
-}
-
-// @Summary      创建微信账号
-// @Tags      wechat
-// @Router    /api/wechat/accounts [post]
-func (c *WechatController) CreateAccount(ctx *gin.Context) {
-	var req createWechatAccountReq
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误：请检查字段类型与必填项")
-		return
-	}
-
-	acc := &model.AdapterAccount{
-		AppID:           req.AppID,
-		AppSecret:       req.AppSecret,
-		OriginalID:      req.OriginalID,
-		Token:           req.Token,
-		EncodingAESKey:  req.EncodingAESKey,
-		AgentKey:        req.AgentID,
-		LifecycleStatus: "active",
-	}
-	if err := c.svc.CreateAccount(ctx.Request.Context(), acc); err != nil {
-		response.ErrorFromDB(ctx, err, "创建失败，请稍后重试")
-		return
-	}
-	response.Success(ctx, nil, "创建成功")
-}
-
-// @Summary      更新微信账号
-// @Tags      wechat
-// @Router    /api/wechat/accounts/{id} [put]
-// UpdateAccount 更新公众号账号
-func (c *WechatController) UpdateAccount(ctx *gin.Context) {
-	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "无效的 ID")
-		return
-	}
-
-	var req createWechatAccountReq
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误：请检查字段类型与必填项")
-		return
-	}
-
-	acc := &model.AdapterAccount{
-		ID:              uint(id),
-		AppID:           req.AppID,
-		AppSecret:       req.AppSecret,
-		OriginalID:      req.OriginalID,
-		Token:           req.Token,
-		EncodingAESKey:  req.EncodingAESKey,
-		AgentKey:        req.AgentID,
-		LifecycleStatus: "active",
-	}
-	if err := c.svc.UpdateAccount(ctx.Request.Context(), acc); err != nil {
-		response.ErrorFromDB(ctx, err, "更新失败，请稍后重试")
-		return
-	}
-	response.Success(ctx, nil, "更新成功")
-}
-
-// @Summary      删除微信账号
-// @Tags      wechat
-// @Router    /api/wechat/accounts/{id} [delete]
-// DeleteAccount 删除公众号账号
-func (c *WechatController) DeleteAccount(ctx *gin.Context) {
-	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "无效的 ID")
-		return
-	}
-	if err := c.svc.DeleteAccount(ctx.Request.Context(), uint(id)); err != nil {
-		response.ErrorFromDB(ctx, err, "删除失败，请稍后重试")
-		return
-	}
-	response.Success(ctx, nil, "删除成功")
-}
-
-type sendWechatMsgReq struct {
-	AccountID uint   `json:"account_id" binding:"required"`
-	OpenID    string `json:"open_id" binding:"required"`
-	MsgType   string `json:"msg_type" binding:"required"`
-	Content   string `json:"content" binding:"required"`
-}
-
-// @Summary      发送微信消息
-// @Tags      wechat
-// @Router    /api/wechat/send [post]
-func (c *WechatController) SendMessage(ctx *gin.Context) {
-	var req sendWechatMsgReq
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误：请检查字段类型与必填项")
-		return
-	}
-
-	msgID, err := c.svc.SendCustomMessage(ctx.Request.Context(), req.AccountID, req.OpenID, req.MsgType, req.Content)
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "发送失败，请稍后重试")
-		return
-	}
-	response.Success(ctx, gin.H{
-		"message_id": msgID,
-		"channel":    "wechat",
-		"status":     "sent",
-	}, "发送成功")
 }
 
 // bindWebhookTenant 公众号回调（公网、无登录态）的租户绑定。

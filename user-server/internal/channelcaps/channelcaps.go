@@ -176,27 +176,15 @@ func Get(channel string) (Manifest, bool) {
 }
 
 func manifestFor(channel string) (Manifest, bool) {
-	if m, ok := manifests[channel]; ok {
+	normalized := channelgroup.Normalize(channel)
+	if m, ok := manifests[normalized]; ok {
 		return m, true
 	}
-	mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(channel)
-	if !ok {
-		return Manifest{}, false
+	if normalized == channelgroup.CodeWechatOfficial {
+		m, ok := manifests["wechat"]
+		return m, ok
 	}
-	if m, ok := manifests[mapped]; ok {
-		return m, true
-	}
-	names := make([]string, 0, 1)
-	for name := range manifests {
-		if channelgroup.LegacyChannelGroupCode(name) == mapped {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
-		return Manifest{}, false
-	}
-	sort.Strings(names)
-	return manifests[names[0]], true
+	return Manifest{}, false
 }
 
 // Known 报告渠道是否已登记。
@@ -288,7 +276,7 @@ func Markdown() string {
 	b.WriteString("> 粗粒度能力（能否接入/能否发）见 `internal/capregistry`；`ima`/`webhttp` 是知识库连接器（capregistry 只登记 `kb.sync`），没有 IM 消息路径，故不在本表；`sms`/`email` 虽非 IM，但按触达载荷登记。\n\n")
 	b.WriteString("| 渠道 | 名称 | 接入 | 入站消息 | 出站消息 | 平台事件 | 出站格式 | 文本上限 | 附件数 | 附件上限 | 附件取证 | 交互特征 | 说明 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, m := range All() {
-		if edition.IsDomesticChannel(m.Channel) {
+		if edition.IsDomesticGroupCode(m.Channel) {
 			continue
 		}
 		features := make([]string, 0, len(m.Features))

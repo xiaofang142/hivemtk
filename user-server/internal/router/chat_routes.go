@@ -115,26 +115,6 @@ func setupChatChannelAdminRoutes(auth *gin.RouterGroup, db *gorm.DB) {
 	}
 }
 
-func setupWeComRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
-	wecomCtrl := controller.NewWeComController(service.NewWeComService())
-
-	admin := auth.Group("/wecom", middleware.AdminAuthMiddleware())
-	{
-		customerService := controller.NewWeComCSAccountController(service.NewWeComCSAccountService())
-		admin.GET("/cs-accounts", customerService.List)
-		admin.POST("/cs-accounts", customerService.Create)
-		admin.PUT("/cs-accounts/:id", customerService.Update)
-		admin.DELETE("/cs-accounts/:id", customerService.Delete)
-		admin.GET("/accounts", wecomCtrl.GetAccountList)
-		admin.GET("/accounts/:id", wecomCtrl.GetAccountByID)
-		admin.POST("/accounts", wecomCtrl.CreateAccount)
-		admin.PUT("/accounts/:id", wecomCtrl.UpdateAccount)
-		admin.DELETE("/accounts/:id", wecomCtrl.DeleteAccount)
-		admin.POST("/accounts/:id/send-message", wecomCtrl.SendMessage)
-		admin.POST("/accounts/:id/refresh", wecomCtrl.RefreshAccount)
-	}
-}
-
 func setupCardShareRoutes(r *gin.Engine, gormDB *gorm.DB) {
 	douyinCardCtrl := controller.NewDouyinCardController(cardsvc.NewDouyinCardService(gormDB))
 	r.GET("/share/douyin/:id", middleware.PublicPlatformIDTenant(gormDB, "cards", model.CardPlatformDouyin), douyinCardCtrl.SharePage)

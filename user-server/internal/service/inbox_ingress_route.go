@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -60,7 +59,7 @@ func (s *InboxIngressService) recordRouteDiscard(ctx context.Context, event *mod
 	accountID := extraString(event, "account_id")
 	row := &model.ChannelEventAudit{
 		TenantID:       tenantEventKey(ctx, event),
-		GroupCode:      channelgroup.LegacyChannelGroupCode(event.GroupCode),
+		GroupCode:      normalizeServiceGroupCode(event.GroupCode),
 		AccountID:      accountID,
 		ChannelMsgID:   event.EventID,
 		EventType:      event.EventType,

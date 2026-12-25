@@ -2,13 +2,13 @@ package repository
 
 import (
 	"context"
-	"slices"
 	"strings"
 
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/sourcechannel"
 )
 
 type LeadMiningNotifyRouteRepository struct{}
@@ -88,46 +88,8 @@ func (r *LeadMiningNotifyRouteRepository) ListByChannelAccount(ctx context.Conte
 	return items, err
 }
 
-var leadNotifyRouteChannelGroups = [][]string{
-	{"douyin", "抖音", "douyin_web"},
-	{"xiaohongshu", "小红书", "xhs", "xhs_web", "xiaohongshu_web"},
-	{"personal_wx", "个人微信", "wx_personal", "wechat_personal", "personal_wechat"},
-	{"weixin", "微信公众号", "微信", "wechat", "wx"},
-	{"wecom", "企业微信", "企微", "wecom_cs", "work_weixin", "wechat_work", "qywx"},
-	{"kuaishou", "快手", "kuaishou_web", "ks"},
-	{"xianyu", "闲鱼", "xianyu_web"},
-	{"telegram", "tg"},
-	{"feishu", "飞书", "lark"},
-	{"dingtalk", "钉钉"},
-	{"tiktok", "tiktok_web"},
-	{"jd", "京东", "jd_web", "jingdong", "jd_chat"},
-	{"bilibili", "b站", "bilibili_web", "bili"},
-	{"weibo", "微博", "weibo_web", "wb"},
-	{"pdd", "拼多多", "pdd_web", "pinduoduo"},
-	{"taobao", "淘宝/天猫", "taobao_web", "tmall", "qianniu"},
-	{"douyin_shop", "抖店飞鸽", "douyin_shop_web", "jinritemai", "feige"},
-	{"kuaishou_shop", "快手小店", "kuaishou_shop_web", "kwaixiaodian", "kuaishouxiao"},
-	{"shopee", "shopee_web", "shopee_seller"},
-	{"walmart_us", "walmart", "walmart_web"},
-	{"sms", "短信"},
-	{"email", "邮件", "mail"},
-	{"web", "web widget", "网页客服"},
-	{"web_embed", "网页"},
-	{"card", "卡片"},
-}
-
-func leadNotifyRouteChannelValues(raw string) []string {
-	channel := strings.ToLower(strings.TrimSpace(raw))
-	for _, group := range leadNotifyRouteChannelGroups {
-		if slices.Contains(group, channel) {
-			return group
-		}
-	}
-	return []string{channel}
-}
-
-func LeadNotifySourceChannelCode(raw string) string {
-	return leadNotifyRouteChannelValues(raw)[0]
+func LeadNotifySourceGroupCode(raw string) string {
+	return sourcechannel.GroupCode(raw)
 }
 
 func (r *LeadMiningNotifyRouteRepository) GetByRouteID(ctx context.Context, routeID string) (*model.LeadMiningNotifyRoute, error) {

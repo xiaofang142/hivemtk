@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"hivemtk-user/internal/capregistry"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 )
 
 // 精确合成证据仅限本地管道测试；必须显式绑定租户，且不为未知格造授权。
 func localBridgeSubmitContext(t *testing.T, ctx context.Context, product, account string) context.Context {
 	t.Helper()
+	product = sourcechannel.GroupCode(product)
 	tenantID, ok := tenant.FromContext(ctx)
 	if !ok || tenant.IsSystemScope(ctx) {
 		t.Fatal("本地正例必须显式提供普通租户上下文")

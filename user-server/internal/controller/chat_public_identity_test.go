@@ -70,7 +70,7 @@ func TestIdentifyCodeResolve_InjectsIdentity(t *testing.T) {
 	const chatChannelID = "54b6f925-c1ef-4420-8f2f-78af4294be93"
 	stub := &stubAccountResolver{
 		acc: &middleware.ChannelAccountView{
-			AccountID: 99, ChannelID: 42, TenantID: 1, Active: true,
+			AccountID: 99, TenantID: 1, Active: true,
 			ChatChannelID: chatChannelID,
 		},
 	}

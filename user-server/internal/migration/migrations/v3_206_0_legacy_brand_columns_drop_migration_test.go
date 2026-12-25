@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/migration"
 	"hivemtk-user/internal/model"
@@ -17,6 +18,7 @@ func TestLegacyBrandColumnsDropMigrationDropsColumnsAndRebuildsIndexes(t *testin
 		&model.IntegrationAccount{},
 		&model.ContactPreference{},
 		&model.ReplyDispatchDecision{},
+		&model.BridgeSelectorHealth{},
 	)
 	ctx := context.Background()
 	if err := database.Exec(`ALTER TABLE message_hub ADD COLUMN IF NOT EXISTS platform varchar(32)`).Error; err != nil {
@@ -40,6 +42,15 @@ func TestLegacyBrandColumnsDropMigrationDropsColumnsAndRebuildsIndexes(t *testin
 	if err := database.Exec(`CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction)`).Error; err != nil {
 		t.Fatalf("create legacy message_hub index: %v", err)
 	}
+	if err := database.Exec(`DROP INDEX IF EXISTS uk_bridge_sel_health`).Error; err != nil {
+		t.Fatalf("drop bridge selector health index: %v", err)
+	}
+	if err := database.Exec(`ALTER TABLE bridge_selector_health ADD COLUMN IF NOT EXISTS channel varchar(32) NOT NULL DEFAULT ''`).Error; err != nil {
+		t.Fatalf("add bridge selector health channel: %v", err)
+	}
+	if err := database.Exec(`CREATE UNIQUE INDEX uk_bridge_sel_health ON bridge_selector_health (tenant_id, channel, field)`).Error; err != nil {
+		t.Fatalf("create legacy bridge selector health index: %v", err)
+	}
 	if err := database.Exec(`DROP INDEX IF EXISTS uniq_contact_pref`).Error; err != nil {
 		t.Fatalf("drop contact preference index: %v", err)
 	}
@@ -57,10 +68,26 @@ func TestLegacyBrandColumnsDropMigrationDropsColumnsAndRebuildsIndexes(t *testin
 	preferenceEmpty := model.ContactPreference{TenantID: 9206, OneID: "v3206-one-empty", Purpose: model.ConsentPurposeMarketing, GroupCode: ""}
 	decision := model.ReplyDispatchDecision{TenantID: 9206, OutboundHubID: 1, SourceHubID: 2, AccountID: 3, GroupCode: "sagex", Decision: "authorized", Reason: "test", DeliveryStatus: "generated"}
 	decisionEmpty := model.ReplyDispatchDecision{TenantID: 9206, OutboundHubID: 4, SourceHubID: 5, AccountID: 6, GroupCode: "", Decision: "authorized", Reason: "test", DeliveryStatus: "generated"}
+	firstAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	lastAt := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	healthA := model.BridgeSelectorHealth{TenantID: 9206, GroupCode: "sagex", Field: "conversationList", Attempts: 100, Hits: 10, FirstSeenAt: firstAt.Add(time.Hour), LastReportAt: firstAt.Add(2 * time.Hour)}
+	healthB := model.BridgeSelectorHealth{TenantID: 9206, GroupCode: "sagex", Field: "conversationList", Attempts: 50, Hits: 5, FirstSeenAt: firstAt, LastReportAt: lastAt}
 	for _, row := range []any{&message, &messageEmpty, &messageKeep, &bridge, &bridgeEmpty, &integration, &integrationEmpty, &preference, &preferenceEmpty, &decision, &decisionEmpty} {
 		if err := database.Create(row).Error; err != nil {
 			t.Fatalf("seed %T: %v", row, err)
 		}
+	}
+	if err := database.Create(&healthA).Error; err != nil {
+		t.Fatalf("seed healthA: %v", err)
+	}
+	if err := database.Exec(`UPDATE bridge_selector_health SET channel = 'douyin', group_code = '' WHERE id = ?`, healthA.ID).Error; err != nil {
+		t.Fatalf("set healthA legacy channel: %v", err)
+	}
+	if err := database.Create(&healthB).Error; err != nil {
+		t.Fatalf("seed healthB: %v", err)
+	}
+	if err := database.Exec(`UPDATE bridge_selector_health SET channel = 'bilibili', group_code = '' WHERE id = ?`, healthB.ID).Error; err != nil {
+		t.Fatalf("set healthB legacy channel: %v", err)
 	}
 	for _, statement := range []string{
 		`UPDATE message_hub SET platform = 'xhs_web', group_code = '' WHERE id = ` + itoaUint(message.ID),
@@ -74,6 +101,8 @@ func TestLegacyBrandColumnsDropMigrationDropsColumnsAndRebuildsIndexes(t *testin
 		`UPDATE contact_preferences SET channel = NULL, group_code = '' WHERE id = ` + itoaUint(preferenceEmpty.ID),
 		`UPDATE reply_dispatch_decisions SET platform = 'wecom', group_code = '' WHERE id = ` + itoaUint(decision.ID),
 		`UPDATE reply_dispatch_decisions SET platform = NULL, group_code = '' WHERE id = ` + itoaUint(decisionEmpty.ID),
+		`UPDATE bridge_selector_health SET channel = 'douyin', group_code = '' WHERE id = ` + itoaUint(healthA.ID),
+		`UPDATE bridge_selector_health SET channel = 'bilibili', group_code = '' WHERE id = ` + itoaUint(healthB.ID),
 	} {
 		if err := database.Exec(statement).Error; err != nil {
 			t.Fatalf("seed legacy column values: %v", err)
@@ -113,6 +142,13 @@ func TestLegacyBrandColumnsDropMigrationDropsColumnsAndRebuildsIndexes(t *testin
 	}
 	if err := database.Raw(`SELECT group_code FROM reply_dispatch_decisions WHERE id = ?`, decision.ID).Scan(&decisionGroup).Error; err != nil || decisionGroup != "wecom" {
 		t.Fatalf("reply_dispatch_decisions group_code=%q err=%v", decisionGroup, err)
+	}
+	var mergedHealth []model.BridgeSelectorHealth
+	if err := database.Where("tenant_id = ? AND group_code = ? AND field = ?", 9206, "sagex", "conversationList").Find(&mergedHealth).Error; err != nil || len(mergedHealth) != 1 {
+		t.Fatalf("bridge selector health rows=%+v err=%v", mergedHealth, err)
+	}
+	if mergedHealth[0].Attempts != 150 || mergedHealth[0].Hits != 15 || !mergedHealth[0].FirstSeenAt.Equal(firstAt) || !mergedHealth[0].LastReportAt.Equal(lastAt) {
+		t.Fatalf("bridge selector health merge=%+v", mergedHealth[0])
 	}
 	for _, fallback := range []struct {
 		table string

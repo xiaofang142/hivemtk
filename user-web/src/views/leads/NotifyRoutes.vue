@@ -156,8 +156,7 @@
           required
         >
           <ChannelSelect
-            v-model="form.channel_id"
-            value-key="id"
+            v-model="form.group_code"
             placeholder="选择要监听线索的渠道"
             style="width: 100%"
             @change="onChannelChange"
@@ -172,8 +171,8 @@
             filterable
             clearable
             :loading="accountsLoading"
-            :placeholder="form.channel_id ? '选择该渠道下的账号' : '请先选择渠道'"
-            :disabled="!form.channel_id"
+            :placeholder="form.group_code ? '选择该渠道下的账号' : '请先选择渠道'"
+            :disabled="!form.group_code"
             style="width: 100%"
           >
             <el-option
@@ -184,7 +183,7 @@
             />
           </el-select>
           <div
-            v-if="form.channel_id && !channelAccounts.length && !accountsLoading"
+            v-if="form.group_code && !channelAccounts.length && !accountsLoading"
             class="field-tip"
           >
             该渠道还没有账号，先到「渠道 → 渠道账号」创建。
@@ -348,7 +347,7 @@ const dialogVisible = ref(false)
 let notifySenderRequestID = 0
 
 const form = reactive({
-  channel_id: null,
+  group_code: null,
   channel_account_id: null,
   notify_channel: '',
   include_in_app: false,
@@ -362,8 +361,9 @@ const selectedNotifyTypes = computed(() => [
 ])
 
 const channelAccounts = computed(() => {
-  if (!form.channel_id) return []
-  return allAccounts.value.filter((a) => Number(a.channel_id) === Number(form.channel_id))
+  const groupCode = String(form.group_code || '').trim().toLowerCase()
+  if (!groupCode) return []
+  return allAccounts.value.filter((a) => String(a.group_code || '').trim().toLowerCase() === groupCode)
 })
 
 const employeeNameByID = computed(() => {
@@ -419,9 +419,9 @@ function notifyTypeLabel(type) {
 }
 
 function channelOf(row) {
-  if (row.channel) return row.channel
+  if (row.group_code) return row.group_code
   const acc = allAccounts.value.find((a) => Number(a.id) === Number(row.channel_account_id))
-  return catalog.channelById[acc?.channel_id]?.code || ''
+  return acc?.group_code || ''
 }
 
 function accountLabel(id) {
@@ -513,7 +513,7 @@ function onNotifyChannelChange(channel) {
 
 function emptyForm() {
   Object.assign(form, {
-    channel_id: null,
+    group_code: null,
     channel_account_id: null,
     notify_channel: externalNotifyChannels.value[0]?.group_code || '',
     include_in_app: false,
@@ -544,7 +544,7 @@ function openCreate() {
 }
 
 async function save() {
-  if (!form.channel_id) {
+  if (!form.group_code) {
     ElMessage.warning('请选择渠道')
     return
   }
@@ -557,9 +557,9 @@ async function save() {
     ElMessage.warning('请至少选择一种通知方式')
     return
   }
-  const channel = catalog.channelById[selectedAccount.value.channel_id]?.code
+  const channel = selectedAccount.value.group_code
   if (!channel) {
-    ElMessage.warning('未找到渠道编码，请刷新后重新选择渠道')
+    ElMessage.warning('未找到渠道分组，请刷新后重新选择渠道')
     return
   }
   if (!selectedOwnerIDs.value.length) {
@@ -576,7 +576,7 @@ async function save() {
     await leadsApi.createNotifyRoute({
       scope: 'account',
       channel_account_id: form.channel_account_id,
-      channel,
+      group_code: channel,
       account_id: String(form.channel_account_id),
       notify_user_ids: selectedOwnerIDs.value,
       notify_types: notifyTypes,

@@ -27,7 +27,7 @@ type SupplyChainNotificationAccountContext struct {
 	Group           model.SupplyChainAccountNotificationGroup
 	Assignment      model.SupplyChainAccountGroupAssignment
 	Account         model.ChannelAccount
-	ChannelCode     string
+	GroupCode       string
 	ChannelName     string
 	Snapshots       []model.SupplyChainAccountGroupSnapshot
 	ActiveTemplates map[string]*model.SupplyChainNotificationTemplateRevision
@@ -451,14 +451,14 @@ func loadSupplyChainNotificationAccountContext(ctx context.Context, database *go
 	if accountContext.Account.TenantID != tenantID || accountContext.Account.Status != 1 {
 		return nil, ErrSupplyChainWorkerRuntimeNotFound
 	}
-	accountContext.ChannelCode = accountContext.Account.GroupCode
+	accountContext.GroupCode = accountContext.Account.GroupCode
 	accountContext.ChannelName = accountContext.Account.Name
 	if groupCode := strings.TrimSpace(accountContext.Account.GroupCode); groupCode != "" {
 		var group model.ChannelGroup
 		if err := database.WithContext(tenant.WithSystemScope(ctx)).Where("code = ?", groupCode).Limit(1).Find(&group).Error; err != nil {
 			return nil, ErrSupplyChainWorkerRuntimeUnavailable
 		} else if group.ID != 0 {
-			accountContext.ChannelCode = group.Code
+			accountContext.GroupCode = group.Code
 			accountContext.ChannelName = group.Name
 		}
 	}

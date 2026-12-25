@@ -35,7 +35,7 @@ func NewChannelOperationsControllerWithDeps(catalogSvc service.ChannelDirectoryS
 
 // @Summary 统一渠道目录（已启用渠道 + 渠道下已启用账号）
 // @Tags channel
-// @Router /api/channels/catalog [get]
+// @Router /api/channel-groups/catalog [get]
 func (c *ChannelOperationsController) Catalog(ctx *gin.Context) {
 	tid, ok := channelTenantID(ctx)
 	if !ok {
@@ -51,43 +51,13 @@ func (c *ChannelOperationsController) Catalog(ctx *gin.Context) {
 			account := &rows.Accounts[i]
 			if service.IsWeComManagedGroup(account.GroupCode) {
 				if account.Label == account.IdentifyCode {
-					account.Label = account.ChannelCode
+					account.Label = account.GroupCode
 				}
 				account.IdentifyCode = ""
 			}
 		}
 	}
 	response.Success(ctx, rows, "ok")
-}
-
-// @Summary 租户级渠道开关
-// @Tags channel
-// @Router /api/channels/{id}/tenant-enabled [put]
-func (c *ChannelOperationsController) SetTenantEnabled(ctx *gin.Context) {
-	tid, ok := channelTenantID(ctx)
-	if !ok {
-		return
-	}
-	id, ok := channelIDParam(ctx)
-	if !ok {
-		return
-	}
-	var in dto.ChannelToggleSave
-	if err := ctx.ShouldBindJSON(&in); err != nil || in.Enabled == nil {
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
-		return
-	}
-	err := c.catalogSvc.SetChannelEnabledForTenant(ctx.Request.Context(), tid, id, *in.Enabled)
-	recordGrantAction(ctx, "tenant_enabled", "channel_group", strconv.FormatUint(uint64(id), 10), err == nil, "enabled="+strconv.FormatBool(in.Enabled != nil && *in.Enabled))
-	if err != nil {
-		if errors.Is(err, service.ErrChannelGroupNotFound) {
-			response.Error(ctx, http.StatusNotFound, "渠道不存在")
-			return
-		}
-		response.ErrorFromDB(ctx, err, "更新渠道开关失败")
-		return
-	}
-	response.Success(ctx, nil, "更新成功")
 }
 
 func managedListQuery(ctx *gin.Context) dto.ChannelAccountListQuery {
@@ -163,7 +133,7 @@ func (c *ChannelOperationsController) ManagedUpdate(ctx *gin.Context) {
 		return
 	}
 	err = c.manageSvc.UpdateManaged(ctx.Request.Context(), tid, uint(id), &service.ChannelAccountManagedSave{
-		ChannelID: in.ChannelID, GroupCode: in.GroupCode, Name: in.Name, Remark: in.Remark,
+		GroupCode: in.GroupCode, Name: in.Name, Remark: in.Remark,
 		SelfIdentifyName: in.SelfIdentifyName, Type: in.Type,
 		GroupReplyEnabled: in.GroupReplyEnabled, GroupLeadEnabled: in.GroupLeadEnabled,
 		GroupReplyMessageThreshold: in.GroupReplyMessageThreshold,

@@ -25,11 +25,8 @@ var (
 // 不是一个只按渠道聚合的视图。访客链、webhook 链、bridge 链最终都落在这里。
 type ChannelAccountView struct {
 	AccountID      uint
-	ChannelID      uint
 	ChatChannelID  string
 	GroupCode      string
-	ChannelCode    string
-	ChannelName    string
 	IdentifyCode   string
 	TenantID       uint
 	Active         bool

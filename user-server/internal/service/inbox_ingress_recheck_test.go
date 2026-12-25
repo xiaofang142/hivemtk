@@ -10,7 +10,6 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -59,7 +58,7 @@ func (f *replyIngressFixture) addReplyAccount(t *testing.T, platform, accountID 
 	t.Helper()
 	database, ctx := f.database, f.ctx
 	account := model.ChannelAccount{
-		TenantID: tenant.DefaultTenantID, GroupCode: channelgroup.LegacyChannelGroupCode(platform), Name: accountID, IdentifyCode: "cid_" + platform, DataScope: "{}",
+		TenantID: tenant.DefaultTenantID, GroupCode: canonicalTestGroupCode(platform), Name: accountID, IdentifyCode: "cid_" + platform, DataScope: "{}",
 		Status: 1, AutoReplyAgentID: uintPtr(8), PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1,
 		GroupReplyEnabled: true, GroupReplyMessageThreshold: 1,
 	}

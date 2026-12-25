@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"strings"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
@@ -81,10 +80,7 @@ func (r *ChannelRouteRuleRepository) Upsert(ctx context.Context, tenantID uint, 
 		return r.db.WithContext(ctx).Create(rule).Error
 	}
 	// 更新只允许改本租户的行：WHERE 带 tenant_id，命中 0 行时调用方据此返回 404。
-	groupCode := strings.ToLower(strings.TrimSpace(rule.GroupCode))
-	if groupCode == "" && strings.TrimSpace(rule.GroupCode) != "" {
-		groupCode = channelgroup.LegacyChannelGroupCode(rule.GroupCode)
-	}
+	groupCode := channelgroup.Normalize(rule.GroupCode)
 	res := r.db.WithContext(ctx).Model(&model.ChannelRouteRule{}).
 		Where("id = ? AND tenant_id = ?", rule.ID, tenantID).
 		Updates(map[string]any{

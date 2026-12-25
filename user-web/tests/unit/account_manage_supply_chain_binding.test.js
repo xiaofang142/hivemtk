@@ -14,7 +14,7 @@ import { listSupplyChainAgents, listSupplyChainBindings, saveSupplyChainAccountB
 import { settle } from './settle-helper'
 
 vi.mock('@/api/channelAccount', () => ({ default: {
-  listChannels: vi.fn(), getAccount: vi.fn(), listLeadMiningAgents: vi.fn(), updateAccount: vi.fn(), createAccount: vi.fn()
+  getAccount: vi.fn(), listLeadMiningAgents: vi.fn(), updateAccount: vi.fn(), createAccount: vi.fn()
 } }))
 vi.mock('@/api/channelCatalog', () => ({ default: {
   catalog: vi.fn(), managedAccounts: vi.fn()
@@ -29,7 +29,7 @@ vi.mock('@/api/supplyChain', () => ({
   saveSupplyChainAccountBinding: vi.fn()
 }))
 
-const account = { id: 1, channel_id: 2, group_code: 'sagex', name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
+const account = { id: 1, group_code: 'sagex', name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
 const supplyAgent = { id: 75, name: '供应链智能体', status: 'active', version: 1 }
 
 const AgentSelect = {
@@ -67,7 +67,6 @@ beforeEach(() => {
   vi.spyOn(ElMessage, 'error').mockImplementation(() => ({ close: vi.fn() }))
   channelCatalogApi.catalog.mockResolvedValue({ channels: [{ id: 2, code: 'legacy', name: '历史接入', enabled: true }], accounts: [] })
   channelCatalogApi.managedAccounts.mockResolvedValue({ list: [account] })
-  channelAccountApi.listChannels.mockResolvedValue({ list: [] })
   channelAccountApi.getAccount.mockResolvedValue({ ...account, owner_user_ids: [], data_scope: '{}' })
   channelAccountApi.listLeadMiningAgents.mockResolvedValue([])
   channelAccountApi.updateAccount.mockResolvedValue({})
@@ -87,7 +86,7 @@ afterEach(() => {
 describe('渠道账号绑定供应链智能体', () => {
   it('编辑账号回填供应链绑定并支持停用保存', async () => {
     listSupplyChainBindings.mockResolvedValue([
-      { id: 9, channel_account_id: '1', agent_id: 75, enabled: true, version: 1, account_name: '客服账号', account_status: 1, channel_code: 'legacy' }
+      { id: 9, channel_account_id: '1', agent_id: 75, enabled: true, version: 1, account_name: '客服账号', account_status: 1, group_code: 'legacy' }
     ])
     const wrapper = mountPage()
     try {
@@ -171,7 +170,7 @@ describe('渠道账号绑定供应链智能体', () => {
       { id: 75, name: '供应链智能体', status: 'revoked', version: 3 }
     ])
     listSupplyChainBindings.mockResolvedValue([
-      { id: 9, channel_account_id: '1', agent_id: 75, enabled: false, version: 2, account_name: '客服账号', account_status: 0, channel_code: 'legacy' }
+      { id: 9, channel_account_id: '1', agent_id: 75, enabled: false, version: 2, account_name: '客服账号', account_status: 0, group_code: 'legacy' }
     ])
     const wrapper = mountPage()
     try {

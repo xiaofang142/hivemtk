@@ -629,12 +629,6 @@ func TestRouteGuardChain_StaffRejectedOnAdminOnlyRoutes(t *testing.T) {
 	cases := []struct {
 		method, path, denyMsg string
 	}{
-		// 兼容别名：权威口在 admin 组，别名曾只要求登录。
-		// OFF 模式下商业闸放行后，这两条仍先命中仅超管表，所以先开口的是
-		// RoutePolicyGuard（它在链上排在路由自带的 AdminAuthMiddleware 之前），
-		// 文案是超管那一句而不是管理员那一句。
-		{"GET", "/api/feishu/accounts/list", policyDeniedMsg},
-		{"GET", "/api/telegram/accounts/list", policyDeniedMsg},
 		// 表内口（走 RoutePolicyGuard）：口令规则的写侧。
 		{"PUT", "/api/auth/password-policy", policyDeniedMsg},
 		// 表内口（走 RoutePolicyGuard）：LLM 供应商健康检查（全局凭据面）。

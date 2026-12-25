@@ -66,8 +66,8 @@ func TestChannelAccountCredential_MigrationStableAndIdempotent(t *testing.T) {
 	kv := &memCredentialKV{values: map[string]string{}}
 	svc := NewChannelAccountCredentialService(kv)
 	records := []ChannelAccountMigrationRecord{
-		{TenantID: 2, Platform: "qq", LegacyID: "old-2", AccountID: 20, ChannelID: 2},
-		{TenantID: 1, Platform: "telegram", LegacyID: "old-1", AccountID: 10, ChannelID: 1},
+		{TenantID: 2, Platform: "qq", LegacyID: "old-2", AccountID: 20},
+		{TenantID: 1, Platform: "telegram", LegacyID: "old-1", AccountID: 10},
 	}
 	// 反向创建顺序 + 重复条目：预览恒同、去重
 	preview, err := svc.MigratePreview(ctx, 1, append(records, records[1]))

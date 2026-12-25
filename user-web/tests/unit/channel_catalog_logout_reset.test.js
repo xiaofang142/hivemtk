@@ -11,8 +11,8 @@ vi.mock('@/api/channelCatalog', () => ({
   default: { catalog: vi.fn(), setTenantEnabled: vi.fn() }
 }))
 vi.mock('@/api/channelAccount', () => ({
-  channelAccountApi: { listChannels: vi.fn() },
-  default: { listChannels: vi.fn() }
+  channelAccountApi: { listAccounts: vi.fn() },
+  default: { listAccounts: vi.fn() }
 }))
 
 import { useUserStore } from '@/stores/user'
@@ -26,8 +26,7 @@ describe('stores/user 登出清空渠道目录', () => {
 
   const fillCatalog = (catalog, tag) => {
     catalog.channels = [{ id: 1, code: `ch_${tag}`, label: `渠道${tag}` }]
-    catalog.accounts = [{ id: 11, channel_id: 1, channel_code: `ch_${tag}`, label: `账号${tag}` }]
-    catalog.allChannels = [{ id: 1, code: `ch_${tag}`, label: `渠道${tag}` }]
+    catalog.accounts = [{ id: 11, group_code: `ch_${tag}`, label: `账号${tag}` }]
     catalog.ready = true
     catalog.failed = false
   }
@@ -45,7 +44,6 @@ describe('stores/user 登出清空渠道目录', () => {
 
     expect(catalog.channels).toEqual([])
     expect(catalog.accounts).toEqual([])
-    expect(catalog.allChannels).toEqual([])
     expect(catalog.ready).toBe(false)
     expect(catalog.failed).toBe(false)
     expect(catalog.channelOptions).toEqual([])

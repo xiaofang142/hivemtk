@@ -25,7 +25,7 @@ vi.mock('@/api/supplyChain', () => ({
 }))
 vi.mock('@/api/followupRecord.js', () => ({ followupRecordApi: { list: async () => ({ list: [] }) } }))
 vi.mock('@/stores/channelCatalog', () => ({ useChannelCatalogStore: () => ({
-  ensure: vi.fn(), channelLabel: value => value, channels: [], allChannels: [], accountOptions: () => []
+  ensure: vi.fn(), channelLabel: value => value, channels: [], accountOptions: () => []
 }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: { id: 'buyer' } }), useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/router', () => ({ ensureRouteLoaded: vi.fn(async () => {}) }))

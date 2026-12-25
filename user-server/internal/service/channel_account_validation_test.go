@@ -13,7 +13,7 @@ import (
 
 func TestValidateChannelAccountSaveTextLengths(t *testing.T) {
 	valid := func() *dto.ChannelAccountSave {
-		return &dto.ChannelAccountSave{ChannelID: 51, Name: "主账号", SelfIdentifyName: "客服", Remark: "备注"}
+		return &dto.ChannelAccountSave{GroupCode: "custom", Name: "主账号", SelfIdentifyName: "客服", Remark: "备注"}
 	}
 	if err := validateChannelAccountSave(valid()); err != nil {
 		t.Fatalf("valid input rejected: %v", err)

@@ -70,10 +70,10 @@ func TestChannelGroupTenantEnableDomainAndResolverIsolation(t *testing.T) {
 	if err != nil || !detailB.Enabled {
 		t.Fatalf("tenant B detail=%+v err=%v", detailB, err)
 	}
-	if _, err := groupSvc.ResolveAccountGroup(ctxA, 1, "sagex", 0); !errors.Is(err, ErrChannelGroupNotFound) {
+	if _, err := groupSvc.ResolveAccountGroup(ctxA, 1, "sagex"); !errors.Is(err, ErrChannelGroupNotFound) {
 		t.Fatalf("tenant disabled group must reject account resolution: %v", err)
 	}
-	if resolved, err := groupSvc.ResolveAccountGroup(ctxB, 2, "sagex", 0); err != nil || resolved != "sagex" {
+	if resolved, err := groupSvc.ResolveAccountGroup(ctxB, 2, "sagex"); err != nil || resolved != "sagex" {
 		t.Fatalf("tenant B resolve resolved=%q err=%v", resolved, err)
 	}
 	if _, err := resolver.ResolveByIdentifyCode(ctxA, accountA.IdentifyCode); !errors.Is(err, ErrChannelIdentityInvalid) {

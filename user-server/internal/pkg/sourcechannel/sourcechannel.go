@@ -111,16 +111,53 @@ func Normalize(raw string) string {
 	return normalized
 }
 
+var sourceChannelGroupCodes = map[string]string{
+	"douyin":          channelgroup.CodeSageX,
+	"xiaohongshu":     channelgroup.CodeSageX,
+	"kuaishou":        channelgroup.CodeSageX,
+	"xianyu":          channelgroup.CodeSageX,
+	"tiktok":          channelgroup.CodeSageX,
+	"jd":              channelgroup.CodeSageX,
+	"bilibili":        channelgroup.CodeSageX,
+	"weibo":           channelgroup.CodeSageX,
+	"personal_wx":     channelgroup.CodeSageX,
+	"qq":              channelgroup.CodeSageX,
+	"pdd":             channelgroup.CodeSageX,
+	"taobao":          channelgroup.CodeSageX,
+	"douyin_shop":     channelgroup.CodeSageX,
+	"kuaishou_shop":   channelgroup.CodeSageX,
+	"shopee":          channelgroup.CodeSageX,
+	"walmart_us":      channelgroup.CodeSageX,
+	"wecom_listener":  channelgroup.CodeSageX,
+	"wecom":           channelgroup.CodeWeCom,
+	"wecomcs":         channelgroup.CodeWeComCS,
+	"feishu":          channelgroup.CodeFeishu,
+	"telegram":        channelgroup.CodeTelegram,
+	"whatsapp":        channelgroup.CodeWhatsApp,
+	"dingtalk":        channelgroup.CodeDingTalk,
+	"slack":           channelgroup.CodeSlack,
+	"onebot":          channelgroup.CodeOneBot,
+	"wecombot":        channelgroup.CodeWeComBot,
+	"wechat":          channelgroup.CodeWechatOfficial,
+	"wechat_official": channelgroup.CodeWechatOfficial,
+	"custom":          channelgroup.CodeCustom,
+	"web":             channelgroup.CodeWeb,
+	"web_embed":       channelgroup.CodeWeb,
+	"sms":             channelgroup.CodeSMS,
+	"email":           channelgroup.CodeEmail,
+	"card":            channelgroup.CodeCard,
+}
+
 func GroupCode(raw string) string {
 	normalized := Normalize(raw)
 	if normalized == "" {
 		return ""
 	}
+	if mapped, ok := sourceChannelGroupCodes[normalized]; ok {
+		return mapped
+	}
 	if channelgroup.KnownGroupCode(normalized) {
 		return normalized
-	}
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
-		return mapped
 	}
 	return normalized
 }
@@ -130,11 +167,11 @@ func IsKnown(raw string) bool {
 	if normalized == "" {
 		return false
 	}
-	if channelgroup.KnownGroupCode(normalized) {
+	_, ok := sourceChannelGroupCodes[normalized]
+	if ok {
 		return true
 	}
-	_, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized)
-	return ok
+	return channelgroup.KnownGroupCode(normalized)
 }
 
 func Matches(left, right string) bool {

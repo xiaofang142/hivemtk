@@ -33,8 +33,8 @@ const agentModels = [
   { model: 'disabled-model', enabled: false }
 ]
 const bindings = [
-  { id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '账号甲', account_status: 1, channel_code: 'wecom' },
-  { id: 3, channel_account_id: '33', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '账号丙', account_status: 1, channel_code: 'wecom' }
+  { id: 2, channel_account_id: '31', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '账号甲', account_status: 1, group_code: 'wecom' },
+  { id: 3, channel_account_id: '33', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '账号丙', account_status: 1, group_code: 'wecom' }
 ]
 const accounts = [
   { id: 31, name: '账号甲', status: 1, owner_user_ids: ['41'], owner_names: ['员工甲'] },
@@ -379,7 +379,7 @@ describe('供应链智能体管理端配置页', () => {
     ])
     supplyChainApi.listSupplyChainBindings.mockResolvedValue([
       ...bindings,
-      { id: 4, channel_account_id: '34', agent_id: 2, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1, account_name: '其他智能体账号', account_status: 1, channel_code: 'wecom' }
+      { id: 4, channel_account_id: '34', agent_id: 2, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1, account_name: '其他智能体账号', account_status: 1, group_code: 'wecom' }
     ])
     channelAccountMock.managedAccounts.mockResolvedValue({
       list: [
@@ -424,9 +424,9 @@ describe('供应链智能体管理端配置页', () => {
     ])
     supplyChainApi.listSupplyChainBindings.mockResolvedValue([
       ...bindings,
-      { id: 4, channel_account_id: '34', agent_id: 2, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1, account_name: '其他启用绑定', account_status: 1, channel_code: 'wecom' },
-      { id: 5, channel_account_id: '35', agent_id: 2, enabled: false, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1, account_name: '其他停用绑定', account_status: 1, channel_code: 'wecom' },
-      { id: 6, channel_account_id: '37', agent_id: 1, enabled: false, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '本智能体停用绑定', account_status: 1, channel_code: 'wecom' }
+      { id: 4, channel_account_id: '34', agent_id: 2, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1, account_name: '其他启用绑定', account_status: 1, group_code: 'wecom' },
+      { id: 5, channel_account_id: '35', agent_id: 2, enabled: false, version: 1, account_group_id: 'auto-tenant-1-agent-2', account_group_version: 1, account_name: '其他停用绑定', account_status: 1, group_code: 'wecom' },
+      { id: 6, channel_account_id: '37', agent_id: 1, enabled: false, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '本智能体停用绑定', account_status: 1, group_code: 'wecom' }
     ])
     channelAccountMock.managedAccounts.mockResolvedValue({
       list: [
@@ -458,8 +458,8 @@ describe('供应链智能体管理端配置页', () => {
 
   it('绑定账号与授权记录优先显示 ListBindings 账号名称并保留停用绑定标记', async () => {
     supplyChainApi.listSupplyChainBindings.mockResolvedValue([
-      { id: 20, channel_account_id: '99', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '隐藏渠道绑定账号', account_status: 1, channel_code: 'wecom' },
-      { id: 21, channel_account_id: '98', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '停用绑定账号', account_status: 0, channel_code: 'wecom' }
+      { id: 20, channel_account_id: '99', agent_id: 1, enabled: true, version: 2, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '隐藏渠道绑定账号', account_status: 1, group_code: 'wecom' },
+      { id: 21, channel_account_id: '98', agent_id: 1, enabled: true, version: 1, account_group_id: 'auto-tenant-1-agent-1', account_group_version: 1, account_name: '停用绑定账号', account_status: 0, group_code: 'wecom' }
     ])
     supplyChainApi.listSupplyChainMatchScopes.mockResolvedValue([
       {

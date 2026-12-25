@@ -60,7 +60,8 @@ func TestPersistentOutboundDelivery_SingleConnectionAndRevocation(t *testing.T) 
 	ctx, cancel := context.WithTimeout(tenantCtx, 5*time.Second)
 	defer cancel()
 	expires := time.Now().Add(time.Hour)
-	conn := model.MerchantConnection{TenantID: 501, Provider: "douyin_shop", ShopID: "local-shop", Version: 1, CredentialVersion: 1, ConsentVersion: 1, CredentialContract: "local-contract", Scopes: []string{"message.text.send"}, ExpiresAt: &expires}
+	groupCode := canonicalTestGroupCode("douyin_shop")
+	conn := model.MerchantConnection{TenantID: 501, Provider: groupCode, ShopID: "local-shop", Version: 1, CredentialVersion: 1, ConsentVersion: 1, CredentialContract: "local-contract", Scopes: []string{"message.text.send"}, ExpiresAt: &expires}
 	if err = db.WithContext(ctx).Create(&conn).Error; err != nil {
 		t.Fatal(err)
 	}

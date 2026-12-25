@@ -62,7 +62,7 @@ func NewChannelAccountResolverWithDeps(acc repository.ChannelAccountRepository, 
 }
 
 func (r *ChannelAccountResolver) GroupEnabled(ctx context.Context, groupCode string) (bool, error) {
-	normalized := channelgroup.Normalize(groupCode)
+	normalized := normalizeServiceGroupCode(groupCode)
 	if normalized == "" {
 		return false, ErrChannelIdentityInvalid
 	}
@@ -146,8 +146,7 @@ func (r *ChannelAccountResolver) AccountPlatformMatches(ctx context.Context, ten
 	if normalizeServiceGroupCode(requested) == groupCode || requested == groupCode {
 		return true, nil
 	}
-	mapped, matched := channelgroup.ResolveLegacyChannelGroupCode(requested)
-	return matched && mapped == groupCode, nil
+	return false, nil
 }
 
 func (r *ChannelAccountResolver) ResolveByAccountRef(ctx context.Context, platform, ref string) (*ResolvedChannelAccount, error) {
@@ -174,8 +173,7 @@ func (r *ChannelAccountResolver) ResolveByAccountRef(ctx context.Context, platfo
 		if strings.EqualFold(resolved.GroupCode, platform) {
 			return true
 		}
-		mapped, matched := channelgroup.ResolveLegacyChannelGroupCode(platform)
-		return matched && strings.EqualFold(mapped, resolved.GroupCode)
+		return normalizeServiceGroupCode(platform) == normalizeServiceGroupCode(resolved.GroupCode)
 	}
 	resolved, identifyErr := r.resolveByIdentifyCode(ctx, ref)
 	if identifyErr == nil {
@@ -275,16 +273,15 @@ func (r *ChannelAccountResolver) ResolveTenant(ctx context.Context, channel Webh
 }
 
 func channelGroupMatchesWebhookCode(c WebhookChannel, groupCode string) bool {
-	got := strings.ToLower(strings.TrimSpace(string(c)))
-	want := strings.ToLower(strings.TrimSpace(groupCode))
+	got := normalizeServiceGroupCode(string(c))
+	want := normalizeServiceGroupCode(groupCode)
 	if got == "" || want == "" {
 		return false
 	}
 	if got == want {
 		return true
 	}
-	mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(got)
-	return ok && strings.EqualFold(mapped, want)
+	return false
 }
 
 func (r *ChannelAccountResolver) ResolveTrusted(ctx context.Context, identifyCode, platform, accountRef string) (*ResolvedChannelAccount, error) {
@@ -465,14 +462,7 @@ func ResolvedAccountMatchesWebhookChannel(resolved *ResolvedChannelAccount, chan
 	if resolved == nil {
 		return false
 	}
-	target := strings.TrimSpace(string(channel))
+	target := normalizeServiceGroupCode(string(channel))
 	groupCode := normalizeServiceGroupCode(resolved.GroupCode)
-	if groupCode == "" {
-		return false
-	}
-	if strings.EqualFold(groupCode, target) {
-		return true
-	}
-	mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(target)
-	return ok && mapped == groupCode
+	return target != "" && groupCode != "" && target == groupCode
 }

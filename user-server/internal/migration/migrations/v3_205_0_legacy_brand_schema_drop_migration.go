@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/migration"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -131,7 +130,7 @@ func normalizeLegacyBrandColumn(tx *gorm.DB, table, legacyColumn string) error {
 		return fmt.Errorf("list legacy %s values on %s: %w", legacyColumn, table, err)
 	}
 	for _, legacyValue := range legacyValues {
-		groupCode := channelgroup.LegacyChannelGroupCode(strings.ToLower(strings.TrimSpace(legacyValue)))
+		groupCode := migrationLegacyGroupCode(strings.ToLower(strings.TrimSpace(legacyValue)))
 		if err := tx.Exec(fmt.Sprintf("UPDATE %s SET group_code = ? WHERE group_code = '' AND %s = ?",
 			quoteIdent(table), quoteIdent(legacyColumn)), groupCode, legacyValue).Error; err != nil {
 			return fmt.Errorf("backfill group_code on %s for %s: %w", table, legacyValue, err)

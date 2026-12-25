@@ -72,7 +72,7 @@ func (s *EmployeeNotifyService) GetIdentityOptionsWithSenders(ctx context.Contex
 		normalizedBindings[normalizeLeadNotifyChannel(code)] = id
 	}
 	result := &EmployeeNotifyIdentityOptions{Channels: map[string]NotifyIdentityChannelOptions{}}
-	for _, code := range notificationExternalChannelCodes() {
+	for _, code := range notificationExternalGroupCodes() {
 		normalized, adapter, ok := notificationChannelAdapterOf(code)
 		if !ok {
 			continue

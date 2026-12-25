@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	_db "hivemtk-user/internal/pkg/db"
 
 	"gorm.io/gorm"
@@ -26,22 +25,12 @@ type channelAccountManageRepo struct {
 }
 
 func managedHiddenGroupCodes() []string {
-	seen := make(map[string]struct{})
-	codes := make([]string, 0)
-	for _, legacyCode := range []string{
+	return []string{
 		model.LeadNotifyChannelTelegram,
 		model.LeadNotifyChannelFeishu,
 		model.LeadNotifyChannelWeCom,
 		model.ChannelWeComCS,
-	} {
-		groupCode := channelgroup.LegacyChannelGroupCode(legacyCode)
-		if _, ok := seen[groupCode]; ok {
-			continue
-		}
-		seen[groupCode] = struct{}{}
-		codes = append(codes, groupCode)
 	}
-	return codes
 }
 
 // NewChannelAccountManageRepository 创建管理面账号仓储（全局 DB 装配）。

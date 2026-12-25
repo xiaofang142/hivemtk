@@ -8,7 +8,7 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-func TestChannelRouteModelsFillGroupCodeFromLegacyFields(t *testing.T) {
+func TestChannelRouteModelsCanonicalizeGroupCode(t *testing.T) {
 	message := &MessageHub{GroupCode: "douyin"}
 	if err := message.BeforeSave(nil); err != nil || message.GroupCode != "sagex" {
 		t.Fatalf("message hub group code=%q err=%v", message.GroupCode, err)
@@ -18,7 +18,7 @@ func TestChannelRouteModelsFillGroupCodeFromLegacyFields(t *testing.T) {
 		t.Fatalf("inbox conversation group code=%q err=%v", conversation.GroupCode, err)
 	}
 	event := &WebhookEvent{GroupCode: "unknown_legacy"}
-	if err := event.BeforeSave(nil); err != nil || event.GroupCode != "custom" {
+	if err := event.BeforeSave(nil); err != nil || event.GroupCode != "unknown_legacy" {
 		t.Fatalf("webhook event group code=%q err=%v", event.GroupCode, err)
 	}
 	binding := &ChannelAgentBinding{GroupCode: "xiaohongshu"}
@@ -80,8 +80,8 @@ func TestChannelRouteModelHooksPreserveDatabaseCustomCodes(t *testing.T) {
 		t.Fatalf("legacy account group=%q want sagex", legacy.GroupCode)
 	}
 	unknown := ChannelEventAudit{TenantID: 1, GroupCode: "unknown_legacy", AccountID: "a", ChannelMsgID: "m", EventType: "message"}
-	if err := unknown.BeforeSave(nil); err != nil || unknown.GroupCode != "custom" {
-		t.Fatalf("unknown legacy audit group=%q err=%v", unknown.GroupCode, err)
+	if err := unknown.BeforeSave(nil); err != nil || unknown.GroupCode != "unknown_legacy" {
+		t.Fatalf("unknown audit group=%q err=%v", unknown.GroupCode, err)
 	}
 	audit := ChannelEventAudit{TenantID: 1, GroupCode: "douyin", AccountID: "a", ChannelMsgID: "m", EventType: "message"}
 	if err := database.WithContext(ctx).Create(&audit).Error; err != nil {
@@ -105,7 +105,7 @@ func TestChannelRouteModelHooksPreserveDatabaseCustomCodes(t *testing.T) {
 	if err := database.WithContext(ctx).Create(&session).Error; err != nil {
 		t.Fatalf("create customer session after custom group lookup: %v", err)
 	}
-	if session.GroupCode != "custom" {
-		t.Fatalf("unknown session group=%q want custom", session.GroupCode)
+	if session.GroupCode != "chat" {
+		t.Fatalf("unknown session group=%q want chat", session.GroupCode)
 	}
 }

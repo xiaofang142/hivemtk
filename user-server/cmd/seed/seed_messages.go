@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 
 	"gorm.io/gorm"
 )
@@ -81,7 +80,7 @@ func (s *messagesSeeder) buildPlatformAccounts() []model.PlatformAccount {
 			expires = &exp
 		}
 		acc := model.PlatformAccount{
-			GroupCode:     channelgroup.LegacyChannelGroupCode(string(sp.Platform)),
+			GroupCode:     seedGroupCode(string(sp.Platform)),
 			AccountID:     sp.AccountID,
 			AccountName:   sp.AccountName,
 			AccountAvatar: fmt.Sprintf("https://example.com/seed/avatar-%d.png", i+1),
@@ -166,7 +165,7 @@ func (s *messagesSeeder) buildMessageHub(accounts []model.PlatformAccount, ctx *
 		}
 		h := model.MessageHub{
 			MsgID:          fmt.Sprintf("seed-hub-%d", i+1),
-			GroupCode:      channelgroup.LegacyChannelGroupCode(platform),
+			GroupCode:      seedGroupCode(platform),
 			AccountID:      accountID,
 			Direction:      direction,
 			MsgType:        msgType,

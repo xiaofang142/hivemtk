@@ -1,10 +1,10 @@
 package service_test
 
 import (
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"testing"
 
 	"hivemtk-user/internal/channelgw"
-	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 func TestInboxGatewayContract_AccountIDReachesMessageEvent(t *testing.T) {
@@ -21,7 +21,7 @@ func TestInboxGatewayContract_AccountIDReachesMessageEvent(t *testing.T) {
 				if event == nil || event.Extra["account_id"] != "42" || event.Extra["account_namespace"] != "channel" {
 					t.Fatalf("gateway 必须保留已绑定账号并隔离线路 Extra 伪造: %+v", event)
 				}
-				if event.GroupCode != channelgroup.LegacyChannelGroupCode(channel) || event.Extra["transport"] != transport {
+				if event.GroupCode != sourcechannel.GroupCode(channel) || event.Extra["transport"] != transport {
 					t.Fatalf("gateway 渠道/传输不得改写: %+v", event)
 				}
 			})

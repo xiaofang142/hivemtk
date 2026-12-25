@@ -14,14 +14,14 @@ const groupApi = vi.hoisted(() => ({ listChannelGroups: vi.fn() }))
 
 vi.mock('@/api/channelGroup', () => ({ listChannelGroups: groupApi.listChannelGroups, listChannelGroupOptions: vi.fn() }))
 vi.mock('@/api/channelIdentifyCode', () => ({ default: { list: vi.fn() } }))
-vi.mock('@/api/channelAccount', () => ({ default: { listChannels: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/channelAccount', () => ({ default: { } }))
 vi.mock('@/api/channelCatalog', () => ({ default: { catalog: vi.fn(), getEdition: vi.fn() } }))
 vi.mock('@/stores/permission', () => ({ usePermissionStore: () => ({ isAdmin: true }) }))
 
 const channels = [{ id: 10, code: 'first', name: '渠道甲' }, { id: 20, code: 'second', name: '渠道乙' }]
 const accounts = [
-  { id: 11, channel_id: 10, channel_code: 'first', name: '账号甲' },
-  { id: 21, channel_id: 20, channel_code: 'second', name: '账号乙' }
+  { id: 11, group_code: 'first', name: '账号甲' },
+  { id: 21, group_code: 'second', name: '账号乙' }
 ]
 const groups = [
   { group_code: 'first', name: '分组甲' },
@@ -33,7 +33,6 @@ beforeEach(() => {
   vi.resetAllMocks()
   i18n.global.locale.value = 'zh'
   groupApi.listChannelGroups.mockResolvedValue({ list: groups })
-  channelAccountApi.listChannels.mockResolvedValue([])
   channelCatalogApi.catalog.mockResolvedValue({ channels, accounts })
   channelCatalogApi.getEdition.mockResolvedValue({ effective: 'opensource', source: 'default' })
 })

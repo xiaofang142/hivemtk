@@ -15,13 +15,12 @@ vi.mock('@/api/leads', () => ({ leadsApi: {
 vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn() }))
 vi.mock('@/api/channelAccount', () => {
   const channelAccountApi = {
-    listChannels: vi.fn().mockResolvedValue([]),
-    listAccounts: vi.fn().mockResolvedValue([{ id: 41, name: '测试账号', channel_id: 7, owner_user_ids: [12] }])
+    listAccounts: vi.fn().mockResolvedValue([{ id: 41, name: '测试账号', group_code: 'wecom', owner_user_ids: [12] }])
   }
   return { channelAccountApi, default: channelAccountApi }
 })
 vi.mock('@/api/channelCatalog', () => ({ default: {
-  catalog: vi.fn().mockResolvedValue({ channels: [{ id: 7, code: 'legacy_a', label: '历史接入 A' }], accounts: [] })
+  catalog: vi.fn().mockResolvedValue({ channels: [{ id: 7, code: 'wecom', label: '企业微信' }], accounts: [] })
 } }))
 vi.mock('@/api/channelGroup', () => ({
   listChannelGroupOptions: vi.fn().mockResolvedValue({
@@ -54,7 +53,7 @@ beforeEach(async () => {
   await settle(wrapper)
   await wrapper.get('.page-actions .el-button--primary').trigger('click')
   await settle(wrapper)
-  wrapper.getComponent({ name: 'ChannelSelect' }).vm.$emit('update:modelValue', 7)
+  wrapper.getComponent({ name: 'ChannelSelect' }).vm.$emit('update:modelValue', 'wecom')
   await settle(wrapper)
   wrapper.findAllComponents({ name: 'ElSelect' }).find(select => select.props('placeholder') === '选择该渠道下的账号').vm.$emit('update:modelValue', 41)
   await settle(wrapper)
@@ -91,7 +90,7 @@ describe('线索通知路由', () => {
     await chooseSender(52)
     await saveRoute()
     expect(leadsApi.createNotifyRoute).toHaveBeenCalledWith(expect.objectContaining({
-      channel: 'legacy_a', channel_account_id: 41, notify_user_ids: ['12'], target: '52'
+      group_code: 'wecom', channel_account_id: 41, notify_user_ids: ['12'], target: '52'
     }))
   })
 

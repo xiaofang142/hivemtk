@@ -183,7 +183,7 @@ func backfillLegacyBrandGroupCodes(tx *gorm.DB, target legacyBrandColumnTarget) 
 		return fmt.Errorf("list legacy %s values on %s: %w", target.legacyColumn, target.table, err)
 	}
 	for _, legacyValue := range legacyValues {
-		groupCode := channelgroup.LegacyChannelGroupCode(legacyValue)
+		groupCode := migrationLegacyGroupCode(legacyValue)
 		if err := tx.Exec(fmt.Sprintf("UPDATE %s SET group_code = ? WHERE group_code = '' AND %s = ?",
 			quoteIdent(target.table), quoteIdent(target.legacyColumn)), groupCode, legacyValue).Error; err != nil {
 			return fmt.Errorf("backfill group_code on %s for %s: %w", target.table, legacyValue, err)
@@ -207,7 +207,7 @@ func normalizeLegacyBrandGroupCodes(tx *gorm.DB, table string) error {
 		return fmt.Errorf("list group_code values on %s: %w", table, err)
 	}
 	for _, groupValue := range groupValues {
-		normalized := channelgroup.LegacyChannelGroupCode(groupValue)
+		normalized := migrationLegacyGroupCode(groupValue)
 		if normalized == groupValue {
 			continue
 		}
@@ -288,26 +288,84 @@ func rebuildLegacyBrandIndexes(tx *gorm.DB, table, legacyColumn string) error {
 		if err := tx.Exec("DROP INDEX IF EXISTS " + quoteIdent(row.Name)).Error; err != nil {
 			return fmt.Errorf("drop index %s on %s: %w", row.Name, table, err)
 		}
-		if err := tx.Exec(replaced).Error; err != nil {
-			if strings.Contains(replaced, "UNIQUE INDEX") {
-				if dedupeErr := dedupeLegacyUniqueIndexRows(tx, table, replaced); dedupeErr != nil {
-					return fmt.Errorf("recreate index %s on %s: %w", row.Name, table, err)
-				}
-				if retryErr := tx.Exec(replaced).Error; retryErr != nil {
-					return fmt.Errorf("recreate index %s on %s after dedupe: %w", row.Name, table, retryErr)
-				}
-				continue
+		if strings.Contains(replaced, "UNIQUE INDEX") {
+			if err := prepareLegacyUniqueIndexRows(tx, table, row.Name, replaced); err != nil {
+				return fmt.Errorf("prepare unique index %s on %s: %w", row.Name, table, err)
 			}
+		}
+		if err := tx.Exec(replaced).Error; err != nil {
 			return fmt.Errorf("recreate index %s on %s: %w", row.Name, table, err)
 		}
 	}
 	return nil
 }
 
-func dedupeLegacyUniqueIndexRows(tx *gorm.DB, table, indexDefinition string) error {
+func prepareLegacyUniqueIndexRows(tx *gorm.DB, table, indexName, indexDefinition string) error {
+	if table == "bridge_selector_health" && indexName == "uk_bridge_sel_health" {
+		return mergeBridgeSelectorHealthRows(tx)
+	}
+	columns, err := legacyUniqueIndexColumns(indexDefinition)
+	if err != nil {
+		return nil
+	}
+	conditions := make([]string, 0, len(columns))
+	for _, column := range columns {
+		conditions = append(conditions, quoteIdent(column))
+	}
+	var count int64
+	statement := fmt.Sprintf(`SELECT COUNT(*) FROM (
+		SELECT 1 FROM %s GROUP BY %s HAVING COUNT(*) > 1
+	) duplicates`, quoteIdent(table), strings.Join(conditions, ", "))
+	if err := tx.Raw(statement).Scan(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return fmt.Errorf("%d duplicate key groups remain after group_code normalization for (%s)", count, strings.Join(columns, ", "))
+	}
+	return nil
+}
+
+func mergeBridgeSelectorHealthRows(tx *gorm.DB) error {
+	if err := tx.Exec(`CREATE TEMPORARY TABLE bridge_selector_health_merge ON COMMIT DROP AS
+		SELECT tenant_id, group_code, field,
+		       SUM(attempts)::bigint AS attempts,
+		       SUM(hits)::bigint AS hits,
+		       MIN(first_seen_at) AS first_seen_at,
+		       MAX(last_report_at) AS last_report_at,
+		       MIN(created_at) AS created_at,
+		       MAX(updated_at) AS updated_at,
+		       MIN(id) AS keep_id
+		FROM bridge_selector_health
+		GROUP BY tenant_id, group_code, field
+		HAVING COUNT(*) > 1`).Error; err != nil {
+		return err
+	}
+	if err := tx.Exec(`DELETE FROM bridge_selector_health health
+		USING bridge_selector_health_merge merged
+		WHERE health.tenant_id = merged.tenant_id
+		  AND health.group_code = merged.group_code
+		  AND health.field = merged.field
+		  AND health.id <> merged.keep_id`).Error; err != nil {
+		return err
+	}
+	if err := tx.Exec(`UPDATE bridge_selector_health health
+		SET attempts = merged.attempts,
+		    hits = merged.hits,
+		    first_seen_at = merged.first_seen_at,
+		    last_report_at = merged.last_report_at,
+		    created_at = merged.created_at,
+		    updated_at = merged.updated_at
+		FROM bridge_selector_health_merge merged
+		WHERE health.id = merged.keep_id`).Error; err != nil {
+		return err
+	}
+	return tx.Exec("DROP TABLE IF EXISTS bridge_selector_health_merge").Error
+}
+
+func legacyUniqueIndexColumns(indexDefinition string) ([]string, error) {
 	open := strings.Index(indexDefinition, "USING btree (")
 	if open == -1 {
-		return errors.New("not a simple btree index")
+		return nil, errors.New("not a simple btree index")
 	}
 	start := open + len("USING btree (")
 	depth := 1
@@ -327,23 +385,16 @@ func dedupeLegacyUniqueIndexRows(tx *gorm.DB, table, indexDefinition string) err
 		}
 	}
 	if end <= start {
-		return errors.New("cannot parse index columns")
+		return nil, errors.New("cannot parse index columns")
 	}
 	parts := strings.Split(indexDefinition[start:end], ",")
 	columns := make([]string, 0, len(parts))
 	for _, part := range parts {
 		column := strings.TrimSpace(part)
 		if strings.ContainsAny(column, "()") || column == "" {
-			return errors.New("index contains expressions")
+			return nil, errors.New("index contains expressions")
 		}
-		columns = append(columns, quoteIdent(strings.TrimSpace(column)))
+		columns = append(columns, strings.TrimSpace(column))
 	}
-	conditions := make([]string, 0, len(columns))
-	for _, column := range columns {
-		conditions = append(conditions, fmt.Sprintf("current_row.%s = duplicate_row.%s", column, column))
-	}
-	statement := fmt.Sprintf(`DELETE FROM %s current_row USING %s duplicate_row
-		WHERE current_row.ctid < duplicate_row.ctid AND %s`,
-		quoteIdent(table), quoteIdent(table), strings.Join(conditions, " AND "))
-	return tx.Exec(statement).Error
+	return columns, nil
 }

@@ -47,7 +47,7 @@
         />
         <el-table-column label="渠道">
           <template #default="{ row }">
-            {{ catalog.channelLabel(row.channel_id) }}
+            {{ catalog.channelLabel(row.group_code) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -147,7 +147,7 @@ async function resetCode(row) {
   rotatingAccountId.value = row.id
   rotationError.value = ''
   try {
-    const res = await channelIdentifyCodeApi.rotateForAccount(row.channel_id, row.account_id)
+    const res = await channelIdentifyCodeApi.rotateForAccount(row.account_id)
     const code = res?.code || res?.data?.code || ''
     ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
     await Promise.all([loadList(), catalog.ensure(true)])

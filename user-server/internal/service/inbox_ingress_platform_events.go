@@ -7,7 +7,6 @@ import (
 
 	"hivemtk-user/internal/event"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -99,7 +98,7 @@ func (s *InboxIngressService) recordInteractionCallback(ctx context.Context, eve
 	}
 	row := &model.ChannelInteraction{
 		TenantID:       tenantEventKey(ctx, event),
-		GroupCode:      channelgroup.LegacyChannelGroupCode(event.GroupCode),
+		GroupCode:      normalizeServiceGroupCode(event.GroupCode),
 		AccountID:      accountID,
 		InteractionID:  interactionID,
 		ConversationID: event.ConversationID,
@@ -149,7 +148,7 @@ func tenantEventKey(ctx context.Context, event *model.MessageEvent) uint {
 func buildChannelEventAuditRow(ctx context.Context, event *model.MessageEvent, accountID string, routeRuleID uint) *model.ChannelEventAudit {
 	return &model.ChannelEventAudit{
 		TenantID:       tenantEventKey(ctx, event),
-		GroupCode:      channelgroup.LegacyChannelGroupCode(event.GroupCode),
+		GroupCode:      normalizeServiceGroupCode(event.GroupCode),
 		AccountID:      accountID,
 		ChannelMsgID:   event.EventID,
 		EventType:      event.EventType,

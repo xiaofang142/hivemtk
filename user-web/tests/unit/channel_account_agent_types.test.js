@@ -13,7 +13,7 @@ import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { settle } from './settle-helper'
 
 vi.mock('@/api/channelAccount', () => ({ default: {
-  listChannels: vi.fn(), getAccount: vi.fn(), listLeadMiningAgents: vi.fn(), updateAccount: vi.fn(), createAccount: vi.fn()
+  getAccount: vi.fn(), listLeadMiningAgents: vi.fn(), updateAccount: vi.fn(), createAccount: vi.fn()
 } }))
 vi.mock('@/api/channelCatalog', () => ({ default: {
   catalog: vi.fn(), managedAccounts: vi.fn()
@@ -43,7 +43,7 @@ const agents = [
   { id: 72, name: '支持类型', agent_type: 'support' }
 ]
 const account = {
-  id: 10, channel_id: 2, group_code: 'sagex', name: '客服账号', status: 1, self_identify_name: '客服',
+  id: 10, group_code: 'sagex', name: '客服账号', status: 1, self_identify_name: '客服',
   auto_reply_agent_id: 41, lead_mining_agent_id: 63, customer_profile_agent_id: 67
 }
 const AgentSelect = {
@@ -78,7 +78,6 @@ beforeEach(() => {
   i18n.global.locale.value = 'zh'
   vi.spyOn(ElMessage, 'warning').mockImplementation(() => ({ close: vi.fn() }))
   channelCatalogApi.catalog.mockResolvedValue({ channels: [], accounts: [] })
-  channelAccountApi.listChannels.mockResolvedValue({ list: [] })
   channelCatalogApi.managedAccounts.mockResolvedValue({ list: [account] })
   channelAccountApi.getAccount.mockResolvedValue({ ...account, owner_user_ids: [] })
   channelAccountApi.updateAccount.mockResolvedValue({})

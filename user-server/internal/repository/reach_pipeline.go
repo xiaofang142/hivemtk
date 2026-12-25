@@ -10,7 +10,6 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 // ReachPipelineStats 触达统计聚合结果（一次性返回 Pipeline + Job 全量统计）
@@ -393,8 +392,5 @@ func reachChannelGroupCode(channel, groupCode string) string {
 	if code := strings.ToLower(strings.TrimSpace(groupCode)); code != "" {
 		return code
 	}
-	if strings.TrimSpace(channel) == "" {
-		return ""
-	}
-	return channelgroup.LegacyChannelGroupCode(channel)
+	return strings.ToLower(strings.TrimSpace(channel))
 }

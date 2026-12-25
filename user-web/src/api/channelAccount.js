@@ -3,9 +3,6 @@ import { http } from '@/utils/request'
 // 渠道账号统一配置接口（FR-024/025）：渠道账号下拉、两类智能体绑定、共享上下文交叉引用。
 // 列表/下拉统一走后端 /api/channel-accounts（ChannelAccountService.ListOptions，FR-029）。
 export const channelAccountApi = {
-  listChannels(params = {}) {
-    return http.get('/api/channels', params)
-  },
   listAccounts(params = {}) {
     return http.get('/api/channel-accounts', params)
   },

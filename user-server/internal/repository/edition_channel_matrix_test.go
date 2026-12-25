@@ -7,16 +7,16 @@ import (
 )
 
 func TestEditionDomesticChannelCodesReturnsCopy(t *testing.T) {
-	codes := edition.DomesticChannelCodes()
+	codes := edition.DomesticGroupCodes()
 	if len(codes) == 0 {
 		t.Fatal("国内渠道码集合不得为空")
 	}
 	original := codes[0]
 	codes[0] = "tampered"
-	if got := edition.DomesticChannelCodes()[0]; got != original {
+	if got := edition.DomesticGroupCodes()[0]; got != original {
 		t.Fatalf("DomesticChannelCodes 必须返回副本: got=%q want=%q", got, original)
 	}
-	if !edition.IsDomesticChannel(original) {
+	if !edition.IsDomesticGroupCode(original) {
 		t.Fatalf("调用方修改副本不得影响单一事实源: %q", original)
 	}
 }

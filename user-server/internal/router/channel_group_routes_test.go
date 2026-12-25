@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -18,7 +17,7 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-func TestChannelGroupGovernanceRoutesRequireAdminAndKeepLegacyToggle(t *testing.T) {
+func TestChannelGroupGovernanceRoutesRequireAdmin(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.SystemConfigKV{})
 	previous := dbutil.GetDB()
 	dbutil.SetTestDB(database)
@@ -54,7 +53,6 @@ func TestChannelGroupGovernanceRoutesRequireAdminAndKeepLegacyToggle(t *testing.
 	role = "staff"
 	call(http.MethodGet, "/channel-groups", "", http.StatusOK)
 	call(http.MethodPut, "/channel-groups/sagex/tenant-enabled", `{"enabled":false}`, http.StatusForbidden)
-	call(http.MethodPut, "/channels/"+strconv.FormatUint(uint64(group.ID), 10)+"/tenant-enabled", `{"enabled":false}`, http.StatusForbidden)
 	call(http.MethodPost, "/channel-groups", `{"group_code":"shop_custom","name":"自定义"}`, http.StatusForbidden)
 	call(http.MethodPut, "/channel-groups/sagex", `{"name":"SageX"}`, http.StatusForbidden)
 	call(http.MethodDelete, "/channel-groups/sagex", "", http.StatusForbidden)
@@ -63,10 +61,6 @@ func TestChannelGroupGovernanceRoutesRequireAdminAndKeepLegacyToggle(t *testing.
 	var state model.SystemConfigKV
 	if err := database.WithContext(t.Context()).Where("tenant_id = ? AND key = ?", 7, "channel_group_enabled:sagex").Take(&state).Error; err != nil || state.Value != "0" {
 		t.Fatalf("tenant group state=%+v err=%v", state, err)
-	}
-	call(http.MethodPut, "/channels/"+strconv.FormatUint(uint64(group.ID), 10)+"/tenant-enabled", `{"enabled":true}`, http.StatusOK)
-	if err := database.WithContext(t.Context()).Where("tenant_id = ? AND key = ?", 7, "channel_group_enabled:sagex").Take(&state).Error; err != nil || state.Value != "1" {
-		t.Fatalf("legacy toggle state=%+v err=%v", state, err)
 	}
 	created := call(http.MethodPost, "/channel-groups", `{"group_code":"shop_custom","name":"自定义"}`, http.StatusOK)
 	var createResponse struct {

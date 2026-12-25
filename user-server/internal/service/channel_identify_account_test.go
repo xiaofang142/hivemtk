@@ -24,7 +24,7 @@ func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 	acctRepo := repository.NewChannelAccountRepositoryWithDB(database)
 	svc := NewChannelIdentifyServiceWithRepos(acctRepo)
 
-	view, err := svc.CreateOrRotateForAccount(ctx, 1, 0, accA.ID)
+	view, err := svc.CreateOrRotateForAccount(ctx, 1, accA.ID)
 	if err != nil {
 		t.Fatalf("rotate account A: %v", err)
 	}
@@ -61,10 +61,10 @@ func TestChannelIdentifyAccount_RotateWrongAccountRejected(t *testing.T) {
 	svc := NewChannelIdentifyServiceWithRepos(
 		repository.NewChannelAccountRepositoryWithDB(database),
 	)
-	if _, err := svc.CreateOrRotateForAccount(ctx, 1, 999, acc.ID+999); !errors.Is(err, ErrIdentifyAccountRequired) {
+	if _, err := svc.CreateOrRotateForAccount(ctx, 1, acc.ID+999); !errors.Is(err, ErrIdentifyAccountRequired) {
 		t.Fatalf("不存在的账号必须被拒绝, got err=%v", err)
 	}
-	view, err := svc.CreateOrRotateForAccount(ctx, 1, 999, acc.ID)
+	view, err := svc.CreateOrRotateForAccount(ctx, 1, acc.ID)
 	if err != nil || view == nil || view.AccountID != acc.ID {
 		t.Fatalf("账号级轮转不应被旧渠道参数阻断: view=%+v err=%v", view, err)
 	}

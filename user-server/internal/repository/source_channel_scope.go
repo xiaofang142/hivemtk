@@ -1,14 +1,13 @@
 package repository
 
 import (
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/sourcechannel"
 
 	"gorm.io/gorm"
 )
 
 func sourceChannelMessageHubGroupCode(raw string) string {
-	return channelgroup.LegacyChannelGroupCode(sourcechannel.Normalize(raw))
+	return sourcechannel.GroupCode(raw)
 }
 
 func sourceChannelMessageHubGroupScope(raw string) func(*gorm.DB) *gorm.DB {

@@ -23,7 +23,7 @@ const catalogApi = vi.hoisted(() => ({
   setAccountStatus: vi.fn(),
   setTenantEnabled: vi.fn()
 }))
-const accountApi = vi.hoisted(() => ({ listChannels: vi.fn() }))
+const accountApi = vi.hoisted(() => ({}))
 
 vi.mock('@/api/channelGroup.js', () => groupApi)
 vi.mock('@/api/channelGroup', () => groupApi)
@@ -75,7 +75,6 @@ beforeEach(() => {
   groupApi.updateChannelGroup.mockResolvedValue({})
   groupApi.deleteChannelGroup.mockResolvedValue({})
   catalogApi.catalog.mockResolvedValue({ channels: [], accounts: [] })
-  accountApi.listChannels.mockResolvedValue({ list: [] })
   vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
 })
 

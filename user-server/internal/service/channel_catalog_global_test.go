@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -17,25 +16,22 @@ func TestChannelCatalogDatabasePresetIsTenantScoped(t *testing.T) {
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&group).Error; err != nil {
 		t.Fatal(err)
 	}
-	catalog := NewChannelDirectoryService()
 	groups := NewChannelGroupService()
 	ctx := edition.WithContext(tenant.OnlyTenant(context.Background(), 1), edition.TypeOpensource)
-	if err := catalog.SetChannelEnabledForTenant(ctx, 1, group.ID, false); err != nil {
+	if err := groups.SetTenantEnabledByCode(ctx, 1, "email", false); err != nil {
 		t.Fatalf("停用邮件分组失败: %v", err)
 	}
 	check := func(tenantID uint, enabled bool) {
 		t.Helper()
 		bound := tenant.OnlyTenant(ctx, tenantID)
-		rows, err := NewChannelGroupService().List(bound, tenantID, "email", nil)
+		rows, err := groups.List(bound, tenantID, "email", nil)
 		if err != nil || len(rows) != 1 || rows[0].GroupCode != "email" || rows[0].Enabled != enabled {
 			t.Fatalf("租户 %d 管理列表状态异常: %+v %v", tenantID, rows, err)
 		}
-		options, err := groups.ListOptions(bound, tenantID, dto.ChannelListQuery{Keyword: "email"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(options) != 1 || options[0].ID != group.ID || options[0].Enabled != enabled {
-			t.Fatalf("租户 %d 下拉状态异常: %+v", tenantID, options)
+		filter := enabled
+		options, err := groups.List(bound, tenantID, "email", &filter)
+		if err != nil || len(options) != 1 || options[0].ID != group.ID {
+			t.Fatalf("租户 %d 下拉状态异常: %+v %v", tenantID, options, err)
 		}
 		available, err := groups.IsEnabledForTenant(bound, tenantID, "email")
 		if err != nil || available != enabled {
@@ -44,7 +40,7 @@ func TestChannelCatalogDatabasePresetIsTenantScoped(t *testing.T) {
 	}
 	check(1, false)
 	check(2, true)
-	if err := catalog.SetChannelEnabledForTenant(ctx, 1, group.ID, true); err != nil {
+	if err := groups.SetTenantEnabledByCode(ctx, 1, "email", true); err != nil {
 		t.Fatal(err)
 	}
 	check(1, true)
@@ -57,32 +53,30 @@ func TestSetChannelEnabledForTenant_GlobalPreset(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := edition.WithContext(tenant.OnlyTenant(context.Background(), 1), edition.TypeOpensource)
-	svc := NewChannelDirectoryService()
 	groups := NewChannelGroupService()
-
-	if err := svc.SetChannelEnabledForTenant(ctx, 1, group.ID, false); err != nil {
+	if err := groups.SetTenantEnabledByCode(ctx, 1, "telegram", false); err != nil {
 		t.Fatalf("关闭全局预设分组失败: %v", err)
 	}
 	enabled := true
-	opts, err := groups.ListOptions(ctx, 1, dto.ChannelListQuery{Enabled: &enabled})
+	opts, err := groups.List(ctx, 1, "", &enabled)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, opt := range opts {
-		if opt.Code == "telegram" {
+		if opt.GroupCode == "telegram" {
 			t.Fatalf("关闭后不应出现在启用下拉: %+v", opts)
 		}
 	}
-	if err := svc.SetChannelEnabledForTenant(ctx, 1, group.ID, true); err != nil {
+	if err := groups.SetTenantEnabledByCode(ctx, 1, "telegram", true); err != nil {
 		t.Fatalf("重新打开全局预设分组失败: %v", err)
 	}
-	opts, err = groups.ListOptions(ctx, 1, dto.ChannelListQuery{Enabled: &enabled})
+	opts, err = groups.List(ctx, 1, "", &enabled)
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
 	for _, opt := range opts {
-		found = found || opt.Code == "telegram"
+		found = found || opt.GroupCode == "telegram"
 	}
 	if !found {
 		t.Fatalf("重新打开后应恢复: %+v", opts)

@@ -121,7 +121,7 @@ var (
 	channelAlias  = map[string]string{"tg": "telegram", "wa": "whatsapp", "weixin": "wechat"}
 	// 各渠道错误串里业务码所在的位置同样由本仓的拼接格式决定，按渠道各取各的形状，
 	// 不做"看见一串数字就当业务码"的通用匹配（会把 HTTP 码、消息 id 误当码值）。
-	reChannelCode = map[string]*regexp.Regexp{
+	reGroupErrorCode = map[string]*regexp.Regexp{
 		"wecom":    regexp.MustCompile(`errcode=(-?\d+)`),
 		"dingtalk": regexp.MustCompile(`errcode=(-?\d+)`),
 		"wechat":   regexp.MustCompile(`(?:send error:|errcode=) ?(-?\d+)`),
@@ -151,12 +151,12 @@ type codeRule struct {
 	delay     time.Duration // 官方写明的解除时长；没写则 0，由上层退避表决定
 }
 
-// channelCodeRules 业务码 → 判读。按渠道分表，因为同号不同义：
+// groupErrorRules 业务码 → 判读。按渠道分表，因为同号不同义：
 // 45009 在企业微信是"接口调用超过限制…1分钟后自动解除"（可重试），
 // 在公众号是 "reach max api daily quota limit"（当天不会再成功）。
 // Telegram 不进表：官方明写 "An Integer 'error_code' field is also returned,
 // but its contents are subject to change in the future"，只认 parameters.retry_after。
-var channelCodeRules = map[string]map[string]codeRule{
+var groupErrorRules = map[string]map[string]codeRule{
 	"wecom": {
 		// 企微《全局错误码》原文：40001 不合法的secret参数、40014 不合法的access_token、
 		// 42001 access_token已过期（说明列："access_token有时效性，需要重新获取一次"）
@@ -211,7 +211,7 @@ func lookupCodeRule(channel, code string) (codeRule, bool) {
 	if channel == "" || code == "" {
 		return codeRule{}, false
 	}
-	r, ok := channelCodeRules[channel][code]
+	r, ok := groupErrorRules[channel][code]
 	return r, ok
 }
 
@@ -230,7 +230,7 @@ func classifyChannelError(raw string) *ChannelError {
 	lower := strings.ToLower(raw)
 	ce := &ChannelError{Raw: raw, Category: CategoryUnknown}
 	ce.Channel = detectChannel(lower)
-	if re := reChannelCode[ce.Channel]; re != nil {
+	if re := reGroupErrorCode[ce.Channel]; re != nil {
 		if m := re.FindStringSubmatch(lower); m != nil {
 			ce.Code = m[1]
 		}

@@ -4,16 +4,37 @@
 
 | 平台 | 能力 | 接入方式 | 说明 |
 |---|---|---|---|
+| bilibili | `dm.receive` | bridge | message.bilibili.com；Experimental |
+| bilibili | `dm.send` | bridge | outbox 下发；Experimental |
 | custom | `dm.send` | webhook | POST callback_url 同款签名；4xx 不重试、5xx/超时可重试 |
 | custom | `webhook` | webhook | 固定 JSON 契约 + X-Hive-Signature |
+| douyin | `dm.receive` | bridge | 蜂桥扩展巡检上报；自声/去重由服务端 inbox_ingress 兜底 |
+| douyin | `dm.send` | bridge | outbox 下发，扩展回写输入框发送（会话漂移守卫拒误发） |
+| douyin | `lead.mine` | unified-miner | 关键词打分 + LLM 复核（lead.llm_refine_enabled） |
+| douyin_shop | `dm.receive` | bridge | 抖店飞鸽客服（im.jinritemai.com）；Experimental，选择器待真机 |
+| douyin_shop | `dm.send` | bridge | outbox 下发；Experimental |
 | email | `email` | smtp | 需后台配置 SMTP 授权码 |
 | feishu | `webhook` | webhook |  |
 | ima | `kb.sync` | kbconnector | 腾讯 IMA OpenAPI；笔记类平台不提供导出，仅文件类 |
+| jd | `dm.receive` | bridge | 京麦/咚咚网页私信；Experimental，选择器待真机 |
+| jd | `dm.send` | bridge | outbox 下发；Experimental |
+| kuaishou | `dm.receive` | bridge |  |
+| kuaishou | `dm.send` | bridge |  |
+| kuaishou_shop | `dm.receive` | bridge | 快手小店快语客服（im.kwaixiaodian.com）；Experimental，选择器待真机 |
+| kuaishou_shop | `dm.send` | bridge | outbox 下发；Experimental |
+| pdd | `dm.receive` | bridge | 拼多多商家网页（mms.pinduoduo.com/chat-merchant）；Experimental，选择器待真机；EC-16 commerce cells 未登记 |
+| pdd | `dm.send` | bridge | outbox 下发；Experimental；EC-16 commerce cells 未登记 |
+| personal_wx | `dm.receive` | bridge | 桌面伴生上报；伴生未交付（外部工程） |
+| personal_wx | `dm.send` | bridge | outbox 下发；伴生未交付（外部工程） |
+| qq | `dm.receive` | bridge | QQ 桌面/伴生桥接上报 |
+| qq | `dm.send` | bridge | outbox 下发；伴生桥接发送 |
 | shopee | `dm.receive` | bridge | Shopee Seller Centre Webchat；Experimental，选择器待真机 |
 | shopee | `dm.send` | bridge | outbox 下发；Experimental |
 | slack | `dm.send` | api | chat.postMessage，回复沿用 thread_ts |
 | slack | `webhook` | webhook | Events API v0 签名 + 5 分钟时间窗 |
 | sms | `sms` | aliyun-sms | 需后台配置 AccessKey/签名/模板 |
+| taobao | `dm.receive` | bridge | 千牛网页接待中心（work.taobao.com）；Experimental，选择器待真机；EC-16 commerce cells 未登记 |
+| taobao | `dm.send` | bridge | outbox 下发；Experimental；EC-16 commerce cells 未登记 |
 | telegram | `dm.send` | api |  |
 | telegram | `webhook` | webhook | PUBLIC_BASE_URL 配置时 webhook，否则 polling 单实例 |
 | tiktok | `dm.receive` | bridge | 海外链路 |
@@ -21,13 +42,22 @@
 | walmart_us | `dm.receive` | bridge | Walmart Seller Center Inbox；Experimental，选择器待真机 |
 | walmart_us | `dm.send` | bridge | outbox 下发；Experimental |
 | webhttp | `kb.sync` | kbconnector | 通用 HTTP 清单端点 |
+| wechat | `dm.send` | api | 客服消息；触达侧渠道码 weixin 同源 |
+| wechat | `webhook` | webhook | 公众号回调验签（/api/webhook/wechat/:account_id） |
 | wecom | `dm.send` | api |  |
 | wecom | `webhook` | webhook | XML 信封验签（msg_signature 恒时比较 + 时间窗） |
 | wecombot | `dm.send` | webhook | 群机器人 webhook，markdown 载荷 |
 | wecombot | `webhook` | webhook | AES-CBC 解密 + 签名校验 |
 | wecomcs | `dm.send` | api | send_msg；48 小时会话窗口外拒发（window_expired） |
 | wecomcs | `webhook` | webhook | 回调验签 + sync_msg 游标增量拉取 |
+| weibo | `dm.receive` | bridge | weibo.com/chat；Experimental |
+| weibo | `dm.send` | bridge | outbox 下发；Experimental |
 | whatsapp | `webhook` | webhook |  |
+| xianyu | `dm.receive` | bridge |  |
+| xianyu | `dm.send` | bridge |  |
+| xiaohongshu | `dm.receive` | bridge | 同抖音桥接链路 |
+| xiaohongshu | `dm.send` | bridge | 同抖音桥接链路 |
+| xiaohongshu | `lead.mine` | unified-miner |  |
 
 ## 动作级能力格默认声明
 
@@ -35,9 +65,22 @@
 
 | 产品 | 地区 | 动作 | 载体 | 执行模式 | 必需 scope | 状态限制 | 接口版本 | 文档版本 | 默认实验性 |
 |---|---|---|---|---|---|---|---|---|---|
-| sagex | CN | `message.image.send` | bridge | bridge | message.image.send |  | bridge-v1 | design-cell-v1 | 是 |
-| sagex | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| bilibili | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| douyin | CN | `message.image.send` | bridge | bridge | message.image.send |  | bridge-v1 | design-cell-v1 | 是 |
+| douyin | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| douyin_shop | CN | `aftersale.write` | api_adapter | api_adapter | aftersale.write | platform_preflight_required | api-v1 | design-cell-v1 | 是 |
+| douyin_shop | CN | `message.image.send` | bridge | bridge | message.image.send |  | bridge-v1 | design-cell-v1 | 是 |
+| douyin_shop | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| douyin_shop | CN | `order.address.change` | api_adapter | api_adapter | order.address.change | platform_preflight_required | api-v1 | design-cell-v1 | 是 |
+| douyin_shop | CN | `refund.write` | api_adapter | api_adapter | refund.write | platform_preflight_required | api-v1 | design-cell-v1 | 是 |
+| jd | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| kuaishou | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| personal_wx | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| qq | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
 | tiktok | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| weibo | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| xianyu | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| xiaohongshu | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
 
 ## EC-01 提交边界与生产阻塞
 

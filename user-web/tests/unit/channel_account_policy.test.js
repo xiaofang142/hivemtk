@@ -9,7 +9,7 @@ import channelCatalogApi from '@/api/channelCatalog'
 import { settle } from './settle-helper'
 
 vi.mock('@/api/channelAccount', () => ({ default: {
-  listChannels: vi.fn(), getAccount: vi.fn(), listLeadMiningAgents: vi.fn(),
+  getAccount: vi.fn(), listLeadMiningAgents: vi.fn(),
   updateAccount: vi.fn(), createAccount: vi.fn()
 } }))
 vi.mock('@/api/channelCatalog', () => ({ default: {
@@ -27,7 +27,7 @@ vi.mock('@/api/supplyChain', () => ({
 }))
 
 
-const account = { id: 1, channel_id: 2, group_code: 'sagex', name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
+const account = { id: 1, group_code: 'sagex', name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
 const defaults = {
   group_reply_enabled: false,
   group_reply_message_threshold: 1,
@@ -47,7 +47,6 @@ const clickButton = async (wrapper, text) => {
 beforeEach(() => {
   vi.clearAllMocks()
   i18n.global.locale.value = 'zh'
-  channelAccountApi.listChannels.mockResolvedValue({ list: [{ id: 2, code: 'legacy', name: '历史接入', enabled: true }] })
   channelCatalogApi.catalog.mockResolvedValue({ channels: [{ id: 2, code: 'legacy', name: '历史接入', label: '历史接入', enabled: true }], accounts: [] })
   channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ ...account, ...defaults }] })
   channelAccountApi.getAccount.mockResolvedValue({ ...account, ...defaults, owner_user_ids: [], data_scope: '{}' })
@@ -275,7 +274,7 @@ describe('渠道账号分组隔离', () => {
   it('渠道账号管理不再展示平台关联列', async () => {
     channelCatalogApi.catalog.mockResolvedValue({
       channels: [{ id: 2, code: 'legacy_a', name: '历史接入 A', label: '历史接入 A', enabled: true }],
-      accounts: [{ id: 1, channel_id: 2, name: '接入账号', platform: 'legacy_a', platform_account_id: 9, identify_code: 'cid_legacy' }]
+      accounts: [{ id: 1, group_code: 'relay_api', name: '接入账号', platform: 'relay_api', platform_account_id: 9, identify_code: 'cid_legacy' }]
     })
     const wrapper = mountPage()
     try {

@@ -375,8 +375,7 @@ async function refreshGovernanceViews() {
   await Promise.allSettled([
     groupStore.load(true),
     groupStore.loadAll(true),
-    catalogStore.load(true),
-    catalogStore.loadAllChannels(true)
+    catalogStore.load(true)
   ])
 }
 

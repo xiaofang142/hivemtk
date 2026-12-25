@@ -10,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/channelgw"
-	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -152,20 +151,22 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 	if resolved.AccountID > 0 {
 		resolvedAccountID = strconv.FormatUint(uint64(resolved.AccountID), 10)
 	}
-	if resolvedChannel == "" {
-		return rctx, false, nil, ErrBridgeTenantUnresolved
-	}
 	clientSource := ""
 	if resolvedGroup == channelgroup.CodeSageX {
 		requestedChannel := NormalizeBridgeChannel(channel)
 		if requestedChannel == "" || strings.HasPrefix(requestedChannel, "sagex-") {
 			return rctx, false, nil, ErrBridgeTenantUnresolved
 		}
-		switch requestedChannel {
-		case model.ChannelQQ, model.ChannelPersonalWX, model.ChannelWeComListener:
-			resolvedChannel = requestedChannel
+		if bridgeGroupCode(requestedChannel) == resolvedGroup {
+			switch requestedChannel {
+			case "qq", "personal_wx", "wecom_listener":
+				resolvedChannel = requestedChannel
+			}
 			clientSource = "sagex"
 		}
+	}
+	if resolvedChannel == "" {
+		return rctx, false, nil, ErrBridgeTenantUnresolved
 	}
 	if accountID != "" {
 		// 桥接扩展上报的 account_id 是第三方平台账号/会话标识（如小红书用户 ID、QQ 号），
