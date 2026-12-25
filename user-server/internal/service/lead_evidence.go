@@ -64,7 +64,7 @@ func leadEvidenceAccountAllowed(ctx context.Context, rec *model.LeadMiningJudgem
 	if containsCRMString(scope.AccountIDs, rec.AccountID) {
 		return true
 	}
-	resolved, err := NewChannelResolver().ResolveByAccountRef(ctx, rec.GroupCode, rec.AccountID)
+	resolved, err := NewChannelAccountResolver().ResolveByAccountRef(ctx, rec.GroupCode, rec.AccountID)
 	return err == nil && resolved != nil && resolved.AccountID != 0 && containsCRMString(scope.AccountIDs, toCRMUintString(resolved.AccountID))
 }
 

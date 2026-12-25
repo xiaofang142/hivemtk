@@ -16,22 +16,15 @@ type bridgeAccountLookup interface {
 	GetByID(ctx context.Context, tenantID, id uint) (*model.ChannelAccount, error)
 }
 
-type bridgeChannelLookup interface {
-	GetByID(ctx context.Context, tenantID, id uint) (*model.Channel, error)
-}
-
 func NewBridgeAccountOutboundAuthorizer() BridgeCapabilityAuthorizer {
-	return NewBridgeAccountOutboundAuthorizerWithRepositories(
-		repository.NewChannelAccountRepository(),
-		repository.NewChannelRepository(),
-	)
+	return NewBridgeAccountOutboundAuthorizerWithRepositories(repository.NewChannelAccountRepository())
 }
 
-func NewBridgeAccountOutboundAuthorizerWithRepositories(accounts bridgeAccountLookup, channels bridgeChannelLookup) BridgeCapabilityAuthorizer {
-	return newBridgeAccountOutboundAuthorizer(accounts, channels)
+func NewBridgeAccountOutboundAuthorizerWithRepositories(accounts bridgeAccountLookup) BridgeCapabilityAuthorizer {
+	return newBridgeAccountOutboundAuthorizer(accounts)
 }
 
-func newBridgeAccountOutboundAuthorizer(accounts bridgeAccountLookup, _ bridgeChannelLookup) BridgeCapabilityAuthorizer {
+func newBridgeAccountOutboundAuthorizer(accounts bridgeAccountLookup) BridgeCapabilityAuthorizer {
 	return func(ctx context.Context, channel, accountID, msgType string, _ time.Time) error {
 		normalized := NormalizeChannelType(channel)
 		if normalized == "" || !isBridgeChannel(normalized) {

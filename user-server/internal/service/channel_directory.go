@@ -2,54 +2,53 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/repository"
 )
 
-type ChannelCatalogService interface {
+type ChannelDirectoryService interface {
 	Catalog(ctx context.Context, tenantID uint) (*dto.ChannelCatalogResponse, error)
-	SetChannelEnabledForTenant(ctx context.Context, tenantID, channelID uint, enabled bool) error
+	SetChannelEnabledForTenant(ctx context.Context, tenantID, groupID uint, enabled bool) error
 }
 
-type channelCatalogService struct {
-	channelSvc    ChannelService
+type channelDirectoryService struct {
+	groups        ChannelGroupService
 	accountSvc    ChannelAccountService
-	masterSvc     ChannelMasterService
 	mappings      repository.PlatformChannelAccountRepository
 	senderOptions repository.LeadNotifySenderOptionsRepository
 }
 
-func NewChannelCatalogService() ChannelCatalogService {
-	return &channelCatalogService{
-		channelSvc:    NewChannelService(),
+func NewChannelDirectoryService() ChannelDirectoryService {
+	return &channelDirectoryService{
+		groups:        NewChannelGroupService(),
 		accountSvc:    NewChannelAccountService(),
-		masterSvc:     NewChannelMasterService(),
 		mappings:      repository.NewPlatformChannelAccountRepository(),
 		senderOptions: repository.NewLeadNotifySenderOptionsRepository(nil),
 	}
 }
 
-func NewChannelCatalogServiceWithDeps(channelSvc ChannelService, accountSvc ChannelAccountService, masterSvc ChannelMasterService) ChannelCatalogService {
-	return &channelCatalogService{
-		channelSvc: channelSvc, accountSvc: accountSvc, masterSvc: masterSvc,
-		mappings: repository.NewPlatformChannelAccountRepository(), senderOptions: repository.NewLeadNotifySenderOptionsRepository(nil),
+func NewChannelDirectoryServiceWithDeps(groups ChannelGroupService, accountSvc ChannelAccountService) ChannelDirectoryService {
+	return &channelDirectoryService{
+		groups:        groups,
+		accountSvc:    accountSvc,
+		mappings:      repository.NewPlatformChannelAccountRepository(),
+		senderOptions: repository.NewLeadNotifySenderOptionsRepository(nil),
 	}
 }
 
-func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dto.ChannelCatalogResponse, error) {
+func (s *channelDirectoryService) Catalog(ctx context.Context, tenantID uint) (*dto.ChannelCatalogResponse, error) {
 	if tenantID == 0 {
-		return nil, ErrPresetTenantScope
+		return nil, ErrChannelAccountInvalid
 	}
-	if s == nil || s.channelSvc == nil || s.accountSvc == nil {
-		return nil, fmt.Errorf("channel catalog service not initialized")
+	if s == nil || s.groups == nil || s.accountSvc == nil {
+		return nil, fmt.Errorf("channel directory service not initialized")
 	}
-	channels, err := s.channelSvc.EnabledOptions(ctx, tenantID)
+	enabled := true
+	groups, err := s.groups.ListOptions(ctx, tenantID, dto.ChannelListQuery{Enabled: &enabled})
 	if err != nil {
 		return nil, err
 	}
@@ -57,30 +56,29 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 	if err != nil {
 		return nil, err
 	}
-	enabledByID := make(map[uint]dto.ChannelOption, len(channels))
-	enabledByGroup := make(map[string]dto.ChannelOption, len(channels))
+	byCode := make(map[string]dto.ChannelOption, len(groups))
 	out := &dto.ChannelCatalogResponse{
-		Channels: make([]dto.ChannelCatalogItem, 0, len(channels)),
+		Channels: make([]dto.ChannelCatalogItem, 0, len(groups)),
 		Accounts: make([]dto.ChannelAccountCatalogItem, 0, len(accounts)),
 	}
 	platforms := make(map[string]bool)
-	for i := range channels {
-		ch := channels[i]
-		enabledByID[ch.ID] = ch
-		groupCode := channelgroup.LegacyChannelGroupCode(ch.Code)
-		if _, exists := enabledByGroup[groupCode]; !exists || ch.Code == groupCode {
-			enabledByGroup[groupCode] = ch
+	for i := range groups {
+		group := groups[i]
+		code := strings.ToLower(strings.TrimSpace(group.Code))
+		if code == "" {
+			continue
 		}
-		if isCatalogTrackedPlatform(ch.Code) {
-			platforms[strings.ToLower(strings.TrimSpace(ch.Code))] = true
-		}
-		label := ch.Name
+		byCode[code] = group
+		label := group.Name
 		if label == "" {
-			label = ch.Code
+			label = code
 		}
 		out.Channels = append(out.Channels, dto.ChannelCatalogItem{
-			ID: ch.ID, Code: ch.Code, Name: ch.Name, Label: label, Enabled: ch.Enabled, Type: ch.Type,
+			ID: group.ID, Code: code, Name: group.Name, Label: label, Enabled: group.Enabled, Type: group.Type,
 		})
+		if isCatalogTrackedPlatform(code) {
+			platforms[code] = true
+		}
 	}
 	mappingByChannelAccount := make(map[uint]model.PlatformChannelAccount)
 	readyPlatformAccountIDs := make(map[string]map[uint]bool)
@@ -132,7 +130,8 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 	}
 	for i := range accounts {
 		acc := accounts[i]
-		ch, ok := enabledByGroup[channelgroup.LegacyChannelGroupCode(acc.GroupCode)]
+		groupCode := strings.ToLower(strings.TrimSpace(acc.GroupCode))
+		group, ok := byCode[groupCode]
 		if !ok {
 			continue
 		}
@@ -141,18 +140,17 @@ func (s *channelCatalogService) Catalog(ctx context.Context, tenantID uint) (*dt
 			label = acc.IdentifyCode
 		}
 		item := dto.ChannelAccountCatalogItem{
-			ID: acc.ID, ChannelID: ch.ID, ChannelCode: ch.Code,
+			ID: acc.ID, ChannelID: group.ID, ChannelCode: groupCode, GroupCode: groupCode,
 			Name: acc.Name, Label: label, IdentifyCode: acc.IdentifyCode,
 			SelfIdentifyName: acc.SelfIdentifyName, Type: acc.Type,
 			CredentialReady: true,
 		}
-		if isCatalogTrackedPlatform(ch.Code) {
-			platform := strings.ToLower(strings.TrimSpace(ch.Code))
-			item.Platform = platform
+		if isCatalogTrackedPlatform(groupCode) {
+			item.Platform = groupCode
 			item.CredentialReady = false
 			if mapping, mapped := mappingByChannelAccount[acc.ID]; mapped {
 				item.PlatformAccountID = mapping.PlatformAccountID
-				if ready, tracked := readyPlatformAccountIDs[platform]; tracked {
+				if ready, tracked := readyPlatformAccountIDs[groupCode]; tracked {
 					item.CredentialReady = ready[mapping.PlatformAccountID]
 				} else {
 					item.CredentialReady = true
@@ -176,25 +174,12 @@ func isCatalogTrackedPlatform(code string) bool {
 	return ok
 }
 
-func (s *channelCatalogService) SetChannelEnabledForTenant(ctx context.Context, tenantID, channelID uint, enabled bool) error {
-	if tenantID == 0 || channelID == 0 {
-		return ErrPresetTenantScope
+func (s *channelDirectoryService) SetChannelEnabledForTenant(ctx context.Context, tenantID, groupID uint, enabled bool) error {
+	if tenantID == 0 || groupID == 0 {
+		return ErrChannelAccountInvalid
 	}
-	if s == nil || s.channelSvc == nil || s.masterSvc == nil {
-		return fmt.Errorf("channel catalog service not initialized")
+	if s == nil || s.groups == nil {
+		return fmt.Errorf("channel directory service not initialized")
 	}
-	ch, err := s.masterSvc.Get(ctx, tenantID, channelID)
-	if err != nil {
-		return err
-	}
-	if ch == nil {
-		return ErrChannelNotFound
-	}
-	err = s.channelSvc.SetPresetEnabledForTenant(ctx, tenantID, ch.Code, enabled)
-	if !errors.Is(err, ErrPresetChannelNotFound) {
-		return err
-	}
-	return s.masterSvc.Update(ctx, tenantID, channelID, &dto.ChannelSave{
-		Name: ch.Name, Code: ch.Code, Type: ch.Type, Enabled: &enabled, Remark: ch.Remark,
-	})
+	return s.groups.SetTenantEnabled(ctx, tenantID, groupID, enabled)
 }

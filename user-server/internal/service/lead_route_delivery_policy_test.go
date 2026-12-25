@@ -17,7 +17,7 @@ import (
 func douyinLeadFeishuRoute(target string) model.LeadMiningNotifyRoute {
 	return model.LeadMiningNotifyRoute{
 		RouteID: "douyin-owner", Scope: "account", Enabled: true,
-		Channel: "douyin", ChannelAccountID: 41, AccountID: "41",
+		GroupCode: "douyin", ChannelAccountID: 41, AccountID: "41",
 		NotifyUserIDs: model.JSONStrings{"12"}, NotifyChannel: model.LeadNotifyChannelFeishu,
 		NotifyTypes: model.JSONStrings{model.LeadNotifyChannelFeishu}, Target: target,
 	}
@@ -29,10 +29,8 @@ func newLeadRouteDeliveryFixture(t *testing.T, route model.LeadMiningNotifyRoute
 	fixture.ctx = edition.WithContext(fixture.ctx, edition.TypeCustom)
 	fixture.svc.clues = nil
 	database := fixture.db.WithContext(fixture.ctx)
-	channel := &model.Channel{TenantID: 11, Code: "douyin", Name: "抖音", Enabled: true}
-	require.NoError(t, database.Create(channel).Error, "创建抖音渠道失败")
 	require.NoError(t, database.Create(&model.ChannelAccount{
-		TenantID: 11, ID: 41, ChannelID: channel.ID, Name: "测试来源", IdentifyCode: "cid_lead_route",
+		TenantID: 11, ID: 41, GroupCode: "sagex", Name: "测试来源", IdentifyCode: "cid_lead_route",
 		OwnerUserIDs: model.JSONStrings{"12"}, Status: 1, DataScope: "{}",
 	}).Error, "创建来源账号失败")
 	fixture.addUser(t, 12, 11, true, 1)
@@ -51,7 +49,7 @@ func newLeadRouteDeliveryFixture(t *testing.T, route model.LeadMiningNotifyRoute
 
 func TestLeadRouteDeliveryPolicy_LegacyAccountLabelMatchesChannelCode(t *testing.T) {
 	route := douyinLeadFeishuRoute("52:ou_legacy")
-	route.Channel = "抖音"
+	route.GroupCode = "抖音"
 	route.NotifyTypes = nil
 	fixture, input := newLeadRouteDeliveryFixture(t, route)
 	other := route
@@ -61,24 +59,24 @@ func TestLeadRouteDeliveryPolicy_LegacyAccountLabelMatchesChannelCode(t *testing
 	require.NoError(t, err)
 	require.Len(t, stored, 1)
 	require.Equal(t, route.RouteID, stored[0].RouteID)
-	require.Equal(t, "抖音", stored[0].Channel, "查询应能直接匹配未迁移的存量路由")
+	require.Equal(t, "抖音", stored[0].GroupCode, "查询应能直接匹配未迁移的存量路由")
 	require.NoError(t, fixture.svc.EnqueueOwner(fixture.ctx, input, input.CustomerID), "按 douyin 选路失败")
 	items, err := fixture.svc.ListOutboxByEvent(fixture.ctx, 11, input.ClueID)
 	require.NoError(t, err)
 	require.Len(t, items, 1, "只应命中来源账号 41 的存量路由")
 	require.Equal(t, route.RouteID, items[0].RouteID, "存量显示名不应使账号路由退回站内兜底")
-	require.Equal(t, model.LeadNotifyChannelFeishu, items[0].Channel)
+	require.Equal(t, model.LeadNotifyChannelFeishu, items[0].GroupCode)
 }
 
 func TestLeadRouteDeliveryPolicy_CreateStoresChannelCodeAndRejectsCrossTenantAccount(t *testing.T) {
 	fixture, _ := newLeadRouteDeliveryFixture(t, douyinLeadFeishuRoute("52"))
 	routes := NewLeadMiningNotifyRouteService()
 	route := douyinLeadFeishuRoute("52")
-	route.RouteID, route.Channel = "stored-channel", " 抖音 "
+	route.RouteID, route.GroupCode = "stored-channel", " 抖音 "
 	require.NoError(t, routes.Create(fixture.ctx, &route))
-	require.Equal(t, "douyin", route.Channel)
+	require.Equal(t, "douyin", route.GroupCode)
 	other := douyinLeadFeishuRoute("52")
-	other.RouteID, other.Channel = "other-tenant", ""
+	other.RouteID, other.GroupCode = "other-tenant", ""
 	require.Error(t, routes.Create(tenant.OnlyTenant(fixture.ctx, 22), &other), "来源账号不属于当前租户时必须拒绝创建")
 	store := repository.NewLeadMiningNotifyRouteRepository()
 	for _, channel := range []string{"douyin", "抖音", " DOUYIN_WEB "} {
@@ -89,7 +87,7 @@ func TestLeadRouteDeliveryPolicy_CreateStoresChannelCodeAndRejectsCrossTenantAcc
 		for i := range matches {
 			if matches[i].RouteID == route.RouteID {
 				found = true
-				require.Equal(t, "douyin", matches[i].Channel)
+				require.Equal(t, "douyin", matches[i].GroupCode)
 			}
 		}
 		require.True(t, found, "别名查询应命中新建路由")
@@ -119,7 +117,7 @@ func TestLeadRouteDeliveryPolicy_ExplicitSenderAndOwnerAgreeAcrossPaths(t *testi
 			}), "补发路径应识别同一发送应用")
 			require.Len(t, fixture.sender.calls, 2, "两条不同线索应各投递一次")
 			for _, sent := range fixture.sender.calls {
-				require.Equal(t, model.LeadNotifyChannelFeishu, sent.Channel)
+				require.Equal(t, model.LeadNotifyChannelFeishu, sent.GroupCode)
 				require.Equal(t, uint(52), sent.AccountID, "线索 %s 必须用显式指定的应用", sent.ClueID)
 				require.Equal(t, "52:ou_current", sent.Recipient, "线索 %s 应使用员工当前的飞书身份", sent.ClueID)
 			}
@@ -138,7 +136,7 @@ func TestLeadRouteDeliveryPolicy_MissingSenderPreservesInAppOnCommit(t *testing.
 	items, err := fixture.svc.ListOutboxByEvent(fixture.ctx, 11, input.ClueID)
 	require.NoError(t, err)
 	require.Len(t, items, 1, "飞书应用与来源账号同号也不能自动选用")
-	require.Equal(t, model.LeadNotifyChannelInApp, items[0].Channel)
+	require.Equal(t, model.LeadNotifyChannelInApp, items[0].GroupCode)
 	require.Equal(t, "12", items[0].Recipient)
 	require.Equal(t, model.LeadNotifyStatusPending, items[0].Status)
 	require.Zero(t, fixture.sender.count(), "归档事务不能同步发送")
@@ -169,7 +167,7 @@ func TestLeadRouteDeliveryPolicy_SenderMustMatchChannelAndTenant(t *testing.T) {
 	require.Equal(t, 2, report.Delivered, "只有站内和本租户企微应用可投递")
 	sent := make(map[string]string)
 	for _, item := range fixture.sender.calls {
-		sent[item.Channel] = item.Recipient
+		sent[item.GroupCode] = item.Recipient
 	}
 	require.Equal(t, map[string]string{"in_app": "12", "wecom": "61:current_owner"}, sent)
 }
@@ -206,7 +204,7 @@ func requireMissingLeadRouteSender(t *testing.T, fixture *durableLeadNotifyFixtu
 	history := fixture.histories(t, clueID)
 	require.Len(t, history, 1, "应保留一条未指定飞书应用的审计记录")
 	require.Equal(t, routeID, history[0].RouteID)
-	require.Equal(t, model.LeadNotifyChannelFeishu, history[0].Channel)
+	require.Equal(t, model.LeadNotifyChannelFeishu, history[0].GroupCode)
 	require.Equal(t, "no_target", history[0].Status)
 	require.False(t, history[0].Success)
 	require.Zero(t, history[0].OutboxID)

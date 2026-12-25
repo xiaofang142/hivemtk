@@ -65,7 +65,7 @@ func newSupplyChainACLRoutesFixture(t *testing.T) *supplyChainACLRoutesFixture {
 	const sellerOnlyID = uint(703)
 	const outsiderID = uint(704)
 	database := testutil.NewTestDB(t,
-		&model.SystemUser{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.SystemUser{}, &model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.BusinessAccountAuthorization{}, &model.ChannelAccountAuthorization{},
 		&model.Customer{}, &model.MessageHub{},
 		&model.SupplyChainAgent{}, &model.SupplyChainAccountBinding{},
@@ -97,7 +97,7 @@ func newSupplyChainACLRoutesFixture(t *testing.T) *supplyChainACLRoutesFixture {
 	for _, user := range users {
 		create(user)
 	}
-	channel := model.Channel{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true}
+	channel := model.ChannelGroup{TenantID: tid, ID: 1, Name: "企业微信", Code: "wecom", Enabled: true}
 	create(&channel)
 	buyerAccount := model.ChannelAccount{TenantID: tid, ID: 201, Name: "买方账号", IdentifyCode: "acl-acc-a-731", DataScope: "{}", Status: 1}
 	sellerAccount := model.ChannelAccount{TenantID: tid, ID: 202, Name: "卖方账号", IdentifyCode: "acl-acc-b-731", DataScope: "{}", Status: 1}

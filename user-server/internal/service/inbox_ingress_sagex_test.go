@@ -15,12 +15,8 @@ import (
 func TestInboxTriggerAI_SageXNotificationSuppressedWithEnabledAccountControl(t *testing.T) {
 	for _, platform := range []string{"qq", "personal_wx"} {
 		t.Run(platform, func(t *testing.T) {
-			database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.AIAgent{})
+			database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.AIAgent{})
 			ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 501), edition.TypeCustom)
-			channel := &model.Channel{TenantID: 501, Code: platform, Name: platform, Type: "dm", Enabled: true}
-			if err := database.WithContext(ctx).Create(channel).Error; err != nil {
-				t.Fatal(err)
-			}
 			account := &model.ChannelAccount{
 				TenantID: 501, GroupCode: platform, Name: "ordinary-" + platform, Type: "dm",
 				IdentifyCode: "sagex-control-" + platform, Status: 1,
@@ -31,7 +27,7 @@ func TestInboxTriggerAI_SageXNotificationSuppressedWithEnabledAccountControl(t *
 			}
 			accountID := strconv.FormatUint(uint64(account.ID), 10)
 			seedCanonicalReplyPolicy(t, database, 501, accountID, true, false)
-			resolved, err := NewChannelResolver().ResolveByAccountRef(ctx, platform, accountID)
+			resolved, err := NewChannelAccountResolver().ResolveByAccountRef(ctx, platform, accountID)
 			if err != nil || resolved == nil || resolved.TenantID != 501 || resolved.AccountID != account.ID || resolved.GroupCode != normalizeServiceGroupCode(platform) {
 				t.Fatalf("正对照必须解析到同一真实账号，不能靠未迁移兼容放行: resolved=%+v err=%v", resolved, err)
 			}

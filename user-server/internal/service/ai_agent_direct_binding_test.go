@@ -108,7 +108,7 @@ func TestAIAgentDirectBinding_ListsOnlyReferencingAccountsAndAllowsUnbind(t *tes
 	fixture := newChannelBindingFixture(t)
 	agentID := fixture.createAgent(t, "shared", model.AgentTypeHybrid)
 	on, off := true, false
-	first := dto.ChannelAccountSave{ChannelID: fixture.channelID, Name: "渠道甲", AutoReplyAgentID: &agentID, PrivateReplyEnabled: &on}
+	first := dto.ChannelAccountSave{GroupCode: fixture.groupCode, Name: "渠道甲", AutoReplyAgentID: &agentID, PrivateReplyEnabled: &on}
 	second := dto.ChannelAccountSave{Name: "渠道乙", AutoReplyAgentID: &agentID}
 	firstID := fixture.createAccount(t, first)
 	secondID := fixture.createAccount(t, second)
@@ -232,15 +232,11 @@ func TestAIAgentDirectBinding_OtherTenantReferenceDoesNotBlockDelete(t *testing.
 	agentID := fixture.createAgent(t, "tenant-local", model.AgentTypeSales)
 	otherTenantID := bindingTenantID + 1
 	otherCtx := tenant.WithTenantID(context.Background(), otherTenantID)
-	otherChannel := model.Channel{TenantID: otherTenantID, Name: "其他租户渠道", Code: "telegram", Enabled: true}
-	if err := fixture.database.WithContext(otherCtx).Create(&otherChannel).Error; err != nil {
-		t.Fatalf("准备其他租户的渠道失败 %v", err)
-	}
 	account := model.ChannelAccount{
 		TenantID: otherTenantID, GroupCode: "telegram", Name: "其他租户账号", DataScope: "{}",
 		IdentifyCode: "other-tenant-binding", AutoReplyAgentID: &agentID,
 	}
-	if err := repository.NewChannelAccountRepository().Create(otherCtx, &account); err != nil {
+	if err := repository.NewChannelAccountRepositoryWithDB(fixture.database).Create(otherCtx, &account); err != nil {
 		t.Fatalf("准备其他租户的历史错绑失败 %v", err)
 	}
 	if err := NewAIAgentServiceWithRepo(fixture.agents).Delete(fixture.ctx, agentID); err != nil {

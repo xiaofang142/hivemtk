@@ -18,7 +18,7 @@ func setupBlacklistServiceTestDB(t *testing.T) {
 		&model.UserBlacklist{},
 		&model.AgentStatus{},
 		// 访客夹具必须显式配置渠道与关联账号，不依赖 default 自动创建。
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.ChatChannel{},
 	)
@@ -467,12 +467,8 @@ func contains(s, sub string) bool {
 func TestVisitorOpenSession_BlacklistRejected(t *testing.T) {
 	setupBlacklistServiceTestDB(t)
 	database := db.GetDB()
-	channel := &model.Channel{Name: "网页黑名单测试", Code: "web_embed", Type: "dm", Enabled: true}
-	if err := database.Create(channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	account := &model.ChannelAccount{
-		Name: "黑名单访客账号", Type: "dm", Status: 1,
+		GroupCode: "web", Name: "黑名单访客账号", Type: "dm", Status: 1,
 		IdentifyCode: "blacklist-visitor-account",
 		OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
 	}

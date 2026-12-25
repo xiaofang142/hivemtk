@@ -16,10 +16,6 @@ import (
 
 func seedCanonicalBridgeOutboundAccount(t *testing.T, db *gorm.DB, tenantID uint, channelCode, name string) string {
 	t.Helper()
-	channel := &model.Channel{TenantID: tenantID, Name: channelCode, Code: channelCode, Type: "dm", Enabled: true}
-	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(channel).Error; err != nil {
-		t.Fatalf("写入 canonical 渠道夹具失败 channel=%s: %v", channelCode, err)
-	}
 	account := &model.ChannelAccount{
 		TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channelCode), Name: name,
 		IdentifyCode: fmt.Sprintf("bridge-fixture-%s-%d-%s", channelCode, tenantID, name), Status: 1,

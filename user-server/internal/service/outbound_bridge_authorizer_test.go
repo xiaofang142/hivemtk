@@ -20,34 +20,8 @@ func (f fakeBridgeAccountLookup) GetByID(context.Context, uint, uint) (*model.Ch
 	return f.acc, f.err
 }
 
-type fakeBridgeChannelLookup struct {
-	ch  *model.Channel
-	err error
-}
-
-func (f fakeBridgeChannelLookup) GetByID(context.Context, uint, uint) (*model.Channel, error) {
-	return f.ch, f.err
-}
-
-type fakeBridgeGlobalChannelLookup struct {
-	fakeBridgeChannelLookup
-	global      *model.Channel
-	globalErr   error
-	globalCalls int
-	context     context.Context
-	channelID   uint
-}
-
-func (f *fakeBridgeGlobalChannelLookup) GetGlobalByID(ctx context.Context, id uint) (*model.Channel, error) {
-	f.globalCalls++
-	f.context = ctx
-	f.channelID = id
-	return f.global, f.globalErr
-}
-
 func TestBridgeAccountOutboundAuthorizer(t *testing.T) {
 	defaultAccounts := fakeBridgeAccountLookup{acc: &model.ChannelAccount{ID: 12, GroupCode: "sagex", Status: 1}}
-	defaultChannels := fakeBridgeChannelLookup{ch: &model.Channel{ID: 22, Code: string(model.ChannelTypeDouyin)}}
 
 	prev := bridgeChannels
 	bridgeChannels = map[string]struct{}{"douyin": {}, "xiaohongshu": {}, "telegram": {}}
@@ -59,7 +33,6 @@ func TestBridgeAccountOutboundAuthorizer(t *testing.T) {
 		channel   string
 		accountID string
 		accounts  *fakeBridgeAccountLookup
-		channels  *fakeBridgeChannelLookup
 		want      string
 	}{
 		{name: "启用账号放行", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "12"},
@@ -72,19 +45,15 @@ func TestBridgeAccountOutboundAuthorizer(t *testing.T) {
 		{name: "渠道不匹配拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "telegram", accountID: "12", want: "account_channel_mismatch"},
 		{name: "未知渠道拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "unknown", accountID: "12", want: "unknown_capability"},
 		{name: "账号仓储错误拒绝", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "12", accounts: &fakeBridgeAccountLookup{err: errors.New("db down")}, want: "capability_storage_unavailable"},
-		{name: "渠道仓储错误不影响分组授权", ctx: tenant.WithTenantID(context.Background(), 18), channel: "douyin", accountID: "12", channels: &fakeBridgeChannelLookup{err: errors.New("db down")}},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			accts, chans := defaultAccounts, defaultChannels
+			accts := defaultAccounts
 			if tc.accounts != nil {
 				accts = *tc.accounts
 			}
-			if tc.channels != nil {
-				chans = *tc.channels
-			}
-			err := newBridgeAccountOutboundAuthorizer(accts, chans)(tc.ctx, tc.channel, tc.accountID, "text", time.Now().UTC())
+			err := newBridgeAccountOutboundAuthorizer(accts)(tc.ctx, tc.channel, tc.accountID, "text", time.Now().UTC())
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("应放行，实际: %v", err)
@@ -114,7 +83,7 @@ func TestBridgeAccountOutboundAuthorizerUsesCanonicalGroupCode(t *testing.T) {
 		{channel: "sagex"},
 		{channel: "telegram", want: "account_channel_mismatch"},
 	} {
-		err := newBridgeAccountOutboundAuthorizer(accounts, &fakeBridgeChannelLookup{err: errors.New("channel lookup must not be used")})(ctx, tc.channel, "12", "text", time.Now().UTC())
+		err := newBridgeAccountOutboundAuthorizer(accounts)(ctx, tc.channel, "12", "text", time.Now().UTC())
 		if tc.want == "" {
 			if err != nil {
 				t.Fatalf("channel=%s should pass by canonical group: %v", tc.channel, err)

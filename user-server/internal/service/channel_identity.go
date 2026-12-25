@@ -9,15 +9,15 @@ import (
 
 // ChannelIdentityResolver CH-08 自他识别的统一入口（平台稳定用户身份）。
 //
-// 与 ChannelResolver.Identify 的关系：Identify 保留基于成员角色的兼容判定；
+// 与 ChannelAccountResolver.Identify 的关系：Identify 保留基于成员角色的兼容判定；
 // 本解析器额外接收平台稳定 self ID 与群成员角色映射，供真实消息入口消费。
 // 识别码只用于认证归属，绝不作为聊天中真人身份证据。
 type ChannelIdentityResolver struct {
-	resolver *ChannelResolver
+	resolver *ChannelAccountResolver
 }
 
 // NewChannelIdentityResolver 创建统一自他识别解析器。
-func NewChannelIdentityResolver(r *ChannelResolver) *ChannelIdentityResolver {
+func NewChannelIdentityResolver(r *ChannelAccountResolver) *ChannelIdentityResolver {
 	return &ChannelIdentityResolver{resolver: r}
 }
 

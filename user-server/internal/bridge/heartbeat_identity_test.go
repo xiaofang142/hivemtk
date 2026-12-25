@@ -11,7 +11,7 @@ import (
 )
 
 func TestHeartbeatReturnsVerifiedCanonicalIdentity(t *testing.T) {
-	database := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
+	database := setupBridgeTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{})
 	handler := NewBridgeIngestHandlerWithMock(nil, nil)
 	fixture := seedCanonicalBridgeFixture(t, database, 7, "personal_wx", "heartbeat-identity")
 	useRecordingRepo(t)

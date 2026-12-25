@@ -116,7 +116,7 @@ func resolveMessagePolicyAccount(ctx context.Context, scope AccountMessageScope)
 	if scope.Namespace == AccountNamespacePlatform {
 		return repository.NewPlatformChannelAccountRepository().Resolve(ctx, scope.GroupCode, scope.AccountID)
 	}
-	resolver := NewChannelResolver()
+	resolver := NewChannelAccountResolver()
 	resolved, err := resolver.ResolveByAccountRef(ctx, scope.GroupCode, scope.AccountID)
 	if err != nil {
 		return nil, err

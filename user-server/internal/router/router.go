@@ -674,9 +674,9 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		setupWhatsAppCloudRoutes(auth, whatsappCloudSvc, gormDB)
 
 		webhookSvc = service.NewWebhookService()
-		// T011：租户解析统一走 ChannelResolver（识别码优先 + 旧自证链，歧义拒绝、
+		// T011：租户解析统一走 ChannelAccountResolver（识别码优先 + 旧自证链，歧义拒绝、
 		// 不回落默认租户）。显式注入保证所有 webhook 租户解析共用一个收口。
-		webhookSvc.SetChannelResolver(service.NewChannelResolver())
+		webhookSvc.SetChannelResolver(service.NewChannelAccountResolver())
 		webhookSvc.SetAgentBindingService(context.Background(), channelBindingSvcGlobal)
 		webhookSvc.SetSmartOrchestrator(context.Background(), orchestrator)
 		dingtalkAppSvc = service.NewDingTalkAppService(webhookSvc)

@@ -25,16 +25,12 @@ import (
 func TestWebhookCallbackAccountIDConversion(t *testing.T) {
 	useWebhookCustomEdition(t)
 	database := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 	)
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
 
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
-	channel := model.Channel{TenantID: 1, Code: "telegram", Name: "Telegram", Type: "group", Enabled: true}
-	if err := system.Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	// 故意让两套 ID 不同：渠道账号 6 ↔ 平台账号 9
 	account := model.ChannelAccount{
 		ID: 6, TenantID: 1, GroupCode: "telegram", Name: "错位号",
@@ -104,16 +100,12 @@ func TestWebhookCallbackAccountIDConversion(t *testing.T) {
 func TestWebhookCallbackPlatformIDsStayDistinct(t *testing.T) {
 	useWebhookCustomEdition(t)
 	database := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 	)
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
 
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
-	channel := model.Channel{TenantID: 1, Code: "feishu", Name: "飞书", Type: "group", Enabled: true}
-	if err := system.Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	account := model.ChannelAccount{
 		ID: 31, TenantID: 1, GroupCode: "feishu", Name: "飞书错位",
 		DataScope: "{}", IdentifyCode: "cid_feishu_offset", Status: 1,

@@ -42,7 +42,6 @@ func startTenantScopedOutboundReclaim(gormDB *gorm.DB) {
 		repository.NewMessageHubRepositoryWithDB(gormDB),
 		service.NewBridgeAccountOutboundAuthorizerWithRepositories(
 			repository.NewChannelAccountRepositoryWithDB(gormDB),
-			repository.NewChannelRepositoryWithDB(gormDB),
 		),
 	)
 	utils.SafeGo(context.Background(), "outbound_reclaim.loop", func(ctx context.Context) {

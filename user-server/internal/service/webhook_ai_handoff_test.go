@@ -17,10 +17,6 @@ func TestTriggerInboundAI_HandsLockToOrderedGenerationWithoutRequestCancellation
 	ctx, cancel := context.WithCancel(customEditionContext(tenant.WithTenantID(context.Background(), 18)))
 	t.Cleanup(cancel)
 	database := inboundfixture.NewTestDB(t, &model.AIAgent{}, &model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
-	channel := model.Channel{TenantID: 18, Code: "qq", Name: "顺序交接测试", Enabled: true}
-	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	agentID := uint(9)
 	agent := model.AIAgent{ID: agentID, TenantID: 18, AgentCode: "ordered-handoff", Name: "交接测试", Persona: "处理咨询", Status: 1}
 	if err := database.WithContext(ctx).Create(&agent).Error; err != nil {

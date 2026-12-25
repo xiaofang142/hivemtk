@@ -65,11 +65,11 @@ func injectMiddlewarePorts(gormDB *gorm.DB) {
 // channelAccountIdentifyResolver 装配层适配器：识别码 → 渠道账号。
 //
 // 访客链（web_embed）的账号识别入口，取代 chatChannelResolver 的 AppKey 路径。
-// 权威解析仍是 service.ChannelResolver.ResolveByIdentifyCode —— 与 Bridge/SageX/Webhook
+// 权威解析仍是 service.ChannelAccountResolver.ResolveByIdentifyCode —— 与 Bridge/SageX/Webhook
 // 同一函数；本适配器只做「service 类型 → middleware 视图」的字段搬运，
 // 不引入任何第二套识别逻辑。
 type channelAccountIdentifyResolver struct {
-	svc     *service.ChannelResolver
+	svc     *service.ChannelAccountResolver
 	chatSvc *service.ChatChannelService
 }
 
@@ -102,10 +102,9 @@ func (r channelAccountIdentifyResolver) ResolveChannelAccountByIdentifyCode(ctx 
 	}
 	return &middleware.ChannelAccountView{
 		AccountID:      resolved.AccountID,
-		ChannelID:      resolved.ChannelID,
 		ChatChannelID:  ch.ChannelID,
 		GroupCode:      resolved.GroupCode,
-		ChannelCode:    resolved.ChannelCode,
+		ChannelCode:    resolved.GroupCode,
 		ChannelName:    ch.ChannelName,
 		IdentifyCode:   resolved.IdentifyCode,
 		TenantID:       resolved.TenantID,

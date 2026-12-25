@@ -32,7 +32,7 @@ func senderTestDB(t *testing.T) *gorm.DB {
 		&model.AgentStatus{}, &model.Customer{}, &model.MessageTrace{},
 		&model.FeishuAccount{}, &model.TelegramAccount{},
 		&model.WechatAccount{}, &model.WeComAccount{}, &model.QQAccount{},
-		&model.WhatsAppCloudAccount{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.WhatsAppCloudAccount{}, &model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{},
 	)
 }
@@ -308,13 +308,9 @@ func qqAcceptFixture(t *testing.T, router *goldenRouter, calls *[]goldenCall) {
 		t.Fatalf("seed qq: %v", err)
 	}
 	// QQ 出站先经 channel_dispatch 用渠道账号解析发送凭据（explicit outbound account），
-	// 只有 qq_accounts 行没有 channel_accounts 行会在解析阶段就报 not found；
-	// 解析还会读 channels 行确认渠道未被版本门关闭，故一并种下。
-	if err := database.Create(&model.Channel{ID: 1, TenantID: 1, Name: "QQ", Code: "qq", Type: "dm", Enabled: true}).Error; err != nil {
-		t.Fatalf("seed qq channel: %v", err)
-	}
+	// 只有 qq_accounts 行没有 channel_accounts 行会在解析阶段就报 not found。
 	if err := database.Create(&model.ChannelAccount{
-		ID: 105, TenantID: 1, Name: "qq-sa", SelfIdentifyName: "qq-sa", Type: "dm", Status: 1,
+		ID: 105, TenantID: 1, GroupCode: "sagex", Name: "qq-sa", SelfIdentifyName: "qq-sa", Type: "dm", Status: 1,
 		OwnerUserIDs: model.JSONStrings{"1"}, DataScope: "{}",
 	}).Error; err != nil {
 		t.Fatalf("seed qq channel account: %v", err)

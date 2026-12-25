@@ -17,7 +17,7 @@ import (
 
 func TestChannelGroupControllerListsOptionsAndReadsGroup(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	groups := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true, SortOrder: 2},
 		{TenantID: 0, Code: "telegram", Name: "Telegram", Enabled: true, SortOrder: 1},
@@ -28,9 +28,7 @@ func TestChannelGroupControllerListsOptionsAndReadsGroup(t *testing.T) {
 		}
 	}
 	groupRepo := repository.NewChannelGroupRepositoryWithDB(database)
-	channelRepo := repository.NewChannelRepositoryWithDB(database)
-	accountRepo := repository.NewChannelAccountRepositoryWithDB(database)
-	svc := service.NewChannelGroupServiceWithDeps(groupRepo, service.NewChannelMasterServiceWithDeps(channelRepo, accountRepo))
+	svc := service.NewChannelGroupServiceWithDeps(groupRepo, repository.NewChannelGroupStateRepositoryWithDB(database))
 	controller := NewChannelGroupController(svc)
 	router := gin.New()
 	router.Use(func(ctx *gin.Context) {

@@ -18,7 +18,6 @@ func qualityIngressFixture(t *testing.T, inbox bool) (context.Context, *gorm.DB,
 	ctx := WithChannelOwnedAITrigger(tenant.OnlyTenant(context.Background(), 701))
 	database := inboundfixture.NewTestDB(t, &model.InboxConversation{}).WithContext(ctx)
 	for _, row := range []any{
-		&model.Channel{ID: 8, TenantID: 701, Code: "qq", Name: "qq", Enabled: true},
 		&model.ChannelAccount{ID: 91, TenantID: 701, GroupCode: "sagex", IdentifyCode: "qa-source", Status: 1, DataScope: "{}", PrivateLeadEnabled: true, LeadMiningAgentID: uintPtr(9), PrivateProfileEnabled: true, CustomerProfileAgentID: uintPtr(10)},
 		&model.PlatformChannelAccount{TenantID: 701, GroupCode: "qq", PlatformAccountID: 41, ChannelAccountID: 91},
 		&model.AgentQualityPolicy{TenantID: 701, GroupCode: "qq", AccountID: 91, Module: "lead", AgentID: 9, Version: 4, Mode: "paused", IsCurrent: true},

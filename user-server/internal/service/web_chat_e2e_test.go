@@ -157,7 +157,7 @@ func setupWebChatE2E(t *testing.T) (*VisitorChatService, *SmartCSOrchestrator, *
 		&model.SessionMessage{},
 		&model.AgentStatus{},
 		&model.AISuggestion{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.ChatChannel{},
 		&model.QuickReply{},
@@ -172,11 +172,8 @@ func setupWebChatE2E(t *testing.T) (*VisitorChatService, *SmartCSOrchestrator, *
 	)
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
-	channel := &model.Channel{Name: "网页", Code: "web_embed", Type: "dm", Enabled: true}
-	if err := database.Create(channel).Error; err != nil {
-		t.Fatalf("seed web_embed channel: %v", err)
-	}
 	account := &model.ChannelAccount{
+		GroupCode:    "web",
 		Name:         "默认网页账号",
 		Type:         "dm",
 		Status:       1,

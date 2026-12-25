@@ -6,6 +6,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/repository"
 )
 
 const (
@@ -187,4 +188,35 @@ func (s *WebhookService) webhookCapability(ctx context.Context, channel WebhookC
 		return groupHasCapability(groupCode, capability)
 	}
 	return channelHasGroupCapability(normalized, capability)
+}
+
+func normalizeServiceGroupCode(code string) string {
+	normalized := strings.ToLower(strings.TrimSpace(code))
+	if normalized == "" {
+		return ""
+	}
+	if channelgroup.KnownGroupCode(normalized) {
+		return normalized
+	}
+	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
+		return mapped
+	}
+	return normalized
+}
+
+func groupEnabledForRunnable(ctx context.Context, groups repository.ChannelGroupRepository, groupCode string) (bool, error) {
+	if groupCode == "" {
+		return false, nil
+	}
+	if groups != nil && groups.Available() {
+		group, err := groups.GetByCode(ctx, groupCode)
+		if err != nil {
+			return false, err
+		}
+		if group != nil {
+			return group.Enabled, nil
+		}
+		return channelgroup.KnownGroupCode(groupCode), nil
+	}
+	return channelgroup.KnownGroupCode(groupCode), nil
 }

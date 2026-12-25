@@ -3,12 +3,12 @@ package repository
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/tracing"
@@ -20,20 +20,12 @@ func newDeliveryBarrierTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
-		&model.Channel{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{})
+		&model.ChannelAccount{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{})
 }
 
 func ensureSyntheticReplyAccount(t *testing.T, databaseContext context.Context, database *gorm.DB, tenantID uint, platform string) {
 	t.Helper()
-	var channel model.Channel
-	if err := database.WithContext(databaseContext).Where("code = ?", platform).FirstOrCreate(&channel, model.Channel{Code: platform, Name: platform, Type: "dm", Enabled: true}).Error; err != nil {
-		t.Fatalf("准备合成渠道失败：%v", err)
-	}
-	if channel.TenantID != 0 {
-		if err := database.WithContext(databaseContext).Exec("UPDATE channels SET tenant_id = 0 WHERE id = ?", channel.ID).Error; err != nil {
-			t.Fatalf("准备共享合成渠道失败：%v", err)
-		}
-	}
+	groupCode := channelGroupCodeForTest(platform)
 	var account model.ChannelAccount
 	agentID := uint(8)
 	result := database.WithContext(databaseContext).Where("id = ?", 1).Limit(1).Find(&account)
@@ -42,15 +34,15 @@ func ensureSyntheticReplyAccount(t *testing.T, databaseContext context.Context, 
 	}
 	if result.RowsAffected == 0 {
 		account = model.ChannelAccount{
-			TenantID: tenantID, ID: 1, Name: "synthetic", Status: 1,
+			TenantID: tenantID, ID: 1, GroupCode: groupCode, Name: "synthetic", Status: 1,
 			AutoReplyAgentID: &agentID, GroupReplyEnabled: true, PrivateReplyEnabled: true,
 			OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
 		}
 		if err := database.WithContext(databaseContext).Create(&account).Error; err != nil {
 			t.Fatalf("准备合成渠道账号失败：%v", err)
 		}
-	} else if account.TenantID != tenantID || account.GroupCode != channelGroupCodeForTest(&channel) || account.Status != 1 || account.AutoReplyAgentID == nil || *account.AutoReplyAgentID != agentID || !account.GroupReplyEnabled || !account.PrivateReplyEnabled {
-		if err := database.WithContext(databaseContext).Exec("UPDATE channel_accounts SET tenant_id = ?, group_code = ?, status = 1, auto_reply_agent_id = ?, group_reply_enabled = true, private_reply_enabled = true WHERE id = 1", tenantID, channelGroupCodeForTest(&channel), agentID).Error; err != nil {
+	} else if account.TenantID != tenantID || account.GroupCode != groupCode || account.Status != 1 || account.AutoReplyAgentID == nil || *account.AutoReplyAgentID != agentID || !account.GroupReplyEnabled || !account.PrivateReplyEnabled {
+		if err := database.WithContext(databaseContext).Exec("UPDATE channel_accounts SET tenant_id = ?, group_code = ?, status = 1, auto_reply_agent_id = ?, group_reply_enabled = true, private_reply_enabled = true WHERE id = 1", tenantID, groupCode, agentID).Error; err != nil {
 			t.Fatalf("更新合成渠道账号失败：%v", err)
 		}
 	}
@@ -857,18 +849,6 @@ func TestOutboundDeliveryBarrier_GroupRequiresMatchingSourceAndBatchScope(t *tes
 	check(true)
 }
 
-func channelGroupCodeForTest(ch *model.Channel) string {
-	if ch == nil {
-		return ""
-	}
-	switch strings.ToLower(strings.TrimSpace(ch.Code)) {
-	case "douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "personal_wx", "qq", "wechat", "weixin", "wecom_listener":
-		return "sagex"
-	case "wecomcs":
-		return "wecomcs"
-	case "weixin_official":
-		return "wechat_official"
-	default:
-		return strings.ToLower(strings.TrimSpace(ch.Code))
-	}
+func channelGroupCodeForTest(platform string) string {
+	return channelgroup.LegacyChannelGroupCode(platform)
 }

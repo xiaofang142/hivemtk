@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -12,22 +11,8 @@ import (
 )
 
 func TestChannelAccountManageRepositoryExcludesPlatformChannels(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelAccount{})
 	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
-
-	channels := []model.Channel{
-		{TenantID: 1, Name: "Telegram", Code: model.LeadNotifyChannelTelegram, Type: "group", Enabled: true},
-		{TenantID: 1, Name: "飞书", Code: model.LeadNotifyChannelFeishu, Type: "dm", Enabled: true},
-		{TenantID: 1, Name: "企业微信", Code: model.LeadNotifyChannelWeCom, Type: "dm", Enabled: true},
-		{TenantID: 1, Name: "微信客服", Code: model.ChannelWeComCS, Type: "dm", Enabled: true},
-		{TenantID: 1, Name: "个人微信", Code: model.ChannelPersonalWX, Type: "dm", Enabled: true},
-		{TenantID: 1, Name: "抖音", Code: model.ChannelDouyin, Type: "dm", Enabled: true},
-	}
-	for i := range channels {
-		if err := database.WithContext(ctx).Create(&channels[i]).Error; err != nil {
-			t.Fatalf("seed channel %d: %v", i, err)
-		}
-	}
 
 	accounts := []model.ChannelAccount{
 		{TenantID: 1, GroupCode: "telegram", Name: "平台-TG", IdentifyCode: "acct-tg", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
@@ -94,43 +79,20 @@ func TestChannelAccountQueriesIncludeGlobalChannelsInMultiTenantMode(t *testing.
 		tenant.SetMode(previousMode)
 	})
 
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelAccount{})
 	systemCtx := tenant.WithSystemScope(context.Background())
 	tenantID := uint(18)
 	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), tenantID), edition.TypeCustom)
 
-	channels := []model.Channel{
-		{TenantID: tenantID, Name: "企业微信", Code: model.LeadNotifyChannelWeCom, Type: "dm", Enabled: true},
-		{TenantID: tenantID, Name: "微信客服", Code: model.ChannelWeComCS, Type: "dm", Enabled: true},
-		{TenantID: tenantID, Name: "Telegram", Code: model.LeadNotifyChannelTelegram, Type: "group", Enabled: true},
-		{TenantID: tenantID, Name: "个人微信", Code: model.ChannelPersonalWX, Type: "dm", Enabled: true},
-		{TenantID: tenantID, Name: "抖音", Code: model.ChannelDouyin, Type: "dm", Enabled: true},
-	}
-	for i := range channels {
-		if err := database.WithContext(systemCtx).Create(&channels[i]).Error; err != nil {
-			t.Fatalf("seed channel %d: %v", i, err)
-		}
-		if i < 3 {
-			if err := database.WithContext(systemCtx).Model(&model.Channel{}).Where("id = ?", channels[i].ID).Update("tenant_id", ChannelGlobalTenantID).Error; err != nil {
-				t.Fatalf("set global channel %d: %v", i, err)
-			}
-		}
-	}
-
-	accounts := make([]model.ChannelAccount, 0, len(channels))
-	for i := range channels {
-		accounts = append(accounts, model.ChannelAccount{
-			TenantID:     tenantID,
-			GroupCode:    channelGroupCodeTest(channels[i].Code),
-			Name:         "account-" + channels[i].Code,
-			IdentifyCode: "code-" + channels[i].Code,
-			Status:       1,
-			DataScope:    "{}",
-			OwnerUserIDs: model.JSONStrings{},
-		})
+	accounts := []model.ChannelAccount{
+		{TenantID: tenantID, GroupCode: "wecom", Name: "account-wecom", IdentifyCode: "code-wecom", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: tenantID, GroupCode: "wecomcs", Name: "account-wecomcs", IdentifyCode: "code-wecomcs", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: tenantID, GroupCode: "telegram", Name: "account-telegram", IdentifyCode: "code-telegram", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: tenantID, GroupCode: "sagex", Name: "account-personal_wx", IdentifyCode: "code-personal_wx", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
+		{TenantID: tenantID, GroupCode: "sagex", Name: "account-douyin", IdentifyCode: "code-douyin", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}},
 	}
 	for i := range accounts {
-		if err := database.WithContext(ctx).Create(&accounts[i]).Error; err != nil {
+		if err := database.WithContext(systemCtx).Create(&accounts[i]).Error; err != nil {
 			t.Fatalf("seed account %d: %v", i, err)
 		}
 	}
@@ -155,15 +117,6 @@ func TestChannelAccountQueriesIncludeGlobalChannelsInMultiTenantMode(t *testing.
 		t.Fatalf("List: %v", err)
 	}
 	if len(visible) != 3 || visible[0].ID != accounts[0].ID || visible[1].ID != accounts[1].ID || visible[2].ID != accounts[2].ID {
-		t.Fatalf("开源版应隐藏国内渠道并保留全局国外渠道，rows=%+v", visible)
-	}
-}
-
-func channelGroupCodeTest(code string) string {
-	switch strings.ToLower(strings.TrimSpace(code)) {
-	case "douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "personal_wx", "qq", "wechat", "weixin":
-		return "sagex"
-	default:
-		return strings.ToLower(strings.TrimSpace(code))
+		t.Fatalf("开源版应隐藏国内渠道并保留国外渠道，rows=%+v", visible)
 	}
 }

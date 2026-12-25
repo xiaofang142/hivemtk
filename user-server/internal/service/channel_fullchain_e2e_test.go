@@ -40,7 +40,7 @@ func setupChannelFullDB(t *testing.T) *gorm.DB {
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
 		&model.IntegrationAccount{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.PlatformChannelAccount{},
 		&model.FeedbackRecordORM{}, &model.ChannelRouteRule{}, &model.DelayedOutboundReply{},

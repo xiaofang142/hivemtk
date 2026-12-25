@@ -20,7 +20,7 @@ func newBridgeSentTestService(t *testing.T) (*WebhookService, context.Context) {
 	t.Helper()
 	// 免打扰窗口会把出站改判为「次日首发」直接 return，与 sent 口径无关，显式关掉。
 	testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{}, &model.SessionMessage{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},

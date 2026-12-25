@@ -11,12 +11,12 @@ import (
 )
 
 func TestLeadDiscovery_UsesVerifiedCanonicalAccountAndGroupContext(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.ConversationContext{}, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ConversationContext{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	ctx := tenant.OnlyTenant(context.Background(), 701)
 	repo := repository.NewConversationContextRepositoryWithDB(database)
 	queue := make(chan *model.MessageHub, 2)
-	mining := &Service{queue: queue, channelResolver: NewChannelResolverWithRepos(
-		repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelRepositoryWithDB(database))}
+	mining := &Service{queue: queue, channelResolver: NewChannelAccountResolverWithRepos(
+		repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelGroupRepositoryWithDB(database))}
 	calls := 0
 	svc := &LeadDiscoveryService{mining: mining, gate: trustedAnalysisGate(true, &calls),
 		ctxSvc: NewConversationContextServiceWithRepo(repo)}

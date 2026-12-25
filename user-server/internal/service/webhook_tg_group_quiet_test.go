@@ -51,7 +51,7 @@ func r49TGSetup(t *testing.T, token, botUsername string) (*WebhookService, *gorm
 		&model.ClueEngagementEvent{},
 		&model.TelegramGroupGate{},
 		&model.TelegramGroupMember{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.PlatformChannelAccount{},
 		&model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
@@ -597,7 +597,7 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ws, db := r49TGSetup(t, "558:AAA-hjob-token", "gatebot")
-			testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
+			testutil.ResetSchema(t, db, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
 			ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 			seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "telegram", "1", true, true)
 			batchKEnforceReplyPolicy(t, ctx, db, "telegram", "1")
@@ -709,7 +709,7 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 	// 没装门控的群：同一条空正文发言不得因为"没被互锁"就享受放行策略
 	t.Run("未装门控的群不触发", func(t *testing.T) {
 		ws, db := r49TGSetup(t, "559:AAA-nogate-token", "gatebot")
-		testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
+		testutil.ResetSchema(t, db, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
 		ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 		seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "telegram", "1", true, true)
 		batchKEnforceReplyPolicy(t, ctx, db, "telegram", "1")

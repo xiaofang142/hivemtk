@@ -57,7 +57,6 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
 		&model.Customer{},
-		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAccountBinding{},
@@ -100,8 +99,6 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 	for _, employee := range []*model.SystemUser{&buyerEmployee, &sellerEmployee, &bothEmployee} {
 		mustCreate(employee)
 	}
-	channel := model.Channel{TenantID: tenantID, Name: "企业微信", Code: "wecom", Enabled: true}
-	mustCreate(&channel)
 	buyerAccount := model.ChannelAccount{TenantID: tenantID, GroupCode: "wecom", Name: "买方渠道账号", IdentifyCode: "detail-buyer-account-93", DataScope: "{}", Status: 1}
 	sellerAccount := model.ChannelAccount{TenantID: tenantID, GroupCode: "wecom", Name: "卖方渠道账号", IdentifyCode: "detail-seller-account-93", DataScope: "{}", Status: 1}
 	mustCreate(&buyerAccount)

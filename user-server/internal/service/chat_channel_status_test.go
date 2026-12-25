@@ -15,11 +15,7 @@ import (
 
 func newChatChannelDatabase(t *testing.T) *gorm.DB {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.ChatChannel{}, &model.Channel{}, &model.ChannelAccount{})
-	preset := model.Channel{ID: 101, Name: "网页", Code: "web_embed", Enabled: true}
-	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&preset).Error; err != nil {
-		t.Fatal(err)
-	}
+	database := testutil.NewTestDB(t, &model.ChatChannel{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 	return database
 }
 
@@ -60,12 +56,8 @@ func TestChatChannelCreate_NoPartialWrites(t *testing.T) {
 	setChannelTenantMode(t, tenant.ModeOn)
 	for _, scenario := range []string{"missing-tenant", "system-scope", "invalid-display", "settings-write-failure"} {
 		t.Run(scenario, func(t *testing.T) {
-			database := testutil.NewTestDB(t, &model.ChatChannel{}, &model.Channel{}, &model.ChannelAccount{})
+			database := testutil.NewTestDB(t, &model.ChatChannel{}, &model.ChannelGroup{}, &model.ChannelAccount{})
 			system := database.WithContext(tenant.WithSystemScope(context.Background()))
-			preset := &model.Channel{Code: "web_embed", Name: "网页", Enabled: true}
-			if err := system.Create(preset).Error; err != nil {
-				t.Fatal(err)
-			}
 			ctx := tenant.WithTenantID(context.Background(), 19)
 			if scenario == "missing-tenant" {
 				ctx = context.Background()

@@ -47,7 +47,6 @@ func setupUploadTokenRouter(t *testing.T) (*gin.Engine, *service.VisitorChatServ
 		&model.AgentStatus{},
 		&model.AISuggestion{},
 		&model.ChatChannel{},
-		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.QuickReply{},
 		&model.SessionTag{},
@@ -59,11 +58,7 @@ func setupUploadTokenRouter(t *testing.T) (*gin.Engine, *service.VisitorChatServ
 	)
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
-	channel := &model.Channel{TenantID: 1, Name: "上传凭证测试渠道", Code: "web_embed", Enabled: true}
-	if err := database.Create(channel).Error; err != nil {
-		t.Fatal(err)
-	}
-	account := &model.ChannelAccount{TenantID: 1, Name: "上传凭证测试账号", IdentifyCode: "cid_synthetic_upload_token", DataScope: "{}", Status: 1}
+	account := &model.ChannelAccount{TenantID: 1, GroupCode: "web", Name: "上传凭证测试账号", IdentifyCode: "cid_synthetic_upload_token", DataScope: "{}", Status: 1}
 	if err := database.Create(account).Error; err != nil {
 		t.Fatal(err)
 	}

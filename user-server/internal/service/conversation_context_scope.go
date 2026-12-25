@@ -40,7 +40,7 @@ func resolveConversationContextID(ctx context.Context, accountID uint, convID st
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || accountID == 0 || len(scopes) > 1 {
 		return "", ErrConversationContextScope
 	}
-	r := NewChannelResolver()
+	r := NewChannelAccountResolver()
 	acc, err := r.accountRepo.GetByID(ctx, tid, accountID)
 	if err != nil {
 		return "", err

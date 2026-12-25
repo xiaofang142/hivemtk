@@ -122,7 +122,7 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	ctx := customEditionContext(tenant.ContextWithDefault(context.Background()))
 	db := inboundfixture.NewTestDB(t, &model.QQAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{},
-		&model.IntegrationAccount{}, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{},
+		&model.IntegrationAccount{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{},
 		&model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.DelayedOutboundReply{}, &model.FeedbackRecordORM{}).WithContext(ctx)
 	account := &model.QQAccount{

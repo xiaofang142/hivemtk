@@ -12,15 +12,10 @@ import (
 )
 
 func TestEditionChannelAccountAndDispatchMatrix(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	channelRepo := repository.NewChannelRepositoryWithDB(db)
+	db := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	accountRepo := repository.NewChannelAccountRepositoryWithDB(db)
-	domestic := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
-	if err := channelRepo.Create(context.Background(), &domestic); err != nil {
-		t.Fatal(err)
-	}
 	account := model.ChannelAccount{
-		TenantID: 1, GroupCode: normalizeServiceGroupCode(domestic.Code), Name: "domestic-account", IdentifyCode: "edition-account-code",
+		TenantID: 1, GroupCode: "sagex", Name: "domestic-account", IdentifyCode: "edition-account-code",
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := accountRepo.Create(edition.WithContext(context.Background(), edition.TypeCustom), &account); err != nil {
@@ -39,7 +34,7 @@ func TestEditionChannelAccountAndDispatchMatrix(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := edition.WithContext(context.Background(), tc.version)
-			rows, err := accountSvc.ListOptions(ctx, 1, dto.ChannelAccountListQuery{ChannelID: domestic.ID})
+			rows, err := accountSvc.ListOptions(ctx, 1, dto.ChannelAccountListQuery{GroupCode: "sagex"})
 			if err != nil {
 				t.Fatalf("ListOptions error: %v", err)
 			}
@@ -55,7 +50,7 @@ func TestEditionChannelAccountAndDispatchMatrix(t *testing.T) {
 				t.Errorf("非 custom Get 必须 fail-closed: got=%+v err=%v", got, err)
 			}
 			dispatch := newTestChannelDispatchService(db)
-			picked, err := dispatch.PickAccount(ctx, DispatchPickInput{TenantID: 1, ChannelID: domestic.ID, Channel: domestic.Code})
+			picked, err := dispatch.PickAccount(ctx, DispatchPickInput{TenantID: 1, Channel: "sagex"})
 			if tc.allow {
 				if err != nil || picked == nil || picked.AccountID != account.ID {
 					t.Errorf("custom PickAccount 应命中: picked=%+v err=%v", picked, err)

@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
-	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 )
 
@@ -135,7 +133,7 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 		return rctx, false, nil, ErrBridgeTenantUnresolved
 	}
 
-	resolved, err := service.NewChannelResolver().ResolveByIdentifyCode(rctx, identifyCode)
+	resolved, err := service.NewChannelAccountResolver().ResolveByIdentifyCode(rctx, identifyCode)
 	if err != nil && !errors.Is(err, service.ErrChannelIdentityUnresolved) {
 		if errors.Is(err, service.ErrChannelIdentityAmbiguous) {
 			return rctx, false, nil, ErrBridgeTenantAmbiguous
@@ -146,41 +144,19 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 		return rctx, false, nil, err
 	}
 	if err != nil || resolved == nil || resolved.TenantID == 0 {
-		// 渠道级识别码已退出鉴权链：账号级解析失败即拒绝，不回落旧表。
 		return rctx, false, nil, ErrBridgeTenantUnresolved
 	}
-	// ChannelResolver 的 channel-level fallback 可能在未绑定 rctx 下读不到 ChannelCode。
-	// 身份记录已证明 tenant；这里只用内部 child ctx 补读，不改写原 rctx/request。
-	if resolved.ChannelCode == "" && resolved.ChannelID > 0 {
-		ch, chErr := repository.NewChannelRepository().GetByID(
-			bridgeResolvedTenantCtx(rctx, resolved.TenantID), resolved.TenantID, resolved.ChannelID,
-		)
-		if chErr != nil {
-			return rctx, false, nil, chErr
-		}
-		if ch != nil {
-			resolved.ChannelCode = ch.Code
-		}
-	}
-
 	resolvedGroup := strings.ToLower(strings.TrimSpace(resolved.GroupCode))
-	if resolvedGroup == "" && resolved.ChannelCode != "" {
-		resolvedGroup = channelgroup.LegacyChannelGroupCode(resolved.ChannelCode)
-	}
-	groupOnly := resolved.ChannelCode == "" && resolved.ChannelID == 0 && resolvedGroup != ""
-	resolvedChannel := NormalizeBridgeChannel(resolved.ChannelCode)
+	resolvedChannel := NormalizeBridgeChannel(resolvedGroup)
 	resolvedAccountID := ""
 	if resolved.AccountID > 0 {
 		resolvedAccountID = strconv.FormatUint(uint64(resolved.AccountID), 10)
 	}
-	if resolvedChannel == "" && resolved.ChannelID > 0 {
-		resolvedChannel = NormalizeBridgeChannel(fmt.Sprintf("channel-%d", resolved.ChannelID))
-	}
-	if groupOnly {
-		resolvedChannel = NormalizeBridgeChannel(resolvedGroup)
+	if resolvedChannel == "" {
+		return rctx, false, nil, ErrBridgeTenantUnresolved
 	}
 	clientSource := ""
-	if groupOnly && resolvedGroup == channelgroup.CodeSageX {
+	if resolvedGroup == channelgroup.CodeSageX {
 		requestedChannel := NormalizeBridgeChannel(channel)
 		if requestedChannel == "" || strings.HasPrefix(requestedChannel, "sagex-") {
 			return rctx, false, nil, ErrBridgeTenantUnresolved
@@ -189,28 +165,6 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 		case model.ChannelQQ, model.ChannelPersonalWX, model.ChannelWeComListener:
 			resolvedChannel = requestedChannel
 			clientSource = "sagex"
-		}
-	}
-	if !groupOnly && (resolvedChannel == "sagex" || resolvedChannel == fmt.Sprintf("sagex-t%d", resolved.TenantID)) {
-		clientSource = "sagex"
-		// 历史 SageX 绑定只证明租户和账号；同一服务会上报 QQ、个人微信。
-		// 必须使用每条消息的真实平台，不能把服务编码写成渠道。
-		switch NormalizeBridgeChannel(channel) {
-		case model.ChannelQQ:
-			resolvedChannel = model.ChannelQQ
-		case model.ChannelPersonalWX:
-			resolvedChannel = model.ChannelPersonalWX
-		default:
-			return rctx, false, nil, ErrBridgeTenantUnresolved
-		}
-	} else if channel != "" && !groupOnly {
-		normReq := NormalizeBridgeChannel(channel)
-		if normReq != resolvedChannel && channel != strconv.FormatUint(uint64(resolved.ChannelID), 10) {
-			// identify_code is authoritative; request channel may be a client hint (e.g. wechat/qq).
-			// Keep resolved channel to avoid misrouting, but don't reject a valid identify_code.
-			if resolvedChannel == "" {
-				resolvedChannel = normReq
-			}
 		}
 	}
 	if accountID != "" {

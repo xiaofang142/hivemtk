@@ -20,7 +20,7 @@ func TestInitLeadNotifyRuntimeNilDBReturnsNil(t *testing.T) {
 // TestInitLeadNotifyRuntimeExplicitDBAndReplace 显式 DB 装配可消费空 outbox，重复 Init 先停旧运行时。
 func TestInitLeadNotifyRuntimeExplicitDBAndReplace(t *testing.T) {
 	StopLeadNotifyRuntime()
-	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{}, &model.SystemUser{}, &model.ChannelAccount{}, &model.Channel{})
+	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{}, &model.SystemUser{}, &model.ChannelAccount{}, &model.ChannelGroup{})
 	first := InitLeadNotifyRuntime(db)
 	if first == nil || first.Service() == nil || first.Worker() == nil {
 		t.Fatalf("显式 DB 应装配 service/worker：%+v", first)

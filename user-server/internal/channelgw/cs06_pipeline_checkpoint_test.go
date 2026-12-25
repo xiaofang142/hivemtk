@@ -218,9 +218,9 @@ func cg06NewLLM(t *testing.T) *llm.Dispatcher {
 func cg06SeedCanonicalAccounts(t *testing.T, d *gorm.DB, tenantID uint, accountIDs ...string) uint {
 	t.Helper()
 	ctx := tenant.WithSystemScope(context.Background())
-	channel := &model.Channel{TenantID: tenantID, Name: cg06Channel, Code: cg06Channel, Type: "dm", Enabled: true}
+	channel := &model.ChannelGroup{TenantID: 0, Name: cg06Channel, Code: channelgroup.LegacyChannelGroupCode(cg06Channel), Enabled: true}
 	if err := d.WithContext(ctx).Create(channel).Error; err != nil {
-		t.Fatalf("灌 canonical 渠道失败: %v", err)
+		t.Fatalf("灌 canonical 渠道分组失败: %v", err)
 	}
 	for _, rawID := range accountIDs {
 		id, err := strconv.ParseUint(rawID, 10, 32)

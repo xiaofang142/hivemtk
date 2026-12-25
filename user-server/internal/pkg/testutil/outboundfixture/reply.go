@@ -17,7 +17,7 @@ func Migrate(t testing.TB, database *gorm.DB) {
 	schema := database.WithContext(tenant.WithSystemScope(context.Background()))
 	if err := schema.AutoMigrate(
 		&model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
-		&model.Channel{}, &model.ChannelAccount{}, &model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{},
+		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{},
 		&model.ReplyGroupGrant{}, &model.MessageTrace{},
 	); err != nil {
 		t.Fatal(err)

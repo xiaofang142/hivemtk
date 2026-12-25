@@ -47,16 +47,6 @@ func TestAIDebounceTenant_CallbackRetainsIsolatedScope(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
 	database := inboundfixture.NewTestDB(t, &model.AIAgent{}, &model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
-	system := tenant.WithSystemScope(context.Background())
-	if err := database.WithContext(system).Model(&model.Channel{}).Create(map[string]any{
-		"tenant_id": uint(0), "code": "telegram", "name": "共享 Telegram 模板", "type": "dm", "enabled": true,
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
-	var channel model.Channel
-	if err := database.WithContext(system).Where("code = ? AND tenant_id = 0", "telegram").Take(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	mem := cache.NewMemoryCache()
 	t.Cleanup(mem.Close)
 	svc := NewInboxIngressService()

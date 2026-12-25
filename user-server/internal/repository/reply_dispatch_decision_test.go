@@ -31,7 +31,7 @@ func TestReplyDispatch_OnlyCustomerServiceIndividualReceiptsCount(t *testing.T) 
 }
 
 func TestReplyDispatch_UnboundLegacyReplyCannotOccupyFirstPage(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{}, &model.Channel{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{})
 	ctx := tenant.OnlyTenant(context.Background(), 7519)
 	policy := model.AgentQualityPolicy{TenantID: 7519, GroupCode: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {
@@ -54,7 +54,7 @@ func TestReplyDispatch_UnboundLegacyReplyCannotOccupyFirstPage(t *testing.T) {
 }
 
 func TestReplyDispatch_EnforcedPolicyRechecksGroupGrantAndAllowsDirectReply(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{}, &model.Channel{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.ReplyGroupGrant{}, &model.AgentQualityPolicy{}, &model.ChannelAccount{}, &model.ReplyDispatchDecision{})
 	ctx := tenant.OnlyTenant(context.Background(), 7519)
 	policy := model.AgentQualityPolicy{TenantID: 7519, GroupCode: "synthetic", AccountID: 1, Module: "reply", Mode: "enforce", AgentID: 8, Version: 4, IsCurrent: true, MinScore: 50, ValiditySeconds: 86400, BatchWindowSeconds: 30, ChangedBy: 1}
 	if err := database.WithContext(ctx).Create(&policy).Error; err != nil {

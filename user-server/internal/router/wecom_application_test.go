@@ -35,7 +35,7 @@ func (exchange *weComTokenExchange) RoundTrip(request *http.Request) (*http.Resp
 func TestWeComApplicationManagement(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.WeComAccount{}, &model.WeComAccountHealth{}, &model.SystemConfigKV{},
-		&model.Channel{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 	)
 	for _, group := range []*model.ChannelGroup{
 		{Code: "wecom", Name: "企业微信", Enabled: true},

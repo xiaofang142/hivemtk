@@ -153,13 +153,6 @@ func newInboundAcceptanceFixture(t *testing.T, name string, accountCount int) *i
 	}
 	dsn := url.URL{Scheme: "postgres", User: url.UserPassword(user, os.Getenv("POSTGRES_TEST_PASSWORD")), Host: net.JoinHostPort("127.0.0.1", "8217"), Path: "/" + databaseName, RawQuery: "sslmode=disable"}
 	f := &inboundAcceptanceFixture{database: database, tokens: make(map[uint]string), dsn: dsn.String(), dir: outboundAcceptanceDirectory(t, name), client: &http.Client{Timeout: 45 * time.Second}}
-	channel := model.Channel{TenantID: 1, Name: "029隔离入站", Code: "douyin", Type: "dm", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
-		t.Fatalf("创建入站全局渠道失败：%v", err)
-	}
-	if err := database.Model(&channel).UpdateColumn("tenant_id", 0).Error; err != nil {
-		t.Fatalf("登记入站全局渠道失败：%v", err)
-	}
 	for tenantID := uint(1); tenantID <= 2; tenantID++ {
 		admin := model.SystemUser{ID: 290100 + tenantID, TenantID: tenantID, Username: fmt.Sprintf("029-inbound-admin-%d", tenantID), Password: "unused", Role: "admin", DataScope: "all", Status: 1, Enabled: true}
 		if err := database.Session(&gorm.Session{SkipHooks: true}).Create(&admin).Error; err != nil {
@@ -171,7 +164,7 @@ func newInboundAcceptanceFixture(t *testing.T, name string, accountCount int) *i
 		}
 		f.tokens[tenantID] = token
 		for index := 0; index < accountCount/2; index++ {
-			account := model.ChannelAccount{TenantID: tenantID, ChannelID: channel.ID, Name: "同名账号🙂", Type: "dm", DataScope: "{}", Status: 1, IdentifyCode: fmt.Sprintf("029-inbound-%d-%d", tenantID, index), OwnerUserIDs: model.JSONStrings{}}
+			account := model.ChannelAccount{TenantID: tenantID, GroupCode: "sagex", Name: "同名账号🙂", Type: "dm", DataScope: "{}", Status: 1, IdentifyCode: fmt.Sprintf("029-inbound-%d-%d", tenantID, index), OwnerUserIDs: model.JSONStrings{}}
 			if err := database.Create(&account).Error; err != nil {
 				t.Fatalf("创建隔离入站账号失败：%v", err)
 			}

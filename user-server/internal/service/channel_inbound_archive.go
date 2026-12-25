@@ -90,7 +90,7 @@ func (f InboundBusinessTriggerFunc) Trigger(ctx context.Context, msg *model.Mess
 func NewProductionInboundOrchestrator(trigger InboundBusinessTrigger) *ChannelInboundOrchestrator {
 	return NewChannelInboundOrchestrator(
 		NewProductionInboundArchive(),
-		NewChannelIdentityResolver(NewChannelResolver()),
+		NewChannelIdentityResolver(NewChannelAccountResolver()),
 		trigger,
 	)
 }

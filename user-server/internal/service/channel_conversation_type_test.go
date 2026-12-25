@@ -13,7 +13,7 @@ func TestChannelIdentity_ConversationTypeBelongsToMessage(t *testing.T) {
 	for _, legacyType := range []string{"dm", "group"} {
 		t.Run(legacyType, func(t *testing.T) {
 			repo := &memAccountRepo{rows: []model.ChannelAccount{{ID: 1, TenantID: 18, Type: legacyType}}}
-			resolver := NewChannelResolverWithRepos(repo, nil)
+			resolver := NewChannelAccountResolverWithRepos(repo, nil)
 			for _, messageType := range []string{"dm", "group"} {
 				identity, err := resolver.Identify(context.Background(), 18, 1, messageType, "member-1", "member")
 				if err != nil || identity.ConversationType != messageType || identity.Self {
@@ -31,7 +31,7 @@ func TestChannelIdentity_ConversationTypeBelongsToMessage(t *testing.T) {
 
 func TestChannelIdentitySpeaker_RequiresMessageConversationType(t *testing.T) {
 	repo := &memAccountRepo{rows: []model.ChannelAccount{{ID: 1, TenantID: 18, Type: "group"}}}
-	resolver := NewChannelIdentityResolver(NewChannelResolverWithRepos(repo, nil))
+	resolver := NewChannelIdentityResolver(NewChannelAccountResolverWithRepos(repo, nil))
 	for _, messageType := range []string{"dm", "group"} {
 		identity, err := resolver.IdentifySpeaker(context.Background(), 18, 1, messageType, "self-1", "self-1", nil)
 		if err != nil || identity.ConversationType != messageType || !identity.Self {
@@ -47,13 +47,8 @@ func TestChannelIdentitySpeaker_RequiresMessageConversationType(t *testing.T) {
 
 func TestChannelInbound_ConversationTypeComesFromMessage(t *testing.T) {
 	ctx := tenant.WithTenantID(customEditionTestCtx(), 18)
-	channels := newMemChannelRepo()
-	channel := &model.Channel{TenantID: 18, Code: "qq", Enabled: true}
-	if err := channels.Create(ctx, channel); err != nil {
-		t.Fatal(err)
-	}
 	accounts := &memAccountRepo{rows: []model.ChannelAccount{{ID: 1, TenantID: 18, GroupCode: "sagex", IdentifyCode: "account-ref", Type: "dm", Status: 1}}}
-	resolver := NewChannelIdentityResolver(NewChannelResolverWithRepos(accounts, channels))
+	resolver := NewChannelIdentityResolver(NewChannelAccountResolverWithRepos(accounts, nil))
 	archive := &memInboundArchive{seen: map[string]bool{}}
 	orchestrator := NewChannelInboundOrchestrator(archive, resolver, nil)
 	for _, message := range []model.InboundMessage{

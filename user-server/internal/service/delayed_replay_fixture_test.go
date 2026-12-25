@@ -20,7 +20,7 @@ import (
 func delayedReplayTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{}, &model.BridgeAccount{}, &model.CapabilitySourceBinding{},
+		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.BridgeAccount{}, &model.CapabilitySourceBinding{},
 		&model.MessageHub{}, &model.SessionMessage{}, &model.CustomerSession{}, &model.InboxConversation{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}, &model.DelayedOutboundReply{},
 		&model.AgentQualityPolicy{}, &model.ReplyGroupGrant{},

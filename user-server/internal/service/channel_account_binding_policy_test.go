@@ -20,7 +20,7 @@ const bindingTenantID = uint(117)
 type channelBindingFixture struct {
 	ctx       context.Context
 	database  *gorm.DB
-	channelID uint
+	groupCode string
 	accounts  ChannelAccountService
 	agents    *repository.AIAgentRepository
 }
@@ -30,15 +30,15 @@ func newChannelBindingFixture(t *testing.T) channelBindingFixture {
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.AIAgent{},
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.AIAgent{},
 		&model.ChannelAgentBinding{}, &model.CustomerServiceAgent{}, &model.LeadMiningRule{}, &model.CustomerProfileRule{})
 	ctx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), bindingTenantID)
-	channel := model.Channel{TenantID: bindingTenantID, Code: "douyin", Name: "测试渠道", Enabled: true}
-	if err := repository.NewChannelRepositoryWithDB(database).Create(ctx, &channel); err != nil {
-		t.Fatalf("创建测试渠道失败 %v", err)
+	group := model.ChannelGroup{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true}
+	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&group).Error; err != nil {
+		t.Fatalf("创建测试渠道分组失败 %v", err)
 	}
 	return channelBindingFixture{
-		ctx: ctx, database: database, channelID: channel.ID,
+		ctx: ctx, database: database, groupCode: group.Code,
 		accounts: NewChannelAccountServiceWithRepositories(repository.NewChannelAccountRepositoryWithDB(database), repository.NewAIAgentRepositoryWithDB(database)),
 		agents:   repository.NewAIAgentRepositoryWithDB(database),
 	}
@@ -56,7 +56,7 @@ func (f channelBindingFixture) createAgent(t *testing.T, code string, agentType 
 
 func (f channelBindingFixture) createAccount(t *testing.T, input dto.ChannelAccountSave) uint {
 	t.Helper()
-	input.ChannelID = f.channelID
+	input.GroupCode = f.groupCode
 	account, err := f.accounts.Create(f.ctx, bindingTenantID, &input)
 	if err != nil || account == nil || account.ID == 0 {
 		t.Fatalf("创建账号 %s 失败 %v", input.Name, err)
@@ -118,7 +118,7 @@ func TestChannelAccountBinding_RejectsInvalidPolicyOnCreateAndUpdate(t *testing.
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			input := testCase.input
-			input.ChannelID = fixture.channelID
+			input.GroupCode = fixture.groupCode
 			input.Name = "拒绝保存[" + testCase.name + "]"
 			t.Run("Create", func(t *testing.T) {
 				if _, err := fixture.accounts.Create(fixture.ctx, bindingTenantID, &input); !errors.Is(err, ErrChannelAccountInvalid) {
@@ -168,7 +168,7 @@ func TestChannelAccountBinding_LegacyEditPreservesPoliciesAndBindings(t *testing
 	profile := fixture.createAgent(t, "profile", model.AgentTypeCustomerProfile)
 	on := true
 	input := dto.ChannelAccountSave{
-		ChannelID: fixture.channelID, Name: "原账号",
+		GroupCode: fixture.groupCode, Name: "原账号",
 		AutoReplyAgentID: &reply, LeadMiningAgentID: &lead, CustomerProfileAgentID: &profile,
 		GroupReplyEnabled: &on, PrivateLeadEnabled: &on, GroupProfileEnabled: &on,
 	}
@@ -186,7 +186,7 @@ func TestChannelAccountBinding_LegacyEditPreservesPoliciesAndBindings(t *testing
 	if err := fixture.agents.UpdateStatus(fixture.ctx, lead, 0); err != nil {
 		t.Fatalf("停用旧绑定智能体失败 %v", err)
 	}
-	legacy := dto.ChannelAccountSave{ChannelID: fixture.channelID, Name: "改名后", Remark: "只改普通属性"}
+	legacy := dto.ChannelAccountSave{GroupCode: fixture.groupCode, Name: "改名后", Remark: "只改普通属性"}
 	if err := fixture.accounts.Update(fixture.ctx, bindingTenantID, accountID, &legacy); err != nil {
 		t.Fatalf("未提交策略的旧版编辑应允许保存，实际错误 %v", err)
 	}

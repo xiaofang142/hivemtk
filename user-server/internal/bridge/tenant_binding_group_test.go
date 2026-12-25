@@ -81,12 +81,8 @@ func TestBindBridgeRequestIdentityCarriesGroupCode(t *testing.T) {
 }
 
 func TestBridgeRequestIdentityKeepsLegacyChannelGroupCode(t *testing.T) {
-	database := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	database := setupBridgeTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	systemCtx := tenant.WithSystemScope(context.Background())
-	channel := model.Channel{TenantID: 1, Name: "Douyin", Code: "douyin", Type: "dm", Enabled: true}
-	if err := database.WithContext(systemCtx).Create(&channel).Error; err != nil {
-		t.Fatalf("seed legacy channel: %v", err)
-	}
 	account := &model.ChannelAccount{
 		TenantID: 1, GroupCode: "sagex", Name: "legacy-douyin", IdentifyCode: "account-fixture-legacy-douyin-group",
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},

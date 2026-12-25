@@ -16,14 +16,13 @@ type BusinessAccountAuthService struct {
 	repo     repository.BusinessAccountAuthRepository
 	grants   repository.ChannelAccountGrantStore
 	accounts repository.ChannelAccountRepository
-	channels repository.ChannelRepository
 	users    authorizationUserReader
 }
 
 func NewBusinessAccountAuthService() *BusinessAccountAuthService {
 	return &BusinessAccountAuthService{
 		repo: repository.NewBusinessAccountAuthRepository(), grants: repository.NewChannelAccountGrantStore(),
-		accounts: repository.NewChannelAccountRepository(), channels: repository.NewChannelRepository(), users: repository.NewSystemUserRepository(),
+		accounts: repository.NewChannelAccountRepository(), users: repository.NewSystemUserRepository(),
 	}
 }
 

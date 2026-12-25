@@ -341,13 +341,8 @@ func TestCRMAccountPairs_ProductionResolveRotationAndRevoke(t *testing.T) {
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
-	database := testutil.NewTestDB(t, &model.Customer{}, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{})
+	database := testutil.NewTestDB(t, &model.Customer{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{})
 	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
-	for _, id := range []uint{11, 12, 13} {
-		if err := database.WithContext(ctx).Create(&model.Channel{ID: id, TenantID: 7, Code: fmt.Sprintf("crm24-%d", id), Name: "CRM", Type: "web"}).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
 	future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
 	// 一账号一码：每个账号各自持有自己的码，同渠道（13）的两个账号不共用。
 	accounts := []model.ChannelAccount{

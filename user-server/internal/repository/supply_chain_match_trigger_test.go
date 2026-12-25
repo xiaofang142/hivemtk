@@ -26,7 +26,6 @@ func newSupplyChainTriggerTestDatabase(t *testing.T) *gorm.DB {
 	})
 	database := testutil.NewTestDB(t,
 		&model.MessageHub{},
-		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.Customer{},
 		&model.SupplyChainAgent{},
@@ -338,10 +337,6 @@ func TestSupplyChainMatchItemTriggerRepositoryResolvesActiveAgentIdentity(t *tes
 	tenantID := uint(94)
 	ctx := tenant.WithTenantID(context.Background(), tenantID)
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-	channel := model.Channel{TenantID: tenantID, Name: "触发授权渠道", Code: "wecom", Type: "dm", Enabled: true}
-	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	account := model.ChannelAccount{ID: 9401, TenantID: tenantID, Name: "触发授权账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "trigger-agent-identity-account"}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
 		t.Fatal(err)

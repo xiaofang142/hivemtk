@@ -22,7 +22,7 @@ func NewTestDBOrSkip(t testing.TB, models ...any) *gorm.DB {
 func Models(models ...any) []any {
 	ingress := []any{
 		&model.MessageHub{}, &model.FeedbackRecordORM{},
-		&model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
+		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 		&model.AgentQualityPolicy{}, &model.AgentQualityReceipt{},
 		&model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{},
 	}

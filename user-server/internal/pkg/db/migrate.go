@@ -143,7 +143,6 @@ func allModels() []any {
 		&model.CustomAccount{},
 		// 渠道域地基（T005/T017）：顶层 migrations/088~090、092 是本仓 schema 契约；
 		// 运行期建表真值仍是本 allModels() 的 AutoMigrate，缺登记则新部署无表。
-		&model.Channel{},
 		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.ChannelAccountAuthorization{},

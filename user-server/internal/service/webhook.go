@@ -112,7 +112,7 @@ type WebhookService struct {
 	// channelResolver 统一渠道解析（T011）。惰性构造，保证所有租户解析都经 resolver；
 	// resolverOnce 用 sync.Once 避免并发首次解析重复建仓储。
 	resolverOnce    sync.Once
-	channelResolver *ChannelResolver
+	channelResolver *ChannelAccountResolver
 
 	// integrations 渠道 service 构造工厂（E-4：见 webhookIntegrations 注释）。
 	integrations webhookIntegrations
@@ -298,21 +298,21 @@ func (s *WebhookService) SetLeadDiscovery(svc *LeadDiscoveryService) {
 	}
 }
 
-// SetChannelResolver 注入统一渠道解析器（装配点用；未注入时惰性构造，仍走 resolver）。
-func (s *WebhookService) SetChannelResolver(r *ChannelResolver) {
+// SetChannelResolver 注入统一渠道账号解析器（装配点用；未注入时惰性构造，仍走 resolver）。
+func (s *WebhookService) SetChannelResolver(r *ChannelAccountResolver) {
 	if s != nil && r != nil {
 		s.resolverOnce.Do(func() { s.channelResolver = r })
 	}
 }
 
-// channelResolverFor 保证租户解析永远经 ChannelResolver（fail-closed 单一收口）。
-func (s *WebhookService) channelResolverFor() *ChannelResolver {
+// channelResolverFor 保证租户解析永远经 ChannelAccountResolver（fail-closed 单一收口）。
+func (s *WebhookService) channelResolverFor() *ChannelAccountResolver {
 	if s == nil {
 		return nil
 	}
 	s.resolverOnce.Do(func() {
 		if s.channelResolver == nil {
-			s.channelResolver = NewChannelResolver()
+			s.channelResolver = NewChannelAccountResolver()
 		}
 	})
 	return s.channelResolver
@@ -640,7 +640,7 @@ var webhookAccountTableByChannel = map[WebhookChannel]string{
 // 解析顺序与"处理器随后真正读的那张表"对齐，否则绑定的租户与取到密钥的租户不是
 // 同一个，on 模式下要么 fail-closed 丢消息，要么把回调落进别人的租户：
 //
-//	⓪ T011：account_id 先按全局唯一识别码解析（ChannelResolver），歧义直接拒绝。
+//	⓪ T011：account_id 先按全局唯一识别码解析（ChannelAccountResolver），歧义直接拒绝。
 //	① account_id 是数值 ⇒ 按 (渠道账号表, id) 自证。主键全库唯一 ⇒ 命中即权威。
 //	② 退到 integration_accounts 按平台名自证（douyin/tiktok 等无专用表的渠道，
 //	   以及 account_id 传了渠道侧 ID 的历史配置）。多租户共用同一平台名 ⇒ 歧义，拒。
@@ -648,12 +648,12 @@ var webhookAccountTableByChannel = map[WebhookChannel]string{
 //	   同属一个租户"才敢定归属。
 //
 // 解析不出（或歧义）返回错误，控制器按 404 + 安全告警拒绝，绝不回落默认租户。
-// 整条链已下沉到 ChannelResolver.ResolveTenant，本方法只做委托。
+// 整条链已下沉到 ChannelAccountResolver.ResolveTenant，本方法只做委托。
 func (s *WebhookService) ResolveTenantByChannelAccount(ctx context.Context, channel WebhookChannel, accountID string) (uint, error) {
 	if s == nil {
 		return 0, fmt.Errorf("webhook service 未初始化")
 	}
-	// T011：解析链整体下沉到 ChannelResolver，webhook 只保留委托。
+	// T011：解析链整体下沉到 ChannelAccountResolver，webhook 只保留委托。
 	// 原有自证链（账号表主键 / integration_accounts / 全表单租户）连同
 	// 「歧义拒绝、失败 404、不回落默认租户」语义一并搬到 resolver，
 	// 并在此之上优先用唯一识别码解析。

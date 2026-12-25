@@ -36,7 +36,7 @@ func newOutboundParityService(t *testing.T, db *gorm.DB) *WebhookService {
 func outboundParityDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.SessionMessage{},
+		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.SessionMessage{},
 		&model.InboxConversation{}, &model.WebhookEvent{},
 		&model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.CustomerSession{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
@@ -300,7 +300,7 @@ func TestOutboundLifecycleParity_CrossTenantBlocksTransport(t *testing.T) {
 
 func TestOutboundSenderReceipts_OneBotChunks(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.SessionMessage{},
+		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.SessionMessage{},
 		&model.OneBotAccount{}, &DelayedOutboundReply{},
 	)
 	var mu sync.Mutex

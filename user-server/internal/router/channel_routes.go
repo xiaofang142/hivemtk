@@ -10,7 +10,7 @@ import (
 )
 
 func setupChannelRoutes(auth *gin.RouterGroup) {
-	channelCtl := controller.NewChannelController(service.NewChannelMasterService())
+	channelCtl := controller.NewChannelCompatController(service.NewChannelGroupService())
 	groupCtl := controller.NewChannelGroupController(service.NewChannelGroupService())
 	accountCtl := controller.NewChannelAccountController(service.NewChannelAccountService())
 	identifyCtl := controller.NewChannelIdentifyCodeController(service.NewChannelIdentifyService())
@@ -34,9 +34,9 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	auth.GET("/channels/catalog", opsCtl.Catalog)
 	auth.PUT("/channels/:id/tenant-enabled", opsCtl.SetTenantEnabled)
 	auth.GET("/channels/:id", channelCtl.Get)
-	auth.POST("/channels", channelCtl.Create)
-	auth.PUT("/channels/:id", channelCtl.Update)
-	auth.DELETE("/channels/:id", channelCtl.Delete)
+	auth.POST("/channels", channelCtl.LegacyWrite)
+	auth.PUT("/channels/:id", channelCtl.LegacyWrite)
+	auth.DELETE("/channels/:id", channelCtl.LegacyWrite)
 
 	auth.GET("/channel-accounts", accountCtl.List)
 	auth.GET("/channel-accounts/options", accountCtl.Options)

@@ -29,7 +29,7 @@ const (
 )
 
 // NormalizeBridgeChannel 保留为 bridge 包兼容入口；别名单源在 channelgw.NormalizeChannel
-// （G-01：协议层 canonical 名 = Registry.Name = DB channels.code = model.Channel*）。
+// （G-01：协议层 canonical 名 = Registry.Name = channel_groups.code = 分组编码）。
 func NormalizeBridgeChannel(ch string) string {
 	return gw.NormalizeChannel(ch)
 }

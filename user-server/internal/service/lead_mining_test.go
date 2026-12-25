@@ -314,7 +314,7 @@ func newLeadProcessFixture(t *testing.T, cfg *model.LeadMiningConfig, judge LLMJ
 		&model.LeadAnalysisReceipt{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisEffect{},
 		&model.LeadMiningJudgement{}, &model.LeadNotifyOutbox{})
 	svc := &Service{
-		channelResolver: NewChannelResolverWithRepos(nil, nil),
+		channelResolver: NewChannelAccountResolverWithRepos(nil, nil),
 		judge:           judge,
 		cycleRepo:       repository.NewLeadAnalysisCycleRepositoryWithDB(database),
 		hubRepo:         repository.NewMessageHubRepositoryWithDB(database),

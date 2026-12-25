@@ -52,7 +52,7 @@ func setupChatPublicRoutes(public *gin.RouterGroup, db *gorm.DB, orchestrator *s
 	// 账号识别只认渠道识别码（与 Bridge/SageX/Webhook 同一入口）。
 	// 取代 AppKeyResolve：不再接受 AppKey / X-Chat-Channel-Id / channel_id 槽位，
 	// 也不再回落 DefaultChannelID —— 回落会把「配置漏了」伪装成「用了别人的渠道」。
-	middleware.SetIdentifyCodeResolver(channelAccountIdentifyResolver{svc: service.NewChannelResolver(), chatSvc: channelSvc})
+	middleware.SetIdentifyCodeResolver(channelAccountIdentifyResolver{svc: service.NewChannelAccountResolver(), chatSvc: channelSvc})
 	chatPublic.Use(middleware.IdentifyCodeResolve())
 	chatPublic.Use(middleware.LangResolverMiddleware(langResolver))
 	// 访客双维限流四条（R2 参数化）：装配期读一次塞进限流器构造，改完需重启才生效

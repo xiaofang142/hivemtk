@@ -27,7 +27,7 @@ func setupQQDB(t *testing.T) *gorm.DB {
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
 		&model.IntegrationAccount{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.PlatformChannelAccount{},
 	)

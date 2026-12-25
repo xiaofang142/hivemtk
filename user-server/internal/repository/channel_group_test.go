@@ -55,7 +55,7 @@ func TestChannelGroupRepositoryListsEnabledOrderedGroups(t *testing.T) {
 }
 
 func TestChannelAccountRepositorySupportsGroupCodeWithoutLegacyChannel(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	seedChannelGroupsForRepositoryTest(t, database)
 	context := edition.WithContext(context.Background(), edition.TypeCustom)
 	repository := NewChannelAccountRepositoryWithDB(database)
@@ -82,11 +82,54 @@ func TestChannelAccountRepositorySupportsGroupCodeWithoutLegacyChannel(t *testin
 	if err := repository.Create(context, &invalid); !errors.Is(err, ErrChannelAccountChannelUnavailable) {
 		t.Fatalf("Create disabled group error=%v", err)
 	}
-	if err := repository.Update(context, 7, account.ID, map[string]any{"group_code": "telegram", "channel_id": uint(0)}); err != nil {
+	if err := repository.Update(context, 7, account.ID, map[string]any{"group_code": "telegram"}); err != nil {
 		t.Fatalf("Update group_code: %v", err)
 	}
 	stored, err := repository.GetByID(context, 7, account.ID)
 	if err != nil || stored == nil || stored.GroupCode != "telegram" {
 		t.Fatalf("stored account=%+v err=%v", stored, err)
+	}
+}
+
+func TestChannelGroupStateRepositoryIsolatesTenantsAndSetsIdempotently(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.SystemConfigKV{})
+	context := edition.WithContext(context.Background(), edition.TypeCustom)
+	repository := NewChannelGroupStateRepositoryWithDB(database)
+
+	if !repository.Available() {
+		t.Fatal("channel group state repository must be available")
+	}
+	if value, err := repository.Get(context, 7, "sagex"); err != nil || value != "" {
+		t.Fatalf("unset group state: value=%q err=%v", value, err)
+	}
+	if err := repository.Set(context, 7, "SageX", "false"); err != nil {
+		t.Fatalf("Set tenant 7: %v", err)
+	}
+	if err := repository.Set(context, 7, "sagex", "true"); err != nil {
+		t.Fatalf("Set tenant 7 second value: %v", err)
+	}
+	if err := repository.Set(context, 8, "sagex", "false"); err != nil {
+		t.Fatalf("Set tenant 8: %v", err)
+	}
+	value, err := repository.Get(context, 7, "sagex")
+	if err != nil || value != "true" {
+		t.Fatalf("tenant 7 state: value=%q err=%v", value, err)
+	}
+	value, err = repository.Get(context, 8, "sagex")
+	if err != nil || value != "false" {
+		t.Fatalf("tenant 8 state: value=%q err=%v", value, err)
+	}
+	if _, err := repository.Get(context, 7, " "); err == nil {
+		t.Fatal("empty group code must be rejected")
+	}
+	if err := repository.Set(context, 0, "sagex", "true"); err == nil {
+		t.Fatal("zero tenant must be rejected")
+	}
+	var count int64
+	if err := database.Model(&model.SystemConfigKV{}).Count(&count).Error; err != nil {
+		t.Fatalf("count state rows: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("idempotent set must keep one row per tenant and group, got %d", count)
 	}
 }

@@ -29,7 +29,7 @@ func authorizeConversationContext(ctx context.Context, userID, accountID uint) e
 	if err != nil || user == nil || user.TenantID != tid || !user.Enabled {
 		return errors.Join(ErrConversationContextForbidden, err)
 	}
-	resolver := NewChannelResolver()
+	resolver := NewChannelAccountResolver()
 	account, err := resolver.accountRepo.GetByID(ctx, tid, accountID)
 	if err != nil || account == nil || account.TenantID != tid {
 		return errors.Join(ErrConversationContextForbidden, err)
@@ -69,7 +69,7 @@ func authorizeConversationContext(ctx context.Context, userID, accountID uint) e
 	return ErrConversationContextForbidden
 }
 
-func conversationGrantMatchesAccount(ctx context.Context, resolver *ChannelResolver, account *model.ChannelAccount, grantChannel, ref string) bool {
+func conversationGrantMatchesAccount(ctx context.Context, resolver *ChannelAccountResolver, account *model.ChannelAccount, grantChannel, ref string) bool {
 	ref = strings.TrimSpace(ref)
 	if ref == strconv.FormatUint(uint64(account.ID), 10) {
 		return true

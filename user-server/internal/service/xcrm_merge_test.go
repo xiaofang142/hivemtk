@@ -143,9 +143,8 @@ func TestXCRM10MergeKeepsBothOriginsAndMovesRelationsOnce(t *testing.T) {
 }
 
 func TestXCRM10AccountAliasKeepsInheritedAndExplicitAssignments(t *testing.T) {
-	database, ctx, primary, secondary := xcrmMergeFixture(t, &model.Channel{}, &model.ChannelAccount{})
-	require.NoError(t, database.Create(&model.Channel{ID: 908, Code: "xcrm-alias", Name: "CRM", Type: "web"}).Error)
-	require.NoError(t, database.Create(&model.ChannelAccount{ID: 908, IdentifyCode: "xcrm-test-account", DataScope: "{}"}).Error)
+	database, ctx, primary, secondary := xcrmMergeFixture(t, &model.ChannelGroup{}, &model.ChannelAccount{})
+	require.NoError(t, database.Create(&model.ChannelAccount{ID: 908, GroupCode: "web", IdentifyCode: "xcrm-test-account", DataScope: "{}"}).Error)
 	require.NoError(t, database.Model(secondary).Update("source_account_id", "xcrm-test-account").Error)
 	account := uint(11)
 	require.NoError(t, database.Create(&model.Contact{Name: "已绑定", CustomerID: secondary.ID, ChannelAccountID: &account}).Error)

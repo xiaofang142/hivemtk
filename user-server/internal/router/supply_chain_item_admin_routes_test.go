@@ -21,7 +21,7 @@ func TestSupplyChainManualItemAuthorizerRequiresCurrentWriteScope(t *testing.T) 
 	const tenantID = uint(741)
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.BusinessAccountAuthorization{},
 		&model.ChannelAccountAuthorization{},
@@ -43,7 +43,7 @@ func TestSupplyChainManualItemAuthorizerRequiresCurrentWriteScope(t *testing.T) 
 	create(writer)
 	create(reader)
 	create(admin)
-	create(&model.Channel{TenantID: tenantID, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
+	create(&model.ChannelGroup{TenantID: tenantID, ID: 1, Name: "企业微信", Code: "wecom", Enabled: true})
 	create(&model.ChannelAccount{TenantID: tenantID, ID: 74101, Name: "账号", IdentifyCode: "sc-code-741", DataScope: "{}", Status: 1})
 	create(&model.Customer{TenantID: tenantID, ID: "sc-customer-741", UnifiedID: "sc:customer:741", Name: "客户", SourceAccountID: "74101", Industry: "广告"})
 	create(&model.BusinessAccountAuthorization{TenantID: tenantID, UserID: writer.ID, GroupCode: "wecom", AccountID: "74101", Scope: "write"})
@@ -88,7 +88,7 @@ func TestSupplyChainManualItemAuthorizerRejectsMergedDeletedAndAcceptsCanonicalI
 	const tenantID = uint(742)
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.BusinessAccountAuthorization{},
 		&model.ChannelAccountAuthorization{},
@@ -107,7 +107,7 @@ func TestSupplyChainManualItemAuthorizerRejectsMergedDeletedAndAcceptsCanonicalI
 	}
 	writer := &model.SystemUser{TenantID: tenantID, Username: "sc-writer-742", Password: "x", Role: model.SystemUserRoleUser, DataScope: model.DataScopeSelf, Enabled: true, Status: 1}
 	create(writer)
-	create(&model.Channel{TenantID: tenantID, ID: 1, Name: "企业微信", Code: "wecom", Type: "dm", Enabled: true})
+	create(&model.ChannelGroup{TenantID: tenantID, ID: 1, Name: "企业微信", Code: "wecom", Enabled: true})
 	create(&model.ChannelAccount{TenantID: tenantID, ID: 74201, Name: "账号", IdentifyCode: "sc-code-742", DataScope: "{}", Status: 1})
 	create(&model.Customer{TenantID: tenantID, ID: "sc-primary-742", UnifiedID: "sc:primary:742", Name: "合并主客户", SourceAccountID: "74201", Industry: "广告"})
 	create(&model.Customer{TenantID: tenantID, ID: "sc-secondary-742", UnifiedID: "sc:secondary:742", Name: "合并副客户", SourceAccountID: "74201", Industry: "广告", MergedIntoID: "sc-primary-742"})

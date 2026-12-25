@@ -24,7 +24,6 @@ func supplyChainConfigTestDatabase(t *testing.T) (*gorm.DB, context.Context) {
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},
 		&model.EmployeeNotifyPreference{},
-		&model.Channel{},
 		&model.ChannelAccount{},
 		&model.SupplyChainAgent{},
 		&model.SupplyChainAgentRevision{},
@@ -115,10 +114,6 @@ func TestSupplyChainConfigRepository_BindingRequiresActiveAgentAndCurrentGroup(t
 	admin, _, _ := createSupplyChainConfigUsers(t, database)
 	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
 
-	channel := model.Channel{TenantID: 7, Name: "合成渠道", Code: "wecom", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	account := model.ChannelAccount{TenantID: 7, GroupCode: "wecom", Name: "合成账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "synthetic-config-account-7"}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)
@@ -183,10 +178,6 @@ func TestSupplyChainConfigRepository_RejectsDisabledChannelAccountBinding(t *tes
 	database, ctx := supplyChainConfigTestDatabase(t)
 	admin, _, _ := createSupplyChainConfigUsers(t, database)
 	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
-	channel := model.Channel{TenantID: 7, Name: "合成禁用渠道", Code: "wecom", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	account := model.ChannelAccount{TenantID: 7, GroupCode: "wecom", Name: "禁用账号", Type: "dm", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "synthetic-disabled-config-account"}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)
@@ -211,13 +202,6 @@ func TestSupplyChainConfigRepository_RejectsDisabledChannelAccountBinding(t *tes
 func TestSupplyChainConfigRepository_ListBindingsReturnsAccountMetadataAndTenantIsolation(t *testing.T) {
 	database, ctx := supplyChainConfigTestDatabase(t)
 	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
-	channel := model.Channel{TenantID: 7, Name: "绑定渠道", Code: "wecom", Enabled: true}
-	foreignChannel := model.Channel{TenantID: 8, Name: "外租户渠道", Code: "qq", Enabled: true}
-	for _, row := range []*model.Channel{&channel, &foreignChannel} {
-		if err := database.Create(row).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
 	enabledAccount := model.ChannelAccount{TenantID: 7, GroupCode: "wecom", Name: "启用账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-enabled"}
 	disabledAccount := model.ChannelAccount{TenantID: 7, GroupCode: "wecom", Name: "停用账号", Type: "dm", Status: 0, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-disabled"}
 	foreignAccount := model.ChannelAccount{TenantID: 8, GroupCode: "sagex", Name: "外租户账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "joined-binding-foreign"}
@@ -416,10 +400,6 @@ func TestSupplyChainConfigRepository_RevokedAgentBindingRules(t *testing.T) {
 	database, ctx := supplyChainConfigTestDatabase(t)
 	admin, _, _ := createSupplyChainConfigUsers(t, database)
 	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
-	channel := model.Channel{TenantID: 7, Name: "撤销测试渠道", Code: "wecom", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	accountIDs := make([]string, 0, 2)
 	for index, name := range []string{"撤销账号甲", "撤销账号乙"} {
 		account := model.ChannelAccount{TenantID: 7, Name: name, Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "revoked-binding-account-" + strconv.Itoa(index)}
@@ -482,10 +462,6 @@ func TestSupplyChainConfigRepository_DeleteAgentConcurrentWithEnableBindingSeria
 	database, ctx := supplyChainConfigTestDatabase(t)
 	admin, _, _ := createSupplyChainConfigUsers(t, database)
 	configRepository := repository.NewSupplyChainConfigRepositoryWithDB(database)
-	channel := model.Channel{TenantID: 7, Name: "并发撤销渠道", Code: "wecom", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	account := model.ChannelAccount{TenantID: 7, Name: "并发撤销账号", Type: "dm", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}, IdentifyCode: "concurrent-revoke-account"}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)

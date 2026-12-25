@@ -95,22 +95,28 @@ func seedInitialChannelGroups(tx *gorm.DB) error {
 	}).Create(&rows).Error
 }
 
+type legacyChannelCodeRow struct {
+	ID   uint
+	Code string
+}
+
+type channelAccountGroupRow struct {
+	ID        uint
+	TenantID  uint
+	ChannelID uint
+}
+
 func backfillChannelAccountGroupCodes(tx *gorm.DB) error {
-	if !tx.Migrator().HasColumn("channel_accounts", "channel_id") {
+	if !tx.Migrator().HasColumn("channel_accounts", "channel_id") || !tx.Migrator().HasTable("channels") {
 		return tx.Exec("UPDATE channel_accounts SET group_code = ? WHERE (group_code = '' OR group_code IS NULL)", channelgroup.CodeCustom).Error
 	}
-	var channels []model.Channel
-	if err := tx.Order("id ASC").Find(&channels).Error; err != nil {
+	var channels []legacyChannelCodeRow
+	if err := tx.Table("channels").Select("id, code").Order("id ASC").Scan(&channels).Error; err != nil {
 		return err
 	}
 	channelCodes := make(map[uint]string, len(channels))
 	for i := range channels {
 		channelCodes[channels[i].ID] = channels[i].Code
-	}
-	type channelAccountGroupRow struct {
-		ID        uint
-		TenantID  uint
-		ChannelID uint
 	}
 	var accounts []channelAccountGroupRow
 	if err := tx.Table("channel_accounts").

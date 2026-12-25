@@ -5,7 +5,7 @@ import "strings"
 // channelAliases 是协议层的渠道名归一表（G-01）。
 //
 // 统一消息总线只认一个渠道标识：channelgw.Registry.Name（与 DB channels.code、
-// model.Channel* 取值一致）。历史上扩展侧、Webhook 路由和运营文案各自使用过别名，
+// 分组与协议 canonical 名一致）。历史上扩展侧、Webhook 路由和运营文案各自使用过别名，
 // 这里把所有已知别名收敛到 canonical 名；新增别名只允许加在本表，禁止在
 // bridge/webhook/service 各自再写一份 switch。
 //

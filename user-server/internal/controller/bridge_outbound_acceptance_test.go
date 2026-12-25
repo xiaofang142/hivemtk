@@ -46,7 +46,7 @@ type outboundAcceptanceConfig struct {
 
 func outboundAcceptanceFixture(t *testing.T, accountCount, messagesPerAccount int) (*gorm.DB, outboundAcceptanceConfig) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}, &model.MessageTrace{}).
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}, &model.MessageTrace{}).
 		WithContext(tenant.WithTenantID(t.Context(), 1))
 	outboundfixture.Migrate(t, database)
 	previousEdition := edition.Current()
@@ -55,10 +55,6 @@ func outboundAcceptanceFixture(t *testing.T, accountCount, messagesPerAccount in
 	previousOnlineStore := bridge.GlobalBridgeAccountRepo
 	bridge.RegisterBridgeAccountRepo(bridge.NewBridgeAccountRepository(database))
 	t.Cleanup(func() { bridge.RegisterBridgeAccountRepo(previousOnlineStore) })
-	channel := model.Channel{TenantID: 1, Name: "douyin", Code: "douyin", Type: "dm", Enabled: true}
-	if err := database.Create(&channel).Error; err != nil {
-		t.Fatalf("创建隔离渠道失败：%v", err)
-	}
 	config := outboundAcceptanceConfig{BatchSize: messagesPerAccount, ExpectedMessages: accountCount * messagesPerAccount}
 	for accountIndex := 0; accountIndex < accountCount; accountIndex++ {
 		account := model.ChannelAccount{

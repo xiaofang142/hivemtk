@@ -23,7 +23,6 @@ type bridgeIdentifyFixture struct {
 	AccountCode string
 	AccountID   string
 	TenantID    uint
-	ChannelID   uint
 }
 
 func seedCanonicalBridgeFixture(t *testing.T, db *gorm.DB, tenantID uint, channel, accountName string) bridgeIdentifyFixture {
@@ -37,20 +36,6 @@ func seedCanonicalBridgeFixtureWithID(t *testing.T, db *gorm.DB, tenantID uint, 
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	channel = NormalizeBridgeChannel(channel)
-	var ch model.Channel
-	err := db.WithContext(tenant.WithSystemScope(context.Background())).
-		Where("tenant_id = ? AND code = ?", tenantID, channel).First(&ch).Error
-	if err != nil {
-		if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(&model.Channel{
-			TenantID: tenantID, Name: channel, Code: channel, Type: "dm", Enabled: true,
-		}).Error; err != nil {
-			t.Fatalf("写入 canonical 渠道夹具失败 channel=%s: %v", channel, err)
-		}
-		if err := db.WithContext(tenant.WithSystemScope(context.Background())).
-			Where("tenant_id = ? AND code = ?", tenantID, channel).First(&ch).Error; err != nil {
-			t.Fatalf("回读 canonical 渠道夹具失败 channel=%s: %v", channel, err)
-		}
-	}
 	account := &model.ChannelAccount{
 		ID: accountID, TenantID: tenantID, GroupCode: channelgroup.LegacyChannelGroupCode(channel), Name: accountName,
 		IdentifyCode: fmt.Sprintf("account-fixture-%s-%d-%s", channel, tenantID, accountName), Status: 1,
@@ -62,7 +47,7 @@ func seedCanonicalBridgeFixtureWithID(t *testing.T, db *gorm.DB, tenantID uint, 
 	return bridgeIdentifyFixture{
 		Code: account.IdentifyCode, AccountCode: account.IdentifyCode,
 		AccountID: strconv.FormatUint(uint64(account.ID), 10),
-		TenantID:  tenantID, ChannelID: ch.ID,
+		TenantID:  tenantID,
 	}
 }
 
@@ -78,7 +63,7 @@ func bindingCtxWithIdentifyCode(t *testing.T, rawQuery, identifyCode string) *gi
 
 func newCanonicalAckHandler(t *testing.T, channel, accountName string) (*gorm.DB, *BridgeIngestHandler, bridgeIdentifyFixture) {
 	t.Helper()
-	database := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{})
+	database := setupBridgeTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{})
 	outboundfixture.Migrate(t, database)
 	fixture := seedCanonicalBridgeFixture(t, database, 1, channel, accountName)
 	h := NewBridgeIngestHandlerWithMock(nil, nil)

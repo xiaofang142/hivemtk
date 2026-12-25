@@ -55,16 +55,12 @@ func setupLeadHistoryTest(t *testing.T) {
 
 func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 	setupLeadHistoryTest(t)
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{},
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.ConversationContext{}, &model.LeadMiningRule{}, &model.LeadMiningHit{}, &model.LeadMiningJudgement{})
 	if err := database.Exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_conv_ctx_tenant_account_conv ON conversation_contexts (tenant_id, channel_account_id, external_conversation_id)").Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := tenant.OnlyTenant(context.Background(), 51)
-	channel := model.Channel{TenantID: 51, Code: "telegram", Name: "TG", Type: "telegram"}
-	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
-		t.Fatal(err)
-	}
 	a := model.ChannelAccount{TenantID: 51, GroupCode: "telegram", Name: "account-a", IdentifyCode: "cid_history_a"}
 	b := model.ChannelAccount{TenantID: 51, GroupCode: "telegram", Name: "account-b", IdentifyCode: "cid_history_b"}
 	foreign := model.ChannelAccount{TenantID: 52, GroupCode: "telegram", Name: "foreign", IdentifyCode: "cid_history_foreign"}
@@ -82,7 +78,7 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	resolver := NewChannelResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelRepositoryWithDB(database))
+	resolver := NewChannelAccountResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelGroupRepositoryWithDB(database))
 	s := &Service{
 		hubRepo:         repository.NewMessageHubRepositoryWithDB(database),
 		channelResolver: resolver,
@@ -411,47 +407,40 @@ func TestLeadHistory_FrozenCycleKeepsBidirectionalAccountHistory(t *testing.T) {
 	}
 }
 
-func TestLeadHistoryScope_GlobalPresetChannel(t *testing.T) {
+func TestLeadHistoryScope_KnownGroupCodeWithoutCatalogRow(t *testing.T) {
 	setupLeadHistoryTest(t)
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{},
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.ConversationContext{})
-	var channelID uint
-	if err := database.Raw(`INSERT INTO channels (tenant_id, name, code, type, enabled)
-		VALUES (0, 'Telegram', 'telegram', 'group', true) RETURNING id`).Scan(&channelID).Error; err != nil {
-		t.Fatal(err)
-	}
 	ctx := tenant.OnlyTenant(context.Background(), 61)
 	acc := model.ChannelAccount{TenantID: 61, GroupCode: "telegram", Name: "account-global", IdentifyCode: "cid_global_scope", DataScope: "{}"}
 	if err := database.WithContext(ctx).Create(&acc).Error; err != nil {
 		t.Fatal(err)
 	}
-	svc := &Service{channelResolver: NewChannelResolverWithRepos(
+	svc := &Service{channelResolver: NewChannelAccountResolverWithRepos(
 		repository.NewChannelAccountRepositoryWithDB(database),
-		repository.NewChannelRepositoryWithDB(database),
+		repository.NewChannelGroupRepositoryWithDB(database),
 	)}
 	hub := &model.MessageHub{TenantID: 61, GroupCode: "telegram", AccountID: acc.IdentifyCode,
 		ConversationID: "conv-global", SenderID: "peer", Direction: "inbound", MsgID: "m-global"}
 	scope, err := svc.historyScope(ctx, hub)
 	if err != nil {
-		t.Fatalf("全局预设渠道应可自证，got err=%v", err)
+		t.Fatalf("已知分组码无目录行时应可自证，got err=%v", err)
 	}
-	if scope.accountID != acc.ID || scope.channelID != acc.ID || channelID == 0 {
-		t.Fatalf("作用域未命中全局渠道账号: %+v", scope)
+	if scope.accountID != acc.ID || scope.channelID != acc.ID {
+		t.Fatalf("作用域未命中渠道账号: %+v", scope)
 	}
 }
 
 func TestLeadHistoryScope_PlatformNamespaceMapping(t *testing.T) {
 	setupLeadHistoryTest(t)
 	database := testutil.NewTestDB(t,
-		&model.Channel{},
+		&model.ChannelGroup{},
 		&model.ChannelAccount{},
 		&model.MessageHub{},
 		&model.ConversationContext{},
 		&model.PlatformChannelAccount{},
 	)
 	ctx := tenant.OnlyTenant(context.Background(), 51)
-	channel := model.Channel{TenantID: 51, Code: "wecomcs_history_scope_51", Name: "微信客服", Type: "wecomcs", Enabled: true}
-	require.NoError(t, database.WithContext(ctx).Create(&channel).Error)
 	agentID := uint(70)
 	account := model.ChannelAccount{
 		TenantID:          51,
@@ -471,9 +460,9 @@ func TestLeadHistoryScope_PlatformNamespaceMapping(t *testing.T) {
 	require.NoError(t, database.WithContext(ctx).Create(&mapping).Error)
 	svc := &Service{
 		hubRepo: repository.NewMessageHubRepositoryWithDB(database),
-		channelResolver: NewChannelResolverWithRepos(
+		channelResolver: NewChannelAccountResolverWithRepos(
 			repository.NewChannelAccountRepositoryWithDB(database),
-			repository.NewChannelRepositoryWithDB(database),
+			repository.NewChannelGroupRepositoryWithDB(database),
 		),
 		platformAccounts: repository.NewPlatformChannelAccountRepositoryWithDB(database),
 	}
@@ -522,8 +511,6 @@ func TestLeadHistoryScope_PlatformNamespaceMapping(t *testing.T) {
 	require.Equal(t, "raw:4", unmappedScope.accountKey)
 	require.Equal(t, []string{"4"}, unmappedScope.AccountIDs)
 
-	otherChannel := model.Channel{TenantID: 51, Code: "qq_history_scope_51", Name: "QQ", Type: "qq", Enabled: true}
-	require.NoError(t, database.WithContext(ctx).Create(&otherChannel).Error)
 	otherAccount := model.ChannelAccount{
 		TenantID:     51,
 		GroupCode:    "telegram",
@@ -547,8 +534,6 @@ func TestLeadHistoryScope_PlatformNamespaceMapping(t *testing.T) {
 	require.Zero(t, untrustedScope.accountID)
 	require.Equal(t, "raw:5", untrustedScope.accountKey)
 
-	foreignChannel := model.Channel{TenantID: 52, Code: "wecomcs_history_scope_foreign", Name: "跨租户渠道", Type: "wecomcs", Enabled: true}
-	require.NoError(t, database.WithContext(ctx).Create(&foreignChannel).Error)
 	foreignAccount := model.ChannelAccount{
 		TenantID:     52,
 		GroupCode:    "wecomcs",

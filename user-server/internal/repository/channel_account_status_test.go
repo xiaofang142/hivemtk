@@ -9,10 +9,10 @@ import (
 )
 
 func TestCreateChannelAccountPreservesDisabledStatus(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	ctx := context.Background()
-	channel := model.Channel{TenantID: 1, Name: "Telegram", Code: "telegram", Type: "dm", Enabled: true}
-	if err := NewChannelRepositoryWithDB(database).Create(ctx, &channel); err != nil {
+	group := model.ChannelGroup{TenantID: 0, Code: "telegram", Name: "Telegram", Enabled: true}
+	if err := database.WithContext(ctx).Create(&group).Error; err != nil {
 		t.Fatal(err)
 	}
 	accounts := NewChannelAccountRepositoryWithDB(database)

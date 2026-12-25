@@ -26,6 +26,7 @@ import (
 	"hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 )
 
 type sagexAcceptanceAttempt struct {
@@ -68,11 +69,12 @@ func TestInboxPolicySageXUploaderAcceptance(t *testing.T) {
 		{"qq-listener", "com.tiswu.qqlistener", "qq"},
 	} {
 		t.Run(app.name, func(t *testing.T) {
-			var channel model.Channel
-			if err := f.database.Where("code = ? AND tenant_id = ?", app.platform, 0).First(&channel).Error; err != nil {
-				t.Fatalf("production migrations did not create the source channel: %v", err)
+			expectedGroup := channelgroup.LegacyChannelGroupCode(app.platform)
+			var group model.ChannelGroup
+			if err := f.database.Where("code = ? AND tenant_id = ?", expectedGroup, 0).First(&group).Error; err != nil {
+				t.Fatalf("production migrations did not create the source channel group: %v", err)
 			}
-			f.channelID = channel.ID
+			f.channelID = group.ID
 			accounts := make(map[uint]dto.ChannelAccountDetail)
 			for tenantID := uint(1); tenantID <= 2; tenantID++ {
 				response, _, _ := f.request(t, http.MethodPost, "/api/channel-accounts", tenantID, f.accountPayload("029-sagex-"+app.name), "", http.StatusOK, "0")
@@ -122,7 +124,7 @@ func TestInboxPolicySageXUploaderAcceptance(t *testing.T) {
 						}
 						attempt.ACKStatuses = append(attempt.ACKStatuses, ack.Status)
 					}
-					if err := f.database.Model(&model.MessageHub{}).Where("tenant_id = ? AND group_code = ? AND account_id = ? AND direction = ?", 1, app.platform, accountID, "inbound").Count(&attempt.CommittedRows).Error; err != nil {
+					if err := f.database.Model(&model.MessageHub{}).Where("tenant_id = ? AND group_code = ? AND account_id = ? AND direction = ?", 1, expectedGroup, accountID, "inbound").Count(&attempt.CommittedRows).Error; err != nil {
 						faults.errors = append(faults.errors, "committed message count failed")
 					}
 					faults.attempts = append(faults.attempts, attempt)
@@ -137,7 +139,7 @@ func TestInboxPolicySageXUploaderAcceptance(t *testing.T) {
 						return
 					}
 				} else {
-					if err := f.database.Model(&model.MessageHub{}).Where("tenant_id = ? AND group_code = ? AND account_id = ?", 1, app.platform, accountID).Count(&attempt.CommittedRows).Error; err != nil {
+					if err := f.database.Model(&model.MessageHub{}).Where("tenant_id = ? AND group_code = ? AND account_id = ?", 1, expectedGroup, accountID).Count(&attempt.CommittedRows).Error; err != nil {
 						faults.errors = append(faults.errors, "pre-ingress message count failed")
 					}
 					faults.attempts = append(faults.attempts, attempt)
@@ -237,11 +239,12 @@ func TestInboxPolicySageXUploaderAcceptance(t *testing.T) {
 func (f *routerInboxAcceptance) assertSageXInbox(t *testing.T, platform string, accountID uint, messages []*channelgw.IngestMessage) {
 	t.Helper()
 	account := strconv.FormatUint(uint64(accountID), 10)
+	expectedGroup := channelgroup.LegacyChannelGroupCode(platform)
 	expected := make(map[string]*channelgw.IngestMessage)
 	for _, message := range messages {
 		expected[message.EventID] = message
 	}
-	response, _, _ := f.request(t, http.MethodGet, "/api/inbox/conversations?platform="+platform+"&account_id="+account+"&page_size=200", 1, nil, "", http.StatusOK, "0")
+	response, _, _ := f.request(t, http.MethodGet, "/api/inbox/conversations?platform="+expectedGroup+"&account_id="+account+"&page_size=200", 1, nil, "", http.StatusOK, "0")
 	conversations := decodeRouterAcceptance[routerAcceptancePage[model.InboxConversation]](t, response.Data)
 	if conversations.Total != 2 || len(conversations.List) != 2 {
 		t.Fatalf("actual uploader did not create exactly one group and one private conversation: total=%d", conversations.Total)
@@ -249,12 +252,12 @@ func (f *routerInboxAcceptance) assertSageXInbox(t *testing.T, platform string, 
 	visible := make(map[string]bool)
 	groups := 0
 	for _, conversation := range conversations.List {
-		if conversation.TenantID != 1 || conversation.Platform != platform || conversation.AccountID != account {
+		if conversation.TenantID != 1 || conversation.GroupCode != expectedGroup || conversation.AccountID != account {
 			t.Fatal("source inbox escaped tenant, channel or account scope")
 		}
 		if conversation.IsGroup {
 			groups++
-			query := url.Values{"platform": {platform}, "account_id": {account}, "group_key": {conversation.GroupKey}, "page_size": {"200"}}
+			query := url.Values{"platform": {expectedGroup}, "account_id": {account}, "group_key": {conversation.GroupKey}, "page_size": {"200"}}
 			response, _, _ := f.request(t, http.MethodGet, "/api/inbox/group-thread?"+query.Encode(), 1, nil, "", http.StatusOK, "0")
 			group := decodeRouterAcceptance[struct {
 				Total   int64 `json:"total"`
