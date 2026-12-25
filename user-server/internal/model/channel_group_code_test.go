@@ -94,10 +94,10 @@ func TestChannelRouteModelHooksPreserveDatabaseCustomCodes(t *testing.T) {
 	if err := database.WithContext(ctx).Create(&integration).Error; err != nil {
 		t.Fatalf("create integration account: %v", err)
 	}
-	if integration.GroupCode != "sagex" {
-		t.Fatalf("integration legacy group=%q want sagex", integration.GroupCode)
+	if integration.GroupCode != "douyin" {
+		t.Fatalf("integration platform group=%q want douyin", integration.GroupCode)
 	}
-	integrationUnknown := IntegrationAccount{GroupCode: "erp_custom", AccountName: "erp"}
+	integrationUnknown := IntegrationAccount{GroupCode: "ERP_Custom", AccountName: "erp"}
 	if err := integrationUnknown.BeforeSave(nil); err != nil || integrationUnknown.GroupCode != "erp_custom" {
 		t.Fatalf("integration unknown group=%q err=%v", integrationUnknown.GroupCode, err)
 	}

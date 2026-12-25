@@ -254,7 +254,17 @@ func (s *ChannelDispatchService) resolveGroupOnlyOutboundAccount(ctx context.Con
 	}
 	requested := normalizeServiceGroupCode(channel)
 	if requested != "" && requested != groupCode {
-		return "", fmt.Errorf("explicit outbound account %d group mismatch: account=%s requested=%s", acc.ID, groupCode, channel)
+		requestedIsGroup := channelgroup.KnownGroupCode(requested)
+		if !requestedIsGroup && s.groupRepo != nil && s.groupRepo.Available() {
+			requestedGroup, err := s.groupRepo.GetByCode(ctx, requested)
+			if err != nil {
+				return "", fmt.Errorf("query explicit outbound requested group: %w", err)
+			}
+			requestedIsGroup = requestedGroup != nil
+		}
+		if requestedIsGroup {
+			return "", fmt.Errorf("explicit outbound account %d group mismatch: account=%s requested=%s", acc.ID, groupCode, channel)
+		}
 	}
 	found := false
 	if s.groupRepo != nil && s.groupRepo.Available() {

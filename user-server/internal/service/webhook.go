@@ -968,7 +968,7 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 	groupCode := s.webhookGroupCode(ctx, channel, job.account)
 	identityVerified := establishWebhookAccountNamespace(channel, payload, hubMsg)
 	triggerAI := identityVerified && s.shouldTriggerAI(ctx, channel, job.account)
-	if s.webhookCapability(ctx, channel, job.account, groupCapabilityPublishCustomerOnly) {
+	if channel != ChannelQQ && s.webhookCapability(ctx, channel, job.account, groupCapabilityPublishCustomerOnly) {
 		if triggerAI {
 			s.publishAuthorizedCustomerMessage(ctx, channel, job.account, payload, hubMsg)
 		}

@@ -201,7 +201,7 @@ func (a *AdapterAccount) BeforeSave(*gorm.DB) error {
 	if a == nil {
 		return nil
 	}
-	a.GroupCode = normalizedIntegrationGroupCode(a.GroupCode)
+	a.GroupCode = strings.ToLower(strings.TrimSpace(a.GroupCode))
 	if a.GroupCode == "" {
 		a.GroupCode = inferAdapterGroupCode(a)
 	}
@@ -224,7 +224,7 @@ func (a *AdapterAccount) BeforeCreate(tx *gorm.DB) error {
 	if a.GroupCode == "" {
 		return fmt.Errorf("adapter account group code required")
 	}
-	a.GroupCode = normalizedIntegrationGroupCode(a.GroupCode)
+	a.GroupCode = strings.ToLower(strings.TrimSpace(a.GroupCode))
 	if a.GroupCode == "wechat_official" && a.AppID != "" {
 		ctx := tx.Statement.Context
 		if ctx == nil {

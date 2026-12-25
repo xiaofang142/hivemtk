@@ -8,6 +8,7 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func normalizedChannelGroupCode(db *gorm.DB, groupCode string) string {
@@ -38,23 +39,21 @@ func channelGroupCodeStored(db *gorm.DB, code string) bool {
 	if db.Statement != nil && db.Statement.Context != nil {
 		ctx = db.Statement.Context
 	}
-	scoped := db.Session(&gorm.Session{NewDB: true}).WithContext(tenant.WithSystemScope(ctx))
-	var count int64
-	if err := scoped.Table(ChannelGroup{}.TableName()).Where("code = ?", code).Limit(1).Count(&count).Error; err != nil {
-		return false
+	scoped := db.Session(&gorm.Session{NewDB: true})
+	scoped.Statement = &gorm.Statement{
+		DB:       scoped,
+		ConnPool: db.Statement.ConnPool,
+		Context:  tenant.WithSystemScope(ctx),
+		Clauses:  map[string]clause.Clause{},
+		Vars:     make([]any, 0, 8),
 	}
-	return count > 0
+	var rows []ChannelGroup
+	err := scoped.Model(&ChannelGroup{}).Where("code = ?", code).Limit(1).Find(&rows).Error
+	return err == nil && len(rows) == 1
 }
 
 func normalizedIntegrationGroupCode(groupCode string) string {
-	normalized := strings.ToLower(strings.TrimSpace(groupCode))
-	if normalized == "" {
-		return ""
-	}
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
-		return mapped
-	}
-	return normalized
+	return strings.ToLower(strings.TrimSpace(groupCode))
 }
 
 func (a *ChannelAccount) BeforeSave(db *gorm.DB) error {
