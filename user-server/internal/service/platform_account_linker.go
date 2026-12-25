@@ -60,7 +60,7 @@ var ErrPlatformAccountLink = fmt.Errorf("平台账号与渠道账号关联失败
 
 // LinkOnCreate 为「刚建好的平台账号」创建渠道账号 + 识别码 + 映射。
 //
-// platform 必须是渠道码（channels.code），platformAccountID 是平台表自增主键。
+// platform 必须是渠道分组编码（channel_groups.code），platformAccountID 是平台适配器账号主键。
 // 幂等：同一平台账号已有映射时直接复用那枚渠道账号，不重复建。
 //
 // 失败语义：返回错误即表示这次建账号不完整 —— 调用方应把平台账号一并回滚/删除，
