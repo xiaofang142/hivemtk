@@ -56,6 +56,50 @@ func (m *GroupGateTablesMigration) Up(ctx context.Context) error {
 
 func (*GroupGateTablesMigration) Down(context.Context) error { return nil }
 
+func ensureNoLegacyGroupGateConflict(tx *gorm.DB, legacyTable, targetTable string, legacyCols, targetCols map[string]string) error {
+	var conditions []string
+	if _, legacyHas := legacyCols["id"]; legacyHas {
+		if _, targetHas := targetCols["id"]; targetHas {
+			conditions = append(conditions, "target.id = legacy.id")
+		}
+	}
+	keyColumns := []string{"account_id", "chat_id"}
+	if targetTable == "group_gate_members" {
+		keyColumns = append(keyColumns, "user_id")
+	}
+	keyMatches := true
+	for _, column := range keyColumns {
+		if _, ok := legacyCols[column]; !ok {
+			keyMatches = false
+			break
+		}
+		if _, ok := targetCols[column]; !ok {
+			keyMatches = false
+			break
+		}
+	}
+	if keyMatches {
+		parts := make([]string, 0, len(keyColumns))
+		for _, column := range keyColumns {
+			parts = append(parts, fmt.Sprintf("target.%s = legacy.%s", quoteIdent(column), quoteIdent(column)))
+		}
+		conditions = append(conditions, "("+strings.Join(parts, " AND ")+")")
+	}
+	if len(conditions) == 0 {
+		return nil
+	}
+	var count int64
+	query := fmt.Sprintf(`SELECT COUNT(*) FROM %s legacy JOIN %s target ON %s`,
+		quoteIdent(legacyTable), quoteIdent(targetTable), strings.Join(conditions, " OR "))
+	if err := tx.Raw(query).Scan(&count).Error; err != nil {
+		return fmt.Errorf("check legacy group gate conflicts for %s: %w", legacyTable, err)
+	}
+	if count > 0 {
+		return fmt.Errorf("legacy group gate table %s has %d rows conflicting with %s", legacyTable, count, targetTable)
+	}
+	return nil
+}
+
 func migrateLegacyGroupGateTable(tx *gorm.DB, legacyTable, targetTable string) error {
 	if !tx.Migrator().HasTable(legacyTable) {
 		return nil
@@ -90,9 +134,11 @@ func migrateLegacyGroupGateTable(tx *gorm.DB, legacyTable, targetTable string) e
 		}
 		selectExprs = append(selectExprs, quoteIdent(name))
 	}
+	if err := ensureNoLegacyGroupGateConflict(tx, legacyTable, targetTable, legacyCols, targetCols); err != nil {
+		return err
+	}
 	statement := fmt.Sprintf(`INSERT INTO %s (%s)
-SELECT %s FROM %s
-ON CONFLICT (id) DO NOTHING`,
+SELECT %s FROM %s`,
 		quoteIdent(targetTable), strings.Join(insertCols, ", "),
 		strings.Join(selectExprs, ", "), quoteIdent(legacyTable))
 	if err := tx.Exec(statement).Error; err != nil {

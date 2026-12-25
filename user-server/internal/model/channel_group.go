@@ -10,7 +10,7 @@ import (
 )
 
 type ChannelGroup struct {
-	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
+	TenantID uint `gorm:"not null;default:0;index" json:"tenant_id"`
 
 	ID           uint        `gorm:"primaryKey;autoIncrement" json:"id"`
 	Code         string      `gorm:"type:varchar(64);not null;uniqueIndex:global_uniq_channel_group_code" json:"code"`
@@ -33,6 +33,7 @@ func (ChannelGroup) TableName() string { return "channel_groups" }
 
 func (g *ChannelGroup) BeforeSave(*gorm.DB) error {
 	if g != nil {
+		g.TenantID = 0
 		g.Code = strings.ToLower(strings.TrimSpace(g.Code))
 	}
 	channelgroup.BumpGroupRegistryVersion()

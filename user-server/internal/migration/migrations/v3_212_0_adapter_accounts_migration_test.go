@@ -2,6 +2,7 @@ package migrations
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,5 +167,163 @@ func TestAdapterAccountsMigrationCopiesLegacyTablesAndDrops(t *testing.T) {
 	}
 	if err := NewAdapterAccountsMigration(database).Up(nil); err == nil {
 		t.Fatal("nil ctx must fail")
+	}
+}
+
+func TestAdapterAccountsMigrationFailsClosedOnAdapterAccountConflict(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AdapterAccount{}, &model.AdapterAccountHealth{})
+	ctx := context.Background()
+	for _, spec := range legacyAdapterAccountTables {
+		if err := database.Exec("DROP TABLE IF EXISTS " + quoteIdent(spec.table) + " CASCADE").Error; err != nil {
+			t.Fatalf("drop legacy table: %v", err)
+		}
+	}
+	if err := database.Exec("DROP TABLE IF EXISTS wecom_account_health CASCADE").Error; err != nil {
+		t.Fatalf("drop legacy health table: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = database.Exec("DROP TABLE IF EXISTS telegram_accounts CASCADE").Error
+	})
+	if err := database.Exec(`CREATE TABLE telegram_accounts (
+		id bigserial PRIMARY KEY, tenant_id bigint DEFAULT 1, owner_user_id bigint DEFAULT 0,
+		account_name varchar(100), webhook_enabled boolean, ai_agent_enabled boolean,
+		status int DEFAULT 1, created_at timestamptz, updated_at timestamptz
+	)`).Error; err != nil {
+		t.Fatalf("create legacy telegram_accounts: %v", err)
+	}
+	if err := database.Exec(`INSERT INTO telegram_accounts (id, tenant_id, owner_user_id, account_name, status, created_at, updated_at)
+		VALUES (1, 7, 0, 'legacy-tg', 1, now(), now())`).Error; err != nil {
+		t.Fatalf("seed legacy telegram account: %v", err)
+	}
+	existing := model.AdapterAccount{TenantID: 7, GroupCode: "telegram", ID: 1, AccountName: "existing-target", Status: 1}
+	if err := database.Create(&existing).Error; err != nil {
+		t.Fatalf("seed conflicting target adapter account: %v", err)
+	}
+
+	m := NewAdapterAccountsMigration(database)
+	err := m.Up(ctx)
+	if err == nil || !strings.Contains(err.Error(), "telegram_accounts") || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("conflicting migration must fail closed, got %v", err)
+	}
+	if !database.Migrator().HasTable("telegram_accounts") {
+		t.Fatal("legacy telegram_accounts must be preserved on conflict")
+	}
+	var stored model.AdapterAccount
+	if err := database.Where("group_code = ? AND id = ?", "telegram", 1).First(&stored).Error; err != nil {
+		t.Fatalf("load preserved target row: %v", err)
+	}
+	if stored.AccountName != "existing-target" {
+		t.Fatalf("existing target row overwritten: %+v", stored)
+	}
+	var count int64
+	if err := database.Model(&model.AdapterAccount{}).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("target rows=%d err=%v want=1", count, err)
+	}
+	if err := database.Where("group_code = ? AND id = ?", "telegram", 1).Delete(&model.AdapterAccount{}).Error; err != nil {
+		t.Fatalf("remove conflicting target row: %v", err)
+	}
+	if err := m.Up(ctx); err != nil {
+		t.Fatalf("migration after conflict removal: %v", err)
+	}
+	if database.Migrator().HasTable("telegram_accounts") {
+		t.Fatal("legacy telegram_accounts must be dropped after successful migration")
+	}
+	if err := database.Where("group_code = ? AND id = ?", "telegram", 1).First(&stored).Error; err != nil {
+		t.Fatalf("load migrated target row: %v", err)
+	}
+	if stored.AccountName != "legacy-tg" {
+		t.Fatalf("migrated target row mismatch: %+v", stored)
+	}
+	if err := m.Up(ctx); err != nil {
+		t.Fatalf("idempotent rerun without legacy table: %v", err)
+	}
+}
+
+func TestAdapterAccountsMigrationFailsClosedOnAccountHealthConflict(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AdapterAccount{}, &model.AdapterAccountHealth{})
+	ctx := context.Background()
+	for _, spec := range legacyAdapterAccountTables {
+		if err := database.Exec("DROP TABLE IF EXISTS " + quoteIdent(spec.table) + " CASCADE").Error; err != nil {
+			t.Fatalf("drop legacy table: %v", err)
+		}
+	}
+	if err := database.Exec("DROP TABLE IF EXISTS wecom_account_health CASCADE").Error; err != nil {
+		t.Fatalf("drop legacy health table: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = database.Exec("DROP TABLE IF EXISTS telegram_accounts CASCADE").Error
+		_ = database.Exec("DROP TABLE IF EXISTS wecom_account_health CASCADE").Error
+	})
+	if err := database.Exec(`CREATE TABLE telegram_accounts (
+		id bigserial PRIMARY KEY, tenant_id bigint DEFAULT 1, owner_user_id bigint DEFAULT 0,
+		account_name varchar(100), webhook_enabled boolean, ai_agent_enabled boolean,
+		status int DEFAULT 1, created_at timestamptz, updated_at timestamptz
+	)`).Error; err != nil {
+		t.Fatalf("create legacy telegram_accounts: %v", err)
+	}
+	if err := database.Exec(`INSERT INTO telegram_accounts (id, tenant_id, owner_user_id, account_name, status, created_at, updated_at)
+		VALUES (1, 7, 0, 'legacy-tg', 1, now(), now())`).Error; err != nil {
+		t.Fatalf("seed legacy telegram account: %v", err)
+	}
+	if err := database.Exec(`CREATE TABLE wecom_account_health (
+		id bigserial PRIMARY KEY, tenant_id bigint DEFAULT 1, account_id bigint,
+		platform varchar(30) DEFAULT 'wecom', health_score int, risk_level varchar(20),
+		login_state varchar(20), quota_used int, quota_total int, quota_usage_rate decimal(5,2),
+		success_rate decimal(5,2), error_count int, last_error varchar(500), metrics text,
+		reported_at timestamptz, created_at timestamptz
+	)`).Error; err != nil {
+		t.Fatalf("create legacy health table: %v", err)
+	}
+	if err := database.Exec(`INSERT INTO wecom_account_health (id, tenant_id, account_id, platform, health_score, risk_level, login_state, metrics, reported_at, created_at)
+		VALUES (3, 7, 1, 'wecom', 85, 'warning', 'online', '{"a":1}', now(), now())`).Error; err != nil {
+		t.Fatalf("seed legacy health: %v", err)
+	}
+	existing := model.AdapterAccountHealth{
+		ID: 3, TenantID: 7, AccountID: 55, GroupCode: "wecom", HealthScore: 99,
+		RiskLevel: "critical", LoginState: "offline", Metrics: model.JSONMap{"existing": true}, ReportedAt: time.Now(),
+	}
+	if err := database.Create(&existing).Error; err != nil {
+		t.Fatalf("seed conflicting target health: %v", err)
+	}
+
+	m := NewAdapterAccountsMigration(database)
+	err := m.Up(ctx)
+	if err == nil || !strings.Contains(err.Error(), "wecom_account_health") || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("conflicting health migration must fail closed, got %v", err)
+	}
+	if !database.Migrator().HasTable("wecom_account_health") {
+		t.Fatal("legacy wecom_account_health must be preserved on conflict")
+	}
+	if !database.Migrator().HasTable("telegram_accounts") {
+		t.Fatal("earlier legacy account migration must roll back on health conflict")
+	}
+	var telegramCount int64
+	if err := database.Model(&model.AdapterAccount{}).Count(&telegramCount).Error; err != nil || telegramCount != 0 {
+		t.Fatalf("rolled back adapter_accounts rows=%d err=%v want=0", telegramCount, err)
+	}
+	var storedHealth model.AdapterAccountHealth
+	if err := database.Where("id = ?", 3).First(&storedHealth).Error; err != nil {
+		t.Fatalf("load preserved target health: %v", err)
+	}
+	if storedHealth.AccountID != 55 || storedHealth.HealthScore != 99 || storedHealth.RiskLevel != "critical" {
+		t.Fatalf("existing target health overwritten: %+v", storedHealth)
+	}
+	if err := database.Where("id = ?", 3).Delete(&model.AdapterAccountHealth{}).Error; err != nil {
+		t.Fatalf("remove conflicting target health: %v", err)
+	}
+	if err := m.Up(ctx); err != nil {
+		t.Fatalf("migration after health conflict removal: %v", err)
+	}
+	if database.Migrator().HasTable("wecom_account_health") || database.Migrator().HasTable("telegram_accounts") {
+		t.Fatal("legacy tables must be dropped after successful migration")
+	}
+	if err := database.Where("id = ?", 3).First(&storedHealth).Error; err != nil {
+		t.Fatalf("load migrated health: %v", err)
+	}
+	if storedHealth.AccountID != 1 || storedHealth.HealthScore != 85 || storedHealth.GroupCode != "wecom" {
+		t.Fatalf("migrated health mismatch: %+v", storedHealth)
+	}
+	if err := m.Up(ctx); err != nil {
+		t.Fatalf("idempotent rerun without legacy tables: %v", err)
 	}
 }

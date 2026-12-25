@@ -2,9 +2,12 @@ package migrations
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/migration"
 	"hivemtk-user/internal/model"
@@ -15,6 +18,7 @@ import (
 )
 
 const dropChannelsTableVersion = "v3.211.0"
+const legacyChannelDuplicateAuditKind = "legacy_channel_duplicate"
 
 type DropChannelsTableMigration struct {
 	db *gorm.DB
@@ -33,7 +37,7 @@ func (*DropChannelsTableMigration) Name() string {
 }
 
 func (*DropChannelsTableMigration) Description() string {
-	return "回填 channel_accounts 残余 group_code 与租户启用配置到 channel_groups，删除 channels 表及 channel_accounts.channel_id 旧列"
+	return "保留旧 channels 自定义渠道为 channel_groups 分组，回填 channel_accounts 残余 group_code 与租户启用配置，删除 channels 表及 channel_accounts.channel_id 旧列"
 }
 
 func (m *DropChannelsTableMigration) Up(ctx context.Context) error {
@@ -45,10 +49,17 @@ func (m *DropChannelsTableMigration) Up(ctx context.Context) error {
 		return fmt.Errorf("ensure channel_groups: %w", err)
 	}
 	return m.db.WithContext(systemCtx).Transaction(func(tx *gorm.DB) error {
+		if err := ensureGlobalChannelGroupCatalog(tx); err != nil {
+			return err
+		}
 		if err := seedInitialChannelGroups(tx); err != nil {
 			return err
 		}
-		if err := backfillLegacyChannelAccounts(tx); err != nil {
+		channelGroupCodes, duplicateAudits, err := migrateLegacyChannels(tx)
+		if err != nil {
+			return err
+		}
+		if err := backfillLegacyChannelAccounts(tx, channelGroupCodes); err != nil {
 			return err
 		}
 		if err := migrateLegacyChannelPresetStates(tx); err != nil {
@@ -62,42 +73,241 @@ func (m *DropChannelsTableMigration) Up(ctx context.Context) error {
 		}
 		if tx.Migrator().HasTable("channel_migration_audits") {
 			if err := tx.Exec(`DELETE FROM channel_migration_audits
-				WHERE artifact_name = 'channels' OR artifact_name LIKE 'channels.%'
-				   OR artifact_name LIKE 'channel_accounts.channel_id%'`).Error; err != nil {
+				WHERE (artifact_name = 'channels' OR artifact_name LIKE 'channels.%'
+				   OR artifact_name LIKE 'channel_accounts.channel_id%')
+				  AND artifact_kind <> ?`, legacyChannelDuplicateAuditKind).Error; err != nil {
 				return fmt.Errorf("clean channel migration audits: %w", err)
 			}
 		}
-		return nil
+		return recordLegacyChannelDuplicateAudits(tx, duplicateAudits)
 	})
 }
 
 func (*DropChannelsTableMigration) Down(context.Context) error { return nil }
 
-func backfillLegacyChannelAccounts(tx *gorm.DB) error {
+type legacyChannelRow struct {
+	ID        uint
+	TenantID  uint
+	Code      string
+	Name      string
+	Remark    string
+	Enabled   bool
+	Type      string
+	SortOrder int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type legacyChannelDuplicateAudit struct {
+	Code string
+	Rows []legacyChannelRow
+}
+
+func loadLegacyChannelRows(tx *gorm.DB) ([]legacyChannelRow, error) {
+	columns, err := adapterTableColumns(tx, "channels")
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := columns["id"]; !ok {
+		return nil, nil
+	}
+	if _, ok := columns["code"]; !ok {
+		return nil, nil
+	}
+	expr := func(column, present, missing string) string {
+		if _, ok := columns[column]; ok {
+			return present
+		}
+		return missing
+	}
+	query := fmt.Sprintf(`SELECT
+		COALESCE(%s::bigint, 0) AS id,
+		%s AS tenant_id,
+		COALESCE(%s::text, '') AS code,
+		%s AS name,
+		%s AS remark,
+		%s AS enabled,
+		%s AS type,
+		%s AS sort_order,
+		%s AS created_at,
+		%s AS updated_at
+	FROM channels
+	ORDER BY COALESCE(%s::bigint, 0) ASC`,
+		quoteIdent("id"),
+		expr("tenant_id", fmt.Sprintf(`COALESCE(%s::bigint, 0)`, quoteIdent("tenant_id")), "0"),
+		quoteIdent("code"),
+		expr("name", fmt.Sprintf(`COALESCE(%s::text, '')`, quoteIdent("name")), "''"),
+		expr("remark", fmt.Sprintf(`COALESCE(%s::text, '')`, quoteIdent("remark")), "''"),
+		expr("enabled", fmt.Sprintf(`COALESCE(%s, true)`, quoteIdent("enabled")), "true"),
+		expr("type", fmt.Sprintf(`COALESCE(%s::text, '')`, quoteIdent("type")), "''"),
+		expr("sort_order", fmt.Sprintf(`COALESCE(%s::int, 0)`, quoteIdent("sort_order")), "0"),
+		expr("created_at", fmt.Sprintf(`COALESCE(%s, now())`, quoteIdent("created_at")), "now()"),
+		expr("updated_at", fmt.Sprintf(`COALESCE(%s, now())`, quoteIdent("updated_at")), "now()"),
+		quoteIdent("id"),
+	)
+	var rows []legacyChannelRow
+	if err := tx.Raw(query).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list legacy channels: %w", err)
+	}
+	return rows, nil
+}
+
+func legacyChannelRepresentative(rows []legacyChannelRow) legacyChannelRow {
+	representative := rows[0]
+	for _, row := range rows[1:] {
+		if row.TenantID == 0 && representative.TenantID != 0 {
+			representative = row
+			continue
+		}
+		if row.TenantID == representative.TenantID && row.ID < representative.ID {
+			representative = row
+		}
+	}
+	return representative
+}
+
+func migrateLegacyChannels(tx *gorm.DB) (map[uint]string, []legacyChannelDuplicateAudit, error) {
+	channelGroupCodes := make(map[uint]string)
+	if !tx.Migrator().HasTable("channels") {
+		return channelGroupCodes, nil, nil
+	}
+	rows, err := loadLegacyChannelRows(tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	knownCodes, err := loadChannelGroupCodeSet(tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	customRowsByCode := make(map[string][]legacyChannelRow)
+	for _, row := range rows {
+		normalized := strings.ToLower(strings.TrimSpace(row.Code))
+		groupCode, resolved := resolveLegacyChannelRowGroupCode(row.Code)
+		if groupCode == "" {
+			groupCode = channelgroup.CodeCustom
+		}
+		channelGroupCodes[row.ID] = groupCode
+		if normalized != "" && !resolved {
+			customRowsByCode[groupCode] = append(customRowsByCode[groupCode], row)
+		}
+	}
+	customCodes := make([]string, 0, len(customRowsByCode))
+	for code := range customRowsByCode {
+		customCodes = append(customCodes, code)
+	}
+	sort.Strings(customCodes)
+	var duplicateAudits []legacyChannelDuplicateAudit
+	for _, code := range customCodes {
+		candidates := customRowsByCode[code]
+		if len(candidates) > 1 {
+			duplicateAudits = append(duplicateAudits, legacyChannelDuplicateAudit{Code: code, Rows: candidates})
+		}
+		if knownCodes[code] {
+			continue
+		}
+		representative := legacyChannelRepresentative(candidates)
+		name := representative.Name
+		if strings.TrimSpace(name) == "" {
+			name = code
+		}
+		capabilities := model.JSONMap{"webhook": true}
+		if channelType := strings.ToLower(strings.TrimSpace(representative.Type)); channelType != "" {
+			capabilities["legacy_channel_type"] = channelType
+		}
+		transports := model.JSONStrings{"http"}
+		transportsRaw, err := json.Marshal(transports)
+		if err != nil {
+			return nil, nil, fmt.Errorf("encode legacy channel transports %s: %w", code, err)
+		}
+		capabilitiesRaw, err := json.Marshal(capabilities)
+		if err != nil {
+			return nil, nil, fmt.Errorf("encode legacy channel capabilities %s: %w", code, err)
+		}
+		if err := tx.Exec(`INSERT INTO channel_groups
+			(tenant_id, code, name, direction, outbound_path, mine_mode, transports, capabilities, experimental, enabled, sort_order, remark, created_at, updated_at)
+			VALUES (0, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, false, ?, ?, ?, ?, ?)
+			ON CONFLICT (code) DO NOTHING`,
+			code, name, channelgroup.DirectionBoth, channelgroup.OutboundPathDirectAPI, channelgroup.MineModeDirect,
+			string(transportsRaw), string(capabilitiesRaw), representative.Enabled, representative.SortOrder,
+			representative.Remark, representative.CreatedAt, representative.UpdatedAt).Error; err != nil {
+			return nil, nil, fmt.Errorf("migrate legacy channel %s to channel_groups: %w", code, err)
+		}
+		knownCodes[code] = true
+	}
+	return channelGroupCodes, duplicateAudits, nil
+}
+
+func recordLegacyChannelDuplicateAudits(tx *gorm.DB, duplicates []legacyChannelDuplicateAudit) error {
+	if len(duplicates) == 0 {
+		return nil
+	}
+	if err := ensureChannelMigrationAuditTable(tx); err != nil {
+		return err
+	}
+	for _, duplicate := range duplicates {
+		sources := make([]map[string]any, 0, len(duplicate.Rows))
+		for _, row := range duplicate.Rows {
+			sources = append(sources, map[string]any{
+				"channel_id": row.ID,
+				"tenant_id":  row.TenantID,
+				"code":       row.Code,
+			})
+		}
+		payload, err := json.Marshal(map[string]any{
+			"group_code":   duplicate.Code,
+			"source_count": len(duplicate.Rows),
+			"sources":      sources,
+		})
+		if err != nil {
+			return fmt.Errorf("encode legacy channel duplicate audit %s: %w", duplicate.Code, err)
+		}
+		if err := tx.Exec(`INSERT INTO channel_migration_audits
+			(migration_version, artifact_kind, artifact_name, details, recorded_at)
+			VALUES (?, ?, ?, ?::jsonb, now())
+			ON CONFLICT (migration_version, artifact_kind, artifact_name)
+			DO UPDATE SET details = EXCLUDED.details, recorded_at = now()`,
+			dropChannelsTableVersion, legacyChannelDuplicateAuditKind, duplicate.Code, string(payload)).Error; err != nil {
+			return fmt.Errorf("record legacy channel duplicate audit %s: %w", duplicate.Code, err)
+		}
+	}
+	return nil
+}
+
+type channelAccountBackfillRow struct {
+	ID        uint
+	TenantID  uint
+	ChannelID uint
+	GroupCode string
+}
+
+func backfillLegacyChannelAccounts(tx *gorm.DB, legacyChannelGroupCodes map[uint]string) error {
 	if !tx.Migrator().HasTable("channel_accounts") {
 		return nil
 	}
 	hasChannelID := tx.Migrator().HasColumn("channel_accounts", "channel_id")
-	if hasChannelID && tx.Migrator().HasTable("channels") && tx.Migrator().HasColumn("channels", "id") && tx.Migrator().HasColumn("channels", "code") {
-		var channels []legacyChannelCodeRow
-		if err := tx.Table("channels").Select("id, code").Order("id ASC").Scan(&channels).Error; err != nil {
-			return fmt.Errorf("list legacy channels: %w", err)
-		}
-		channelCodes := make(map[uint]string, len(channels))
-		for _, row := range channels {
-			channelCodes[row.ID] = row.Code
-		}
-		var accounts []channelAccountGroupRow
+	if hasChannelID && len(legacyChannelGroupCodes) > 0 {
+		var accounts []channelAccountBackfillRow
 		if err := tx.Table("channel_accounts").
-			Select("id, tenant_id, channel_id").
-			Where("group_code = '' OR group_code IS NULL").
+			Select("id, tenant_id, COALESCE(channel_id, 0) AS channel_id, COALESCE(group_code, '') AS group_code").
+			Where("COALESCE(group_code, '') = '' OR LOWER(BTRIM(group_code)) = ?", channelgroup.CodeCustom).
 			Order("id ASC").Scan(&accounts).Error; err != nil {
 			return fmt.Errorf("list legacy channel accounts: %w", err)
 		}
 		for _, account := range accounts {
-			groupCode := channelgroup.LegacyChannelGroupCode(channelCodes[account.ChannelID])
-			if err := tx.Model(&model.ChannelAccount{}).
-				Where("id = ? AND tenant_id = ? AND (group_code = '' OR group_code IS NULL)", account.ID, account.TenantID).
+			groupCode, ok := legacyChannelGroupCodes[account.ChannelID]
+			if !ok || groupCode == "" {
+				continue
+			}
+			current := strings.ToLower(strings.TrimSpace(account.GroupCode))
+			if current == groupCode {
+				continue
+			}
+			if current != "" && current != channelgroup.CodeCustom {
+				continue
+			}
+			if err := tx.Table("channel_accounts").
+				Where("id = ? AND tenant_id = ? AND (COALESCE(group_code, '') = '' OR LOWER(BTRIM(group_code)) = ?)",
+					account.ID, account.TenantID, channelgroup.CodeCustom).
 				Update("group_code", groupCode).Error; err != nil {
 				return fmt.Errorf("backfill channel account %d group_code: %w", account.ID, err)
 			}
@@ -106,23 +316,30 @@ func backfillLegacyChannelAccounts(tx *gorm.DB) error {
 	if err := tx.Exec(`UPDATE channel_accounts SET group_code = ? WHERE group_code = '' OR group_code IS NULL`, channelgroup.CodeCustom).Error; err != nil {
 		return fmt.Errorf("default empty group_code: %w", err)
 	}
-	var rows []struct {
-		ID        uint
-		TenantID  uint
-		GroupCode string
+	knownCodes, err := loadChannelGroupCodeSet(tx)
+	if err != nil {
+		return err
 	}
-	if err := tx.Table("channel_accounts").Select("id, tenant_id, group_code").Order("id ASC").Scan(&rows).Error; err != nil {
+	var rows []channelAccountBackfillRow
+	if err := tx.Table("channel_accounts").
+		Select("id, tenant_id, COALESCE(group_code, '') AS group_code").
+		Order("id ASC").Scan(&rows).Error; err != nil {
 		return fmt.Errorf("list channel account group codes: %w", err)
 	}
+	seen := make(map[string]bool)
 	for _, row := range rows {
-		normalized, ok := channelgroup.ResolveLegacyChannelGroupCode(row.GroupCode)
-		if !ok || normalized == row.GroupCode {
+		if row.GroupCode == "" || seen[row.GroupCode] {
 			continue
 		}
-		if err := tx.Model(&model.ChannelAccount{}).
-			Where("id = ? AND tenant_id = ?", row.ID, row.TenantID).
+		seen[row.GroupCode] = true
+		normalized := resolveChannelGroupCodeForMigration(row.GroupCode, knownCodes)
+		if normalized == row.GroupCode {
+			continue
+		}
+		if err := tx.Table("channel_accounts").
+			Where("group_code = ?", row.GroupCode).
 			Update("group_code", normalized).Error; err != nil {
-			return fmt.Errorf("normalize channel account %d group_code: %w", row.ID, err)
+			return fmt.Errorf("normalize channel account group_code %q: %w", row.GroupCode, err)
 		}
 	}
 	if hasChannelID {

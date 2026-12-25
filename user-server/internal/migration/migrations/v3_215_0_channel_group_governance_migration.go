@@ -47,6 +47,9 @@ func (m *ChannelGroupGovernanceMigration) Up(ctx context.Context) error {
 		if err := tx.AutoMigrate(&model.ChannelGroup{}); err != nil {
 			return fmt.Errorf("ensure channel_groups: %w", err)
 		}
+		if err := ensureGlobalChannelGroupCatalog(tx); err != nil {
+			return err
+		}
 		if err := seedInitialChannelGroups(tx); err != nil {
 			return err
 		}
@@ -107,14 +110,5 @@ func normalizeChannelAccountGroupCodes(tx *gorm.DB) error {
 }
 
 func resolveMigratedChannelGroupCode(normalized string, knownCodes map[string]bool) string {
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
-		return mapped
-	}
-	if knownCodes[normalized] {
-		return normalized
-	}
-	if strings.HasPrefix(normalized, "sagex") {
-		return channelgroup.CodeSageX
-	}
-	return channelgroup.CodeCustom
+	return resolveChannelGroupCodeForMigration(normalized, knownCodes)
 }

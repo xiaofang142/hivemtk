@@ -43,6 +43,9 @@ func (m *ChannelGroupArchitectureMigration) Up(ctx context.Context) error {
 		return fmt.Errorf("create channel_groups: %w", err)
 	}
 	return m.db.WithContext(systemCtx).Transaction(func(tx *gorm.DB) error {
+		if err := ensureGlobalChannelGroupCatalog(tx); err != nil {
+			return err
+		}
 		if err := seedInitialChannelGroups(tx); err != nil {
 			return err
 		}
