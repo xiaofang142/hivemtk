@@ -140,6 +140,9 @@ func dropLegacyBrandColumn(tx *gorm.DB, target legacyBrandColumnTarget) error {
 			return err
 		}
 	}
+	if err := fallbackEmptyLegacyBrandGroupCodes(tx, target.table); err != nil {
+		return err
+	}
 	if err := tx.Exec(fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s ON %s (group_code)",
 		quoteIdent("idx_"+target.table+"_group_code"), quoteIdent(target.table))).Error; err != nil {
 		return fmt.Errorf("index group_code on %s: %w", target.table, err)
@@ -185,6 +188,14 @@ func backfillLegacyBrandGroupCodes(tx *gorm.DB, target legacyBrandColumnTarget) 
 			quoteIdent(target.table), quoteIdent(target.legacyColumn)), groupCode, legacyValue).Error; err != nil {
 			return fmt.Errorf("backfill group_code on %s for %s: %w", target.table, legacyValue, err)
 		}
+	}
+	return nil
+}
+
+func fallbackEmptyLegacyBrandGroupCodes(tx *gorm.DB, table string) error {
+	if err := tx.Exec(fmt.Sprintf("UPDATE %s SET group_code = ? WHERE group_code IS NULL OR BTRIM(group_code) = ''",
+		quoteIdent(table)), channelgroup.CodeCustom).Error; err != nil {
+		return fmt.Errorf("fallback empty group_code on %s: %w", table, err)
 	}
 	return nil
 }

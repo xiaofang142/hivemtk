@@ -12,6 +12,10 @@ import (
 
 func TestChannelGroupGovernanceMigrationNormalizesAccountsAndSeedsGroups(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
+	if err := database.Exec(`INSERT INTO channel_groups (tenant_id, code, name, direction, outbound_path, mine_mode, transports, capabilities, experimental, enabled, sort_order, remark)
+		VALUES (77, 'legacy_tenant_group', '历史租户分组', 'both', 'direct_api', 'direct', '["http"]'::jsonb, '{"webhook":true}'::jsonb, false, false, 42, '保留字段')`).Error; err != nil {
+		t.Fatalf("seed legacy tenant group: %v", err)
+	}
 	m := NewChannelGroupGovernanceMigration(database)
 	ctx := context.Background()
 	if (*ChannelGroupGovernanceMigration)(nil).Up(ctx) == nil {
@@ -21,8 +25,26 @@ func TestChannelGroupGovernanceMigrationNormalizesAccountsAndSeedsGroups(t *test
 		t.Fatalf("migration up: %v", err)
 	}
 	var seedCount int64
-	if err := database.Model(&model.ChannelGroup{}).Count(&seedCount).Error; err != nil || seedCount != int64(len(channelgroup.InitialSeeds())) {
+	if err := database.Model(&model.ChannelGroup{}).Where("code <> ?", "legacy_tenant_group").Count(&seedCount).Error; err != nil || seedCount != int64(len(channelgroup.InitialSeeds())) {
 		t.Fatalf("channel_groups seeds=%d err=%v", seedCount, err)
+	}
+	var legacyGroup model.ChannelGroup
+	if err := database.Where("code = ?", "legacy_tenant_group").Take(&legacyGroup).Error; err != nil {
+		t.Fatalf("load legacy tenant group: %v", err)
+	}
+	if legacyGroup.TenantID != 0 || legacyGroup.Name != "历史租户分组" || legacyGroup.Direction != "both" ||
+		legacyGroup.OutboundPath != "direct_api" || legacyGroup.MineMode != "direct" ||
+		legacyGroup.Enabled || legacyGroup.SortOrder != 42 || legacyGroup.Remark != "保留字段" {
+		t.Fatalf("legacy tenant group not normalized or fields lost: %+v", legacyGroup)
+	}
+	var nonGlobalCount int64
+	if err := database.Model(&model.ChannelGroup{}).Where("tenant_id <> 0").Count(&nonGlobalCount).Error; err != nil || nonGlobalCount != 0 {
+		t.Fatalf("non-global channel_groups rows=%d err=%v", nonGlobalCount, err)
+	}
+	var columnDefault string
+	if err := database.Raw(`SELECT column_default FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'channel_groups' AND column_name = 'tenant_id'`).Scan(&columnDefault).Error; err != nil || columnDefault != "0" {
+		t.Fatalf("channel_groups.tenant_id default=%q err=%v", columnDefault, err)
 	}
 	if err := database.Exec(`INSERT INTO channel_groups (tenant_id, code, name, direction, outbound_path, mine_mode, transports, capabilities, experimental, enabled, sort_order, remark)
 		VALUES (0, 'shop_custom', '自定义', 'both', 'none', 'none', '[]'::jsonb, '{}'::jsonb, false, true, 0, '')`).Error; err != nil {
@@ -65,8 +87,12 @@ func TestChannelGroupGovernanceMigrationNormalizesAccountsAndSeedsGroups(t *test
 		t.Fatalf("custom group count=%d err=%v", customCount, err)
 	}
 	var total int64
-	if err := database.Model(&model.ChannelGroup{}).Count(&total).Error; err != nil || total != int64(len(channelgroup.InitialSeeds())+1) {
+	if err := database.Model(&model.ChannelGroup{}).Count(&total).Error; err != nil || total != int64(len(channelgroup.InitialSeeds())+2) {
 		t.Fatalf("total groups=%d err=%v", total, err)
+	}
+	var storedCustom model.ChannelGroup
+	if err := database.Where("code = ?", "shop_custom").Take(&storedCustom).Error; err != nil || storedCustom.TenantID != 0 {
+		t.Fatalf("custom group tenant_id=%d err=%v", storedCustom.TenantID, err)
 	}
 }
 

@@ -117,6 +117,7 @@ func (r *channelGroupRepo) Create(ctx context.Context, group *model.ChannelGroup
 	if group == nil {
 		return ErrChannelGroupStoreUnavailable
 	}
+	group.TenantID = 0
 	if err := r.db.WithContext(tenant.WithSystemScope(ctx)).Create(group).Error; err != nil {
 		return err
 	}

@@ -41,6 +41,18 @@ func TestChannelGroupArchitectureMigrationSeedsAndBackfillsIdempotently(t *testi
 	if len(groups) != len(channelgroup.InitialSeeds()) {
 		t.Fatalf("channel_groups rows=%d want=%d", len(groups), len(channelgroup.InitialSeeds()))
 	}
+	for _, group := range groups {
+		if group.TenantID != 0 {
+			t.Fatalf("global channel group %s tenant_id=%d want=0", group.Code, group.TenantID)
+		}
+	}
+	var nonGlobalCount int64
+	if err := db.Model(&model.ChannelGroup{}).Where("tenant_id <> 0").Count(&nonGlobalCount).Error; err != nil {
+		t.Fatalf("count non-global channel groups: %v", err)
+	}
+	if nonGlobalCount != 0 {
+		t.Fatalf("non-global channel_groups rows=%d want=0", nonGlobalCount)
+	}
 	var sagex model.ChannelGroup
 	if err := db.Where("code = ?", channelgroup.CodeSageX).Take(&sagex).Error; err != nil {
 		t.Fatalf("load sagex group: %v", err)
@@ -136,5 +148,16 @@ func TestChannelGroupArchitectureMigrationBackfillsLegacyChannelMapping(t *testi
 	}
 	if groups != int64(len(channelgroup.InitialSeeds())) {
 		t.Fatalf("channel_groups rows=%d want=%d", groups, len(channelgroup.InitialSeeds()))
+	}
+	custom := model.ChannelGroup{TenantID: 77, Code: "tenant_custom_group", Name: "自定义分组", Enabled: true}
+	if err := db.Create(&custom).Error; err != nil {
+		t.Fatalf("create custom channel group: %v", err)
+	}
+	var storedCustom model.ChannelGroup
+	if err := db.Where("code = ?", "tenant_custom_group").Take(&storedCustom).Error; err != nil {
+		t.Fatalf("load custom channel group: %v", err)
+	}
+	if storedCustom.TenantID != 0 {
+		t.Fatalf("custom channel group tenant_id=%d want=0", storedCustom.TenantID)
 	}
 }

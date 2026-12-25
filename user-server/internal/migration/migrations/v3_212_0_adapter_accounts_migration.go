@@ -156,6 +156,24 @@ func adapterStatusExpr(columns map[string]string, spec legacyAdapterAccountTable
 	return "COALESCE((" + quoteIdent("status") + "::text)::int, 1)"
 }
 
+func ensureNoLegacyAdapterAccountConflict(tx *gorm.DB, spec legacyAdapterAccountTable, columns map[string]string) error {
+	idColumn := "0"
+	if _, ok := columns["id"]; ok {
+		idColumn = "legacy." + quoteIdent("id")
+	}
+	var count int64
+	query := fmt.Sprintf(`SELECT COUNT(*) FROM %s legacy
+		JOIN adapter_accounts target ON target.group_code = ? AND target.id = %s`,
+		quoteIdent(spec.table), idColumn)
+	if err := tx.Raw(query, spec.groupCode).Scan(&count).Error; err != nil {
+		return fmt.Errorf("check legacy adapter account conflicts for %s: %w", spec.table, err)
+	}
+	if count > 0 {
+		return fmt.Errorf("legacy adapter account table %s has %d rows conflicting with adapter_accounts on (group_code, id)", spec.table, count)
+	}
+	return nil
+}
+
 func migrateLegacyAdapterAccountTable(tx *gorm.DB, spec legacyAdapterAccountTable) error {
 	if !tx.Migrator().HasTable(spec.table) {
 		return nil
@@ -252,15 +270,34 @@ func migrateLegacyAdapterAccountTable(tx *gorm.DB, spec legacyAdapterAccountTabl
 	}
 	selects[len(selects)-2] = "COALESCE(" + adapterTimeColumnExpr(columns, "created_at") + ", now())"
 	selects[len(selects)-1] = "COALESCE(" + adapterTimeColumnExpr(columns, "updated_at") + ", now())"
+	if err := ensureNoLegacyAdapterAccountConflict(tx, spec, columns); err != nil {
+		return err
+	}
 	statement := fmt.Sprintf(`INSERT INTO adapter_accounts (%s)
-SELECT %s FROM %s AS t
-ON CONFLICT (group_code, id) DO NOTHING`,
+SELECT %s FROM %s AS t`,
 		strings.Join(exprs, ", "), strings.Join(selects, ", "), quoteIdent(spec.table))
 	if err := tx.Exec(statement).Error; err != nil {
 		return fmt.Errorf("copy legacy adapter account table %s: %w", spec.table, err)
 	}
 	if err := tx.Exec("DROP TABLE IF EXISTS " + quoteIdent(spec.table) + " CASCADE").Error; err != nil {
 		return fmt.Errorf("drop legacy adapter account table %s: %w", spec.table, err)
+	}
+	return nil
+}
+
+func ensureNoLegacyAdapterAccountHealthConflict(tx *gorm.DB, columns map[string]string) error {
+	idColumn := "0"
+	if _, ok := columns["id"]; ok {
+		idColumn = "legacy." + quoteIdent("id")
+	}
+	var count int64
+	query := fmt.Sprintf(`SELECT COUNT(*) FROM wecom_account_health legacy
+		JOIN adapter_account_health target ON target.id = %s`, idColumn)
+	if err := tx.Raw(query).Scan(&count).Error; err != nil {
+		return fmt.Errorf("check legacy account health conflicts: %w", err)
+	}
+	if count > 0 {
+		return fmt.Errorf("legacy account health table wecom_account_health has %d rows conflicting with adapter_account_health on id", count)
 	}
 	return nil
 }
@@ -276,6 +313,9 @@ func migrateLegacyAdapterAccountHealth(tx *gorm.DB) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureNoLegacyAdapterAccountHealthConflict(tx, columns); err != nil {
+		return err
+	}
 	statement := fmt.Sprintf(`INSERT INTO adapter_account_health (
 		id, tenant_id, account_id, group_code, health_score, risk_level, login_state,
 		quota_used, quota_total, quota_usage_rate, success_rate, error_count, last_error,
@@ -287,8 +327,7 @@ func migrateLegacyAdapterAccountHealth(tx *gorm.DB) error {
 		%s, %s, %s,
 		%s, %s, %s, %s, %s, %s,
 		%s, %s, %s
-	FROM wecom_account_health
-	ON CONFLICT (id) DO NOTHING`,
+	FROM wecom_account_health`,
 		adapterColumnExpr(columns, "id", "nextval('adapter_account_health_id_seq')"),
 		adapterColumnExpr(columns, "tenant_id", "1"),
 		adapterColumnExpr(columns, "account_id", "0"),

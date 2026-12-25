@@ -47,21 +47,33 @@ func TestLegacyBrandColumnsDropMigrationDropsColumnsAndRebuildsIndexes(t *testin
 		t.Fatalf("create legacy contact preference index: %v", err)
 	}
 	message := model.MessageHub{TenantID: 9206, GroupCode: "sagex", MsgID: "v3206-msg-1", Direction: "inbound", AccountID: "v3206-acc", ConversationID: "v3206-conv", Status: "received", MsgType: "text"}
+	messageEmpty := model.MessageHub{TenantID: 9206, GroupCode: "", MsgID: "v3206-msg-empty", Direction: "inbound", AccountID: "v3206-acc-empty", ConversationID: "v3206-conv-empty", Status: "received", MsgType: "text"}
+	messageKeep := model.MessageHub{TenantID: 9206, GroupCode: "telegram", MsgID: "v3206-msg-keep", Direction: "inbound", AccountID: "v3206-acc-keep", ConversationID: "v3206-conv-keep", Status: "received", MsgType: "text"}
 	bridge := model.BridgeAccount{TenantID: 9206, GroupCode: "sagex", AccountID: "v3206-bridge", AccountName: "bridge"}
+	bridgeEmpty := model.BridgeAccount{TenantID: 9206, GroupCode: "", AccountID: "v3206-bridge-empty", AccountName: "bridge-empty"}
 	integration := model.IntegrationAccount{TenantID: 9206, GroupCode: "custom", AccountName: "integration"}
+	integrationEmpty := model.IntegrationAccount{TenantID: 9206, GroupCode: "", AccountName: "integration-empty"}
 	preference := model.ContactPreference{TenantID: 9206, OneID: "v3206-one", Purpose: model.ConsentPurposeMarketing, GroupCode: "sagex"}
+	preferenceEmpty := model.ContactPreference{TenantID: 9206, OneID: "v3206-one-empty", Purpose: model.ConsentPurposeMarketing, GroupCode: ""}
 	decision := model.ReplyDispatchDecision{TenantID: 9206, OutboundHubID: 1, SourceHubID: 2, AccountID: 3, GroupCode: "sagex", Decision: "authorized", Reason: "test", DeliveryStatus: "generated"}
-	for _, row := range []any{&message, &bridge, &integration, &preference, &decision} {
+	decisionEmpty := model.ReplyDispatchDecision{TenantID: 9206, OutboundHubID: 4, SourceHubID: 5, AccountID: 6, GroupCode: "", Decision: "authorized", Reason: "test", DeliveryStatus: "generated"}
+	for _, row := range []any{&message, &messageEmpty, &messageKeep, &bridge, &bridgeEmpty, &integration, &integrationEmpty, &preference, &preferenceEmpty, &decision, &decisionEmpty} {
 		if err := database.Create(row).Error; err != nil {
 			t.Fatalf("seed %T: %v", row, err)
 		}
 	}
 	for _, statement := range []string{
 		`UPDATE message_hub SET platform = 'xhs_web', group_code = '' WHERE id = ` + itoaUint(message.ID),
+		`UPDATE message_hub SET platform = NULL, group_code = '' WHERE id = ` + itoaUint(messageEmpty.ID),
+		`UPDATE message_hub SET platform = NULL, group_code = 'telegram' WHERE id = ` + itoaUint(messageKeep.ID),
 		`UPDATE bridge_accounts SET channel = 'xiaohongshu', group_code = '' WHERE id = ` + itoaUint(bridge.ID),
+		`UPDATE bridge_accounts SET channel = NULL, group_code = '' WHERE id = ` + itoaUint(bridgeEmpty.ID),
 		`UPDATE integration_accounts SET platform = 'crm_xiaoshouyi', group_code = 'custom' WHERE id = ` + itoaUint(integration.ID),
+		`UPDATE integration_accounts SET platform = NULL, group_code = '' WHERE id = ` + itoaUint(integrationEmpty.ID),
 		`UPDATE contact_preferences SET channel = 'douyin', group_code = '' WHERE id = ` + itoaUint(preference.ID),
+		`UPDATE contact_preferences SET channel = NULL, group_code = '' WHERE id = ` + itoaUint(preferenceEmpty.ID),
 		`UPDATE reply_dispatch_decisions SET platform = 'wecom', group_code = '' WHERE id = ` + itoaUint(decision.ID),
+		`UPDATE reply_dispatch_decisions SET platform = NULL, group_code = '' WHERE id = ` + itoaUint(decisionEmpty.ID),
 	} {
 		if err := database.Exec(statement).Error; err != nil {
 			t.Fatalf("seed legacy column values: %v", err)
@@ -101,6 +113,37 @@ func TestLegacyBrandColumnsDropMigrationDropsColumnsAndRebuildsIndexes(t *testin
 	}
 	if err := database.Raw(`SELECT group_code FROM reply_dispatch_decisions WHERE id = ?`, decision.ID).Scan(&decisionGroup).Error; err != nil || decisionGroup != "wecom" {
 		t.Fatalf("reply_dispatch_decisions group_code=%q err=%v", decisionGroup, err)
+	}
+	for _, fallback := range []struct {
+		table string
+		id    uint
+		want  string
+	}{
+		{table: "message_hub", id: messageEmpty.ID, want: "custom"},
+		{table: "message_hub", id: messageKeep.ID, want: "telegram"},
+		{table: "bridge_accounts", id: bridgeEmpty.ID, want: "custom"},
+		{table: "integration_accounts", id: integrationEmpty.ID, want: "custom"},
+		{table: "contact_preferences", id: preferenceEmpty.ID, want: "custom"},
+		{table: "reply_dispatch_decisions", id: decisionEmpty.ID, want: "custom"},
+	} {
+		var groupCode string
+		if err := database.Raw("SELECT group_code FROM "+fallback.table+" WHERE id = ?", fallback.id).Scan(&groupCode).Error; err != nil || groupCode != fallback.want {
+			t.Fatalf("%s id=%d group_code=%q err=%v want=%q", fallback.table, fallback.id, groupCode, err, fallback.want)
+		}
+	}
+	lateEmpty := model.MessageHub{TenantID: 9206, GroupCode: "", MsgID: "v3206-msg-late-empty", Direction: "inbound", AccountID: "v3206-acc-late", ConversationID: "v3206-conv-late", Status: "received", MsgType: "text"}
+	if err := database.Create(&lateEmpty).Error; err != nil {
+		t.Fatalf("seed late empty message: %v", err)
+	}
+	if err := database.Exec(`UPDATE message_hub SET group_code = '' WHERE id = ?`, lateEmpty.ID).Error; err != nil {
+		t.Fatalf("reset late empty message group_code: %v", err)
+	}
+	if err := instance.Up(ctx); err != nil {
+		t.Fatalf("Up without legacy column: %v", err)
+	}
+	var lateGroup string
+	if err := database.Raw(`SELECT group_code FROM message_hub WHERE id = ?`, lateEmpty.ID).Scan(&lateGroup).Error; err != nil || lateGroup != "custom" {
+		t.Fatalf("late empty message group_code=%q err=%v", lateGroup, err)
 	}
 	for _, index := range []struct{ table, name string }{
 		{"message_hub", "uni_message_hub_platform_msg_conv"},

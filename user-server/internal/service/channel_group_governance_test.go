@@ -146,6 +146,13 @@ func TestChannelGroupCRUDAndCustomCodePersistence(t *testing.T) {
 	if created.GroupCode != "shop_custom" || created.Name != "自定义店铺" || !reflect.DeepEqual(created.Transports, []string{"http"}) || created.Capabilities["custom_cap"] != true {
 		t.Fatalf("created group=%+v", created)
 	}
+	var storedCustom model.ChannelGroup
+	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Where("code = ?", "shop_custom").Take(&storedCustom).Error; err != nil {
+		t.Fatalf("load created custom group: %v", err)
+	}
+	if storedCustom.TenantID != 0 {
+		t.Fatalf("created custom group tenant_id=%d want=0", storedCustom.TenantID)
+	}
 	if _, err := groupSvc.Create(ctx, &dto.ChannelGroupSave{GroupCode: "shop_custom", Name: "duplicate"}); !errors.Is(err, ErrChannelGroupExists) {
 		t.Fatalf("duplicate create err=%v", err)
 	}
