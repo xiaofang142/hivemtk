@@ -15,23 +15,30 @@
 - [x] P0-2：线索通知路由 canonical `group_code` 匹配修复
 - [x] 旧文档/e2e/路由清单/验证脚本清理（已合并 `docs/channel-group-e2e-cleanup`）
 
+## 已完成并合并
+
+- [x] **通知旧字段兼容移除**（`fix/remove-legacy-notify-fields` → `ae436eeff`；合并后夹具修正 `3e645aeb5`）
+  - 移除旧 `WeComUserID/FeishuOpenID/TelegramChatID` 与旧 sender 字段/query/镜像写
+  - 新增 `v3.220.0`：回填 JSONB 后 DROP 旧列；全链路迁移测试通过
+- [x] **P1 `source_channel` 统一**（`fix/channel-group-p1-source-channel` → `e940dfa9e`）
+  - 新增 `internal/pkg/sourcechannel` 与 `model/source_channel.go`
+  - 新增 `v3.214.0` 来源别名归一迁移；前后端读写/统计/展示统一；sourcechannel/model/repository/迁移全链路测试通过
+- [x] **integration 测试残留修复**（`fix/channel-group-integration-tests` → `1d4025cee`）
+  - 修复 4 个 service integration 测试旧字段/夹具
+  - `go test -p 1 -tags integration -run '^$' ./...` 全仓编译通过；service/controller integration 用例通过
+- [x] **P2 兼容债务清理**（`fix/channel-group-p2-cleanup` → `90bf63534`）
+  - 删除 `/api/whatsapp/*`、`/api/community/*`、`/api/bridge/token/*`、`/api/channels/edition`、`/api/channels` 空写、旧企微批量空壳
+  - 删除社区死页/路由/菜单/API/i18n/tour 与旧 `channelAccount` 写方法
+  - backend build/vet、controller/router/middleware/model 测试通过；前端定向 82 用例、i18n、build 通过
+
 ## 后台运行中（独立工作树/分支）
 
 - [ ] **P1 分组治理**
   - 分支：`fix/channel-group-p1-governance`
   - 内容：租户级分组启停运行时闭环、管理端启停 UI/API、权限/菜单能力映射、自定义分组 CRUD、模型 `GroupCode` Hook 覆盖、能力矩阵 DB 真值源、`legacyChannelGroupCapabilityOverrides` 归一分叉
-- [ ] **P1 `source_channel` 统一**
-  - 分支：`fix/channel-group-p1-source-channel`
-  - 内容：`customers/clues.source_channel` 值域与写入/读取/统计/导入导出/前端展示统一、兼容归一与历史迁移
-- [ ] **通知旧字段兼容移除**
-  - 分支：`fix/remove-legacy-notify-fields`
-  - 内容：移除 `wecom_user_id`/`feishu_open_id`/`telegram_chat_id` 与旧 sender 字段 DTO/query/镜像写；迁移 `v3.220.0` 回填后 DROP 旧列
-- [ ] **integration 测试编译与残留修复**
-  - 分支：`fix/channel-group-integration-tests`
-  - 内容：修复约 19 个 `//go:build integration` 测试的旧 `Platform`/旧模型/旧字段引用，确保 `go test -tags integration -run '^$' ./...` 全仓编译通过
-- [ ] **P2 兼容入口与社区死页清理**
-  - 分支：`fix/channel-group-p2-cleanup`
-  - 内容：删除 `/api/whatsapp/*`、`/api/community/*`、`/api/bridge/token/*` 退役入口、`/api/channels` 空写接口、`/api/channels/edition`；删除社区死页/菜单/API/i18n/tour；删除前端旧 `channelAccount` 写方法
+- [ ] **运行时 `group_code` 比较/写入一致性**
+  - 分支：`fix/channel-group-runtime-normalization`
+  - 内容：修复 `webhook_outbound.go` 等使用原始 `string(channel)` 对比/写入 canonical `MessageHub.GroupCode`（如 `qq`/`wechat` vs `sagex`/`wechat_official`）；补真实 DB 夹具与 integration 回归
 
 ## 待处理 TODO（未派发，按依赖顺序执行）
 
@@ -55,17 +62,17 @@
   - `/api/telegram/accounts*`、`/api/telegram/gates*`
   - `/api/whatsapp-cloud/accounts*`、`/api/dingtalk-app/accounts*`、`/api/qq/accounts*`、`/api/wechat/accounts*|send`、`/api/platform-accounts*`
   - 删除前确认外部脚本/客户端调用、权限与协议校验能力已迁入通用 API；保留真实 webhook 回调与协议发送服务。
-- [ ] `internal/middleware/module_route_patterns.go` / `subscription_guard.go` 等旧 `/api/community/*`、`/api/whatsapp/*` 模块归属规则随 P2 清理同步移除（P2 分支若未覆盖，合并后补）。
-- [ ] 删除/收口旧 `ChannelEditionController` 引用与 `edition` 兼容测试（P2 分支负责，若漏则补）。
+- [x] `internal/middleware/module_route_patterns.go` / `subscription_guard.go` 等旧 `/api/community/*`、`/api/whatsapp/*` 模块归属规则随 P2 清理同步移除
+- [x] 删除/收口旧 `ChannelEditionController` 引用与 `edition` 兼容测试
 - [ ] 统一 `/api/channels` 读路径与前端 store：评估将 `GET /api/channels`（`channelAccountApi.listChannels`）迁移到 `/api/channel-groups/options`，再删除 `/api/channels*` 读取兼容面。
 - [ ] `/api/channels/catalog`、`/api/channels/:id/tenant-enabled` 是否改名为 `/api/channel-groups/...` 并同步前后端；或明确保留为现行 API。
 - [ ] 旧命名/DTO 债务：`ChannelCatalogItem.ChannelCode` 实际承载 `group_code`、`SupplyChainAccountBinding.ChannelCode` 等按 `GroupCode` 命名收敛。
 - [ ] `channel_accounts.type`（dm/group/single/cs 等）与 `channel_groups.direction` 的方向兼容性校验评估。
 - [ ] `group_gate_policies` / `group_gate_members` 泛化后是否仍隐含 Telegram 语义（无 `group_code`）；评估是否补通用分组归属或明确协议专用。
-- [ ] `source_channel` 迁移/统一由 P1 source 分支完成后，检查 P0-2 通知选路与 source 侧最终一致性并补集成回归。
-- [ ] `scripts/` 中旧生成物/清单：`user-server/docs/swagger.*` 旧 `/api/channels*` schema 重生成；`docs/verification/api-list.md` 全量重生成评估；`gen_api_list.py` 既有绝对路径守卫问题。
+- [ ] `source_channel` 迁移/统一已完成，后续在总回归中复核 P0-2 通知选路与 source 侧最终一致。
+- [ ] `scripts/` 中旧生成物/清单：`user-server/docs/swagger.*` 旧 `/api/channels*` schema 重生成；`docs/verification/api-list.md` 全量重生成评估；`gen_api_list.py` 既有绝对路径守卫问题；`swag init` 在 Go 1.27 下错误待解决。
 - [ ] 清理内部残留注释（已由主会话顺手修：`channelgw/normalize.go`、`service/inbound_contract.go`、`service/platform_account_linker.go`；其余搜索 `channels.code`/`model.Channel`/`channel_preset` 逐项核对）。
-- [ ] 检查 `user-web/src/api/channelAccount.js` 死方法与旧路由重定向表；保留书签重定向 vs 彻底删除旧路径的产品决策。
+- [x] 清理 `user-web/src/api/channelAccount.js` 死写方法；保留旧路由书签重定向。
 - [ ] 合并完成后跑最终全量验证：
   - `go build ./...`、`go vet ./...`
   - `go test -p 1 ./internal/service ./internal/repository ./internal/controller ./internal/router ./internal/model ./internal/migration/migrations`（`-tags integration` 编译+可运行用例）
