@@ -2,7 +2,7 @@
   <div class="connectors-page">
     <PageHeader
       title="外部连接器"
-      subtitle="Notion / 飞书 / 钉钉 / CRM 凭据管理 · 连通测试 · 一键拉取导入知识库"
+      subtitle="外部服务商凭据管理 · 连通测试 · 一键拉取导入知识库"
     />
 
     <el-row :gutter="16">
@@ -128,7 +128,7 @@
             v-if="!c.pull_supported"
             class="pull-hint"
           >
-            自动拉取目前仅支持 Notion；飞书 / 钉钉 / CRM 请用「外部导入」推送或 OpenAPI 写入。
+            自动拉取仅支持部分外部服务商；其余来源请用「外部导入」推送或 OpenAPI 写入。
           </div>
         </el-card>
       </el-col>
@@ -183,6 +183,7 @@ import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
 import { http } from '@/utils/request'
 import { isUserReportedError } from '@/utils/errorReporting'
+import { connectorCredentialFields } from '@/config/externalKnowledgeConnectors'
 
 const connectors = ref([])
 const kbList = ref([])
@@ -190,24 +191,15 @@ const pulling = ref('')
 const lastResult = ref(null)
 
 const emptyCred = () => ({ enabled: false, token: '', app_id: '', app_secret: '', app_key: '', webhook_url: '', api_key: '' })
-const credForm = ref({ notion: emptyCred(), feishu: emptyCred(), dingtalk: emptyCred(), crm: emptyCred() })
+const credForm = ref({})
 const pullKb = ref({})
 
-const credFields = (source) => ({
-  notion: [{ key: 'token', label: 'Internal Integration Token', placeholder: 'secret_xxx / ntn_xxx' }],
-  feishu: [
-    { key: 'app_id', label: 'App ID', placeholder: 'cli_xxx' },
-    { key: 'app_secret', label: 'App Secret', placeholder: '飞书开放平台应用密钥' }
-  ],
-  dingtalk: [
-    { key: 'app_key', label: 'AppKey', placeholder: '钉钉开放平台 AppKey' },
-    { key: 'app_secret', label: 'AppSecret', placeholder: '钉钉开放平台 AppSecret' }
-  ],
-  crm: [
-    { key: 'webhook_url', label: 'Webhook URL', placeholder: 'https://crm.example.com/api' },
-    { key: 'api_key', label: 'API Key（可选）', placeholder: 'Bearer Token' }
-  ]
-}[source] || [])
+const ensureCredForm = (source) => {
+  if (!credForm.value[source]) credForm.value[source] = emptyCred()
+  return credForm.value[source]
+}
+
+const credFields = (source) => connectorCredentialFields(source)
 
 const loadConnectors = async () => {
   try {
@@ -258,7 +250,7 @@ const loadKBs = async () => {
 
 const saveCred = async (source) => {
   try {
-    const payload = { ...credForm.value[source] };
+    const payload = { ...ensureCredForm(source) };
     const cfg = { ...(payload.config || {}) }
     for (const [k, v] of Object.entries(cfg)) {
       if (typeof v === 'string' && v.trim() === '') delete cfg[k]
@@ -270,7 +262,6 @@ const saveCred = async (source) => {
     ElMessage.success('凭据已保存')
     await loadConnectors()
   } catch (e) {
-    // 拦截器已弹过服务端文案，这里只在未报错时补充，避免同一条错误弹两次
     if (!isUserReportedError(e)) ElMessage.error(e?.response?.data?.message || '保存失败')
   }
 }

@@ -8,7 +8,7 @@ export const blockTypes = [
   { type: 'divider', icon: Minus, fields: [
     { key: 'lineColor', initial: '#CBD5E1' }, { key: 'thickness', type: 'number', initial: '1', min: 1, max: 10 }
   ] },
-  { type: 'social', icon: Share, fields: [{ key: 'wechat' }, { key: 'weibo' }] },
+  { type: 'social', icon: Share, fields: [{ key: 'link1' }, { key: 'link2' }] },
   { type: 'coupon', icon: PriceTag, fields: [
     { key: 'code', initial: 'SAVE10' }, { key: 'amount', type: 'number', initial: '10', min: 0, step: '0.01' }, { key: 'expires', initial: '30d' }
   ] }
@@ -69,10 +69,10 @@ function blockMarkup({ type, values }, index, t) {
       return `<mj-divider border-color="${values.lineColor}" border-width="${thickness}px" />`
     }
     case 'social': {
-      const links = ['wechat', 'weibo'].filter(network => values[network].trim()).map(network => {
-        const url = values[network].trim()
+      const links = ['link1', 'link2'].filter(key => String(values[key] || '').trim()).map(key => {
+        const url = String(values[key]).trim()
         if (!validLink(url)) invalid(t('emailEditor.invalidUrl'))
-        const label = network === 'wechat' ? t('emailEditor.wechat') : t('emailEditor.weibo')
+        const label = t(`emailEditor.fields.${key}`)
         return `<a href="${escapeMarkup(url)}">${escapeMarkup(label)}</a>`
       })
       if (!links.length) invalid(t('emailEditor.missingSocial'))

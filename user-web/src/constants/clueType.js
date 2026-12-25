@@ -20,15 +20,6 @@ export const CLUE_TYPE_OPTIONS = Object.freeze([
   { value: '99', label: '自定义', tagType: 'info', sort: 19, group: 'clue' }
 ]);
 
-export const CLUE_TYPE_OPTIONS_LEGACY = Object.freeze([
-  { value: '1', label: 'QQ',         tagType: 'info', sort: 1, group: 'legacy' },
-  { value: '2', label: '微信',       tagType: 'success', sort: 2, group: 'legacy' },
-  { value: '3', label: '电话',       tagType: 'warning', sort: 3, group: 'legacy' },
-  { value: '4', label: 'Telegram',   tagType: 'primary', sort: 4, group: 'legacy' },
-  { value: '5', label: 'Whatsapp',   tagType: 'success', sort: 5, group: 'legacy' },
-  { value: '6', label: 'twitter',    tagType: 'info', sort: 6, group: 'legacy' }
-]);
-
 const buildLabelMap = (options) => options.reduce((acc, option) => {
   acc[option.value] = option.label
   acc[String(option.value)] = option.label
@@ -46,7 +37,6 @@ export const getClueTypeOptions = () => CLUE_TYPE_OPTIONS;
 
 export default {
   CLUE_TYPE_OPTIONS,
-  CLUE_TYPE_OPTIONS_LEGACY,
   CLUE_TYPE_LABEL_MAP,
   getClueTypeLabel,
   getClueTypeOptions

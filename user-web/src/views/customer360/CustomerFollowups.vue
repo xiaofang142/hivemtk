@@ -335,7 +335,7 @@ let historyVersion = 0
 let optionsVersion = 0
 let disposed = false
 let guide
-const kinds = ['note', 'call', 'meeting', 'wechat', 'email', 'visit', 'quote', 'other']
+const kinds = ['note', 'call', 'meeting', 'im', 'email', 'visit', 'quote', 'other']
 const associations = [
   { key: 'opportunity_ref', list: 'opportunities', label: 'opportunity' },
   { key: 'company_id', list: 'companies', label: 'company' },

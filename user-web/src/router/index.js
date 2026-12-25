@@ -6,6 +6,7 @@ import { usePermissionStore } from '@/stores/permission'
 import { ElMessage } from 'element-plus'
 import { reportClientDeviceOnce } from '@/utils/clientDevice'
 import { rtEnsureLoaded } from '@/utils/runtimeConfig'
+import legacyRedirectRoutes from './modules/legacyRedirects'
 
 const routeModules = import.meta.glob('./modules/*.js');
 
@@ -56,23 +57,20 @@ const initRoutes = [
 ];
 
 const moduleNames = [
-  'email', 'telegram', 'qq', 'whatsapp', 'clue', 'system',
-  'domainPool', 'shortLink', 'douyinCard', 'xiaohongshuCard', 'kuaishouCard',
-  'xianyuCard', 'sms', 'livecode', 'tiktok',
+  'email', 'clue', 'system',
+  'domainPool', 'shortLink', 'sms', 'livecode',
   'abExperiment', 'batchOperation', 'churnPrediction',
   'customReport', 'customer360', 'customerEvent', 'customerSession',
   "oneid",
   'customerImportJob', 'aiInsightDraft', 'crossAccountSearch',
   'dashboardScreen', 'integration', 'marketingFlow', 'operationLog',
   'ragProductConfig', 'scriptTemplate', 'userSegment',
-  'community', 'platformAccount', 'messageHub',
+  'community', 'messageHub',
   "intentRecognition", 'dialogueMemory', 'sopAgent',
-  "reachPipeline", 'wecomAccount',
+  "reachPipeline",
   'inbox',
   'approvalTask',
   'badCase',
-  'whatsappCloud',
-  'dingtalkApp',
   "llmRouting", 'tagSegmentation', 'conversionFunnel',
   'aiProductivity',
   "knowledge",
@@ -87,9 +85,6 @@ const moduleNames = [
   "customerJourney",
   "backup", 'securityAudit',
   "workflowOrchestrator",
-  "feishu",
-  "wecom",
-  "wecomcs",
   "tuning",
   "systemUser",
   "role",
@@ -115,6 +110,7 @@ const moduleNames = [
   "messageJourney",
   "templateMarket",
   "moduleMarket",
+  "legacyRedirects",
 ];
 
 const eagerLoadedRoutes = [];
@@ -143,10 +139,7 @@ const routes = [
     ],
   },
   ...initRoutes,
-  {
-    path: '/telegram/group',
-    redirect: '/telegram/account'
-  },
+  ...legacyRedirectRoutes,
   {
     path: '/oneid',
     redirect: '/oneid/list'
@@ -154,10 +147,6 @@ const routes = [
   {
     path: '/system/permissions',
     redirect: '/system/users'
-  },
-  {
-    path: '/businessAccountAuth/list',
-    redirect: '/channels/accounts'
   },
   {
     path: '/:pathMatch(.*)*',
@@ -178,15 +167,6 @@ const loadedRoutes = []
 const pathToModule = {
   'dashboard': 'orderDraft',
   'sales-workbench': 'salesWorkbench',
-  'douyin': 'douyinCard',
-  'xiaohongshu': 'xiaohongshuCard',
-  'kuaishou': 'kuaishouCard',
-  'xianyu': 'xianyuCard',
-  'douyin-card-stats': 'douyinCard',
-  'xiaohongshu-card-stats': 'xiaohongshuCard',
-  'kuaishou-card-stats': 'kuaishouCard',
-  'xianyu-card-stats': 'xianyuCard',
-  'tiktok-card-stats': 'tiktok',
   'asset-market': 'assetMarket',
   'asset-bundle': 'assetBundle',
   'unknown-questions': 'unknownQuestion',
@@ -200,8 +180,6 @@ const pathToModule = {
   'confidence': 'tuning',
   'humanize': 'tuning',
   'feedbackLoop': 'tuning',
-  'whatsapp-cloud': 'whatsappCloud',
-  'dingtalk-app': 'dingtalkApp',
   'i18n': 'i18nStats',
   'sop-template': 'sopTemplateKb',
   'ops-overview': 'ops',

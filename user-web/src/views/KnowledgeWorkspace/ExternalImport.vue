@@ -8,8 +8,8 @@
       show-icon
     >
       <template #default>
-        通过 API Token 鉴权,接入外部系统(飞书 / Notion / 钉钉 / 自有 CRM)的文档数据。
-        支持两种模式:1) <strong>{{ $t('异步任务') }}</strong> 提交后返回 job_no,2) <strong>{{ $t('同步模式') }}</strong>(sync=true)立即返回处理结果。
+        通过 API Token 鉴权，接入外部系统文档数据。
+        支持两种模式：1) <strong>{{ $t('异步任务') }}</strong> 提交后返回 job_no，2) <strong>{{ $t('同步模式') }}</strong>(sync=true)立即返回处理结果。
       </template>
     </el-alert>
 
@@ -39,24 +39,20 @@
                 v-model="form.source"
                 @change="handleSourceChange"
               >
-                <el-radio-button value="custom">
-                  通用 JSON
-                </el-radio-button>
-                <el-radio-button value="feishu">
-                  飞书
-                </el-radio-button>
-                <el-radio-button value="notion">
-                  Notion
-                </el-radio-button>
                 <el-radio-button
-                  value="dingtalk"
-                  disabled
+                  v-for="source in importSources"
+                  :key="source.value"
+                  :value="source.value"
+                  :disabled="source.disabled"
                 >
-                  钉钉（未接入）
+                  {{ source.label }}
                 </el-radio-button>
               </el-radio-group>
-              <div class="source-hint">
-                钉钉文档自动抓取尚未接入：请改用「通用 JSON」粘贴内容，或由钉钉侧调用 OpenAPI 推送 items。
+              <div
+                v-if="currentSource?.hint"
+                class="source-hint"
+              >
+                {{ currentSource.hint }}
               </div>
             </el-form-item>
             <el-form-item
@@ -77,30 +73,12 @@
               </el-select>
             </el-form-item>
             <el-form-item
-              v-if="form.source === 'feishu'"
-              label="飞书 DocID"
+              v-if="currentSource?.docIdKey"
+              :label="currentSource.docIdLabel"
             >
               <el-input
-                v-model="form.feishu_doc_id"
-                placeholder="如:doccnXYZ123"
-              />
-            </el-form-item>
-            <el-form-item
-              v-if="form.source === 'notion'"
-              label="Notion PageID"
-            >
-              <el-input
-                v-model="form.notion_page_id"
-                placeholder="Notion 页面 ID"
-              />
-            </el-form-item>
-            <el-form-item
-              v-if="form.source === 'dingtalk'"
-              label="钉钉 DocID"
-            >
-              <el-input
-                v-model="form.dingtalk_doc_id"
-                placeholder="钉钉文档 ID"
+                v-model="form.docId"
+                :placeholder="currentSource.docIdPlaceholder"
               />
             </el-form-item>
             <el-form-item
@@ -357,6 +335,7 @@ import { Refresh, Document, Promotion } from '@element-plus/icons-vue'
 import { knowledgeMerchantAPI } from '@/api/knowledgeMerchant'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
+import { EXTERNAL_IMPORT_SOURCES, findExternalImportSource } from '@/config/externalKnowledgeConnectors'
 
 const importing = ref(false)
 const jobsLoading = ref(false)
@@ -365,12 +344,13 @@ const apiToken = ref('')
 const jobFilterProduct = ref('')
 const jobs = ref([])
 const lastResponse = ref(null)
+const importSources = EXTERNAL_IMPORT_SOURCES
+const currentSource = computed(() => findExternalImportSource(form.source))
 
 const form = reactive({
   source: 'custom',
   product_id: '',
-  feishu_doc_id: '',
-  notion_page_id: '',
+  docId: '',
   itemsJson: ''
 })
 
@@ -386,10 +366,7 @@ const productOptionLabel = (p) => (duplicatedProductNames.value.has(p.name) ? `$
 const canSubmit = computed(() => {
   if (!form.product_id) return false
   if (form.source === 'custom') return form.itemsJson.trim().length > 0
-  if (form.source === 'feishu') return !!form.feishu_doc_id
-  if (form.source === 'dingtalk') return !!form.dingtalk_doc_id
-  if (form.source === 'notion') return !!form.notion_page_id
-  return false
+  return Boolean(currentSource.value?.docIdKey && form.docId.trim())
 })
 
 const loadProducts = async () => {
@@ -403,9 +380,7 @@ const loadProducts = async () => {
 }
 
 const handleSourceChange = () => {
-  form.feishu_doc_id = ''
-  form.dingtalk_doc_id = ''
-  form.notion_page_id = ''
+  form.docId = ''
   form.itemsJson = ''
 }
 
@@ -442,12 +417,8 @@ const handleImport = async () => {
       product_id: form.product_id,
       sync: testMode.value
     }
-    if (form.source === 'feishu') {
-      payload.feishu_doc_id = form.feishu_doc_id
-    } else if (form.source === 'dingtalk') {
-      payload.dingtalk_doc_id = form.dingtalk_doc_id
-    } else if (form.source === 'notion') {
-      payload.notion_page_id = form.notion_page_id
+    if (currentSource.value?.docIdKey) {
+      payload[currentSource.value.docIdKey] = form.docId
     } else {
       payload.items = items
     }

@@ -10,7 +10,7 @@ export const crmFollowupMessages = {
   result: ['结果', 'Outcome'], next: ['下一步', 'Next step'], nextTime: ['下次跟进', 'Next follow-up'],
   linked: ['完成提醒', 'Complete reminder'], plan: ['跟进计划', 'Planned follow-up'],
   type: ['跟进类型', 'Type'], note: ['备注', 'Note'], call: ['电话', 'Call'], meeting: ['会议', 'Meeting'],
-  wechat: ['微信', 'WeChat'], email: ['邮件', 'Email'], visit: ['拜访', 'Visit'], quote: ['报价', 'Quote'], other: ['其他', 'Other'],
+  im: ['即时通讯', 'Messaging'], wechat: ['微信', 'WeChat'], email: ['邮件', 'Email'], visit: ['拜访', 'Visit'], quote: ['报价', 'Quote'], other: ['其他', 'Other'],
   manual: ['手动记录', 'Manual'], reminder: ['提醒', 'Reminder'], none: ['未分配', 'Unassigned'],
   empty: ['暂无跟进记录', 'No follow-ups yet'], save: ['保存', 'Save'], cancel: ['取消', 'Cancel'], retry: ['重试', 'Retry'],
   failed: ['加载跟进记录失败', 'Could not load follow-ups'], optionsFailed: ['加载关联选项失败', 'Could not load related options'],

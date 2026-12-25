@@ -33,7 +33,7 @@
       <el-alert
         type="info"
         :closable="false"
-        :title="$t('OneID 体系将客户多渠道身份（手机号/邮箱/微信/抖音/小红书）归一为统一 ID，避免重复跟进。')"
+        title="OneID 体系将客户多渠道身份归一为统一 ID，避免重复跟进。"
       />
     </el-card>
 
@@ -267,14 +267,18 @@
           <el-descriptions-item label="邮箱">
             {{ selectedCustomer.email || '-' }}
           </el-descriptions-item>
-          <el-descriptions-item label="微信 OpenID">
-            {{ selectedCustomer.wechat_open_id || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="抖音 OpenID">
-            {{ selectedCustomer.douyin_open_id || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="小红书 ID">
-            {{ selectedCustomer.xiaohongshu_id || '-' }}
+          <el-descriptions-item label="已关联身份">
+            <template v-if="selectedIdentities.length">
+              <el-tag
+                v-for="(identity, idx) in selectedIdentities"
+                :key="`${identity.value}-${idx}`"
+                size="small"
+                style="margin-right: 6px"
+              >
+                {{ identity.value }}
+              </el-tag>
+            </template>
+            <span v-else>-</span>
           </el-descriptions-item>
           <el-descriptions-item label="RFM 分">
             {{ selectedCustomer.rfm_score }}
@@ -309,12 +313,6 @@
             v-model="resolveForm.email"
             placeholder="例如：FOO@EXAMPLE.COM"
           />
-        </el-form-item>
-        <el-form-item label="微信 OpenID">
-          <el-input v-model="resolveForm.wechat_open_id" />
-        </el-form-item>
-        <el-form-item label="抖音 OpenID">
-          <el-input v-model="resolveForm.douyin_open_id" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -353,12 +351,6 @@
         <el-form-item label="邮箱">
           <el-input v-model="linkForm.email" />
         </el-form-item>
-        <el-form-item label="微信 OpenID">
-          <el-input v-model="linkForm.wechat_open_id" />
-        </el-form-item>
-        <el-form-item label="抖音 OpenID">
-          <el-input v-model="linkForm.douyin_open_id" />
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="linkDialogVisible = false">
@@ -382,7 +374,7 @@ import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { Plus, UserFilled, Cellphone, Message, Connection } from '@element-plus/icons-vue'
-import { listOneID, resolveIdentity, getIdentityMappings, linkIdentity, getOneIDStats } from '@/api/oneid'
+import { listOneID, resolveIdentity, getIdentityMappings, linkIdentity, getOneIDStats, getOneIDIdentityCount } from '@/api/oneid'
 import { fmtTime } from '@/utils/time'
 
 const list = ref([])
@@ -397,18 +389,11 @@ const identitiesDialogVisible = ref(false)
 const resolveDialogVisible = ref(false)
 const linkDialogVisible = ref(false)
 const selectedCustomer = ref(null)
-const resolveForm = ref({ phone: '', email: '', wechat_open_id: '', douyin_open_id: '' })
-const linkForm = ref({ customerId: '', phone: '', email: '', wechat_open_id: '', douyin_open_id: '' })
+const selectedIdentities = ref([])
+const resolveForm = ref({ phone: '', email: '' })
+const linkForm = ref({ customerId: '', phone: '', email: '' })
 
-const getIdentityCount = (row) => {
-  let c = 0
-  if (row.phone) c++
-  if (row.email) c++
-  if (row.wechat_open_id) c++
-  if (row.douyin_open_id) c++
-  if (row.xiaohongshu_id) c++
-  return c
-}
+const getIdentityCount = (row) => getOneIDIdentityCount(row)
 
 const riskType = (risk) => {
   if (risk === 'high') return 'danger'
@@ -460,6 +445,7 @@ const showIdentities = async (row) => {
   try {
     const res = await getIdentityMappings(row.id)
     selectedCustomer.value = res?.customer
+    selectedIdentities.value = Array.isArray(res?.identities) ? res.identities : []
     identitiesDialogVisible.value = true
   } catch (e) {
     ElMessage.error('获取身份详情失败：' + e.message)
@@ -470,19 +456,15 @@ const showLink = (row) => {
   linkForm.value = {
     customerId: row.id,
     phone: '',
-    email: '',
-    wechat_open_id: '',
-    douyin_open_id: ''
+    email: ''
   }
   linkDialogVisible.value = true
 }
 
 const handleResolve = async () => {
-  // 空表单直发后端会「解析成功」并落一条空身份客户，本地先拦（后端也已加同样的校验）
   const f = resolveForm.value || {}
-  if (!String(f.phone || '').trim() && !String(f.email || '').trim() &&
-      !String(f.wechat_open_id || '').trim() && !String(f.douyin_open_id || '').trim()) {
-    ElMessage.warning('请至少填写一个身份标识（手机号/邮箱/微信/抖音）')
+  if (!String(f.phone || '').trim() && !String(f.email || '').trim()) {
+    ElMessage.warning('请至少填写一个身份标识（手机号/邮箱）')
     return
   }
   try {
@@ -503,8 +485,8 @@ const handleResolve = async () => {
         ElMessage.warning(i18n.global.t('请先选择客户'))
         return
       }
-      if (!identifiers.phone && !identifiers.email && !identifiers.wechat_open_id && !identifiers.douyin_open_id) {
-        ElMessage.warning(i18n.global.t('请至少填写一个身份标识（手机号/邮箱/微信/抖音）'))
+      if (!identifiers.phone && !identifiers.email) {
+        ElMessage.warning('请至少填写一个身份标识（手机号/邮箱）')
         return
       }
       await linkIdentity(customerId, identifiers)
