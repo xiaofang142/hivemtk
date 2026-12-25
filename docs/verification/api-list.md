@@ -2,7 +2,7 @@
 
 来源：`user-web/src/api/`。运行 `python3 scripts/gen_api_list.py` 可重新提取。
 此表供现有 curl/标记脚本读取；旧轮响应记录已删除，原有标记不代表本次验证，接口契约以 router、controller 和测试为准。
-旧品牌前端封装（`/api/whatsapp/*`、`/api/community/*` 等）仍可能出现在清单中；这些路径已不承载真实业务，待前端兼容封装清理后重新生成，渠道分组与账号以 `/api/channel-groups*`、`/api/channel-accounts*`、`/api/identify-codes*` 为准。
+本清单为历史生成结果；2026-12-25 渠道分组 P2 清理后，旧品牌前端封装（`/api/whatsapp/*`、`/api/community/*` 等）与已退役兼容路由条目仅作历史记录，渠道分组与账号以 `/api/channel-groups*`、`/api/channel-accounts*`、`/api/identify-codes*` 为准。
 
 ## 清单
 
