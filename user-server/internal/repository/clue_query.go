@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 
@@ -78,8 +79,13 @@ func applyClueQuery(ctx context.Context, db *gorm.DB, q ClueQuery) *gorm.DB {
 	if q.Status != "" {
 		tx = tx.Where("status = ?", q.Status)
 	}
-	if q.SourceChannel != "" {
-		tx = tx.Where("source_channel = ?", q.SourceChannel)
+	if channel := strings.TrimSpace(q.SourceChannel); channel != "" {
+		members := sourcechannel.GroupMembers(channel)
+		if len(members) == 0 {
+			tx = tx.Where("1 = 0")
+		} else {
+			tx = tx.Where("LOWER(BTRIM(source_channel)) IN ?", members)
+		}
 	}
 	if q.SourceAccountID != "" {
 		tx = tx.Where("source_account_id = ?", q.SourceAccountID)

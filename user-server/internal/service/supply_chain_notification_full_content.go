@@ -52,7 +52,9 @@ func supplyChainFormatCustomerProfile(
 		add("TelegramChatID", strconv.FormatInt(customer.TelegramChatID, 10))
 	}
 	add("Telegram用户名", customer.TelegramUsername)
-	add("来源渠道", customer.SourceChannel)
+	if sourceChannel := strings.TrimSpace(customer.SourceChannel); sourceChannel != "" {
+		add("来源渠道", channelDisplayName(sourceChannel))
+	}
 	add("来源账号", customer.SourceAccountID)
 	add("来源会话", customer.SourceConversationID)
 	add("来源消息", customer.SourceMessageID)

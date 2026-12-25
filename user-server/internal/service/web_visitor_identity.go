@@ -6,16 +6,13 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
 func isWebVisitorPlatform(platform string) bool {
-	switch strings.ToLower(strings.TrimSpace(platform)) {
-	case "web", "web_embed":
-		return true
-	}
-	return false
+	return sourcechannel.IsWebVisitor(platform)
 }
 
 func webVisitorUnifiedID(accountID, visitorID string) string {

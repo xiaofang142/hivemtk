@@ -18,6 +18,7 @@ import (
 	"hivemtk-user/internal/identity"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/sla"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -357,9 +358,9 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 	if strings.TrimSpace(in.Content) == "" {
 		return nil, errors.New("content is empty")
 	}
-	sourceChannel := strings.ToLower(strings.TrimSpace(in.SourceChannel))
+	sourceChannel := sourcechannel.Normalize(in.SourceChannel)
 	if sourceChannel == "" {
-		sourceChannel = strings.ToLower(strings.TrimSpace(in.GroupCode))
+		sourceChannel = sourcechannel.Normalize(in.GroupCode)
 	}
 	normalizedGroup := normalizeServiceGroupCode(in.GroupCode)
 	if normalizedGroup != in.GroupCode || sourceChannel != in.SourceChannel {
@@ -841,9 +842,9 @@ func (o *SmartCSOrchestrator) lookupFAQAnswerCacheAtThreshold(ctx context.Contex
 }
 
 func (o *SmartCSOrchestrator) findOrCreateSession(ctx context.Context, in *IncomingContext) (*model.CustomerSession, error) {
-	sourceCode := strings.ToLower(strings.TrimSpace(in.SourceChannel))
+	sourceCode := sourcechannel.Normalize(in.SourceChannel)
 	if sourceCode == "" {
-		sourceCode = in.GroupCode
+		sourceCode = sourcechannel.Normalize(in.GroupCode)
 	}
 	if in.IsGroup {
 		groupKey := in.GroupID

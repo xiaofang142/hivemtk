@@ -426,7 +426,8 @@ func profileEvidenceCustomerCandidate(tenantID uint, hub *model.MessageHub) *mod
 	if name == "" {
 		name = strings.TrimSpace(hub.SenderID)
 	}
-	unifiedID := leadMiningUnifiedIDFor(hub.GroupCode, hub.AccountID, hub.SenderID)
+	platform := messageSourcePlatform(hub)
+	unifiedID := leadMiningUnifiedIDFor(platform, hub.AccountID, hub.SenderID)
 	if name == "" || unifiedID == "" {
 		return nil
 	}
@@ -434,13 +435,13 @@ func profileEvidenceCustomerCandidate(tenantID uint, hub *model.MessageHub) *mod
 		TenantID:             tenantID,
 		Name:                 name,
 		UnifiedID:            unifiedID,
-		SourceChannel:        hub.GroupCode,
+		SourceChannel:        platform,
 		SourceAccountID:      hub.AccountID,
 		SourceConversationID: hub.ConversationID,
 		SourceMessageID:      hub.MsgID,
 	}
-	if !isWebVisitorPlatform(hub.GroupCode) {
-		applyLeadMiningIdentity(candidate, hub.GroupCode, hub.SenderID)
+	if !isWebVisitorPlatform(platform) {
+		applyLeadMiningIdentity(candidate, platform, hub.SenderID)
 	}
 	return candidate
 }

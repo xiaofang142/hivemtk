@@ -494,5 +494,6 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewDropChannelsTableMigration(db))
 	register(NewAdapterAccountsMigration(db))
 	register(NewGroupGateTablesMigration(db))
+	register(NewSourceChannelNormalizeMigration(db))
 	register(NewLegacyNotifyFieldsDropMigration(db))
 }

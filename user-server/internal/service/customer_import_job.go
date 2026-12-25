@@ -19,6 +19,7 @@ import (
 
 	"hivemtk-user/internal/identity"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -776,7 +777,7 @@ func applyCustomerRecord(c *model.Customer, rec map[string]string) {
 	tags := append(model.ParseCRMTags(c.Tags), customerImportTags(rec)...)
 	c.Tags = cjMustJSON(model.UniqueCRMTags(tags))
 	if v := rec["source_channel"]; v != "" {
-		c.SourceChannel = v
+		c.SourceChannel = sourcechannel.Normalize(v)
 	}
 	if v := rec["source_account_id"]; v != "" {
 		c.SourceAccountID = v

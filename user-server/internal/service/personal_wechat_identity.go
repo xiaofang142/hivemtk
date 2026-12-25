@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -25,11 +26,7 @@ type personalWechatIdentity struct {
 }
 
 func isPersonalWechatPlatform(platform string) bool {
-	switch strings.ToLower(strings.TrimSpace(platform)) {
-	case "personal_wx", "wx_personal", "wechat_personal":
-		return true
-	}
-	return false
+	return sourcechannel.IsPersonalWechat(platform)
 }
 
 func messageSourcePlatform(hub *model.MessageHub) string {
@@ -38,10 +35,10 @@ func messageSourcePlatform(hub *model.MessageHub) string {
 	}
 	if hub.Extra != nil {
 		if raw, ok := hub.Extra["source_channel"].(string); ok && strings.TrimSpace(raw) != "" {
-			return strings.ToLower(strings.TrimSpace(raw))
+			return sourcechannel.Normalize(raw)
 		}
 	}
-	return strings.ToLower(strings.TrimSpace(hub.GroupCode))
+	return sourcechannel.Normalize(hub.GroupCode)
 }
 
 func personalWechatSessionPlatform(session *model.CustomerSession) (string, bool) {

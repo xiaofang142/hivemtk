@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/repository"
 )
 
@@ -36,7 +37,7 @@ func (s BusinessAccountScope) Allows(channel, accountID string) bool {
 		if strings.TrimSpace(a.AccountID) != accountID {
 			continue
 		}
-		if strings.TrimSpace(a.GroupCode) == "" || channel == "" || strings.EqualFold(strings.TrimSpace(a.GroupCode), channel) {
+		if strings.TrimSpace(a.GroupCode) == "" || channel == "" || sourcechannel.Matches(a.GroupCode, channel) {
 			return true
 		}
 	}

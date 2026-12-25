@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
@@ -362,7 +363,7 @@ func enrichLeadMiningClueCustomer(ctx context.Context, clue *model.Clue) bool {
 		}
 	}
 	if customer == nil {
-		platform := strings.TrimSpace(clue.SourceChannel)
+		platform := sourcechannel.Normalize(clue.SourceChannel)
 		if platform == "" {
 			platform = strings.TrimSpace(strings.SplitN(clue.Account, ":", 2)[0])
 		}
@@ -404,7 +405,7 @@ func enrichLeadMiningClueCustomer(ctx context.Context, clue *model.Clue) bool {
 		}
 	}
 	if strings.TrimSpace(clue.SourceChannel) != "" && strings.TrimSpace(customer.SourceChannel) == "" {
-		customer.SourceChannel = strings.TrimSpace(clue.SourceChannel)
+		customer.SourceChannel = sourcechannel.Normalize(clue.SourceChannel)
 	}
 	if strings.TrimSpace(clue.SourceAccountID) != "" && strings.TrimSpace(customer.SourceAccountID) == "" {
 		customer.SourceAccountID = strings.TrimSpace(clue.SourceAccountID)

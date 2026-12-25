@@ -334,6 +334,9 @@ import { Refresh, DataLine, CircleCheck, Warning, Plus } from '@element-plus/ico
 import { safeInit } from '@/utils/echarts'
 import { clueApi } from '@/api/clue'
 import { getClueTypeLabel } from '@/constants/clueType';
+import { useChannelCatalogStore } from '@/stores/channelCatalog'
+
+const channelCatalog = useChannelCatalogStore()
 
 const dateRange = ref([])
 const hasRange = computed(() => dateRange.value?.length === 2 && dateRange.value.every(Boolean))
@@ -428,10 +431,13 @@ const fetchAll = async () => {
       thisMonth: Number(lm.month_total || 0)
     }
 
-    sourceStats.value = Array.isArray(lm.by_channel) ? lm.by_channel.map(channel => ({
-      name: channel.source_channel || '—',
-      value: Number(channel.total || 0)
-    })) : []
+    sourceStats.value = Array.isArray(lm.by_channel) ? lm.by_channel.map(channel => {
+      const raw = channel.source_channel || '—'
+      return {
+        name: raw === '—' ? raw : (channelCatalog.channelLabel(raw) || raw),
+        value: Number(channel.total || 0)
+      }
+    }) : []
     trendData.value = buildTrend(normalizeDaily(lm.daily))
 
     await nextTick()

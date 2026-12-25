@@ -58,7 +58,7 @@ func (r *MessageHubRepository) GetByMessageIdentity(ctx context.Context, message
 	err := r.db.WithContext(ctx).
 		Where("tenant_id = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND msg_id = ?",
 			tenant.WriteTenantID(ctx), message.AccountID, message.ConversationID, message.Direction, message.MsgID).
-		Scopes(groupCodeScope(message.GroupCode)).
+		Scopes(sourceChannelMessageHubGroupScope(message.GroupCode)).
 		First(&existing).Error
 	if err != nil {
 		return nil, err

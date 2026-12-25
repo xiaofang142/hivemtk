@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -35,7 +36,7 @@ func (s *Service) convertLeadCycleOpportunity(ctx context.Context, identity repo
 		return fmt.Errorf("archived lead unavailable for opportunity conversion")
 	}
 	if clue.TenantID != tid || clue.Account != account || clue.SourceID != "lead_mining" ||
-		clue.SourceChannel != identity.GroupCode || clue.SourceAccountID != identity.AccountID ||
+		!sourcechannel.Matches(clue.SourceChannel, identity.GroupCode) || clue.SourceAccountID != identity.AccountID ||
 		clue.IsGroup != identity.IsGroup || clue.GroupID != subject.GroupID || clue.CustomerID == "" {
 		return repository.ErrLeadAnalysisIdentity
 	}
