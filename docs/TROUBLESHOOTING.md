@@ -242,7 +242,7 @@ PUBLIC_BASE_URL=https://chat.example.com
 
 **真伪区分三层机制**（按官方 core.telegram.org/bots/webhooks + Bot API）：
 
-1. `secret_token`（主方案，已启用）：setWebhook 传入后 TG 每次推送带 `X-Telegram-Bot-Api-Secret-Token` 头；服务端与 `telegram_accounts.webhook_secret` 恒等比对（`webhook.go` Verify → telegram case）。⚠️ `.env` 的 `ALLOW_INSECURE_WEBHOOK=true` 会在 `WebhookService.Verify` 入口对**所有渠道**验签全局短路，生产必须删除（启动护栏只拦显式非 dev 环境，APP_ENV 未设=会被当 dev 放行）。
+1. `secret_token`（主方案，已启用）：setWebhook 传入后 TG 每次推送带 `X-Telegram-Bot-Api-Secret-Token` 头；服务端与 `adapter_accounts`（`group_code='telegram'`）的 `webhook_secret` 恒等比对（`webhook.go` Verify → telegram case）。⚠️ `.env` 的 `ALLOW_INSECURE_WEBHOOK=true` 会在 `WebhookService.Verify` 入口对**所有渠道**验签全局短路，生产必须删除（启动护栏只拦显式非 dev 环境，APP_ENV 未设=会被当 dev 放行）。
 2. 来源 IP 白名单（纵深补充）：TG 源 IP 段 149.154.160.0/20 + 91.108.4.0/22（官方明示可能变化）。本部署 frp 隧道下应用层只见隧道出口 IP，白名单只能配在云端 nginx。
 3. `update_id` 幂等：TG 对非 2xx 响应重复投递（update 保存 ≤24h）；服务端以 `tg_upd_<update_id>` 作 eventID 进 Redis SetNX 去重（仅 5 分钟 TTL，长窗口重发可能二次触发业务，DB 层 `uni_message_hub_platform_msg_conv` 唯一索引兜底插入）。
 
@@ -250,20 +250,19 @@ PUBLIC_BASE_URL=https://chat.example.com
 
 **验签失败排查**：`{"verify_failed":true,"reason":"missing header"}`=请求未带 secret 头（伪造或 TG 未收到 secret_token 注册）；`signature mismatch`=头存在但不匹配（secret 轮换后未重挂 webhook）。修复后用 `getWebhookInfo` 看 `last_error_message` 确认 TG 投递面恢复。
 
-### 4.2 批量任务卡在 running 不动
+### 4.2 消息停留在待发送/失败状态
 
-**症状**：批量发送 job 长时间 `running` 且 `success + failed < total`。
+**症状**：`message_hub` 出站记录长时间 `pending`，或停在 `failed` / `unknown`。旧 WhatsApp 草稿、群发任务与模板表已删除，旧 `/api/whatsapp/*` 不再承载业务。
 
-**根因**：目标账号连接失效后资源未释放；或调度 goroutine 曾 panic（现已由 SafeGo 兜底，进程不会死但该 job 会停摆）。
-
-**修复**：
+**排查**：
 
 ```bash
-grep -E 'whatsapp|panic' logs/user-server.log | tail -50
-# 手动重置 job 让其续跑（先确认账号连接已恢复）
+grep -E 'outbound|delivery|unknown|failed' logs/user-server.log | tail -50
 psql -h 127.0.0.1 -p 8202 -U admin -d user_db \
-  -c "UPDATE whatsapp_jobs SET status='pending' WHERE id=<job_id>"
+  -c "SELECT id, group_code, account_id, status, direction, push_attempts, push_error FROM message_hub WHERE status IN ('pending','failed','unknown') ORDER BY id DESC LIMIT 20"
 ```
+
+先核对渠道账号是否启用、账号分组/识别码是否有效、出站路径是否为 `bridge_outbox` 或平台直发；`unknown` 记录按 `docs/architecture/MESSAGE_BUS.md` 的对账流程处理后再决定是否重放。
 
 ### 4.3 平台侧桥接通道行为异常（TikTok 等）
 
@@ -273,7 +272,7 @@ psql -h 127.0.0.1 -p 8202 -U admin -d user_db \
 
 1. 扩展出站只有一条通道：`GET /api/channelbus/outbox` 轮询取待发送消息，发送后 `POST /api/channelbus/outbox/ack` 回执；
 2. 先查扩展是否在轮询、ack 是否返回 200，再查服务端 `message_hub` 是否存在 pending 行；
-3. 重复消息按 `msg_id|conversation_id` 去重，掉线循环查扩展心跳与 `channel_accounts.last_sync_at`。
+3. 重复消息按 `msg_id|conversation_id` 去重，掉线循环查扩展心跳与 `bridge_accounts.last_sync_at`（平台适配器账号对应 `adapter_accounts.last_sync_at`）。
 
 ### 4.4 社群门控：入群提示反复播 / 有人进群后又被移出
 
@@ -292,7 +291,7 @@ psql -h 127.0.0.1 -p 8202 -U admin -d user_db \
 ```sql
 -- 谁在被重复播报：resend 在涨而 sent_at 仍为空 ⇒ 提示发不出去（多半 Bot 已无群内发言权限）
 SELECT chat_id, user_id, username, join_status, welcome_sent_at, welcome_resends, expires_at
-  FROM telegram_group_members
+  FROM group_gate_members
  WHERE authorized = false
  ORDER BY welcome_resends DESC, updated_at DESC LIMIT 20;
 
@@ -301,13 +300,13 @@ SELECT chat_id, user_id, username, join_status, welcome_sent_at, welcome_resends
 -- 若同一分钟内既有 restricted→restricted 的 chat_member 更新又有一条"补偿完成"日志 ⇒ 还是抢跑了，来查这一路。
 SELECT id, chat_id, user_id, join_status, welcome_sent_at, welcome_resends, updated_at,
        expires_at - updated_at AS window_left
-  FROM telegram_group_members
+  FROM group_gate_members
  WHERE chat_id = '<群 chat_id>' AND user_id = '<user_id>';
 
 -- 各群的门控形态与验证窗口（verify_ttl_min 非正值按 10 分钟兜底）
 SELECT chat_id, chat_title, mode, enabled, verify_ttl_min,
        CASE WHEN welcome_msg = '' THEN '默认文案' ELSE '自定义' END AS welcome
-  FROM telegram_group_gates;
+  FROM group_gate_policies;
 ```
 
 服务端日志按 `[TG-Gate]` 前缀过滤：`群内验证提示发送失败`／`提示补发已到上限`／`超时未验证已移出（可重新入群）`／
@@ -327,7 +326,7 @@ SELECT chat_id, chat_title, mode, enabled, verify_ttl_min,
 `StopGateSweeper`），等心跳陈旧窗口（3 分钟）自动接管即可，不必手工清行。
 
 **为什么这些提示在 `message_hub` 里查不到**：门控广播刻意不落 `message_hub`（ADR-016 决策三——
-落库会把运营事件算进"发送消息"业务指标，并淹没客服收件箱）。按渠道看入群/验证转化只能读 `telegram_group_members`。
+落库会把运营事件算进"发送消息"业务指标，并淹没客服收件箱）。按渠道看入群/验证转化只能读 `group_gate_members`。
 
 **改判据之前**：这一族的判据属"删掉不会有任何东西红"的类型（它不崩、不报错，只是对真人多动手一次）。
 动 `SweepExpired`／`RecoverStalled`／租约那几处之前先跑常驻变异电池 `scripts/mut_tg_gate_policy.py`

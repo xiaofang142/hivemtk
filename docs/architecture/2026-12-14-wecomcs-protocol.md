@@ -41,7 +41,7 @@
 
 | 入口 | 用途与参数 |
 | --- | --- |
-| 管理员 `/wecomcs/account` →「微信客服配置」 | 添加客服账号、获取回调路径、查看上次同步时间、编辑配置和前往渠道账号配置私聊策略。旧地址 `/wecomAccount/list` 会重定向到渠道账号页。自建应用使用独立接口 `/api/wecom/accounts`。 |
+| 管理员 `/channels/accounts`（旧路径 `/wecomcs/account`、`/wecomAccount/list` 已重定向） | 查看渠道账号与微信客服配置、获取回调路径、编辑客服账号并前往完整策略编辑。自建应用使用独立接口 `/api/wecom/accounts`；客服账号使用 `/api/wecom/cs-accounts`。 |
 | 管理员 `POST /api/wecom/cs-accounts` | 在当前租户的同一个事务中创建客服账号、关联私聊渠道账号和识别码。渠道目录为空时也能创建。同一租户内 `corp_id` 和 `open_kfid` 的组合不可重复。 |
 | 管理员 `GET /api/wecom/cs-accounts` | 查当前租户账号、开关、回调路径和 `cursor_updated_at`。响应不含 Secret、固定回调 Token、EncodingAESKey 和游标正文。回调路径包含账号识别码。 |
 | 管理员 `PUT /api/wecom/cs-accounts/{id}` | 至少更新 `secret`、`callback_token`、`encoding_aes_key`、`ai_agent_enabled`、`status` 中的一项。编辑框内凭据留空时页面省略对应字段，直接调用接口时也应省略未更换的凭据。`status` 取 `1` 启用或 `0` 停用，轮换凭据保留拉取进度。 |

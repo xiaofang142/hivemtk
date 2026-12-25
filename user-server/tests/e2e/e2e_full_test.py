@@ -372,14 +372,21 @@ def run_tests():
     # 10. 渠道管理
     print("\n[10] 渠道管理测试...")
     channel_tests = [
-        ("GET", "/api/whatsapp/accounts", None, True),
+        ("GET", "/api/channel-groups", None, True),
+        ("GET", "/api/channel-groups/options", None, True),
+        ("GET", "/api/channel-accounts", None, True),
+        ("GET", "/api/channel-accounts/options", None, True),
+        ("GET", "/api/channel-accounts/managed", None, True),
+        ("GET", "/api/identify-codes", None, True),
+        ("GET", "/api/channels/catalog", None, True),
+        ("GET", "/api/channels/overview", None, True),
         ("GET", "/api/whatsapp-cloud/accounts", None, True),
         ("GET", "/api/telegram/accounts", None, True),
         ("GET", "/api/feishu/accounts", None, True),
         ("GET", "/api/wecom/accounts", None, True),
         ("GET", "/api/wechat/accounts", None, True),
-        ("GET", "/api/tiktok/accounts", None, True),
-        ("GET", "/api/douyin/accounts", None, True),
+        ("GET", "/api/dingtalk-app/accounts", None, True),
+        ("GET", "/api/qq/accounts", None, True),
     ]
     for method, endpoint, data, expected in channel_tests:
         test_endpoint(token, method, endpoint, result, expected_success=expected, data=data)

@@ -205,14 +205,14 @@ if [ -n "$STAFF_TOK" ]; then
     code=$(curl -s -o /dev/null -w "%{http_code}" -X "$method" -H "Authorization: Bearer $STAFF_TOK" -H 'Content-Type: application/json' -d '{}' "$BASE$endpoint")
     [ "$code" = "403" ] && pass "staff ${method} ${endpoint} → 403" || fail "staff ${method} ${endpoint} 应 403 实 $code"
   done
-  # WhatsApp 越权
-  for entry in "POST:/api/whatsapp/accounts" "POST:/api/whatsapp/jobs" "DELETE:/api/whatsapp/jobs/1" "POST:/api/whatsapp/group-messaging/send"; do
+  # WhatsApp Cloud 越权
+  for entry in "POST:/api/whatsapp-cloud/accounts" "PUT:/api/whatsapp-cloud/accounts/1" "DELETE:/api/whatsapp-cloud/accounts/1" "POST:/api/whatsapp-cloud/accounts/1/test-send"; do
     method=${entry%:*}; endpoint=${entry#*:}
     code=$(curl -s -o /dev/null -w "%{http_code}" -X "$method" -H "Authorization: Bearer $STAFF_TOK" -H 'Content-Type: application/json' -d '{}' "$BASE$endpoint")
     [ "$code" = "403" ] && pass "staff ${method} ${endpoint} → 403" || fail "staff ${method} ${endpoint} 应 403 实 $code"
   done
   # 读操作：staff 应仍可访问（业务需要）
-  for endpoint in "/api/llm/models" "/api/wecom/accounts" "/api/integrations" "/api/ab-experiments" "/api/chat-channels" "/api/whatsapp/accounts"; do
+  for endpoint in "/api/llm/models" "/api/wecom/accounts" "/api/integrations" "/api/ab-experiments" "/api/chat-channels" "/api/channel-groups" "/api/channel-accounts"; do
     code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $STAFF_TOK" "$BASE$endpoint")
     [ "$code" = "200" ] && pass "staff GET ${endpoint} → 200" || fail "staff GET ${endpoint} 应 200 实 $code"
   done
@@ -246,9 +246,9 @@ if [ -n "$STAFF_TOK" ]; then
     [ "$code" = "403" ] && pass "staff ${method} ${endpoint} → 403" || fail "staff ${method} ${endpoint} 应 403 实 $code"
   done
 
-  # 社群写操作越权（群组创建/删除 + 成员增删）
-  for entry in "POST:/api/community/groups" "DELETE:/api/community/groups/1" \
-               "POST:/api/community/members" "DELETE:/api/community/members/1"; do
+  # 渠道配置越权（账号授权与路由规则）
+  for entry in "GET:/api/channel-accounts/1/authorizations" "POST:/api/channel-accounts/1/authorizations" \
+               "POST:/api/channel-route-rules" "PUT:/api/channel-route-rules/1" "DELETE:/api/channel-route-rules/1"; do
     method=${entry%:*}; endpoint=${entry#*:}
     code=$(curl -s -o /dev/null -w "%{http_code}" -X "$method" -H "Authorization: Bearer $STAFF_TOK" -H 'Content-Type: application/json' -d '{}' "$BASE$endpoint")
     [ "$code" = "403" ] && pass "staff ${method} ${endpoint} → 403" || fail "staff ${method} ${endpoint} 应 403 实 $code"
@@ -308,7 +308,7 @@ if [ -n "$STAFF_TOK" ]; then
   done
 
   # 三轮：读操作 staff 应仍可访问（校正后路径）
-  for endpoint in "/api/sop-agents" "/api/sop-templates" "/api/ai-content/list" "/api/community/groups" \
+  for endpoint in "/api/sop-agents" "/api/sop-templates" "/api/ai-content/list" "/api/channel-groups" \
                    "/api/marketing-flows" "/api/short-link/list" "/api/lead-mining/config" \
                    "/api/user-segment/rfm/rules" "/api/asset-bundle/list"; do
     # asset-bundle/list 为 POST，单独处理

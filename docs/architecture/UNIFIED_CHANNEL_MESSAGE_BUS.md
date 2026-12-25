@@ -1,6 +1,7 @@
 # 统一渠道消息总线协议 — 架构、数据流、逐条核验与整改报告
 
 > 版本：2026-11-27（复核版）
+> 2026-12-25 架构校正：渠道主数据已由 `channel_groups`（分组编码 `group_code`）承载，原 `channels` 表与 `model.Channel` 已在迁移 `v3.211.0` 删除；平台账号凭据已收敛到 `adapter_accounts`（按 `group_code` 分区，`config` JSONB 保留协议字段）。旧 `/api/channels*` 仅保留兼容响应。
 > 适用范围：`hivemtk-user/user-server`（服务端消息总线层）、`hivemtk-user/hivemtk-bridge`（浏览器扩展兼容层）、`hivemtk-user/embed-sdk` + `user-web/src/views/chat/embed`（网页客服）、`sagex`（桌面伴生监听）、各 webhook/cron 机器人渠道。
 >
 > **本版口径**：上一版把合规矩阵几乎全部标成 ✅，经逐条源码复核后确认过于乐观。本文把「语义总线」与「线路协议」分开表述，凡未在同一线路上归一的地方一律标 ⚠️/❌，并给出已实施整改与待整改清单。验收以本文 §7 的逐条核验表和 §9 的实测证据为准。
@@ -11,7 +12,7 @@
 
 - **语义层已经统一**：所有渠道最终都归一化成 `model.MessageEvent` → `service.InboxIngressService` → `message_hub` / 统一收件箱 → AI 会话，这一层是真正的「消息总线内核」。
 - **线路层尚未统一**：Bridge 扩展系列完整使用 `channelgw` 的 `IngestMessage` / `OutboundReply` / outbox claim / ack 三段协议；SageX 已并入门户 `/api/channelbus/gateway`（客户端字段仍独立），webhook/cron 机器人渠道、web_embed 各有自己的上报与回执线路，仅在服务端适配层归一；这是下一步整改主战场。
-- **识别码已单点收敛**：账号级 `channel_accounts.identify_code` 是唯一权威；渠道级码表 `channel_identify_codes` 已由 `migrations/109_drop_channel_identify_codes.sql` 删除，代码不再读写。但渠道 ID 命名仍有 model 常量 / `WebhookChannel` / DB `channels.code` / 扩展常量四套并存。
+- **识别码已单点收敛**：账号级 `channel_accounts.identify_code` 是唯一权威；渠道级码表 `channel_identify_codes` 已由 `migrations/109_drop_channel_identify_codes.sql` 删除，代码不再读写。分组归属使用 `channel_groups` 的 `group_code`，原 `channels` 表与 `model.Channel` 已由 `v3.211.0` 移除；旧 `/api/channels*` 仅保留兼容响应。
 
 ---
 
@@ -113,7 +114,9 @@ flowchart LR
 
 | 表 | 作用 | 权威字段/索引 |
 |---|---|---|
-| `channel_accounts` | 渠道账号主数据 | `identify_code varchar(128)` 全局唯一；`migrations/089_channel_accounts.sql` |
+| `channel_groups` | 渠道分组主数据 | `code` 唯一；承载 `direction`、`outbound_path`、`mine_mode`、`transports`、`capabilities`、租户级启停 |
+| `channel_accounts` | 渠道账号主数据 | `group_code` 归属分组；`identify_code varchar(128)` 全局唯一；`migrations/089_channel_accounts.sql` |
+| `adapter_accounts` | 平台适配器账号凭据与运行态 | 复合主键 `(group_code, id)`；协议凭据存 `config jsonb`；`v3.212.0` 收敛原十二张品牌账号表 |
 | `channel_identify_codes` | **已删除**（`migrations/109_drop_channel_identify_codes.sql`）；识别码唯一权威是 `channel_accounts.identify_code` | 无（代码不再读写） |
 | `message_hub` | 上下行消息总线主表 | 唯一索引 `(platform, account_id, msg_id, conversation_id, direction)`（`model/ai_sales_champion.go:16-22`）；`status/claimed_at/push_attempts/dedup_hash/platform_msg_id/recalled_at` 由 GORM 迁移补齐，字段真值以 `model.MessageHub` 为准 |
 | `inbox_conversations` | 统一收件箱会话 | `conversation_id` 唯一，`unread_count/status/tags` |
@@ -195,7 +198,7 @@ stateDiagram-v2
 - web_embed：`/api/chat/public/*` 同样经 `IdentifyCodeResolve` 识别渠道账号，另有 `visitor_token` 访客身份；当前无访客 WS 路由，下行靠消息轮询。
 - `BRIDGE_INGEST_AUTH=off` 是单机内网历史逃生阀：多租户（`TENANT_MODE=on`）下已在 `BridgeIngressGuard` 入口硬禁（503），无论候选码是否为空都不放行；单机且候选码为空仍按显式配置放行（G-07 已整改）。
 - WS 不做逐帧验签：安全边界是**连接级**——首帧 register 携带 `X-Channel-Identify-Code`/`?identify_code=`，`BridgeTenantForRequest` 在双泵启动前解析租户并绑定 ctx，之后该连接的全部帧都在这个已鉴权 ctx 中处理；配合 `CHANNEL_WS_ALLOWED_ORIGINS`。识别码轮换需重连（不热替换连接身份），这是有意设计而非漏洞。
-- 渠道名收敛到 `channelgw.Registry.Name`（与 DB `channels.code`、`model.Channel*` 一致）：`NormalizeChannel` 统一别名归一，`NormalizeBridgeChannel` 已委托它；`channelgw`/`capregistry`/`channelcaps` 三套登记表由双向 parity 测试钉死（G-01/G-08 已整改）。
+- 渠道名收敛到 `channelgw.Registry.Name`（与 `model.Channel*` 消息渠道常量、`channelgroup.InitialSeeds()` 分组编码一致）：`NormalizeChannel` 统一别名归一，`NormalizeBridgeChannel` 已委托它；`channelgw`/`capregistry`/`channelcaps` 三套登记表由双向 parity 测试钉死（G-01/G-08 已整改）。原 `channels` 表与 `model.Channel` 已由 `v3.211.0` 移除，账号归属与分组能力统一读取 `channel_groups.group_code`。
 
 ### 3.5 结构化账号消息 / 门禁 / session
 
@@ -286,7 +289,7 @@ sequenceDiagram
 
 | # | 需求原文要点 | 核验结论 | 证据 / 整改 |
 |---|---|---|---|
-| 1 | 统一渠道账号 | ✅ 已统一 | `channel_accounts.identify_code` 全局唯一；`ChannelResolver` 单点解析；旧渠道级码兼容 |
+| 1 | 统一渠道账号 | ✅ 已统一 | `channel_accounts.identify_code` 全局唯一；`ChannelResolver` 单点解析；重置保留 `prev_code` 在途窗口 |
 | 2 | 统一消息上报 | ✅ 语义统一；⚠️ 线路不统一 | Bridge/SageX/webhook/embed 全部归 `InboxIngressService`（G-02/G-03/G-04）；线路仍有 bridge ingest、sagex upload、webhook、访客协议四类 |
 | 3 | 统一消息下行转发 | ⚠️ | Bridge 有 outbox claim/发送；webhook 走平台 sender；embed 走 hub 直投 WS；无单一发送 API（G-03 只统一入站/回执） |
 | 4 | 统一 ack 确认 | ⚠️ 语义统一 | Bridge v2/v3 ack + HTTP/WS 栅栏；webhook 回统一 `WebhookIngestAck`；SageX acks[] 版本标识对齐；unknown 仍需显式对账接口（G-03/G-04/G-06） |

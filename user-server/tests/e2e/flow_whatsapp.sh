@@ -1,56 +1,61 @@
 #!/usr/bin/env bash
-# flow_whatsapp.sh - 核心链路: 账号→草稿→任务→群发→模板→群发记录/状态
-set +u
+set -uo pipefail
 cd "$(dirname "$0")"
 source ./deep_lib.sh
 
-echo "===== 核心链路: WhatsApp 群发 ====="
 mtk_login || { echo "LOGIN_FAIL"; exit 1; }
-U="$(date +%sN | tail -c 8)"
+U="$(date +%s%N | tail -c 8)"
 
-# 1. 账号
-info "1. WhatsApp 账号"
-api POST /api/whatsapp/accounts "{\"name\":\"流WA账号$U\",\"phone_number\":\"+8613900001234\",\"api_key\":\"key_$U\"}"
+api GET "/api/channel-groups"
+if [ "$API_HTTP" = "200" ] && printf '%s' "$API_BODY" | jq -e '.data.list | any(.group_code == "whatsapp")' >/dev/null 2>&1; then
+  pass "1.渠道分组目录含 whatsapp"
+else
+  fail "1.渠道分组目录 http=$API_HTTP body=$API_BODY"
+fi
+
+api POST /api/whatsapp-cloud/accounts "{\"account_name\":\"流WA账号$U\",\"phone_number_id\":\"pn_$U\",\"whatsapp_business_id\":\"waba_$U\",\"access_token\":\"tok_$U\",\"verify_token\":\"ver_$U\"}"
 WA_ID="$(jdata id)"
-[ "$API_HTTP" = "200" ] && [ -n "$WA_ID" ] && pass "1.账号 创建 200" || fail "1.账号 http=$API_HTTP body=$API_BODY"
-[ "$(dbqv "SELECT name FROM whatsapp_accounts WHERE id='$WA_ID';")" = "流WA账号$U" ] && pass "1.DB whatsapp_accounts 落库" || info "1.DB(info)"
+CAID="$(jdata channel_account_id)"
+CODE="$(jdata identify_code)"
+if [ "$API_HTTP" = "200" ] && [ -n "$WA_ID" ] && [ -n "$CAID" ]; then
+  pass "2.WhatsApp Cloud 账号创建 200"
+else
+  fail "2.账号创建 http=$API_HTTP body=$API_BODY"
+fi
 
-# 2. 草稿
-info "2. 草稿"
-api POST /api/whatsapp/drafts "{\"name\":\"流草稿$U\",\"content\":\"内容$U\"}"
-WAD_ID="$(jdata id)"
-[ "$API_HTTP" = "200" ] && [ -n "$WAD_ID" ] && pass "2.草稿 创建 200" || fail "2.草稿 http=$API_HTTP"
-[ "$(dbqv "SELECT name FROM whatsapp_drafts WHERE id='$WAD_ID';")" = "流草稿$U" ] && pass "2.DB whatsapp_drafts 落库" || info "2.DB(info)"
+if [ -n "${WA_ID:-}" ]; then
+  [ "$(dbqv "select account_name from adapter_accounts where group_code='whatsapp' and id=$WA_ID;")" = "流WA账号$U" ] && pass "2.DB adapter_accounts 落库" || fail "2.DB adapter_accounts 不一致"
+  api GET "/api/channel-accounts/$CAID"
+  [ "$API_HTTP" = "200" ] && [ "$(jdata group_code)" = "whatsapp" ] && pass "3.关联渠道账号 group_code=whatsapp" || fail "3.渠道账号 http=$API_HTTP body=$API_BODY"
+  [ -n "${CODE:-}" ] && [ "$(jdata identify_code)" = "$CODE" ] && pass "3.关联识别码一致" || fail "3.识别码不一致"
 
-# 3. 任务（依赖草稿）
-info "3. 群发任务"
-api POST /api/whatsapp/jobs "{\"name\":\"流任务$U\",\"draft_id\":\"$WAD_ID\",\"account_id\":\"$WA_ID\",\"recipients\":\"+8613900001234\",\"type\":\"broadcast\"}"
-WAJ_ID="$(jdata id)"
-[ "$API_HTTP" = "200" ] && [ -n "$WAJ_ID" ] && pass "3.任务 创建 200" || fail "3.任务 http=$API_HTTP body=$API_BODY"
-[ "$(dbqv "SELECT name FROM whatsapp_jobs WHERE id='$WAJ_ID';")" = "流任务$U" ] && pass "3.DB whatsapp_jobs 落库" || info "3.DB(info)"
+  api POST "/api/identify-codes/0/rotate-for-account?account_id=$CAID"
+  if [ "$API_HTTP" = "200" ]; then
+    api GET "/api/channel-accounts/$CAID"
+    NEW_CODE="$(jdata identify_code)"
+    if [ -n "$NEW_CODE" ] && [ "$NEW_CODE" != "$CODE" ]; then
+      pass "4.识别码重置生效"
+    else
+      fail "4.识别码未变化 code=$NEW_CODE"
+    fi
+    [ "$(dbqv "select identify_code from channel_accounts where id=$CAID;")" = "$NEW_CODE" ] && pass "4.DB identify_code 已更新" || fail "4.DB identify_code 未更新"
+  else
+    fail "4.识别码重置 http=$API_HTTP body=$API_BODY"
+  fi
 
-# 4. 模板
-info "4. 模板"
-api POST /api/whatsapp/templates "{\"name\":\"流模板$U\",\"content\":\"模板内容$U\"}"
-WAT_ID="$(jdata id)"
-[ "$API_HTTP" = "200" ] && [ -n "$WAT_ID" ] && pass "4.模板 创建 200" || fail "4.模板 http=$API_HTTP"
-[ "$(dbqv "SELECT name FROM whatsapp_templates WHERE id='$WAT_ID';")" = "流模板$U" ] && pass "4.DB whatsapp_templates 落库" || info "4.DB(info)"
+  api PUT "/api/whatsapp-cloud/accounts/$WA_ID" "{\"account_name\":\"流WA账号${U}_v2\"}"
+  [ "$API_HTTP" = "200" ] && pass "5.账号更新 200" || fail "5.账号更新 http=$API_HTTP"
+  [ "$(dbqv "select account_name from adapter_accounts where group_code='whatsapp' and id=$WA_ID;")" = "流WA账号${U}_v2" ] && pass "5.DB 更新生效" || fail "5.DB 更新未生效"
 
-# 5. 群发状态 / 记录
-info "5. 群发状态 / 任务详情"
-api GET "/api/whatsapp/jobs/$WAJ_ID/status"
-[ "$API_HTTP" = "200" ] && pass "5.任务状态 200" || info "5.任务状态 http=$API_HTTP (info)"
-api GET "/api/whatsapp/jobs/$WAJ_ID"
-[ "$API_HTTP" = "200" ] && pass "5.任务详情 200" || fail "5.任务详情 http=$API_HTTP"
+  api GET "/api/whatsapp-cloud/accounts/$WA_ID"
+  [ "$API_HTTP" = "200" ] && [ "$(jdata account_name)" = "流WA账号${U}_v2" ] && pass "5.账号详情节回读一致" || fail "5.账号详情 http=$API_HTTP"
 
-# 6. 清理
-api DELETE "/api/whatsapp/records/$WAJ_ID" >/dev/null 2>&1
-api DELETE "/api/whatsapp/jobs/$WAJ_ID" >/dev/null 2>&1
-api DELETE "/api/whatsapp/templates/$WAT_ID" >/dev/null 2>&1
-api DELETE "/api/whatsapp/drafts/$WAD_ID" >/dev/null 2>&1
-api DELETE "/api/whatsapp/accounts/$WA_ID" >/dev/null 2>&1
-info "清理完成"
+  api DELETE "/api/whatsapp-cloud/accounts/$WA_ID"
+  [ "$API_HTTP" = "200" ] && pass "6.平台账号删除 200" || fail "6.平台账号删除 http=$API_HTTP"
+  api DELETE "/api/channel-accounts/$CAID" >/dev/null 2>&1
+  [ "$(dbqv "select count(*) from adapter_accounts where group_code='whatsapp' and id=$WA_ID;")" = "0" ] && pass "6.DB platform 账号已删除" || fail "6.DB platform 账号残留"
+fi
 
 echo "通过: $PASS  失败: $FAIL"
 [ "$FAIL" -eq 0 ] && echo "RESULT: GREEN" || echo "RESULT: RED"
-exit $FAIL
+exit "$FAIL"
