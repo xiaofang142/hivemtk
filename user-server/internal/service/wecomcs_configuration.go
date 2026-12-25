@@ -52,7 +52,17 @@ type WeComCSAccountService struct {
 }
 
 func NewWeComCSAccountService() *WeComCSAccountService {
-	return &WeComCSAccountService{accounts: repository.NewAdapterAccountRepository("wecomcs"), linker: NewPlatformAccountLinker()}
+	return NewWeComCSAccountServiceWithDeps(nil, nil)
+}
+
+func NewWeComCSAccountServiceWithDeps(accounts *repository.AdapterAccountRepository, linker *PlatformAccountLinker) *WeComCSAccountService {
+	if accounts == nil {
+		accounts = repository.NewAdapterAccountRepository("wecomcs")
+	}
+	if linker == nil {
+		linker = NewPlatformAccountLinker()
+	}
+	return &WeComCSAccountService{accounts: accounts, linker: linker}
 }
 
 type WeComCSAccountInput struct {
@@ -66,6 +76,7 @@ type WeComCSAccountInput struct {
 }
 
 type WeComCSAccountUpdate struct {
+	AccountName    *string `json:"account_name"`
 	OpenKfID       *string `json:"open_kfid"`
 	Secret         *string `json:"secret"`
 	CallbackToken  *string `json:"callback_token"`
@@ -162,6 +173,12 @@ func (s *WeComCSAccountService) Create(ctx context.Context, ownerID uint, input 
 
 func (s *WeComCSAccountService) Update(ctx context.Context, id uint, input WeComCSAccountUpdate) (*WeComCSAccountView, error) {
 	changes := make(map[string]any)
+	if input.AccountName != nil {
+		if !validWeComCSField(*input.AccountName, 100) {
+			return nil, ErrWeComCSConfiguration
+		}
+		changes["account_name"] = *input.AccountName
+	}
 	if input.OpenKfID != nil && !validWeComCSField(*input.OpenKfID, 100) {
 		return nil, ErrWeComCSConfiguration
 	}

@@ -36,9 +36,14 @@ type WeComService struct {
 
 // NewWeComService 创建企业微信服务实例(无参,各仓储自取全局库)
 func NewWeComService() *WeComService {
-	return &WeComService{
-		accountRepo: repository.NewAdapterAccountRepository("wecom"),
+	return NewWeComServiceWithRepo(nil)
+}
+
+func NewWeComServiceWithRepo(accountRepo *repository.AdapterAccountRepository) *WeComService {
+	if accountRepo == nil {
+		accountRepo = repository.NewAdapterAccountRepository("wecom")
 	}
+	return &WeComService{accountRepo: accountRepo}
 }
 
 // WeComTokenResponse 获取访问令牌响应
@@ -136,6 +141,8 @@ func (s *WeComService) applicationToken(ctx context.Context, account *model.Adap
 
 // CreateAccountRequest 创建账号请求
 type CreateAccountRequest struct {
+	AccountName    string `json:"account_name"`
+	OwnerUserID    uint   `json:"-"`
 	CorpID         string `json:"corp_id" binding:"required"`
 	CorpSecret     string `json:"corp_secret"`
 	AgentID        int    `json:"agent_id"`
@@ -149,6 +156,9 @@ type CreateAccountRequest struct {
 }
 
 func validateWeComConfiguration(account *model.AdapterAccount) error {
+	if len([]rune(account.AccountName)) > 100 {
+		return ErrWeComConfiguration
+	}
 	for _, credential := range []string{account.CorpSecret, account.AgentSecret, account.CallbackToken, account.EncodingAESKey} {
 		if strings.HasPrefix(credential, WeComSecretMask) {
 			return ErrWeComConfiguration
@@ -172,6 +182,8 @@ func validateWeComConfiguration(account *model.AdapterAccount) error {
 func (s *WeComService) CreateAccount(ctx context.Context, req *CreateAccountRequest) (*model.AdapterAccount, error) {
 	account := &model.AdapterAccount{
 		TenantID:       tenant.WriteTenantID(ctx),
+		OwnerUserID:    req.OwnerUserID,
+		AccountName:    strings.TrimSpace(req.AccountName),
 		CorpID:         strings.TrimSpace(req.CorpID),
 		CorpSecret:     strings.TrimSpace(req.CorpSecret),
 		AgentID:        req.AgentID,
@@ -215,6 +227,9 @@ func (s *WeComService) UpdateAccount(ctx context.Context, id uint, req *CreateAc
 		return nil, ErrWeComAccountNotFound
 	}
 	previous := *account
+	if req.AccountName != "" {
+		account.AccountName = strings.TrimSpace(req.AccountName)
+	}
 	account.CorpID = strings.TrimSpace(req.CorpID)
 	account.AgentID = req.AgentID
 	if previous.CorpID != account.CorpID || previous.AgentID != account.AgentID {
