@@ -4,7 +4,7 @@
 
 ## 配置与账号关联
 
-1. 管理员进入 `/wecom/application`（「触达运营 → 企业微信自建应用」），打开「添加自建应用」，填写 CorpID、AgentID 和应用 Secret。接收回调时还需要 Token 和 43 位 EncodingAESKey。默认打开回调，关闭应用 AI。
+1. 管理员进入 `/channels/accounts`（「触达运营 → 企业微信自建应用」旧路径 `/wecom/application` 已重定向到渠道账号页），打开「添加自建应用」，填写 CorpID、AgentID 和应用 Secret。接收回调时还需要 Token 和 43 位 EncodingAESKey。默认打开回调，关闭应用 AI。
 2. 保存后，将公网 HTTPS 域名与显示的回调路径拼接，填到企业微信自建应用的「接收消息」配置中。路径为 `/api/webhook/wecom/{id}?identify_code={编码后的识别码}`。路径里的 `id` 来自应用账号，不能替换成 AgentID 或渠道账号 ID。
 3. 点击「配置成员/群聊策略」跳转到 `/channels/accounts?channel_account_id={关联渠道账号 ID}`，自动打开完整渠道账号编辑弹窗，核对负责人和数据范围，启用渠道账号，选择自动回复智能体并开启单聊或群聊回复。需要线索分析时，另选线索智能体并启用单聊或多聊线索和租户的线索分析。两个模块各自累计消息，默认两条触发，首条触发需设为 1。确认策略后再打开应用 AI。关闭回调时同时关闭应用 AI。
 4. 编辑时空白或掩码凭据保留原值。令牌优先使用应用 Secret，兼容历史 CorpSecret。切换已关联的企业或应用需新建账号。管理员重置识别码后应及时更新企业微信侧的 URL。
@@ -41,7 +41,7 @@
 - [路由测试](../../user-server/internal/router/wecom_application_test.go)覆盖管理员、普通成员、跨租户读取、识别码和健康接口。
 - [控制器测试](../../user-server/internal/controller/wecom_application_test.go)使用本地加密通知及测试数据库核对建号、握手、错误拒绝、重复通知、密文事件、入箱及凭据轮换。
 - [服务测试](../../user-server/internal/service/wecom_application_test.go)使用模拟触发器和平台回执，核对成员批次、跨应用会话、接管、取消后的结算、日志和额度。
-- [管理端测试](../../user-web/tests/unit/wecom_channel_accounts.test.js)覆盖应用配置、开关联动、回调路径、识别码、前往渠道账号完整策略编辑和原有微信客服入口。
+- [管理端测试](../../user-web/tests/unit/channels_module.test.js)与[渠道账号策略测试](../../user-web/tests/unit/channel_account_policy.test.js)覆盖渠道账号页、应用配置入口与策略编辑；原微信客服管理端测试已随后续渠道页收敛删除。
 
 本地验证使用隔离测试库与模拟平台。生产结果见[上线记录](../operations/PROD_TOPOLOGY_CHANGES.md)。核对回调和令牌时仅记录状态、时间和计数，不记录凭据、完整 URL 或成员消息正文。
 
@@ -70,7 +70,7 @@ GOMAXPROCS=2 GOMEMLIMIT=1100MiB GIN_MODE=release EMBEDDING_ALLOW_FALLBACK=true \
 
 ### 主干合入后的复核
 
-`f8122765b` 将[微信客服旧列迁移](../../user-server/internal/pkg/db/wecomcs_columns.go)改为 GORM 列查询与改名。`bash scripts/check-gorm-only.sh` 通过。`TestWeComCSLegacyColumnsPreserveAccountAndCursor` 在隔离库连续执行两次迁移后，账号、同步游标和更新时间均保留。
+`f8122765b` 曾将微信客服旧列迁移改为 GORM 列查询与改名，该旧列修复模块已随后续适配器账号迁移（`v3.212.0`）删除；历史兼容回填由迁移承接。`bash scripts/check-gorm-only.sh` 通过。`TestWeComCSLegacyColumnsPreserveAccountAndCursor` 在隔离库连续执行两次迁移后，账号、同步游标和更新时间均保留。
 
 管理员刷新原先只清空内存对象，服务重新加载账号后仍可能命中数据库缓存，且响应缺少脱敏。现在手动刷新跳过缓存，仍检查租户、账号状态、应用身份和当前凭据，普通取令牌继续复用有效缓存。管理端不使用刷新响应覆盖已关联的渠道账号和回调路径。管理端六个相关文件的 44 个用例通过，严格接口检查匹配 1,311 个前端调用，未匹配数为 0。
 

@@ -19,10 +19,10 @@
 | 入口 | 权威线索 | 绑定点 |
 |------|---------|--------|
 | JWT API | claim.tenant_id | `middleware/tenant.go`（auth 组） |
-| 渠道 webhook | URL `/:channel/:account_id` | `controller/webhook.go` → bridge_accounts |
+| 渠道 webhook | 路径 `/:channel/:account_id` 与 `identify_code` | `controller/webhook.go` → `service/channel_account_resolver.go` / `platform_channel_accounts` |
 | bridge 入站 | 账号归属（校验返回租户） | `bridge/handler_http.go` |
-| 访客 Widget | X-Chat-App-Key → channel | `middleware/app_key_auth.go` |
-| 访客 WS | channel_id → channel | `websocket/visitor_handler.go`（窄接口注入） |
+| 访客 Widget | `identify_code`（旧 `X-Chat-App-Key` 不再兜底） | `middleware/identify_code_resolve.go` → `channel_accounts` / `channel_groups` |
+| 访客聊天（HTTP 轮询） | `identify_code` + visitor token | `controller/chat_public.go` / `middleware/identify_code_resolve.go` |
 | 坐席 WS | JWT 租户 claim | `websocket/handler.go` |
 | 邮件追踪 | token claim（签发时捕获） | `service/email_tracking.go` |
 | 后台周期任务 | 活跃租户枚举扇出 | `pkg/tenant/fanout.go`（main.go 接线） |

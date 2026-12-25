@@ -283,12 +283,12 @@ flowchart TB
 - **如何使用**：线索转商机 → 推进阶段 → 生成报价 → 审批（admin）→ 账单 → 回款；
   AI 生成的订单草稿在 [订单草稿] 页人工确认后才生效；每天看 [今日跟进] 清单跟进。
 
-#### 3.1.6 多账号聚合（`/wecomAccount/list`，admin）
+#### 3.1.6 渠道分组与多账号健康（`/channels/manage`、`/channels/accounts`，admin）
 
-- **作用**：企微账号聚合管理（含健康度）。
-- **解决什么问题**：企业同时运营多个企微号，需要一眼看到每个号的活没活、健康度如何。
-- **如何配置**：先在企微开放平台建应用拿凭证，再到 [平台账号] 绑定（见 4.6）。
-- **如何使用**：巡检健康度，异常账号（掉线/风控）先处理再继续用它触达。
+- **作用**：渠道分组目录与多账号健康巡检（含企业微信等平台适配器账号健康度）。
+- **解决什么问题**：企业同时运营多个账号，需要一眼看到每个号是否启用、健康度如何，以及所属渠道分组。
+- **如何配置**：在 [渠道账号管理]（`/channels/accounts`）维护账号与策略；平台适配器账号在对应平台接口或入口创建后自动关联渠道账号与识别码（见 4.6）。
+- **如何使用**：`/channels/manage` 查看渠道分组与能力；`/channels/accounts` 巡检账号状态与健康度，异常账号（掉线/风控）先处理再继续用它触达。
 
 ### 3.2 客户中心
 
@@ -418,7 +418,7 @@ flowchart TB
 | 模块（路径） | 作用 / 解决什么问题 | 如何配置 | 如何使用 |
 |------|------------------|---------|---------|
 | 网页客服渠道（`/chatChannel/list`） | 客服 Widget 渠道管理：AppKey + 域名白名单 / 每个官网站点一个渠道，白名单防盗刷 | 新建渠道 → 拿 AppKey → 按第 6 节嵌入 | 官网发一条测试消息 → 收件箱出现会话 |
-| WhatsApp Cloud（`/whatsapp-cloud`） | Meta WhatsApp 官方通道账号接入 / 国际客户的主渠道 | Meta 后台建应用 → 绑定账号 → 回调地址填 `…/api/webhook/whatsapp/<账号ID>`（Meta 校验） | 群发任务发一条测试 |
+| WhatsApp Cloud | Meta WhatsApp 官方通道账号接入 / 国际客户的主渠道 | 通过平台账号接口 `/api/whatsapp-cloud/accounts` 绑定账号 → 回调地址填 `…/api/webhook/whatsapp/<账号ID>`（Meta 校验）；管理端旧路径重定向到 `/channels/accounts` | 收件箱接收测试消息并核对账号策略 |
 
 #### 3.3.7 销售智能组（admin）
 
@@ -454,20 +454,19 @@ flowchart TB
 - **如何配置**：无前置配置；推理栈要健康（生成走本地 LLM）。
 - **如何使用**：各平台 [卡片页] 生成 → 复制到平台发布 → [统计页] 看生成量与使用情况。
 
-#### 3.4.4 WhatsApp 组（6 页，admin）
+#### 3.4.4 WhatsApp Cloud（admin）
 
-- **作用**：账号管理 → 草稿箱 → 群发任务链（草稿→任务→进度）→ 群发线索分组 → 模板群发（发对象=全部 WhatsApp 线索）→ 群组发送（群组+模板管理）。
-- **解决什么问题**：海外客户主渠道；线索级/群组级两种触达形态都要有。
-- **如何配置**：[客服渠道 → WhatsApp Cloud] 绑 Meta 账号（或 `/whatsapp/account` 管理账号）。
-- **如何使用**：建草稿 → [群发任务] 建任务看进度 → 对全部线索用 [模板群发]，对分组线索用 [群发线索分组] → 群组场景走 [群组发送]。
+- **作用**：Meta WhatsApp Cloud API 官方通道账号接入；入站消息进入统一收件箱，AI 回复与账号策略统一在渠道账号配置。旧草稿箱、群发任务、模板群发页面已退役，旧 `/api/whatsapp/*` 不再承载业务。
+- **解决什么问题**：海外客户私信统一进入消息总线与收件箱，不再维护独立品牌任务表。
+- **如何配置**：通过平台账号接口 `/api/whatsapp-cloud/accounts` 绑定 Meta 账号；管理端旧路径 `/whatsapp-cloud`、`/whatsapp/account` 已重定向到 `/channels/accounts`。
+- **如何使用**：在统一收件箱处理客户会话，在 `/channels/accounts` 维护对应渠道账号与回复策略。
 
-#### 3.4.5 电报社群（Telegram）/ 飞书 / 社群管理
+#### 3.4.5 Telegram / 飞书
 
 | 模块（路径） | 作用 / 解决什么问题 | 如何配置 | 如何使用 |
 |------|------------------|---------|---------|
-| 机器人（`/telegram/account`）+ 入群管控（`/telegram/gate`） | Telegram Bot 账号管理 + AI 自动化 + 入群审批管控 / 海外社群运营与防灌水 | @BotFather 建 Bot → 页内绑 Token | Bot 收发一条验证；入群管控在管控页配规则 |
-| 飞书账号（`/feishu/account`） | 飞书应用接入 / 组织内通知 | 开放平台建应用 → 绑定 → 事件订阅回调指向本系统（信封验签自动校验） | 发一条应用消息验证 |
-| 社群管理（`/community/list`） | 通用社群管理面 / 各社群统一登记 | 无 | 登记社群、看状态 |
+| Telegram 平台账号（入口重定向至 `/channels/accounts`，接口 `/api/telegram/accounts`；入群管控 `/api/telegram/gates`） | Telegram Bot 账号管理 + AI 自动化 + 入群审批管控 / 海外社群运营与防灌水 | @BotFather 建 Bot → 通过平台账号接口绑定 Token → 在渠道账号页关联策略 | Bot 收发一条验证；入群管控接口配置群规则 |
+| 飞书平台账号（入口重定向至 `/channels/accounts`，接口 `/api/feishu/accounts`） | 飞书应用接入 / 组织内通知 | 开放平台建应用 → 绑定 → 事件订阅回调指向本系统（信封验签自动校验） | 发一条应用消息验证 |
 
 #### 3.4.6 短链管理 / 活码管理 / 工作流编排
 
@@ -585,15 +584,14 @@ flowchart TB
 - **解决什么问题**：最小权限——日常运营不该用超管；坐席只该看到自己该看的。
 - **如何配置 / 使用**：见第 7 节（角色体系 + 行级数据隔离 + fail-closed）。
 
-#### 3.7.3 权限设置组（admin，8 页）
+#### 3.7.3 权限设置组（admin，7 页）
 
 | 模块（路径） | 作用 / 解决什么问题 | 如何使用 |
 |------|------------------|---------|
-| 平台账号（`/platformAccount/list`） | 各渠道平台账号绑定总入口（企业微信/飞书/Telegram…） | 新建/编辑绑定，配好凭证后测试连通 |
 | 第三方对接（`/integration/list`） | 集成账号 + 同步日志 / 外部系统对接要可追踪 | 配对接 → 同步日志看失败原因 |
 | **渠道识别码**（`/channels/identify-codes`） | 渠道账号唯一识别码的生成/重置；桥接、Webhook、SageX 上报统一用它识别租户与账号 | [生成/重置] → 复制明文 → 填入扩展 popup「通道识别码」；旧 Bridge Token 协议已退役，服务端不再接受（详见 5.3） |
-| **渠道管理**（`/channels/manage`） | 渠道控制唯一入口：版本类型（开源版/定制版）与各渠道启停 | 在「渠道控制」区切换版本类型（仅管理员）；企业微信、飞书与国外渠道默认可用，其余国内渠道需定制版，开源版不可见 |
-| **渠道账号管理**（`/channels/accounts`） | 单渠道多账号、自他识别名称、两类智能体绑定、数据授权的统一入口 | 新建/编辑账号 → 绑定自动回复与线索发现智能体 → 配数据授权 |
+| **渠道管理**（`/channels/manage`） | 渠道分组目录：分组编码、方向、出站路径与能力标签 | 查看渠道分组与能力；账号启停与策略在 `/channels/accounts` 维护 |
+| **渠道账号管理**（`/channels/accounts`） | 单渠道多账号、自他识别名称、智能体绑定、数据授权的统一入口 | 新建/编辑账号 → 绑定自动回复/线索/画像智能体 → 配数据授权；平台账号由此处的接口关联 |
 | **扩展安装包**（`/bridge/extension`） | 浏览器扩展安装包下载（不上架商店，平台上传、租户下载） | 下载 → `chrome://extensions` 加载（详见 5.2） |
 | 操作日志（`/operationLog/list`） | 全量操作审计 | 排障与审计 |
 | 安全审计（`/securityAudit/list`） | 安全事件审计 | unlock 越狱风险定期看这里 |
@@ -704,11 +702,11 @@ curl http://localhost:8204/health       # 检查依赖探针；通过后仍需�
 
 | 渠道 | 方式 | 接入步骤（页面路径） | 验证 |
 |------|------|---------------------|------|
-| **TikTok** | Bridge | 第 5 节装扩展 → 登录 TikTok 网页版 → [权限设置 → 平台账号] 确认账号注册 → 用另一账号给自己发私信 | 收件箱出现会话；popup 健康灯绿 |
-| **企业微信** | 官方 API | 企微开放平台建应用拿 AppID/Secret → [平台账号]（`/platformAccount/list`）绑定 → 回调 URL 填 `https://<你的域名>/api/webhook/wecom/<账号ID>`（加解密由系统处理） | 发一条应用消息，收件箱可见即通 |
-| **飞书** | Webhook | 开放平台事件订阅回调填 `…/api/webhook/feishu/<账号ID>`（信封验签自动校验） | 同上 |
-| **Telegram** | 官方 Bot API | @BotFather 建 Bot 拿 Token → [触达运营 → 电报社群 → 机器人]（`/telegram/account`）绑定；入群管控另配（`/telegram/gate`） | Bot 收发一条 |
-| **WhatsApp** | Webhook（官方通道） | Meta 后台配回调 URL `…/api/webhook/whatsapp/<账号ID>`（Meta 自动校验）→ [客服渠道 → WhatsApp Cloud] 或 [触达运营 → WhatsApp] 绑定账号 | 群发任务发一条测试 |
+| **TikTok** | Bridge | 第 5 节装扩展 → 登录 TikTok 网页版 → [渠道账号管理]（`/channels/accounts`）确认账号注册 → 用另一账号给自己发私信 | 收件箱出现会话；popup 健康灯绿 |
+| **企业微信** | 官方 API | 企微开放平台建应用拿 AppID/Secret → 通过 `/api/wecom/accounts` 绑定并在 [渠道账号管理]（`/channels/accounts`）核对账号策略 → 回调 URL 填 `https://<你的域名>/api/webhook/wecom/<账号ID>`（加解密由系统处理） | 发一条应用消息，收件箱可见即通 |
+| **飞书** | Webhook | 通过 `/api/feishu/accounts` 绑定；开放平台事件订阅回调填 `…/api/webhook/feishu/<账号ID>`（信封验签自动校验） | 同上 |
+| **Telegram** | 官方 Bot API | @BotFather 建 Bot 拿 Token → 通过 `/api/telegram/accounts` 绑定；入群管控使用 `/api/telegram/gates` | Bot 收发一条 |
+| **WhatsApp** | Webhook（官方通道） | Meta 后台配回调 URL `…/api/webhook/whatsapp/<账号ID>`（Meta 自动校验）→ 通过 `/api/whatsapp-cloud/accounts` 绑定并在 [渠道账号管理]（`/channels/accounts`）维护策略 | 收件箱收到测试消息 |
 | **短信** | 官方 API | [短信触达 → 短信配置]（`/sms/config`）配阿里云凭证 → 建列表 → 建草稿 → 发任务 | 测试号码收短信 |
 | **邮件** | 官方 API | [邮件触达 → 邮件账号]（`/email/smtp`）配 SMTP → 建列表 → 建草稿 → 发任务 → [送达分析] 看打开/点击追踪 | 测试邮箱收信，追踪数据回传 |
 
@@ -784,7 +782,7 @@ npm run build        # 产物在 dist/（esbuild 逐入口 IIFE）
 **识别码从哪来**：网页端 [系统设置 → 权限设置 → 渠道识别码]（`/channels/identify-codes`）→
 [生成/重置] → 复制明文 → 粘贴到扩展 popup「通道识别码」→ 保存并重连。请求以
 `X-Channel-Identify-Code` 头携带（同时附 `Authorization: Bearer` 以兼容既有反代，但闸门不读它）；服务端 fail-closed：识别码无效时
-上行/下发/ack 一律 401。**旧 `X-Channel-Identify-Code` / Bridge Token 协议已退役，服务端不再接受**，
+上行/下发/ack 一律 401。**旧 `X-Bridge-Token` / Bridge Token 协议已退役，服务端不再接受**，
 不再是鉴权来源（见 [菜单实现](../../user-server/internal/model/menu.go)）。
 重置后旧码仅在短暂在途窗口有效，请同步更新所有扩展/上报端，否则请求被 401 拒绝。
 
