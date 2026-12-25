@@ -47,21 +47,21 @@ func createReachCard(t *testing.T, db *gorm.DB, channel string, id uint, title s
 	var err error
 	switch channel {
 	case "douyin":
-		err = db.Create(&model.DouyinCard{ID: id, Title: title, Description: "描述",
+		err = db.Create(&model.DouyinCard{Platform: model.CardPlatformDouyin, ID: id, Title: title, Description: "描述",
 			RedirectURL: "https://target.example.test/p/1", ShortLinkID: shortLinkID, IsActive: true}).Error
 	case "kuaishou":
 		linkID := shortLinkID
-		err = db.Create(&model.KuaishouCard{ID: id, Title: title, Description: "描述",
-			RedirectURL: "https://target.example.test/p/1", ShortLinkID: &linkID, IsActive: true}).Error
+		err = db.Create(&model.KuaishouCard{Platform: model.CardPlatformKuaishou, ID: id, Title: title, Description: "描述",
+			RedirectURL: "https://target.example.test/p/1", ShortLinkID: linkID, IsActive: true}).Error
 	case "xiaohongshu":
 		linkID := shortLinkID
-		err = db.Create(&model.XiaohongshuCard{ID: id, Title: title, Description: "描述",
-			RedirectURL: "https://target.example.test/p/1", ShortLinkID: &linkID, IsActive: true}).Error
+		err = db.Create(&model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu, ID: id, Title: title, Description: "描述",
+			RedirectURL: "https://target.example.test/p/1", ShortLinkID: linkID, IsActive: true}).Error
 	case "tiktok":
-		err = db.Create(&model.TikTokCard{ID: id, Title: title, Description: "描述",
+		err = db.Create(&model.TikTokCard{Platform: model.CardPlatformTiktok, ID: id, Title: title, Description: "描述",
 			RedirectURL: "https://target.example.test/p/1", ShortLinkID: shortLinkID, IsActive: true}).Error
 	case "xianyu":
-		err = db.Create(&model.XianyuCard{ID: id, Title: title, Description: "描述",
+		err = db.Create(&model.XianyuCard{Platform: model.CardPlatformXianyu, ID: id, Title: title, Description: "描述",
 			RedirectURL: "https://target.example.test/p/1", ShortLinkID: shortLinkID, IsActive: true}).Error
 	default:
 		t.Fatalf("夹具不认识渠道 %s", channel)
@@ -176,18 +176,19 @@ func TestSendCard_DeliversCardShortLinkToBridgeOutbox(t *testing.T) {
 	a := NewIntegrationReachAdapterFromDB(db)
 	for _, channel := range reachCardChannels {
 		t.Run(channel, func(t *testing.T) {
+			accountID := "acc-" + channel
 			ctx := tenant.WithTenantID(context.Background(), tenant.DefaultTenantID)
 			if channel == "douyin" {
-				ctx = localReachCardSubmitContext(t, ctx, "acc-1")
+				ctx = localReachCardSubmitContext(t, ctx, accountID)
 			}
 			cardID := strconv.Itoa(int(cardIDFor(channel)))
-			msgID, err := a.SendCard(ctx, channel, "acc-1", "conv-1", cardID)
+			msgID, err := a.SendCard(ctx, channel, accountID, "conv-1", cardID)
 			if channel != "douyin" {
 				var denied *capregistry.SubmissionDeniedError
 				if !errors.As(err, &denied) || denied.ReasonCode != "capability_mapping_missing" {
 					t.Fatalf("缺店铺授权应明确拒绝，实际 %v", err)
 				}
-				pending, readErr := svc.ListPendingOutbound(ctx, channel, "acc-1")
+				pending, readErr := svc.ListPendingOutbound(ctx, channel, accountID)
 				if readErr != nil || len(pending) != 0 || msgID != "" {
 					t.Fatalf("拒绝后须零入队且无回执，pending=%d msgID=%q err=%v", len(pending), msgID, readErr)
 				}
@@ -196,11 +197,11 @@ func TestSendCard_DeliversCardShortLinkToBridgeOutbox(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SendCard(%s) 报错: %v", channel, err)
 			}
-			if want := "bridge:" + channel + ":acc-1:conv-1"; msgID != want {
+			if want := "bridge:" + channel + ":" + accountID + ":conv-1"; msgID != want {
 				t.Errorf("SendCard(%s) msgID = %q, want %q", channel, msgID, want)
 			}
 
-			pending, err := svc.ListPendingOutbound(ctx, channel, "acc-1")
+			pending, err := svc.ListPendingOutbound(ctx, channel, accountID)
 			if err != nil {
 				t.Fatalf("读回 %s 出站队列失败: %v", channel, err)
 			}

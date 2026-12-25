@@ -114,13 +114,8 @@ func (r *systemStatsRepo) CountCards(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	var total int64
-	cardTables := []string{"douyin_cards", "kuaishou_cards", "xiaohongshu_cards", "xianyu_cards"}
-	for _, table := range cardTables {
-		var c int64
-		if err := q.WithContext(ctx).Table(table).Count(&c).Error; err != nil {
-			continue
-		}
-		total += c
+	if err := q.WithContext(ctx).Model(&model.Card{}).Count(&total).Error; err != nil {
+		return 0, nil
 	}
 	return total, nil
 }

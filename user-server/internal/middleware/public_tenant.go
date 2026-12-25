@@ -17,10 +17,12 @@ import (
 // 隔离 callback 会 fail-closed（表现为资源不存在），绝不回落到默认租户。
 
 type publicLookup struct {
-	table   string
-	column  string
-	param   string
-	numeric bool
+	table       string
+	column      string
+	param       string
+	numeric     bool
+	extraWhere  string
+	extraValues []any
 }
 
 func publicResourceTenant(db *gorm.DB, l publicLookup) gin.HandlerFunc {
@@ -43,9 +45,15 @@ func publicResourceTenant(db *gorm.DB, l publicLookup) gin.HandlerFunc {
 			}
 			value = uint(id)
 		}
+		where := l.column + " = ?"
+		whereArgs := []any{value}
+		if l.extraWhere != "" {
+			where += " AND " + l.extraWhere
+			whereArgs = append(whereArgs, l.extraValues...)
+		}
 		// 业务键复合化后同键可能在多个租户各有一行，按键 First() 会把访客
 		// 随机指派给某个租户。只接受"全部命中行同属一个租户"的自证结果。
-		tenantID, err := tenant.SingleTenantByKey(c.Request.Context(), db, l.table, l.column+" = ?", value)
+		tenantID, err := tenant.SingleTenantByKey(c.Request.Context(), db, l.table, where, whereArgs...)
 		if err != nil {
 			logger.Warnf("[tenant] 公开入口租户解析拒绝 table=%s %s=%v: %v", l.table, l.column, raw, err)
 			c.Next()
@@ -63,6 +71,13 @@ func publicResourceTenant(db *gorm.DB, l publicLookup) gin.HandlerFunc {
 // PublicIDTenant 按数值主键 :id 解析公开资源所属租户
 func PublicIDTenant(db *gorm.DB, table string) gin.HandlerFunc {
 	return publicResourceTenant(db, publicLookup{table: table, column: "id", param: "id", numeric: true})
+}
+
+func PublicPlatformIDTenant(db *gorm.DB, table, platform string) gin.HandlerFunc {
+	return publicResourceTenant(db, publicLookup{
+		table: table, column: "id", param: "id", numeric: true,
+		extraWhere: "platform = ?", extraValues: []any{platform},
+	})
 }
 
 // PublicStringIDTenant 按字符串主键 :id 解析公开资源所属租户

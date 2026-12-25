@@ -69,7 +69,8 @@ func TestXianyuCardStats_ShanghaiTrendsAndDailyPages(t *testing.T) {
 	router.GET("/api/xianyu/stats/overall", controller.GetOverallStats)
 	router.GET("/api/xianyu/stats/card/:id", controller.GetCardStats)
 	if err := database.WithContext(ctx).Create(&[]model.XianyuCard{
-		{ID: 41, Title: "A", IsActive: true, ViewCount: 91}, {ID: 42, Title: "B", IsActive: true},
+		{Platform: model.CardPlatformXianyu, ID: 41, Title: "A", IsActive: true, ViewCount: 91},
+		{Platform: model.CardPlatformXianyu, ID: 42, Title: "B", IsActive: true},
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestXianyuCardStats_ShanghaiTrendsAndDailyPages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := database.WithContext(ctx).Create(&model.XianyuCardActivity{CardID: id, ActivityType: action, CreatedAt: at}).Error; err != nil {
+		if err := database.WithContext(ctx).Create(&model.XianyuCardActivity{Platform: model.CardPlatformXianyu, CardID: id, ActivityType: action, CreatedAt: at}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

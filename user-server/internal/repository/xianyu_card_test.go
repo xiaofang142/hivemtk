@@ -33,7 +33,7 @@ func TestXianyuCardRepository_Create(t *testing.T) {
 	}{
 		{
 			name: "create card success",
-			card: &model.XianyuCard{
+			card: &model.XianyuCard{Platform: model.CardPlatformXianyu,
 				Title:        "Test Card",
 				Description:  "Test Description",
 				ImageURL:     "https://example.com/image.jpg",
@@ -47,7 +47,7 @@ func TestXianyuCardRepository_Create(t *testing.T) {
 		},
 		{
 			name: "create card with minimal fields",
-			card: &model.XianyuCard{
+			card: &model.XianyuCard{Platform: model.CardPlatformXianyu,
 				Title:    "Minimal Card",
 				IsActive: true,
 			},
@@ -77,7 +77,7 @@ func TestXianyuCardRepository_GetByID(t *testing.T) {
 	repo := setupXianyuCardRepository(t)
 	ctx := context.Background()
 
-	card := &model.XianyuCard{
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "GetByID Card",
 		Description: "GetByID Description",
 		IsActive:    true,
@@ -128,7 +128,7 @@ func TestXianyuCardRepository_GetList(t *testing.T) {
 	activeFalse := false
 
 	for i := 1; i <= 5; i++ {
-		card := &model.XianyuCard{
+		card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 			Title:    "Active Card " + string(rune('A'+i-1)),
 			IsActive: true,
 		}
@@ -137,7 +137,7 @@ func TestXianyuCardRepository_GetList(t *testing.T) {
 		}
 	}
 
-	inactiveCard := &model.XianyuCard{
+	inactiveCard := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:    "Inactive Card",
 		IsActive: true,
 	}
@@ -228,7 +228,7 @@ func TestXianyuCardRepository_Update(t *testing.T) {
 	repo := setupXianyuCardRepository(t)
 	ctx := context.Background()
 
-	card := &model.XianyuCard{
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:       "Original Title",
 		Description: "Original Description",
 		IsActive:    true,
@@ -258,7 +258,7 @@ func TestXianyuCardRepository_Delete(t *testing.T) {
 	repo := setupXianyuCardRepository(t)
 	ctx := context.Background()
 
-	card := &model.XianyuCard{
+	card := &model.XianyuCard{Platform: model.CardPlatformXianyu,
 		Title:    "To Delete",
 		IsActive: true,
 	}

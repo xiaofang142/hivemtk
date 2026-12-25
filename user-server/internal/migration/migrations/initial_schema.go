@@ -489,4 +489,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewLegacyBrandColumnsDropMigration(db))
 	register(NewBridgeLeadTaskGroupCodeMigration(db))
 	register(NewLegacyBrandTablesDropMigration(db))
+	register(NewLegacyBrandCardTablesMigration(db))
 }

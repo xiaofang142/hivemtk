@@ -296,7 +296,7 @@ func (s *tiktokCardService) activityStats(ctx context.Context, window tikTokStat
 		recent = append(recent, dto.TikTokCardActivityItem{
 			CardTitle: titles[activity.CardID],
 			Action:    activity.ActivityType,
-			Username:  activity.UserID,
+			Username:  activity.ExternalUserID,
 			IPAddress: activity.IPAddress,
 			CreatedAt: activity.CreatedAt.In(window.views.Start.Location()).Format(time.DateTime),
 		})

@@ -13,7 +13,7 @@ import (
 // 第 2 页算出 total=0，前端分页器直接塌成 1 页（用户点不到第 2 页）。
 func TestDouyinCardRepository_GetList_TotalIsPageIndependent(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.DouyinCard{})
-	if err := db.Exec("TRUNCATE TABLE douyin_cards RESTART IDENTITY").Error; err != nil {
+	if err := db.Exec("TRUNCATE TABLE cards RESTART IDENTITY").Error; err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	repo := NewDouyinCardRepository(db)
@@ -21,7 +21,7 @@ func TestDouyinCardRepository_GetList_TotalIsPageIndependent(t *testing.T) {
 
 	const n = 25
 	for i := 0; i < n; i++ {
-		c := &model.DouyinCard{Title: "卡片" + string(rune('a'+i%26)), IsActive: true}
+		c := &model.DouyinCard{Platform: model.CardPlatformDouyin, Title: "卡片" + string(rune('a'+i%26)), IsActive: true}
 		if err := db.Create(c).Error; err != nil {
 			t.Fatalf("create %d: %v", i, err)
 		}

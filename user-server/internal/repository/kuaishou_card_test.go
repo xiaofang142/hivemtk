@@ -34,7 +34,7 @@ func TestKuaishouCardRepository_Create(t *testing.T) {
 	}{
 		{
 			name: "create card success",
-			card: &model.KuaishouCard{
+			card: &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 				Title:        "Test Card",
 				Description:  "Test Description",
 				ImageURL:     "https://example.com/image.jpg",
@@ -47,7 +47,7 @@ func TestKuaishouCardRepository_Create(t *testing.T) {
 		},
 		{
 			name: "create card with minimal fields",
-			card: &model.KuaishouCard{
+			card: &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 				Title:    "Minimal Card",
 				IsActive: true,
 			},
@@ -80,7 +80,7 @@ func TestKuaishouCardRepository_GetByID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{
+	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 		Title:       "GetByID Card",
 		Description: "GetByID Description",
 		IsActive:    true,
@@ -131,7 +131,7 @@ func TestKuaishouCardRepository_GetList(t *testing.T) {
 	activeFalse := false
 
 	for i := 1; i <= 5; i++ {
-		card := &model.KuaishouCard{
+		card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 			Title:    "Active Card " + string(rune('A'+i-1)),
 			IsActive: true,
 		}
@@ -140,7 +140,7 @@ func TestKuaishouCardRepository_GetList(t *testing.T) {
 		}
 	}
 
-	inactiveCard := &model.KuaishouCard{
+	inactiveCard := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 		Title:    "Inactive Card",
 		IsActive: true,
 	}
@@ -231,7 +231,7 @@ func TestKuaishouCardRepository_Update(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{
+	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 		Title:       "Original Title",
 		Description: "Original Description",
 		IsActive:    true,
@@ -240,7 +240,7 @@ func TestKuaishouCardRepository_Update(t *testing.T) {
 
 	card.Title = "Updated Title"
 	shortLinkID := uint(123)
-	card.ShortLinkID = &shortLinkID
+	card.ShortLinkID = shortLinkID
 
 	updated, err := repo.Update(ctx, card)
 	if err != nil {
@@ -250,7 +250,7 @@ func TestKuaishouCardRepository_Update(t *testing.T) {
 	if updated.Title != "Updated Title" {
 		t.Errorf("Expected title 'Updated Title', got '%s'", updated.Title)
 	}
-	if updated.ShortLinkID == nil || *updated.ShortLinkID != 123 {
+	if updated.ShortLinkID != 123 {
 		t.Errorf("Expected ShortLinkID 123, got %v", updated.ShortLinkID)
 	}
 }
@@ -260,7 +260,7 @@ func TestKuaishouCardRepository_Delete(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{
+	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 		Title:    "To Delete",
 		IsActive: true,
 	}
@@ -282,7 +282,7 @@ func TestKuaishouCardRepository_IncrementViewCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{
+	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 		Title:     "View Count Test",
 		ViewCount: 0,
 	}
@@ -303,7 +303,7 @@ func TestKuaishouCardRepository_IncrementLikeCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{
+	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 		Title:     "Like Count Test",
 		LikeCount: 0,
 	}
@@ -325,7 +325,7 @@ func TestKuaishouCardRepository_IncrementShareCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{
+	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 		Title:      "Share Count Test",
 		ShareCount: 0,
 	}
@@ -347,13 +347,13 @@ func TestKuaishouCardRepository_CreateActivity(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{
+	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 		Title:    "Activity Test Card",
 		IsActive: true,
 	}
 	repo.Create(ctx, card)
 
-	activity := &model.KuaishouCardActivity{
+	activity := &model.KuaishouCardActivity{Platform: model.CardPlatformKuaishou,
 		CardID:       card.ID,
 		UserID:       1,
 		Username:     "test_user",
@@ -379,19 +379,19 @@ func TestKuaishouCardRepository_UpdateShortLinkID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupKuaishouCardRepository(t)
 
-	card := &model.KuaishouCard{
+	card := &model.KuaishouCard{Platform: model.CardPlatformKuaishou,
 		Title: "ShortLink Test",
 	}
 	repo.Create(ctx, card)
 
 	shortLinkID := uint(456)
-	err := repo.UpdateShortLinkID(context.Background(), card.ID, &shortLinkID)
+	err := repo.UpdateShortLinkID(context.Background(), card.ID, shortLinkID)
 	if err != nil {
 		t.Errorf("UpdateShortLinkID() error = %v", err)
 	}
 
 	updated, _ := repo.GetByID(ctx, card.ID)
-	if updated.ShortLinkID == nil || *updated.ShortLinkID != 456 {
+	if updated.ShortLinkID != 456 {
 		t.Errorf("Expected ShortLinkID 456, got %v", updated.ShortLinkID)
 	}
 }

@@ -48,6 +48,7 @@ func NewTikTokCardRepository(db *gorm.DB) TikTokCardRepository {
 }
 
 func (r *tiktokCardRepository) Create(ctx context.Context, card *model.TikTokCard) (*model.TikTokCard, error) {
+	card.Platform = model.CardPlatformTiktok
 	if err := r.db.WithContext(ctx).Create(card).Error; err != nil {
 		return nil, err
 	}
@@ -58,6 +59,7 @@ func (r *tiktokCardRepository) Update(ctx context.Context, card *model.TikTokCar
 	if card == nil {
 		return nil, errors.New("tiktok card: nil 不是更新对象")
 	}
+	card.Platform = model.CardPlatformTiktok
 	if err := _db.SaveWholeRow(r.db.WithContext(ctx), card); err != nil {
 		return nil, err
 	}
@@ -65,15 +67,11 @@ func (r *tiktokCardRepository) Update(ctx context.Context, card *model.TikTokCar
 }
 
 func (r *tiktokCardRepository) Delete(ctx context.Context, id uint) error {
-	return _db.EnsureAffected(r.db.WithContext(ctx).Where("id = ?", id).Delete(&model.TikTokCard{}))
+	return _db.EnsureAffected(cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok).Where("id = ?", id).Delete(&model.Card{}))
 }
 
 func (r *tiktokCardRepository) GetByID(ctx context.Context, id uint) (*model.TikTokCard, error) {
-	var card model.TikTokCard
-	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&card).Error; err != nil {
-		return nil, err
-	}
-	return &card, nil
+	return findCardRecord(ctx, r.db, model.CardPlatformTiktok, id)
 }
 
 func (r *tiktokCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.TikTokCard, int64, error) {
@@ -93,7 +91,7 @@ func (r *tiktokCardRepository) GetList(ctx context.Context, req CardListFilter) 
 	}
 
 	base := func() *gorm.DB {
-		q := r.db.WithContext(ctx).Model(&model.TikTokCard{})
+		q := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok)
 		if req.Keyword != "" {
 			like := "%" + req.Keyword + "%"
 			q = q.Where("title LIKE ? OR description LIKE ? OR tags LIKE ?", like, like, like)
@@ -117,30 +115,31 @@ func (r *tiktokCardRepository) GetList(ctx context.Context, req CardListFilter) 
 }
 
 func (r *tiktokCardRepository) IncrementViewCount(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Model(&model.TikTokCard{}).
+	return cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok).
 		Where("id = ?", id).
 		UpdateColumn("view_count", gorm.Expr("view_count + 1")).Error
 }
 
 func (r *tiktokCardRepository) CreateActivity(ctx context.Context, activity *model.TikTokCardActivity) error {
+	activity.Platform = model.CardPlatformTiktok
 	return r.db.WithContext(ctx).Create(activity).Error
 }
 
 func (r *tiktokCardRepository) GetOverallStats(ctx context.Context) (int64, int64, int64, []model.TikTokCard, error) {
 	var totalCards, activeCards, totalViews int64
 
-	if err := r.db.WithContext(ctx).Model(&model.TikTokCard{}).Count(&totalCards).Error; err != nil {
+	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok).Count(&totalCards).Error; err != nil {
 		return 0, 0, 0, nil, err
 	}
-	if err := r.db.WithContext(ctx).Model(&model.TikTokCard{}).Where("is_active = ?", true).Count(&activeCards).Error; err != nil {
+	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok).Where("is_active = ?", true).Count(&activeCards).Error; err != nil {
 		return 0, 0, 0, nil, err
 	}
-	if err := r.db.WithContext(ctx).Model(&model.TikTokCard{}).Select("COALESCE(SUM(view_count), 0)").Row().Scan(&totalViews); err != nil {
+	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok).Select("COALESCE(SUM(view_count), 0)").Row().Scan(&totalViews); err != nil {
 		return 0, 0, 0, nil, err
 	}
 
 	var popular []model.TikTokCard
-	if err := r.db.WithContext(ctx).Order("view_count DESC").Limit(5).Find(&popular).Error; err != nil {
+	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok).Order("view_count DESC").Limit(5).Find(&popular).Error; err != nil {
 		return 0, 0, 0, nil, err
 	}
 
@@ -148,7 +147,7 @@ func (r *tiktokCardRepository) GetOverallStats(ctx context.Context) (int64, int6
 }
 
 func (r *tiktokCardRepository) activities(ctx context.Context, filter TikTokActivityFilter) *gorm.DB {
-	query := r.db.WithContext(ctx).Model(&model.TikTokCardActivity{})
+	query := cardActivityRecordQuery(r.db.WithContext(ctx), model.CardPlatformTiktok)
 	if filter.CardID != 0 {
 		query = query.Where("card_id = ?", filter.CardID)
 	}

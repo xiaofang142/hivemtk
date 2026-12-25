@@ -34,7 +34,7 @@ func TestXiaohongshuCardRepository_Create(t *testing.T) {
 	}{
 		{
 			name: "create card success",
-			card: &model.XiaohongshuCard{
+			card: &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 				Title:       "Test Card",
 				Description: "Test Description",
 				ImageURL:    "https://example.com/image.jpg",
@@ -47,7 +47,7 @@ func TestXiaohongshuCardRepository_Create(t *testing.T) {
 		},
 		{
 			name: "create card with minimal fields",
-			card: &model.XiaohongshuCard{
+			card: &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 				Title:    "Minimal Card",
 				IsActive: true,
 			},
@@ -80,7 +80,7 @@ func TestXiaohongshuCardRepository_GetByID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{
+	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 		Title:       "GetByID Card",
 		Description: "GetByID Description",
 		IsActive:    true,
@@ -131,7 +131,7 @@ func TestXiaohongshuCardRepository_GetList(t *testing.T) {
 	activeFalse := false
 
 	for i := 1; i <= 5; i++ {
-		card := &model.XiaohongshuCard{
+		card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 			Title:    "Active Card " + string(rune('A'+i-1)),
 			IsActive: true,
 		}
@@ -140,7 +140,7 @@ func TestXiaohongshuCardRepository_GetList(t *testing.T) {
 		}
 	}
 
-	inactiveCard := &model.XiaohongshuCard{
+	inactiveCard := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 		Title:    "Inactive Card",
 		IsActive: true,
 	}
@@ -231,7 +231,7 @@ func TestXiaohongshuCardRepository_Update(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{
+	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 		Title:       "Original Title",
 		Description: "Original Description",
 		IsActive:    true,
@@ -240,7 +240,7 @@ func TestXiaohongshuCardRepository_Update(t *testing.T) {
 
 	card.Title = "Updated Title"
 	shortLinkID := uint(123)
-	card.ShortLinkID = &shortLinkID
+	card.ShortLinkID = shortLinkID
 
 	updated, err := repo.Update(ctx, card)
 	if err != nil {
@@ -250,7 +250,7 @@ func TestXiaohongshuCardRepository_Update(t *testing.T) {
 	if updated.Title != "Updated Title" {
 		t.Errorf("Expected title 'Updated Title', got '%s'", updated.Title)
 	}
-	if updated.ShortLinkID == nil || *updated.ShortLinkID != 123 {
+	if updated.ShortLinkID != 123 {
 		t.Errorf("Expected ShortLinkID 123, got %v", updated.ShortLinkID)
 	}
 }
@@ -260,7 +260,7 @@ func TestXiaohongshuCardRepository_Delete(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{
+	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 		Title:    "To Delete",
 		IsActive: true,
 	}
@@ -282,7 +282,7 @@ func TestXiaohongshuCardRepository_IncrementViewCount(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{
+	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 		Title:     "View Count Test",
 		ViewCount: 0,
 	}
@@ -303,13 +303,13 @@ func TestXiaohongshuCardRepository_CreateActivity(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{
+	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 		Title:    "Activity Test Card",
 		IsActive: true,
 	}
 	repo.Create(ctx, card)
 
-	activity := &model.XiaohongshuCardActivity{
+	activity := &model.XiaohongshuCardActivity{Platform: model.CardPlatformXiaohongshu,
 		CardID:       card.ID,
 		UserID:       1,
 		Username:     "test_user",
@@ -336,19 +336,19 @@ func TestXiaohongshuCardRepository_UpdateShortLinkID(t *testing.T) {
 	ctx := context.Background()
 	repo := setupXiaohongshuCardRepository(t)
 
-	card := &model.XiaohongshuCard{
+	card := &model.XiaohongshuCard{Platform: model.CardPlatformXiaohongshu,
 		Title: "ShortLink Test",
 	}
 	repo.Create(ctx, card)
 
 	shortLinkID := uint(456)
-	err := repo.UpdateShortLinkID(context.Background(), card.ID, &shortLinkID)
+	err := repo.UpdateShortLinkID(context.Background(), card.ID, shortLinkID)
 	if err != nil {
 		t.Errorf("UpdateShortLinkID() error = %v", err)
 	}
 
 	updated, _ := repo.GetByID(ctx, card.ID)
-	if updated.ShortLinkID == nil || *updated.ShortLinkID != 456 {
+	if updated.ShortLinkID != 456 {
 		t.Errorf("Expected ShortLinkID 456, got %v", updated.ShortLinkID)
 	}
 }

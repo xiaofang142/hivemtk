@@ -10,7 +10,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// XiaohongshuCardRepository 小红书卡片仓储接口
 type XiaohongshuCardRepository interface {
 	Create(ctx context.Context, card *model.XiaohongshuCard) (*model.XiaohongshuCard, error)
 	Update(ctx context.Context, card *model.XiaohongshuCard) (*model.XiaohongshuCard, error)
@@ -19,14 +18,13 @@ type XiaohongshuCardRepository interface {
 	GetList(ctx context.Context, req CardListFilter) ([]model.XiaohongshuCard, int64, error)
 	IncrementViewCount(ctx context.Context, id uint) (*model.XiaohongshuCard, error)
 	CreateActivity(ctx context.Context, activity *model.XiaohongshuCardActivity) error
-	UpdateShortLinkID(ctx context.Context, id uint, shortLinkID *uint) error
+	UpdateShortLinkID(ctx context.Context, id uint, shortLinkID uint) error
 }
 
 type xiaohongshuCardRepository struct {
 	db *gorm.DB
 }
 
-// NewXiaohongshuCardRepository 创建小红书卡片仓储
 func NewXiaohongshuCardRepository(db *gorm.DB) XiaohongshuCardRepository {
 	return &xiaohongshuCardRepository{
 		db: db,
@@ -34,6 +32,7 @@ func NewXiaohongshuCardRepository(db *gorm.DB) XiaohongshuCardRepository {
 }
 
 func (r *xiaohongshuCardRepository) Create(ctx context.Context, card *model.XiaohongshuCard) (*model.XiaohongshuCard, error) {
+	card.Platform = model.CardPlatformXiaohongshu
 	if err := r.db.WithContext(ctx).Create(card).Error; err != nil {
 		return nil, err
 	}
@@ -44,6 +43,7 @@ func (r *xiaohongshuCardRepository) Update(ctx context.Context, card *model.Xiao
 	if card == nil || card.ID == 0 {
 		return nil, errors.New("xiaohongshu card: 缺主键，不能整行回写")
 	}
+	card.Platform = model.CardPlatformXiaohongshu
 	if err := _db.SaveWholeRow(r.db.WithContext(ctx), card); err != nil {
 		return nil, err
 	}
@@ -51,23 +51,17 @@ func (r *xiaohongshuCardRepository) Update(ctx context.Context, card *model.Xiao
 }
 
 func (r *xiaohongshuCardRepository) Delete(ctx context.Context, id uint) error {
-	return _db.EnsureAffected(r.db.WithContext(ctx).Delete(&model.XiaohongshuCard{}, id))
+	return _db.EnsureAffected(cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXiaohongshu).Where("id = ?", id).Delete(&model.Card{}))
 }
 
 func (r *xiaohongshuCardRepository) GetByID(ctx context.Context, id uint) (*model.XiaohongshuCard, error) {
-	var card model.XiaohongshuCard
-	if err := r.db.WithContext(ctx).First(&card, id).Error; err != nil {
-		return nil, err
-	}
-	return &card, nil
+	return findCardRecord(ctx, r.db, model.CardPlatformXiaohongshu, id)
 }
 
 func (r *xiaohongshuCardRepository) GetList(ctx context.Context, req CardListFilter) ([]model.XiaohongshuCard, int64, error) {
 	var cards []model.XiaohongshuCard
 	var total int64
 
-	// 分页夹取（同 xianyu_card 口径）；分页子句必须只挂在 Find 链上——
-	// 先挂 Offset/Limit 再 Count，total 会是本页行数而不是全表数。
 	page, pageSize := req.Page, req.PageSize
 	if page < 1 {
 		page = 1
@@ -80,7 +74,7 @@ func (r *xiaohongshuCardRepository) GetList(ctx context.Context, req CardListFil
 	}
 
 	base := func() *gorm.DB {
-		q := r.db.WithContext(ctx).Model(&model.XiaohongshuCard{})
+		q := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXiaohongshu)
 		if req.Keyword != "" {
 			q = q.Where("title LIKE ? OR description LIKE ? OR tags LIKE ?",
 				"%"+req.Keyword+"%", "%"+req.Keyword+"%", "%"+req.Keyword+"%")
@@ -104,25 +98,24 @@ func (r *xiaohongshuCardRepository) GetList(ctx context.Context, req CardListFil
 }
 
 func (r *xiaohongshuCardRepository) IncrementViewCount(ctx context.Context, id uint) (*model.XiaohongshuCard, error) {
-	var card model.XiaohongshuCard
-	if err := r.db.WithContext(ctx).First(&card, id).Error; err != nil {
+	card, err := findCardRecord(ctx, r.db, model.CardPlatformXiaohongshu, id)
+	if err != nil {
 		return nil, err
 	}
-
-	// UpdateColumn 不触发 UpdatedAt 钩子（计数不是内容变更）；
-	// 0 行由 First 已排除，无需 EnsureAffected。
-	if err := r.db.WithContext(ctx).Model(&card).UpdateColumn("view_count", gorm.Expr("view_count + 1")).Error; err != nil {
+	if err := cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXiaohongshu).Where("id = ?", id).
+		UpdateColumn("view_count", gorm.Expr("view_count + 1")).Error; err != nil {
 		return nil, err
 	}
 	card.ViewCount++
 
-	return &card, nil
+	return card, nil
 }
 
 func (r *xiaohongshuCardRepository) CreateActivity(ctx context.Context, activity *model.XiaohongshuCardActivity) error {
+	activity.Platform = model.CardPlatformXiaohongshu
 	return r.db.WithContext(ctx).Create(activity).Error
 }
 
-func (r *xiaohongshuCardRepository) UpdateShortLinkID(ctx context.Context, id uint, shortLinkID *uint) error {
-	return r.db.WithContext(ctx).Model(&model.XiaohongshuCard{}).Where("id = ?", id).Update("short_link_id", shortLinkID).Error
+func (r *xiaohongshuCardRepository) UpdateShortLinkID(ctx context.Context, id uint, shortLinkID uint) error {
+	return cardRecordQuery(r.db.WithContext(ctx), model.CardPlatformXiaohongshu).Where("id = ?", id).Update("short_link_id", shortLinkID).Error
 }

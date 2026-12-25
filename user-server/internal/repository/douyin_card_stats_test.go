@@ -28,12 +28,12 @@ func setupDouyinCardStatsRepo(t *testing.T) (DouyinCardStatsRepository, context.
 func newDouyinActivity(t *testing.T, repo DouyinCardStatsRepository, cardID, userID uint, action string, at time.Time) {
 	t.Helper()
 	r := repo.(*douyinCardStatsRepository)
-	require.NoError(t, r.db.Create(&model.DouyinCardActivity{
-		CardID:    cardID,
-		UserID:    userID,
-		Action:    action,
-		IPAddress: "10.0.0.8",
-		CreatedAt: at,
+	require.NoError(t, r.db.Create(&model.DouyinCardActivity{Platform: model.CardPlatformDouyin,
+		CardID:       cardID,
+		UserID:       userID,
+		ActivityType: action,
+		IPAddress:    "10.0.0.8",
+		CreatedAt:    at,
 	}).Error)
 }
 
