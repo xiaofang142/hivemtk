@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/httpclient"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -29,9 +30,7 @@ type NotifyIdentityChannelOptions struct {
 }
 
 type EmployeeNotifyIdentityOptions struct {
-	WeCom    NotifyIdentityChannelOptions `json:"wecom"`
-	Feishu   NotifyIdentityChannelOptions `json:"feishu"`
-	Telegram NotifyIdentityChannelOptions `json:"telegram"`
+	Channels map[string]NotifyIdentityChannelOptions `json:"channels"`
 }
 
 func emptyNotifyIdentityChannelOptions(reason string) NotifyIdentityChannelOptions {
@@ -39,7 +38,7 @@ func emptyNotifyIdentityChannelOptions(reason string) NotifyIdentityChannelOptio
 }
 
 func (s *EmployeeNotifyService) GetIdentityOptions(ctx context.Context) (*EmployeeNotifyIdentityOptions, error) {
-	return s.GetIdentityOptionsWithSenders(ctx, 0, 0)
+	return s.GetIdentityOptionsWithSenders(ctx, map[string]uint{})
 }
 
 func (s *EmployeeNotifyService) GetSelfIdentityOptions(ctx context.Context, userID uint) (*EmployeeNotifyIdentityOptions, error) {
@@ -47,13 +46,16 @@ func (s *EmployeeNotifyService) GetSelfIdentityOptions(ctx context.Context, user
 	if err != nil {
 		return nil, err
 	}
-	if pref == nil {
-		return s.GetIdentityOptionsWithSenders(ctx, 0, 0)
+	bindings := map[string]uint{}
+	if pref != nil {
+		for code, id := range model.EmployeeNotifySenderBindings(pref) {
+			bindings[code] = id
+		}
 	}
-	return s.GetIdentityOptionsWithSenders(ctx, pref.WeComSenderID, pref.FeishuSenderID)
+	return s.GetIdentityOptionsWithSenders(ctx, bindings)
 }
 
-func (s *EmployeeNotifyService) GetIdentityOptionsWithSenders(ctx context.Context, wecomSenderID, feishuSenderID uint) (*EmployeeNotifyIdentityOptions, error) {
+func (s *EmployeeNotifyService) GetIdentityOptionsWithSenders(ctx context.Context, senderBindings map[string]uint) (*EmployeeNotifyIdentityOptions, error) {
 	senders, err := s.tenantSenderMap(ctx)
 	if err != nil {
 		return nil, err
@@ -62,35 +64,26 @@ func (s *EmployeeNotifyService) GetIdentityOptionsWithSenders(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	feishuUserNames := map[string]string{}
-	for _, user := range systemUsers {
-		if user == nil {
+	normalizedBindings := make(map[string]uint, len(senderBindings))
+	for code, id := range senderBindings {
+		if id == 0 {
 			continue
 		}
-		openID := strings.TrimSpace(user.FeishuOpenID)
-		if openID == "" {
+		normalizedBindings[normalizeLeadNotifyChannel(code)] = id
+	}
+	result := &EmployeeNotifyIdentityOptions{Channels: map[string]NotifyIdentityChannelOptions{}}
+	for _, code := range notificationExternalChannelCodes() {
+		normalized, adapter, ok := notificationChannelAdapterOf(code)
+		if !ok {
 			continue
 		}
-		name := strings.TrimSpace(user.RealName)
-		if name == "" {
-			name = strings.TrimSpace(user.Username)
+		options, optionErr := adapter.identityOptions(ctx, s, normalized, normalizedBindings[normalized], senders[normalized], systemUsers)
+		if optionErr != nil {
+			return nil, optionErr
 		}
-		if name != "" {
-			feishuUserNames[openID] = name
-		}
+		result.Channels[normalized] = options
 	}
-
-	wecomOptions := s.weComIdentityOptions(ctx, wecomSenderID, senders[model.LeadNotifyChannelWeCom])
-	feishuOptions := s.feishuIdentityOptions(ctx, feishuSenderID, senders[model.LeadNotifyChannelFeishu], feishuUserNames)
-	telegramOptions, err := s.telegramIdentityOptions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &EmployeeNotifyIdentityOptions{
-		WeCom:    wecomOptions,
-		Feishu:   feishuOptions,
-		Telegram: telegramOptions,
-	}, nil
+	return result, nil
 }
 
 func (s *EmployeeNotifyService) selectWeComAccount(ctx context.Context, overrideID uint, sender *model.TenantNotifySender) (*model.WeComAccount, error) {
@@ -227,7 +220,24 @@ func fetchWeComDirectoryOptions(ctx context.Context, account *model.WeComAccount
 	}), nil
 }
 
-func (s *EmployeeNotifyService) feishuIdentityOptions(ctx context.Context, overrideID uint, sender *model.TenantNotifySender, userNames map[string]string) NotifyIdentityChannelOptions {
+func (s *EmployeeNotifyService) feishuIdentityOptions(ctx context.Context, overrideID uint, sender *model.TenantNotifySender, users []*model.SystemUser) NotifyIdentityChannelOptions {
+	userNames := map[string]string{}
+	for _, user := range users {
+		if user == nil {
+			continue
+		}
+		openID := strings.TrimSpace(model.SystemUserNotifyIdentity(user, channelgroup.CodeFeishu))
+		if openID == "" {
+			continue
+		}
+		name := strings.TrimSpace(user.RealName)
+		if name == "" {
+			name = strings.TrimSpace(user.Username)
+		}
+		if name != "" {
+			userNames[openID] = name
+		}
+	}
 	account, err := s.selectFeishuAccount(ctx, overrideID, sender)
 	if err != nil {
 		logger.Warnf("[employee-notify] 读取飞书发送应用失败: %v", err)

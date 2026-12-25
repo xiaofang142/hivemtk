@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -100,29 +101,29 @@ func TestGetIdentityOptionsSelectsSenderAndListsDirectories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !options.WeCom.Available || len(options.WeCom.Options) != 2 {
-		t.Fatalf("unexpected wecom options: %+v", options.WeCom)
+	if !options.Channels[channelgroup.CodeWeCom].Available || len(options.Channels[channelgroup.CodeWeCom].Options) != 2 {
+		t.Fatalf("unexpected wecom options: %+v", options.Channels[channelgroup.CodeWeCom])
 	}
-	if options.WeCom.Options[0].Value != "lisi" || options.WeCom.Options[0].Label != "lisi" {
-		t.Fatalf("unexpected first wecom option: %+v", options.WeCom.Options[0])
+	if options.Channels[channelgroup.CodeWeCom].Options[0].Value != "lisi" || options.Channels[channelgroup.CodeWeCom].Options[0].Label != "lisi" {
+		t.Fatalf("unexpected first wecom option: %+v", options.Channels[channelgroup.CodeWeCom].Options[0])
 	}
-	if options.WeCom.Options[1].Value != "zhangsan" || options.WeCom.Options[1].Label != "张三（zhangsan）" {
-		t.Fatalf("unexpected wecom option: %+v", options.WeCom.Options[1])
+	if options.Channels[channelgroup.CodeWeCom].Options[1].Value != "zhangsan" || options.Channels[channelgroup.CodeWeCom].Options[1].Label != "张三（zhangsan）" {
+		t.Fatalf("unexpected wecom option: %+v", options.Channels[channelgroup.CodeWeCom].Options[1])
 	}
-	if !options.Feishu.Available || len(options.Feishu.Options) != 2 {
-		t.Fatalf("unexpected feishu options: %+v", options.Feishu)
+	if !options.Channels[channelgroup.CodeFeishu].Available || len(options.Channels[channelgroup.CodeFeishu].Options) != 2 {
+		t.Fatalf("unexpected feishu options: %+v", options.Channels[channelgroup.CodeFeishu])
 	}
-	if options.Feishu.Options[0].Label != "李四（ou_named）" || options.Feishu.Options[1].Label != "飞书员工（ou_sender_user）" {
-		t.Fatalf("unexpected feishu labels: %+v", options.Feishu.Options)
+	if options.Channels[channelgroup.CodeFeishu].Options[0].Label != "李四（ou_named）" || options.Channels[channelgroup.CodeFeishu].Options[1].Label != "飞书员工（ou_sender_user）" {
+		t.Fatalf("unexpected feishu labels: %+v", options.Channels[channelgroup.CodeFeishu].Options)
 	}
-	if !options.Telegram.Available || len(options.Telegram.Options) != 2 {
-		t.Fatalf("unexpected telegram options: %+v", options.Telegram)
+	if !options.Channels[channelgroup.CodeTelegram].Available || len(options.Channels[channelgroup.CodeTelegram].Options) != 2 {
+		t.Fatalf("unexpected telegram options: %+v", options.Channels[channelgroup.CodeTelegram])
 	}
-	if options.Telegram.Options[0].Value != "-100888" || options.Telegram.Options[0].Label != "通知群（-100888）" {
-		t.Fatalf("unexpected telegram group option: %+v", options.Telegram.Options[0])
+	if options.Channels[channelgroup.CodeTelegram].Options[0].Value != "-100888" || options.Channels[channelgroup.CodeTelegram].Options[0].Label != "通知群（-100888）" {
+		t.Fatalf("unexpected telegram group option: %+v", options.Channels[channelgroup.CodeTelegram].Options[0])
 	}
-	if options.Telegram.Options[1].Value != "7001" || options.Telegram.Options[1].Label != "Alice (@alice)（7001）" {
-		t.Fatalf("unexpected telegram member option: %+v", options.Telegram.Options[1])
+	if options.Channels[channelgroup.CodeTelegram].Options[1].Value != "7001" || options.Channels[channelgroup.CodeTelegram].Options[1].Label != "Alice (@alice)（7001）" {
+		t.Fatalf("unexpected telegram member option: %+v", options.Channels[channelgroup.CodeTelegram].Options[1])
 	}
 	var mu sync.Mutex
 	recorded := senderReadCalls(&calls, &mu)
@@ -203,22 +204,22 @@ func TestGetSelfIdentityOptionsUsesEmployeeSenderOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(overrideOptions.WeCom.Options) != 1 || overrideOptions.WeCom.Options[0].Value != "override-wecom" {
-		t.Fatalf("self options must use employee wecom override: %+v", overrideOptions.WeCom)
+	if len(overrideOptions.Channels[channelgroup.CodeWeCom].Options) != 1 || overrideOptions.Channels[channelgroup.CodeWeCom].Options[0].Value != "override-wecom" {
+		t.Fatalf("self options must use employee wecom override: %+v", overrideOptions.Channels[channelgroup.CodeWeCom])
 	}
-	if len(overrideOptions.Feishu.Options) != 1 || overrideOptions.Feishu.Options[0].Value != "ou_override" {
-		t.Fatalf("self options must use employee feishu override: %+v", overrideOptions.Feishu)
+	if len(overrideOptions.Channels[channelgroup.CodeFeishu].Options) != 1 || overrideOptions.Channels[channelgroup.CodeFeishu].Options[0].Value != "ou_override" {
+		t.Fatalf("self options must use employee feishu override: %+v", overrideOptions.Channels[channelgroup.CodeFeishu])
 	}
 
 	tenantOptions, err := svc.GetSelfIdentityOptions(ctx, 302)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tenantOptions.WeCom.Options) != 1 || tenantOptions.WeCom.Options[0].Value != "tenant-wecom" {
-		t.Fatalf("self options must fall back to tenant sender: %+v", tenantOptions.WeCom)
+	if len(tenantOptions.Channels[channelgroup.CodeWeCom].Options) != 1 || tenantOptions.Channels[channelgroup.CodeWeCom].Options[0].Value != "tenant-wecom" {
+		t.Fatalf("self options must fall back to tenant sender: %+v", tenantOptions.Channels[channelgroup.CodeWeCom])
 	}
-	if len(tenantOptions.Feishu.Options) != 1 || tenantOptions.Feishu.Options[0].Value != "ou_tenant" {
-		t.Fatalf("self options must fall back to tenant feishu sender: %+v", tenantOptions.Feishu)
+	if len(tenantOptions.Channels[channelgroup.CodeFeishu].Options) != 1 || tenantOptions.Channels[channelgroup.CodeFeishu].Options[0].Value != "ou_tenant" {
+		t.Fatalf("self options must fall back to tenant feishu sender: %+v", tenantOptions.Channels[channelgroup.CodeFeishu])
 	}
 }
 
@@ -259,14 +260,14 @@ func TestGetIdentityOptionsFetchesTokensAndDegradesFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if options.WeCom.Available || len(options.WeCom.Options) != 0 || !strings.Contains(options.WeCom.Reason, "企业微信通讯录读取失败") {
-		t.Fatalf("expected degraded wecom options, got %+v", options.WeCom)
+	if options.Channels[channelgroup.CodeWeCom].Available || len(options.Channels[channelgroup.CodeWeCom].Options) != 0 || !strings.Contains(options.Channels[channelgroup.CodeWeCom].Reason, "企业微信通讯录读取失败") {
+		t.Fatalf("expected degraded wecom options, got %+v", options.Channels[channelgroup.CodeWeCom])
 	}
-	if !options.Feishu.Available || len(options.Feishu.Options) != 1 || options.Feishu.Options[0].Label != "直属员工（ou_direct）" {
-		t.Fatalf("unexpected feishu options: %+v", options.Feishu)
+	if !options.Channels[channelgroup.CodeFeishu].Available || len(options.Channels[channelgroup.CodeFeishu].Options) != 1 || options.Channels[channelgroup.CodeFeishu].Options[0].Label != "直属员工（ou_direct）" {
+		t.Fatalf("unexpected feishu options: %+v", options.Channels[channelgroup.CodeFeishu])
 	}
-	if !options.Telegram.Available || len(options.Telegram.Options) != 0 {
-		t.Fatalf("expected available empty telegram options, got %+v", options.Telegram)
+	if !options.Channels[channelgroup.CodeTelegram].Available || len(options.Channels[channelgroup.CodeTelegram].Options) != 0 {
+		t.Fatalf("expected available empty telegram options, got %+v", options.Channels[channelgroup.CodeTelegram])
 	}
 	var mu sync.Mutex
 	recorded := senderReadCalls(&calls, &mu)

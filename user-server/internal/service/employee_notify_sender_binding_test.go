@@ -48,7 +48,7 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update sender binding: %v", err)
 	}
-	if settings.WeComSenderID != wecomAccount.ID || settings.FeishuSenderID != 0 || settings.TelegramSenderID != 0 {
+	if settings.SenderBindings[model.LeadNotifyChannelWeCom] != wecomAccount.ID || settings.SenderBindings[model.LeadNotifyChannelFeishu] != 0 || settings.SenderBindings[model.LeadNotifyChannelTelegram] != 0 {
 		t.Fatalf("unexpected sender settings: %+v", settings)
 	}
 	preserved, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
@@ -58,7 +58,7 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update without sender fields: %v", err)
 	}
-	if preserved.WeComSenderID != wecomAccount.ID {
+	if preserved.SenderBindings[model.LeadNotifyChannelWeCom] != wecomAccount.ID {
 		t.Fatalf("omitted sender field should preserve binding: %+v", preserved)
 	}
 	unavailableID := disabledWeCom.ID
@@ -78,7 +78,7 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("clear sender binding: %v", err)
 	}
-	if cleared.WeComSenderID != 0 {
+	if cleared.SenderBindings[model.LeadNotifyChannelWeCom] != 0 {
 		t.Fatalf("sender binding should clear to zero: %+v", cleared)
 	}
 	rejectedID := wecomAccount.ID
@@ -105,7 +105,7 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("self update without sender fields: %v", err)
 	}
-	if selfSaved.WeComSenderID != wecomAccount.ID {
+	if selfSaved.SenderBindings[model.LeadNotifyChannelWeCom] != wecomAccount.ID {
 		t.Fatalf("self update must preserve admin sender binding: %+v", selfSaved)
 	}
 }

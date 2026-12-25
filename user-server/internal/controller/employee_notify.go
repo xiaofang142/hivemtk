@@ -1,9 +1,12 @@
 package controller
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -151,22 +154,47 @@ func (c *EmployeeNotifyController) GetSelfIdentityOptions(ctx *gin.Context) {
 }
 
 func (c *EmployeeNotifyController) GetIdentityOptions(ctx *gin.Context) {
-	wecomSenderID, err := parseOptionalQueryUint(ctx, "wecom_sender_id")
+	bindings, err := parseNotifySenderBindingQuery(ctx)
 	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "wecom_sender_id 参数无效")
+		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
-	feishuSenderID, err := parseOptionalQueryUint(ctx, "feishu_sender_id")
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "feishu_sender_id 参数无效")
-		return
-	}
-	options, err := c.svc.GetIdentityOptionsWithSenders(ctx.Request.Context(), wecomSenderID, feishuSenderID)
+	options, err := c.svc.GetIdentityOptionsWithSenders(ctx.Request.Context(), bindings)
 	if err != nil {
 		writeEmployeeNotifyError(ctx, err)
 		return
 	}
 	response.Success(ctx, options, "获取通知身份选项成功")
+}
+
+func parseNotifySenderBindingQuery(ctx *gin.Context) (map[string]uint, error) {
+	bindings := map[string]uint{}
+	if raw := strings.TrimSpace(ctx.Query("sender_bindings")); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &bindings); err != nil {
+			return nil, fmt.Errorf("sender_bindings 参数无效")
+		}
+	}
+	legacyParams := []struct {
+		param string
+		code  string
+	}{
+		{param: "wecom_sender_id", code: "wecom"},
+		{param: "feishu_sender_id", code: "feishu"},
+		{param: "telegram_sender_id", code: "telegram"},
+	}
+	for _, legacy := range legacyParams {
+		if strings.TrimSpace(ctx.Query(legacy.param)) == "" {
+			continue
+		}
+		value, err := parseOptionalQueryUint(ctx, legacy.param)
+		if err != nil {
+			return nil, fmt.Errorf("%s 参数无效", legacy.param)
+		}
+		if value > 0 {
+			bindings[legacy.code] = value
+		}
+	}
+	return bindings, nil
 }
 
 func parseOptionalQueryUint(ctx *gin.Context, name string) (uint, error) {

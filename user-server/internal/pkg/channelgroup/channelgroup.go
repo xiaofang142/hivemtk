@@ -33,6 +33,12 @@ const (
 	MineModeBridge = "bridge"
 	MineModeDirect = "direct"
 	MineModeNone   = "none"
+
+	CapabilityNotifyExternal        = "notify_external"
+	CapabilityNotifyIdentity        = "notify_identity"
+	CapabilityNotifySender          = "notify_sender"
+	CapabilityNotifyIdentityFormat  = "notify_identity_format"
+	NotifyIdentityFormatSignedInt64 = "signed_int64"
 )
 
 type Seed struct {
@@ -60,7 +66,11 @@ func InitialSeeds() []Seed {
 		{
 			Code: CodeTelegram, Name: "Telegram API", Direction: DirectionBoth,
 			OutboundPath: OutboundPathDirectAPI, MineMode: MineModeDirect,
-			Transports: []string{"http"}, Capabilities: map[string]any{"webhook": true, "polling": true},
+			Transports: []string{"http"}, Capabilities: map[string]any{
+				"webhook": true, "polling": true,
+				CapabilityNotifyExternal: true, CapabilityNotifyIdentity: true, CapabilityNotifySender: true,
+				CapabilityNotifyIdentityFormat: NotifyIdentityFormatSignedInt64,
+			},
 			Enabled: true, SortOrder: 20,
 		},
 		{
@@ -72,7 +82,10 @@ func InitialSeeds() []Seed {
 		{
 			Code: CodeWeCom, Name: "企业微信自建应用", Direction: DirectionBoth,
 			OutboundPath: OutboundPathDirectAPI, MineMode: MineModeDirect,
-			Transports: []string{"http"}, Capabilities: map[string]any{"webhook": true, "managed_identity": true},
+			Transports: []string{"http"}, Capabilities: map[string]any{
+				"webhook": true, "managed_identity": true,
+				CapabilityNotifyExternal: true, CapabilityNotifyIdentity: true, CapabilityNotifySender: true,
+			},
 			Enabled: true, SortOrder: 40,
 		},
 		{
@@ -84,7 +97,10 @@ func InitialSeeds() []Seed {
 		{
 			Code: CodeFeishu, Name: "飞书开放平台", Direction: DirectionBoth,
 			OutboundPath: OutboundPathDirectAPI, MineMode: MineModeDirect,
-			Transports: []string{"http"}, Capabilities: map[string]any{"webhook": true, "managed_identity": true},
+			Transports: []string{"http"}, Capabilities: map[string]any{
+				"webhook": true, "managed_identity": true,
+				CapabilityNotifyExternal: true, CapabilityNotifyIdentity: true, CapabilityNotifySender: true,
+			},
 			Enabled: true, SortOrder: 60,
 		},
 		{
@@ -191,10 +207,16 @@ var legacyChannelGroupCodes = map[string]string{
 	"walmart_web":     CodeSageX,
 	"wecom_listener":  CodeSageX,
 	"telegram":        CodeTelegram,
+	"tg":              CodeTelegram,
 	"whatsapp":        CodeWhatsApp,
 	"wecom":           CodeWeCom,
 	"wecomcs":         CodeWeComCS,
+	"wecom_cs":        CodeWeCom,
+	"work_weixin":     CodeWeCom,
+	"wechat_work":     CodeWeCom,
+	"qywx":            CodeWeCom,
 	"feishu":          CodeFeishu,
+	"lark":            CodeFeishu,
 	"dingtalk":        CodeDingTalk,
 	"slack":           CodeSlack,
 	"onebot":          CodeOneBot,
@@ -236,4 +258,56 @@ func KnownGroupCode(code string) bool {
 		}
 	}
 	return false
+}
+
+func SeedByCode(code string) (Seed, bool) {
+	normalized := strings.ToLower(strings.TrimSpace(code))
+	for _, seed := range InitialSeeds() {
+		if seed.Code == normalized {
+			return seed, true
+		}
+	}
+	return Seed{}, false
+}
+
+func GroupName(code string) string {
+	if seed, ok := SeedByCode(code); ok {
+		return seed.Name
+	}
+	return ""
+}
+
+func SeedsWithCapability(capability string) []Seed {
+	result := make([]Seed, 0)
+	for _, seed := range InitialSeeds() {
+		enabled, ok := seed.Capabilities[capability]
+		if !ok {
+			continue
+		}
+		switch value := enabled.(type) {
+		case bool:
+			if value {
+				result = append(result, seed)
+			}
+		case string:
+			if strings.EqualFold(strings.TrimSpace(value), "true") {
+				result = append(result, seed)
+			}
+		}
+	}
+	return result
+}
+
+func CapabilityString(seed Seed, capability string) string {
+	if seed.Capabilities == nil {
+		return ""
+	}
+	raw, ok := seed.Capabilities[capability]
+	if !ok {
+		return ""
+	}
+	if value, ok := raw.(string); ok {
+		return strings.TrimSpace(value)
+	}
+	return ""
 }

@@ -20,6 +20,7 @@ func TestClearSenderReferencesRemovesTenantSenderAndEmployeeOverride(t *testing.
 		{TenantID: tenantID, UserID: 155, WeComSenderID: 4, FeishuSenderID: 0, TelegramSenderID: 0},
 		{TenantID: tenantID, UserID: 156, WeComSenderID: 5, FeishuSenderID: 7, TelegramSenderID: 2},
 		{TenantID: 99, UserID: 18, WeComSenderID: 4, FeishuSenderID: 7, TelegramSenderID: 2},
+		{TenantID: tenantID, UserID: 157, SenderBindings: model.JSONUintMap{"wecom": 4, "feishu": 7, "telegram": 2}},
 	}
 	for i := range prefs {
 		if err := database.WithContext(systemCtx).Create(&prefs[i]).Error; err != nil {
@@ -74,6 +75,10 @@ func TestClearSenderReferencesRemovesTenantSenderAndEmployeeOverride(t *testing.
 	}
 	if byKey[[2]uint{99, 18}].WeComSenderID != 4 || byKey[[2]uint{99, 18}].FeishuSenderID != 7 {
 		t.Fatalf("other tenant override should remain: %+v", byKey[[2]uint{99, 18}])
+	}
+	genericPref := byKey[[2]uint{tenantID, 157}]
+	if genericPref.WeComSenderID != 0 || model.EmployeeNotifySenderBinding(&genericPref, model.LeadNotifyChannelWeCom) != 0 || model.EmployeeNotifySenderBinding(&genericPref, model.LeadNotifyChannelFeishu) != 7 || model.EmployeeNotifySenderBinding(&genericPref, model.LeadNotifyChannelTelegram) != 2 {
+		t.Fatalf("generic sender binding must clear only matching channel: %+v", genericPref.SenderBindings)
 	}
 
 	if err := repo.ClearSenderReferences(ctx, "unsupported", 4); err == nil {

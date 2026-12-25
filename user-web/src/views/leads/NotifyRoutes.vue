@@ -6,7 +6,7 @@
           线索通知路由
         </h2>
         <span class="page-sub">
-          选择渠道 → 渠道账号 → 通知方式即可。收件人固定为该账号的负责人，负责人本人的企微/飞书/TG 身份在「人员管理」维护。
+          选择渠道 → 渠道账号 → 通知方式即可。收件人固定为该账号的负责人，负责人本人的各通知渠道接收身份在「人员管理」维护。
         </span>
       </div>
       <div class="page-actions">
@@ -221,14 +221,12 @@
               <el-radio value="">
                 {{ t('leadNotifyRoutes.noExternal') }}
               </el-radio>
-              <el-radio value="wecom">
-                企业微信
-              </el-radio>
-              <el-radio value="feishu">
-                飞书
-              </el-radio>
-              <el-radio value="telegram">
-                Telegram
+              <el-radio
+                v-for="channel in externalNotifyChannels"
+                :key="channel.group_code"
+                :value="channel.group_code"
+              >
+                {{ channel.name }}
               </el-radio>
             </el-radio-group>
             <el-checkbox
@@ -330,8 +328,12 @@ import { channelAccountApi } from '@/api/channelAccount'
 import { listSystemUsers } from '@/api/systemUser'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { useChannelGroupStore } from '@/stores/channelGroup'
+import { IN_APP_NOTIFY_CHANNEL, externalNotifyGroups } from '@/utils/notifyChannel'
 
 const catalog = useChannelCatalogStore()
+const channelGroups = useChannelGroupStore()
+const externalNotifyChannels = computed(() => externalNotifyGroups(channelGroups.groups))
 const { t } = useI18n({ useScope: 'global' })
 const loading = ref(false)
 const saving = ref(false)
@@ -348,7 +350,7 @@ let notifySenderRequestID = 0
 const form = reactive({
   channel_id: null,
   channel_account_id: null,
-  notify_channel: 'wecom',
+  notify_channel: '',
   include_in_app: false,
   target: '',
   enabled: true
@@ -383,7 +385,7 @@ const notifyTypeHint = computed(() => {
   if (!types.length) return '请至少选择一种通知方式'
   if (!selectedAccount.value) return '请选择渠道账号'
   if (!selectedOwnerIDs.value.length) return '账号未设置负责人'
-  const external = types.filter((t) => t !== 'in_app')
+  const external = types.filter((type) => type !== IN_APP_NOTIFY_CHANNEL)
   if (!external.length) return '仅站内通知：负责人在系统通知中心收到提醒。'
   const gaps = []
   for (const ownerID of selectedOwnerIDs.value) {
@@ -393,9 +395,14 @@ const notifyTypeHint = computed(() => {
       continue
     }
     const name = employeeNameByID.value.get(ownerID)
-    if (external.includes('wecom') && !employee.wecom_user_id?.trim()) gaps.push(`${name} 缺企微 userid`)
-    if (external.includes('feishu') && !employee.feishu_open_id?.trim()) gaps.push(`${name} 缺飞书 open_id`)
-    if (external.includes('telegram') && !employee.telegram_chat_id?.trim()) gaps.push(`${name} 缺 TG chat_id`)
+    const identities = employee.notify_identities && typeof employee.notify_identities === 'object'
+      ? employee.notify_identities
+      : {}
+    for (const channel of external) {
+      if (!String(identities[channel] || '').trim()) {
+        gaps.push(`${name} 缺「${notifyTypeLabel(channel)}」接收身份`)
+      }
+    }
   }
   return gaps.length ? `待补：${gaps.join('；')}` : '负责人已配置通道身份，实际送达情况请查看投递记录。'
 })
@@ -406,8 +413,9 @@ function notifyTypesOf(row) {
   return types.filter((t) => t && t !== '')
 }
 
-function notifyTypeLabel(t) {
-  return { wecom: '企业微信', feishu: '飞书', telegram: 'Telegram', in_app: '站内' }[t] || t
+function notifyTypeLabel(type) {
+  if (type === IN_APP_NOTIFY_CHANNEL) return t('employeeNotify.channelInApp')
+  return channelGroups.label(type, type)
 }
 
 function channelOf(row) {
@@ -507,7 +515,7 @@ function emptyForm() {
   Object.assign(form, {
     channel_id: null,
     channel_account_id: null,
-    notify_channel: 'wecom',
+    notify_channel: externalNotifyChannels.value[0]?.group_code || '',
     include_in_app: false,
     target: '',
     enabled: true
@@ -527,6 +535,7 @@ async function fetchList() {
     loading.value = false
   }
 }
+
 
 function openCreate() {
   emptyForm()
@@ -599,7 +608,7 @@ async function remove(row) {
 
 onMounted(async () => {
   catalog.ensure()
-  await Promise.all([loadAccounts(), loadEmployees()])
+  await Promise.all([channelGroups.ensure(), loadAccounts(), loadEmployees()])
   await fetchList()
 })
 </script>

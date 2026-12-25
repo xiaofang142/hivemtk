@@ -188,11 +188,11 @@ func TestNotificationGroupProfilesMapLegacyAliasesAndIdentity(t *testing.T) {
 	if employeeNotifySenderIDForChannel(pref, channelgroup.CodeTelegram) != 33 {
 		t.Fatal("employee notify sender lookup must use group profile")
 	}
-	if employeeNotifyChannelOrder[0] != model.LeadNotifyChannelInApp || employeeNotifyChannelOrder[1] != channelgroup.CodeWeCom {
+	if len(employeeNotifyChannelOrder) != 4 || employeeNotifyChannelOrder[0] != model.LeadNotifyChannelInApp || !isExternalLeadNotifyChannel(employeeNotifyChannelOrder[1]) {
 		t.Fatalf("employee channel order=%v", employeeNotifyChannelOrder)
 	}
-	if leadNotifyChannelLabel(channelgroup.CodeFeishu) != "飞书" || leadNotifyChannelLabel("unknown") != "未知" {
-		t.Fatal("notify channel labels must use group profile")
+	if leadNotifyChannelLabel(channelgroup.CodeFeishu) != channelgroup.GroupName(channelgroup.CodeFeishu) || leadNotifyChannelLabel("unknown") != "未知" {
+		t.Fatal("notify channel labels must use channel group configuration")
 	}
 	if !isSupportedLeadNotifyChannel(channelgroup.CodeWeCom) || isSupportedLeadNotifyChannel("wecomcs") {
 		t.Fatal("notify channel support must follow external group profiles")

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import UserList from '@/views/system/UserList.vue'
@@ -27,6 +28,18 @@ const accounts = vi.hoisted(() => ({
 }))
 vi.mock('@/api/systemUser.js', () => accounts)
 
+const channelGroupsPayload = vi.hoisted(() => ({
+  list: [
+    { id: 1, group_code: 'wecom', name: '企业微信', capabilities: { notify_external: true, notify_identity: true, notify_sender: true } },
+    { id: 2, group_code: 'feishu', name: '飞书', capabilities: { notify_external: true, notify_identity: true, notify_sender: true } },
+    { id: 3, group_code: 'telegram', name: 'Telegram', capabilities: { notify_external: true, notify_identity: true, notify_sender: true, notify_identity_format: 'signed_int64' } }
+  ]
+}))
+vi.mock('@/api/channelGroup', () => ({
+  listChannelGroupOptions: vi.fn().mockResolvedValue(channelGroupsPayload),
+  listChannelGroups: vi.fn().mockResolvedValue(channelGroupsPayload)
+}))
+
 let wrapper
 let translations
 
@@ -38,9 +51,11 @@ beforeEach(() => {
   accounts.updateUserNotifySettings.mockResolvedValue({})
   accounts.getNotifyIdentityOptions.mockResolvedValue({
     data: {
-      wecom: { options: [{ value: 'zhangsan', label: '张三（zhangsan）' }], available: true, reason: '' },
-      feishu: { options: [{ value: 'ou_test', label: '测试（ou_test）' }], available: true, reason: '' },
-      telegram: { options: [{ value: '-10012345678901234', label: '通知群（-10012345678901234）' }], available: true, reason: '' }
+      channels: {
+        wecom: { options: [{ value: 'zhangsan', label: '张三（zhangsan）' }], available: true, reason: '' },
+        feishu: { options: [{ value: 'ou_test', label: '测试（ou_test）' }], available: true, reason: '' },
+        telegram: { options: [{ value: '-10012345678901234', label: '通知群（-10012345678901234）' }], available: true, reason: '' }
+      }
     }
   })
 })
@@ -54,7 +69,7 @@ async function openCreate(locale = 'zh') {
   translations = createI18n({ legacy: false, locale, messages: { zh, en } })
   wrapper = mount(UserList, {
     attachTo: document.body,
-    global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+    global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
   })
   await settle(wrapper)
   await wrapper.get('.header-card button').trigger('click')
@@ -146,7 +161,7 @@ describe('系统账号初始密码要求', () => {
     await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
     await settleBody()
     expect(accounts.createSystemUser).toHaveBeenCalledWith(expect.objectContaining({
-      wecom_user_id: 'zhangsan', feishu_open_id: 'ou_test', telegram_chat_id: '-10012345678901234'
+      notify_identities: { wecom: 'zhangsan', feishu: 'ou_test', telegram: '-10012345678901234' }
     }))
   })
 
@@ -154,21 +169,21 @@ describe('系统账号初始密码要求', () => {
     accounts.listSystemUsers.mockResolvedValue({
       list: [{
         id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
-        phone: '13800138000', role: 'admin', status: 1, wecom_user_id: 'XiaoHuangPei'
+        phone: '13800138000', role: 'admin', status: 1, notify_identities: { wecom: 'XiaoHuangPei' }
       }],
       total: 1
     })
     accounts.getUserNotifySettings.mockResolvedValue({
       data: {
         configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
-        wecom_user_id: 'XiaoHuangPei', feishu_open_id: '', telegram_chat_id: ''
+        notify_identities: { wecom: 'XiaoHuangPei' }, sender_bindings: { wecom: 0, feishu: 0, telegram: 0 }
       }
     })
     accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
@@ -183,7 +198,7 @@ describe('系统账号初始密码要求', () => {
     await setIdentity('notify-wecom-select', 'zhangsan')
     await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
     await settleBody()
-    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({ wecom_user_id: 'zhangsan' }))
+    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({ notify_identities: expect.objectContaining({ wecom: 'zhangsan' }) }))
   })
 
   it('新增账号时通知接收配置默认沿用租户发送账号', async () => {
@@ -209,7 +224,7 @@ describe('系统账号初始密码要求', () => {
     await settleBody()
     expect(accounts.createSystemUser).toHaveBeenCalled()
     expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(expect.any(Number), expect.objectContaining({
-      wecom_sender_id: 0, feishu_sender_id: 0, telegram_sender_id: 0
+      sender_bindings: { wecom: 0, feishu: 0, telegram: 0 }
     }))
   })
 
@@ -217,15 +232,14 @@ describe('系统账号初始密码要求', () => {
     accounts.listSystemUsers.mockResolvedValue({
       list: [{
         id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
-        phone: '13800138000', role: 'admin', status: 1, wecom_user_id: 'XiaoHuangPei'
+        phone: '13800138000', role: 'admin', status: 1, notify_identities: { wecom: 'XiaoHuangPei' }
       }],
       total: 1
     })
     accounts.getUserNotifySettings.mockResolvedValue({
       data: {
         configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
-        wecom_user_id: 'XiaoHuangPei', feishu_open_id: '', telegram_chat_id: '',
-        wecom_sender_id: 4, feishu_sender_id: 0, telegram_sender_id: 2
+        notify_identities: { wecom: 'XiaoHuangPei' }, sender_bindings: { wecom: 4, feishu: 0, telegram: 2 }
       }
     })
     accounts.getTenantNotifySettings.mockResolvedValue({
@@ -243,22 +257,22 @@ describe('系统账号初始密码要求', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
     await edit.trigger('click')
     await settleBody()
-    expect(accounts.getNotifyIdentityOptions).toHaveBeenCalledWith({ wecom_sender_id: 4 })
+    expect(accounts.getNotifyIdentityOptions).toHaveBeenCalledWith({ sender_bindings: { wecom: 4, telegram: 2 } })
     const senderSelect = wrapper.get('[data-testid="notify-sender-wecom"]').findComponent({ name: 'ElSelect' })
     senderSelect.vm.$emit('update:modelValue', 5)
     senderSelect.vm.$emit('change', 5)
     await settleBody()
-    expect(accounts.getNotifyIdentityOptions).toHaveBeenLastCalledWith({ wecom_sender_id: 5 })
+    expect(accounts.getNotifyIdentityOptions).toHaveBeenLastCalledWith({ sender_bindings: { wecom: 5, telegram: 2 } })
     await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
     await settleBody()
     expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({
-      wecom_sender_id: 5, feishu_sender_id: 0, telegram_sender_id: 2
+      sender_bindings: { wecom: 5, feishu: 0, telegram: 2 }
     }))
   })
 
@@ -266,7 +280,7 @@ describe('系统账号初始密码要求', () => {
     accounts.listSystemUsers.mockResolvedValue({
       list: [{
         id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
-        phone: '13800138000', role: 'admin', status: 1, wecom_user_id: 'XiaoHuangPei'
+        phone: '13800138000', role: 'admin', status: 1, notify_identities: { wecom: 'XiaoHuangPei' }
       }],
       total: 1
     })
@@ -278,7 +292,7 @@ describe('系统账号初始密码要求', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
@@ -295,8 +309,7 @@ describe('系统账号初始密码要求', () => {
     resolveSettings({
       data: {
         configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
-        wecom_user_id: 'zhangsan', feishu_open_id: '', telegram_chat_id: '',
-        wecom_sender_id: 4, feishu_sender_id: 0, telegram_sender_id: 0
+        notify_identities: { wecom: 'zhangsan' }, sender_bindings: { wecom: 4, feishu: 0, telegram: 0 }
       }
     })
     await settleBody()
@@ -306,7 +319,7 @@ describe('系统账号初始密码要求', () => {
     await settleBody()
     expect(accounts.updateSystemUser).toHaveBeenCalled()
     expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({
-      channels: ['in_app', 'wecom'], wecom_user_id: 'zhangsan', wecom_sender_id: 4
+      channels: ['in_app', 'wecom'], notify_identities: expect.objectContaining({ wecom: 'zhangsan' }), sender_bindings: expect.objectContaining({ wecom: 4 })
     }))
   })
 
@@ -314,23 +327,24 @@ describe('系统账号初始密码要求', () => {
     accounts.listSystemUsers.mockResolvedValue({
       list: [{
         id: 18, username: 'admin', real_name: 'Hivemtk Admin', email: 'admin@example.test',
-        phone: '13800138000', role: 'admin', status: 1, wecom_user_id: 'XiaoHuangPei'
+        phone: '13800138000', role: 'admin', status: 1, notify_identities: { wecom: 'XiaoHuangPei' }
       }],
       total: 1
     })
     accounts.getUserNotifySettings.mockResolvedValue({
       data: {
         configured: true, channels: ['wecom'], event_types: ['lead_discovery'],
-        wecom_user_id: 'XiaoHuangPei', feishu_open_id: '', telegram_chat_id: '',
-        wecom_sender_id: 0, feishu_sender_id: 0, telegram_sender_id: 0
+        notify_identities: { wecom: 'XiaoHuangPei' }, sender_bindings: { wecom: 0, feishu: 0, telegram: 0 }
       }
     })
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
     const identityPayload = (value, label) => ({
       data: {
-        wecom: { options: [{ value, label }], available: true, reason: '' },
-        feishu: { options: [], available: false, reason: '' },
-        telegram: { options: [], available: false, reason: '' }
+        channels: {
+          wecom: { options: [{ value, label }], available: true, reason: '' },
+          feishu: { options: [], available: false, reason: '' },
+          telegram: { options: [], available: false, reason: '' }
+        }
       }
     })
     let resolveStale
@@ -342,7 +356,7 @@ describe('系统账号初始密码要求', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
@@ -411,8 +425,7 @@ describe('系统账号初始密码要求', () => {
       .mockResolvedValueOnce({
         data: {
           configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
-          wecom_user_id: 'zhangsan', feishu_open_id: '', telegram_chat_id: '',
-          wecom_sender_id: 4, feishu_sender_id: 0, telegram_sender_id: 0
+          notify_identities: { wecom: 'zhangsan' }, sender_bindings: { wecom: 4, feishu: 0, telegram: 0 }
         }
       })
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
@@ -420,7 +433,7 @@ describe('系统账号初始密码要求', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
@@ -438,7 +451,7 @@ describe('系统账号初始密码要求', () => {
     await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
     await settleBody()
     expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(18, expect.objectContaining({
-      channels: ['in_app', 'wecom'], wecom_user_id: 'zhangsan', wecom_sender_id: 4
+      channels: ['in_app', 'wecom'], notify_identities: expect.objectContaining({ wecom: 'zhangsan' }), sender_bindings: expect.objectContaining({ wecom: 4 })
     }))
   })
 
@@ -458,7 +471,7 @@ describe('系统账号初始密码要求', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
@@ -490,7 +503,7 @@ describe('系统账号初始密码要求', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
@@ -516,7 +529,7 @@ describe('系统账号初始密码要求', () => {
     accounts.getUserNotifySettings.mockResolvedValue({
       data: {
         configured: true, channels: ['in_app', 'wecom'], event_types: ['lead_discovery'],
-        wecom_user_id: '', feishu_open_id: '', telegram_chat_id: ''
+        notify_identities: {}
       }
     })
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
@@ -524,7 +537,7 @@ describe('系统账号初始密码要求', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
@@ -551,14 +564,14 @@ describe('系统账号初始密码要求', () => {
     accounts.getUserNotifySettings.mockResolvedValue({
       data: {
         configured: true, channels: ['in_app'], event_types: ['lead_discovery'],
-        readiness_gaps: gaps, wecom_user_id: '', feishu_open_id: '', telegram_chat_id: ''
+        readiness_gaps: gaps, notify_identities: {}
       }
     })
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
@@ -576,7 +589,7 @@ describe('系统账号初始密码要求', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const resetButton = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.resetPassword'))
@@ -605,7 +618,7 @@ describe('人员管理列表与统计口径', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
 
@@ -627,7 +640,7 @@ describe('人员管理列表与统计口径', () => {
     translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
     wrapper = mount(UserList, {
       attachTo: document.body,
-      global: { plugins: [ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+      global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
     })
     await settle(wrapper)
     const edit = wrapper.findAll('button').find(button => button.text().trim() === translations.global.t('systemUser.edit'))
