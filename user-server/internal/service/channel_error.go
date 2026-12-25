@@ -402,7 +402,7 @@ func (s *WebhookService) pushUndeliveredReplyTrace(ctx context.Context, channel 
 	}
 	now := time.Now()
 	_, err := hub.PushSendFailureTrace(ctx, &PushMessageRequest{
-		GroupCode:      string(channel),
+		GroupCode:      normalizeServiceGroupCode(string(channel)),
 		AccountID:      accountID,
 		MsgID:          fmt.Sprintf("%s-fail-%d", channel, now.UnixNano()),
 		Direction:      "outbound",

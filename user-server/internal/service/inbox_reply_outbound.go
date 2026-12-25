@@ -227,7 +227,7 @@ func (s *InboxReplyOutboundService) Reply(ctx context.Context, req *InboxReplyRe
 }
 
 func (s *CustomerSessionService) ReplyAsAgent(ctx context.Context, session *model.CustomerSession, req *InboxReplyRequest, outbound *InboxReplyOutboundService) (*InboxReplyDelivery, *model.SessionMessage, error) {
-	if session == nil || req == nil || outbound == nil || req.SessionID != session.SessionID || req.GroupCode != session.GroupCode || req.AccountID != session.AccountID {
+	if session == nil || req == nil || outbound == nil || req.SessionID != session.SessionID || !sameServiceGroupCode(req.GroupCode, session.GroupCode) || req.AccountID != session.AccountID {
 		return &InboxReplyDelivery{Status: InboxReplyFailed, Error: "回复会话身份不匹配"}, nil, nil
 	}
 	if tenantID := tenant.WriteTenantID(ctx); tenantID == 0 || tenantID != session.TenantID || tenant.IsSystemScope(ctx) {

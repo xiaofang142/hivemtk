@@ -281,7 +281,8 @@ func (s *InboxService) ResolveCustomerSessionReplyTarget(ctx context.Context, se
 	if s == nil || s.inboxRepo == nil || s.hubRepo == nil || session == nil {
 		return nil, errors.New("外部渠道回复目标无法确认")
 	}
-	channel, supported := mapInboxPlatformToChannel(session.GroupCode)
+	sessionGroup := normalizeServiceGroupCode(session.GroupCode)
+	channel, supported := mapInboxPlatformToChannel(sessionGroup)
 	if !supported || session.AccountID == "" || session.SessionID == "" {
 		return nil, errors.New("外部渠道回复平台或账号无效")
 	}
@@ -298,14 +299,14 @@ func (s *InboxService) ResolveCustomerSessionReplyTarget(ctx context.Context, se
 			continue
 		}
 		seen[customerID] = struct{}{}
-		conv, err := s.inboxRepo.FindByPlatformAccountCustomer(ctx, string(session.GroupCode), session.AccountID, customerID)
+		conv, err := s.inboxRepo.FindByPlatformAccountCustomer(ctx, sessionGroup, session.AccountID, customerID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				continue
 			}
 			return nil, err
 		}
-		if conv == nil || conv.GroupCode != string(session.GroupCode) || conv.AccountID != session.AccountID || conv.CustomerID == "" || conv.ConversationID == "" {
+		if conv == nil || !sameServiceGroupCode(conv.GroupCode, sessionGroup) || conv.AccountID != session.AccountID || conv.CustomerID == "" || conv.ConversationID == "" {
 			continue
 		}
 		sessionMatchesConversation := false
@@ -325,7 +326,7 @@ func (s *InboxService) ResolveCustomerSessionReplyTarget(ctx context.Context, se
 			}
 			return nil, err
 		}
-		if inbound == nil || inbound.TenantID != session.TenantID || inbound.GroupCode != string(channel) || inbound.AccountID != session.AccountID || inbound.ConversationID != conv.ConversationID || inbound.Direction != "inbound" || inbound.IsGroup || hubDirectionUnverified(inbound) || hubIsBridgeHistoryRow(inbound) || strings.TrimSpace(inbound.SenderID) == "" || inboxCustomerID(inbound) != conv.CustomerID {
+		if inbound == nil || inbound.TenantID != session.TenantID || !sameServiceGroupCode(inbound.GroupCode, string(channel)) || inbound.AccountID != session.AccountID || inbound.ConversationID != conv.ConversationID || inbound.Direction != "inbound" || inbound.IsGroup || hubDirectionUnverified(inbound) || hubIsBridgeHistoryRow(inbound) || strings.TrimSpace(inbound.SenderID) == "" || inboxCustomerID(inbound) != conv.CustomerID {
 			continue
 		}
 		target := *inbound
@@ -1115,7 +1116,7 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 	latest, err := s.hubRepo.FindLatestByConversation(ctx, conversationID)
 	if err != nil || latest == nil {
 		uerr := s.inboxRepo.UpsertFromMessage(ctx, repository.UpsertFromMessageInput{
-			GroupCode:      platform,
+			GroupCode:      normalizeServiceGroupCode(platform),
 			AccountID:      accountID,
 			CustomerID:     customerID,
 			CustomerName:   humanConversationTitle(conversationID),
@@ -1153,7 +1154,7 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 		}
 	}
 	input := repository.UpsertFromMessageInput{
-		GroupCode:          platform,
+		GroupCode:          normalizeServiceGroupCode(platform),
 		AccountID:          accountID,
 		CustomerID:         customerID,
 		CustomerName:       customerName,
@@ -1167,7 +1168,7 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 	if err := s.inboxRepo.UpsertFromMessage(ctx, input); err != nil {
 		return err
 	}
-	_, err = s.inboxRepo.DeleteOrphanInboxByConversation(ctx, platform, accountID, conversationID, customerID)
+	_, err = s.inboxRepo.DeleteOrphanInboxByConversation(ctx, normalizeServiceGroupCode(platform), accountID, conversationID, customerID)
 	return err
 }
 

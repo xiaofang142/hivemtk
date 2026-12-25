@@ -212,6 +212,16 @@ func (l *outboundLifecycle) prepare(ctx context.Context, req outboundLifecycleRe
 	if origin != OutboundOriginAI && origin != OutboundOriginHuman {
 		return outboundPreparation{}, fmt.Errorf("outbound lifecycle unsupported origin %q", origin)
 	}
+	req.Source = canonicalOutboundSource(req.Source, req.Channel)
+	groupCode := normalizeServiceGroupCode(req.Source.GroupCode)
+	if groupCode == "" {
+		groupCode = canonicalOutboundGroupForChannel(req.Channel)
+	}
+	if groupCode != "" && req.Source.GroupCode != groupCode {
+		source := *req.Source
+		source.GroupCode = groupCode
+		req.Source = &source
+	}
 	correlationID := OutboundCorrelationFromContext(ctx)
 	if correlationID == "" {
 		correlationID = newOutboundCorrelation(req.Channel, req.AccountID, req.Source.ConversationID, payloadEventID(req.Payload))
@@ -280,7 +290,7 @@ func (l *outboundLifecycle) prepare(ctx context.Context, req outboundLifecycleRe
 	}
 	row := &model.MessageHub{
 		TenantID:           req.Source.TenantID,
-		GroupCode:          string(req.Channel),
+		GroupCode:          groupCode,
 		MsgID:              outboundHubMsgID(req.Channel, correlationID),
 		Direction:          "outbound",
 		Status:             OutboundStatusPending,

@@ -201,7 +201,7 @@ func validSupplyChainEvidenceSource(source *model.MessageHub, tenantID uint, mes
 	if conversationID := strings.TrimSpace(conversationID); conversationID != "" && source.ConversationID != conversationID {
 		return false
 	}
-	if platform := strings.TrimSpace(platform); platform != "" && source.GroupCode != platform {
+	if platform := strings.TrimSpace(platform); platform != "" && !sameServiceGroupCode(source.GroupCode, platform) {
 		return false
 	}
 	if senderID := strings.TrimSpace(senderID); senderID != "" && source.SenderID != senderID {
@@ -236,7 +236,7 @@ func supplyChainEvidenceMatchesSource(evidence SupplyChainNormalizedFieldEvidenc
 	if strings.TrimSpace(evidence.ConversationID) != "" && evidence.ConversationID != source.ConversationID {
 		return false
 	}
-	if strings.TrimSpace(evidence.GroupCode) != "" && evidence.GroupCode != source.GroupCode {
+	if strings.TrimSpace(evidence.GroupCode) != "" && !sameServiceGroupCode(evidence.GroupCode, source.GroupCode) {
 		return false
 	}
 	if strings.TrimSpace(evidence.SenderID) != "" && evidence.SenderID != source.SenderID {

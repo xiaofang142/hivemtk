@@ -330,7 +330,7 @@ func (s *WebhookService) ensureReplyMessageBatch(ctx context.Context, source *mo
 	}
 	if source.ID == 0 {
 		metadata := cloneJSONMap(source.Extra)
-		probe := &model.MessageHub{TenantID: tenant.WriteTenantID(ctx), GroupCode: source.GroupCode, AccountID: source.AccountID, ConversationID: source.ConversationID, Extra: model.JSONMap{"source_message_id": source.MsgID}}
+		probe := &model.MessageHub{TenantID: tenant.WriteTenantID(ctx), GroupCode: normalizeServiceGroupCode(source.GroupCode), AccountID: source.AccountID, ConversationID: source.ConversationID, Extra: model.JSONMap{"source_message_id": source.MsgID}}
 		stored, err := s.messageHubRepo.FindInboundReplySource(ctx, probe)
 		if err != nil || stored == nil {
 			return ctx, nil, errors.Join(repository.ErrReplyMessageBatchIdentity, err)
@@ -349,7 +349,7 @@ func (s *WebhookService) ensureReplyMessageBatch(ctx context.Context, source *mo
 	}
 	identity := repository.ReplyMessageBatchIdentity{
 		CanonicalAccountID: policy.decision.Account.ID,
-		GroupCode:          source.GroupCode,
+		GroupCode:          normalizeServiceGroupCode(source.GroupCode),
 		Namespace:          policy.scope.Namespace,
 		AccountID:          source.AccountID,
 		ConversationID:     conversationID,
@@ -462,7 +462,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		if meta.MessageID == "" {
 			meta.MessageID = eventID
 		}
-		eventID = tracing.BusinessTurnID(tenant.WriteTenantID(ctx), channel, accountID, conversationID, eventID)
+		eventID = tracing.BusinessTurnID(tenant.WriteTenantID(ctx), normalizeServiceGroupCode(channel), accountID, conversationID, eventID)
 		if eventID == "" {
 			return
 		}
@@ -746,7 +746,7 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 		ingress := s.ingressSvc
 		defer func() {
 			if ingress != nil {
-				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID, repository.MessageHubConversationScope{GroupCode: string(channel), AccountID: accountID})
+				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID, repository.MessageHubConversationScope{GroupCode: normalizeServiceGroupCode(string(channel)), AccountID: accountID})
 			}
 		}()
 	}

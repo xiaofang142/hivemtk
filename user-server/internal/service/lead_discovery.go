@@ -23,7 +23,7 @@ func NewLeadDiscoveryServiceWithCtx(mining *Service, ctxSvc *ConversationContext
 }
 
 func (s *LeadDiscoveryService) Enabled(ctx context.Context, platform, accountID string, scopes ...AccountMessageScope) bool {
-	if s == nil || len(scopes) != 1 || scopes[0].GroupCode != platform || scopes[0].AccountID != accountID {
+	if s == nil || len(scopes) != 1 || !sameServiceGroupCode(scopes[0].GroupCode, platform) || scopes[0].AccountID != accountID {
 		return false
 	}
 	decision, err := s.messageGate().Decide(ctx, scopes[0], AccountMessageLead)

@@ -73,7 +73,7 @@ func hubIngressBusLLMSessionID(ctx context.Context, accountID string, event *mod
 	}
 	identity, err := agentcontext.DeriveScopeIdentity(agentcontext.ConversationScope{
 		TenantID:         tid,
-		GroupCode:        event.GroupCode,
+		GroupCode:        normalizeServiceGroupCode(event.GroupCode),
 		ChannelAccountID: uint(account),
 		ConversationID:   event.ConversationID,
 		IsGroup:          event.IsGroup,

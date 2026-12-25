@@ -616,7 +616,7 @@ func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Contex
 	}
 	hub := &model.MessageHub{
 		MsgID:          firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.GroupCode, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
-		GroupCode:      event.GroupCode,
+		GroupCode:      normalizeServiceGroupCode(event.GroupCode),
 		AccountID:      accountID,
 		InstallationID: event.InstallationID,
 		TenantID:       tenant.WriteTenantID(ctx),
@@ -672,6 +672,15 @@ func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Contex
 		hub.Extra = extra
 		for _, key := range []string{"analysis_eligible", "analysis_account_id", "bridge_lead_eligible", "turn_id", "answer_attempt"} {
 			delete(hub.Extra, key)
+		}
+	}
+	rawSourcePlatform := strings.ToLower(strings.TrimSpace(event.GroupCode))
+	if rawSourcePlatform != "" && rawSourcePlatform != hub.GroupCode {
+		if hub.Extra == nil {
+			hub.Extra = model.JSONMap{}
+		}
+		if existingRaw, _ := hub.Extra["source_channel"].(string); strings.TrimSpace(existingRaw) == "" {
+			hub.Extra["source_channel"] = rawSourcePlatform
 		}
 	}
 	persisted, err := repository.NewMessageHubRepositoryWithInboundReceipts(s.hubRepo, s.buildQualityReceipts, true).CreateWithStatus(ctx, hub)

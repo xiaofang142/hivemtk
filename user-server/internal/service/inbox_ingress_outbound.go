@@ -34,6 +34,9 @@ func (s *InboxIngressService) DeliverOutbound(ctx context.Context, h *model.Mess
 	if h == nil {
 		return errors.New("nil hub message")
 	}
+	if h.GroupCode != "" {
+		h.GroupCode = normalizeServiceGroupCode(h.GroupCode)
+	}
 	if h.Direction == "" || h.Direction == "outbound" {
 		if err := s.authorizeNewOutboundRow(ctx, h); err != nil {
 			return err
@@ -197,7 +200,7 @@ func (s *InboxIngressService) AckOutboundDelivered(ctx context.Context, channel,
 			TraceID:        hub.TraceID,
 			ConversationID: hub.ConversationID,
 			AccountID:      accountID,
-			GroupCode:      channel,
+			GroupCode:      normalizeServiceGroupCode(channel),
 			Node:           tracing.NodeDeliveredAck,
 			Direction:      "outbound",
 			MsgID:          hub.MsgID,
@@ -508,7 +511,7 @@ func (s *InboxIngressService) ackOutboundDetailed(
 			TraceID:        traceID,
 			ConversationID: convID,
 			AccountID:      accountID,
-			GroupCode:      channel,
+			GroupCode:      normalizeServiceGroupCode(channel),
 			Node:           tracing.NodeDeliveredAck,
 			Direction:      "outbound",
 			MsgID:          item.MsgID,

@@ -120,7 +120,7 @@ func (s *BridgeFollowService) RegisterUnfollowedFirstTouch(ctx context.Context, 
 	}
 	detailJSON, _ := json.Marshal(detail)
 	row := &model.BridgeFollowEvent{
-		GroupCode:      event.GroupCode,
+		GroupCode:      normalizeServiceGroupCode(event.GroupCode),
 		AccountID:      resolveAccountID(event),
 		ConversationID: event.ConversationID,
 		SenderName:     event.SenderName,
