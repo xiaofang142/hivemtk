@@ -12,6 +12,7 @@ import { settle } from './settle-helper'
 vi.mock('@/views/channels/ChannelAccess.vue', () => ({ default: { template: '<div data-testid="access-content">渠道接入配置</div>' } }))
 vi.mock('@/views/channels/channel-manage.vue', () => ({ default: { template: '<div data-testid="catalog-content">渠道列表</div>' } }))
 vi.mock('@/views/channels/account-manage.vue', () => ({ default: { props: ['focusAccountId'], emits: ['focusConsumed'], template: '<div data-testid="accounts-content" :data-focus="focusAccountId">示例公司客服账号<button data-testid="consume-focus" @click="$emit(\'focusConsumed\')">consume</button></div>' } }))
+vi.mock('@/views/channels/adapter-account-manage.vue', () => ({ default: { template: '<div data-testid="adapters-content">平台应用凭据</div>' } }))
 vi.mock('@/views/channels/identify-code-manage.vue', () => ({ default: { template: '<div data-testid="codes-content">识别码列表</div>' } }))
 
 let wrapper
@@ -54,7 +55,7 @@ describe('独立渠道模块', () => {
 
   it('管理员在账号授权下可见接入配置入口，非管理员不展示', async () => {
     await openModule(['/channels/accounts'], '/channels/accounts', 'admin')
-    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['接入配置', '账号'])
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['接入配置', '平台应用', '账号'])
     wrapper.unmount()
     await openModule(['/channels/accounts'], '/channels/access', 'staff')
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['账号'])
@@ -89,6 +90,17 @@ describe('独立渠道模块', () => {
     expect(state.current).toBe('/channels/accounts')
     expect(wrapper.get('[data-testid="accounts-content"]').exists()).toBe(true)
     replaceState.mockRestore()
+  })
+
+  it('平台应用凭据入口仅管理员可见并支持深链渲染', async () => {
+    const router = await openModule(['/channels/accounts', '/channels/adapters'], '/channels/adapters', 'admin')
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['接入配置', '平台应用', '账号'])
+    expect(wrapper.find('[data-testid="adapters-content"]').exists()).toBe(true)
+    expect(router.currentRoute.value.path).toBe('/channels/adapters')
+    wrapper.unmount()
+    await openModule(['/channels/accounts', '/channels/adapters'], '/channels/adapters', 'staff')
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['账号'])
+    expect(wrapper.find('[data-testid="adapters-content"]').exists()).toBe(false)
   })
 
   it('T08：渠道模块为左侧导航 + 右侧内容的左右分栏', async () => {

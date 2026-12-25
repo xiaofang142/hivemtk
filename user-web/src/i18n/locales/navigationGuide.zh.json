@@ -84,6 +84,14 @@
       "leadLoadFailed": "线索发现智能体列表加载失败，请刷新后重试。",
       "profileLoadFailed": "客户画像智能体列表加载失败，请刷新后重试。"
     },
+    "channelAdapters": {
+      "overviewTitle": "平台应用凭据",
+      "overview": "使用渠道页左侧的「@:{'adapterAccounts.tab'}」入口管理飞书、企业微信、微信客服与 Telegram 的平台应用凭据；业务账号与智能体策略仍在「@:{'channels.accounts'}」维护。",
+      "credentialsTitle": "配置应用凭据与开关",
+      "credentials": "先选择平台分组，再按分组字段填写凭据。凭据保存后不回显明文，编辑时留空表示保持不变；按需开启 Webhook 与智能体开关。",
+      "listTitle": "关联渠道账号与回调",
+      "list": "保存后列表显示自动关联的渠道账号 ID、识别码与回调信息，可复制回调地址；支持启停、测试发送、刷新令牌与 Telegram Webhook 注册。"
+    },
     "crmList": {
       "title": "客户主数据与治理工具",
       "summary": "这里维护客户统一主数据，列表按账号、行业与负责人数据权限过滤。页面中的工具入口仅在有权使用时显示。",

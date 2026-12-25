@@ -14,6 +14,14 @@
               <el-icon><Plus /></el-icon>新增账号
             </el-button>
             <el-link
+              v-if="userStore.isAdmin"
+              type="primary"
+              href="#/channels/adapters"
+              data-testid="account-adapter-accounts-entry"
+            >
+              {{ $t('adapterAccounts.accountEntry') }}
+            </el-link>
+            <el-link
               type="primary"
               href="#/supplyChain/config"
               data-testid="supply-chain-config-entry"
@@ -29,6 +37,13 @@
         data-testid="account-message-policy-guide"
       >
         {{ messagePolicyHint }}
+      </p>
+      <p
+        v-if="userStore.isAdmin"
+        class="hint account-adapter-layer-guide"
+        data-testid="account-adapter-layer-guide"
+      >
+        {{ $t('adapterAccounts.accountLayerHint') }}
       </p>
       <p
         class="hint account-group-grants-guide"

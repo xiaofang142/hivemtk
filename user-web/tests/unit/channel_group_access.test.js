@@ -78,4 +78,20 @@ describe('渠道接入配置通用分组渲染', () => {
       wrapper.unmount()
     }
   })
+
+  it('平台分组卡片提供平台应用凭据入口', async () => {
+    groupApi.listChannelGroupOptions.mockResolvedValueOnce({ list: [
+      { group_code: 'feishu', name: '飞书', enabled: true },
+      { group_code: 'custom', name: '通用回调', enabled: true }
+    ] })
+    const wrapper = mount(ChannelAccess, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
+    try {
+      await settle(wrapper)
+      expect(wrapper.find('[data-testid="channel-access-adapters-custom"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="channel-access-adapters-feishu"]').trigger('click')
+      expect(push).toHaveBeenCalledWith('/channels/adapters')
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

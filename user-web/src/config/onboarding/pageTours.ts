@@ -450,6 +450,15 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
         { element: '.channel-account-manage .el-table', title: t('navigationGuide.pages.channelAccount.demoTitle'), description: t('navigationGuide.pages.channelAccount.demo'), side: 'top' }
       ]
     },
+    '/channels/adapters': {
+      route: '/channels/adapters',
+      pageKey: 'channelAdapters',
+      steps: [
+        { element: '[data-testid="channels-tabs"]', title: t('navigationGuide.pages.channelAdapters.overviewTitle'), description: t('navigationGuide.pages.channelAdapters.overview'), side: 'bottom' },
+        { element: '.adapter-account-manage .card-header', title: t('navigationGuide.pages.channelAdapters.credentialsTitle'), description: t('navigationGuide.pages.channelAdapters.credentials'), side: 'bottom' },
+        { element: '.adapter-account-manage .el-table', title: t('navigationGuide.pages.channelAdapters.listTitle'), description: t('navigationGuide.pages.channelAdapters.list'), side: 'top' }
+      ]
+    },
     '/channels/identify-codes': {
       route: '/channels/identify-codes',
       pageKey: 'channelIdentifyCode',
