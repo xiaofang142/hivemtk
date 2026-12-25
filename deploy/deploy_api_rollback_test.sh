@@ -109,12 +109,13 @@ phase=before
 printf 'schema-%s\n' "${phase}" >> "${CASE_ROOT}/events.log"
 cat > "${CASE_ROOT}/query-${phase}.sql"
 case "${SCENARIO}" in
-  compatible_legacy_platform_three) columns='group_code,msg_id,conversation_id'; key_count=3 ;;
+  compatible_legacy_platform_three) columns='platform,msg_id,conversation_id'; key_count=3 ;;
   compatible_legacy_platform_four) columns='group_code,msg_id,conversation_id,direction'; key_count=4 ;;
   compatible_legacy_account_five) columns='group_code,account_id,msg_id,conversation_id,direction'; key_count=5 ;;
   compatible_legacy_tenant_four) columns='tenant_id,group_code,msg_id,conversation_id'; key_count=4 ;;
   compatible_five) columns='tenant_id,group_code,msg_id,conversation_id,direction'; key_count=5 ;;
   compatible_six) columns='tenant_id,group_code,account_id,msg_id,conversation_id,direction'; key_count=6 ;;
+  compatible_pre_migration) columns='tenant_id,platform,account_id,msg_id,conversation_id,direction'; key_count=6 ;;
   *) columns='tenant_id,group_code,msg_id,conversation_id,direction'; key_count=5 ;;
 esac
 constraint_backed=false
@@ -265,6 +266,8 @@ PY
 
 run_case compatible_five
 run_case compatible_six
+run_case compatible_pre_migration
+run_case compatible_pre_migration stop
 run_case compatible_legacy_platform_three
 run_case compatible_legacy_platform_four
 run_case compatible_legacy_account_five
