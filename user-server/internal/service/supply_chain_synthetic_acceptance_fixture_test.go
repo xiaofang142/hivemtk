@@ -446,9 +446,9 @@ func (fixture *scAcceptanceFixture) seedChannelsAccountsUsers() {
 		user := model.SystemUser{
 			TenantID: spec.tenantID, Username: spec.username, Password: "test-password",
 			Role: spec.role, Status: 1, Enabled: true,
-			WeComUserID:    "scaccept-wecom-" + spec.key,
-			FeishuOpenID:   "scaccept-feishu-" + spec.key,
-			TelegramChatID: "scaccept-telegram-" + spec.key,
+			NotifyIdentities: model.JSONMap{
+				"wecom": "scaccept-wecom-" + spec.key, "feishu": "scaccept-feishu-" + spec.key, "telegram": "scaccept-telegram-" + spec.key,
+			},
 		}
 		ctx := fixture.ctx
 		if spec.tenantID == fixture.otherTenant {
@@ -1094,12 +1094,8 @@ func (fixture *scAcceptanceFixture) employeeChannelIdentity(userKey, accountKey 
 func (fixture *scAcceptanceFixture) employeeIdentityForChannel(userKey string, channelCode string) string {
 	user := fixture.users[userKey]
 	switch channelCode {
-	case "wecom":
-		return user.WeComUserID
-	case "feishu":
-		return user.FeishuOpenID
-	case "telegram":
-		return user.TelegramChatID
+	case "wecom", "feishu", "telegram":
+		return model.SystemUserNotifyIdentity(&user, channelCode)
 	default:
 		fixture.t.Fatalf("unsupported synthetic channel code %s", channelCode)
 		return ""

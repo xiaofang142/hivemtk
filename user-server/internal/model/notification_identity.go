@@ -60,28 +60,6 @@ func normalizeNotifyIdentityCode(code string) string {
 	return normalized
 }
 
-func legacySystemUserNotifyIdentities(user *SystemUser) map[string]string {
-	if user == nil {
-		return map[string]string{}
-	}
-	candidates := []struct {
-		code  string
-		value string
-	}{
-		{code: channelgroup.CodeWeCom, value: user.WeComUserID},
-		{code: channelgroup.CodeFeishu, value: user.FeishuOpenID},
-		{code: channelgroup.CodeTelegram, value: user.TelegramChatID},
-	}
-	result := make(map[string]string, len(candidates))
-	for _, candidate := range candidates {
-		value := strings.TrimSpace(candidate.value)
-		if value != "" {
-			result[candidate.code] = value
-		}
-	}
-	return result
-}
-
 func SystemUserNotifyIdentities(user *SystemUser) map[string]string {
 	if user == nil {
 		return map[string]string{}
@@ -97,9 +75,6 @@ func SystemUserNotifyIdentities(user *SystemUser) map[string]string {
 			result[code] = value
 		}
 	}
-	for code, value := range legacySystemUserNotifyIdentities(user) {
-		result[code] = value
-	}
 	return result
 }
 
@@ -110,9 +85,6 @@ func SystemUserNotifyIdentity(user *SystemUser, code string) string {
 	normalized := normalizeNotifyIdentityCode(code)
 	if normalized == "" || normalized == LeadNotifyChannelInApp {
 		return ""
-	}
-	if legacy := legacySystemUserNotifyIdentities(user)[normalized]; legacy != "" {
-		return legacy
 	}
 	for rawCode, rawValue := range user.NotifyIdentities {
 		if normalizeNotifyIdentityCode(rawCode) != normalized || rawValue == nil {
@@ -143,14 +115,6 @@ func SetSystemUserNotifyIdentity(user *SystemUser, code, value string) {
 	} else {
 		user.NotifyIdentities[normalized] = trimmed
 	}
-	switch normalized {
-	case channelgroup.CodeWeCom:
-		user.WeComUserID = trimmed
-	case channelgroup.CodeFeishu:
-		user.FeishuOpenID = trimmed
-	case channelgroup.CodeTelegram:
-		user.TelegramChatID = trimmed
-	}
 }
 
 func (u *SystemUser) AfterFind(*gorm.DB) error {
@@ -160,31 +124,7 @@ func (u *SystemUser) AfterFind(*gorm.DB) error {
 	if u.NotifyIdentities == nil {
 		u.NotifyIdentities = JSONMap{}
 	}
-	for code, value := range SystemUserNotifyIdentities(u) {
-		u.NotifyIdentities[code] = value
-	}
 	return nil
-}
-
-func legacyEmployeeNotifySenderBindings(pref *EmployeeNotifyPreference) map[string]uint {
-	if pref == nil {
-		return map[string]uint{}
-	}
-	candidates := []struct {
-		code string
-		id   uint
-	}{
-		{code: channelgroup.CodeWeCom, id: pref.WeComSenderID},
-		{code: channelgroup.CodeFeishu, id: pref.FeishuSenderID},
-		{code: channelgroup.CodeTelegram, id: pref.TelegramSenderID},
-	}
-	result := make(map[string]uint, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.id > 0 {
-			result[candidate.code] = candidate.id
-		}
-	}
-	return result
 }
 
 func EmployeeNotifySenderBindings(pref *EmployeeNotifyPreference) map[string]uint {
@@ -199,9 +139,6 @@ func EmployeeNotifySenderBindings(pref *EmployeeNotifyPreference) map[string]uin
 		}
 		result[code] = id
 	}
-	for code, id := range legacyEmployeeNotifySenderBindings(pref) {
-		result[code] = id
-	}
 	return result
 }
 
@@ -212,9 +149,6 @@ func EmployeeNotifySenderBinding(pref *EmployeeNotifyPreference, code string) ui
 	normalized := normalizeNotifyIdentityCode(code)
 	if normalized == "" || normalized == LeadNotifyChannelInApp {
 		return 0
-	}
-	if legacy := legacyEmployeeNotifySenderBindings(pref)[normalized]; legacy > 0 {
-		return legacy
 	}
 	for rawCode, id := range pref.SenderBindings {
 		if normalizeNotifyIdentityCode(rawCode) == normalized {
@@ -240,14 +174,6 @@ func SetEmployeeNotifySenderBinding(pref *EmployeeNotifyPreference, code string,
 	} else {
 		pref.SenderBindings[normalized] = id
 	}
-	switch normalized {
-	case channelgroup.CodeWeCom:
-		pref.WeComSenderID = id
-	case channelgroup.CodeFeishu:
-		pref.FeishuSenderID = id
-	case channelgroup.CodeTelegram:
-		pref.TelegramSenderID = id
-	}
 }
 
 func (p *EmployeeNotifyPreference) AfterFind(*gorm.DB) error {
@@ -256,9 +182,6 @@ func (p *EmployeeNotifyPreference) AfterFind(*gorm.DB) error {
 	}
 	if p.SenderBindings == nil {
 		p.SenderBindings = JSONUintMap{}
-	}
-	for code, id := range EmployeeNotifySenderBindings(p) {
-		p.SenderBindings[code] = id
 	}
 	return nil
 }

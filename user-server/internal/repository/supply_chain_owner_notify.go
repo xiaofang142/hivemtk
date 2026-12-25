@@ -70,17 +70,17 @@ func supplyChainOwnerChannelIdentity(user *model.SystemUser, channel string) str
 	case model.LeadNotifyChannelInApp:
 		return strconv.FormatUint(uint64(user.ID), 10)
 	case model.LeadNotifyChannelWeCom:
-		identity := strings.TrimSpace(user.WeComUserID)
+		identity := strings.TrimSpace(model.SystemUserNotifyIdentity(user, model.LeadNotifyChannelWeCom))
 		if !strings.EqualFold(identity, "@all") && !strings.ContainsAny(identity, "|:") {
 			return identity
 		}
 	case model.LeadNotifyChannelFeishu:
-		identity := strings.TrimSpace(user.FeishuOpenID)
+		identity := strings.TrimSpace(model.SystemUserNotifyIdentity(user, model.LeadNotifyChannelFeishu))
 		if !strings.Contains(identity, ":") && !strings.HasPrefix(identity, "oc_") {
 			return identity
 		}
 	case model.LeadNotifyChannelTelegram:
-		identity := strings.TrimSpace(user.TelegramChatID)
+		identity := strings.TrimSpace(model.SystemUserNotifyIdentity(user, model.LeadNotifyChannelTelegram))
 		if chatID, err := strconv.ParseInt(identity, 10, 64); err == nil && chatID != 0 {
 			return identity
 		}

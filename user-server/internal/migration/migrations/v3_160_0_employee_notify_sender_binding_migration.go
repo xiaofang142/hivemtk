@@ -47,6 +47,9 @@ func (m *EmployeeNotifySenderBindingMigration) Up(ctx context.Context) error {
 			{column: "telegram_sender_id", channel: model.LeadNotifyChannelTelegram},
 		}
 		for _, item := range columns {
+			if !tx.Migrator().HasColumn("employee_notify_preferences", item.column) {
+				continue
+			}
 			statement := fmt.Sprintf(
 				"UPDATE employee_notify_preferences AS p SET %s = s.platform_account_id FROM tenant_notify_senders AS s WHERE s.tenant_id = p.tenant_id AND LOWER(TRIM(s.group_code)) = ? AND s.platform_account_id > 0",
 				item.column,

@@ -1005,7 +1005,7 @@ func TestSCAcceptanceNotificationPublicationProjectionDispatchAndUnknown(t *test
 	if !ok || bothChannel.Status != service.SupplyChainNotificationDispatchStatusPlanned ||
 		bothChannel.Outbox == nil || bothChannel.IdempotencyKey != service.SupplyChainNotificationIdempotencyKey(
 		fixture.tenantID, buyerBaseline.EventID, "employee-both", service.SupplyChainNotificationChannelWeCom) ||
-		bothChannel.ChannelIdentity != fixture.users["both"].WeComUserID ||
+		bothChannel.ChannelIdentity != fixture.employeeIdentityForChannel("both", "wecom") ||
 		!strings.Contains(bothChannel.Outbox.Notification.Body, "/supply-chain/leads/"+buyerNotification.Event.ID) ||
 		bothChannel.Outbox.ViewKind != service.SupplyChainNotificationFullView {
 		t.Fatalf("both-side dispatch channel/outbox mismatch: %+v", bothChannel)

@@ -7,12 +7,7 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-type legacySystemUserNotifyIdentityInput struct {
-	code  string
-	value *string
-}
-
-func collectSystemUserNotifyIdentityUpdates(generic map[string]string, legacy []legacySystemUserNotifyIdentityInput) (map[string]string, error) {
+func collectSystemUserNotifyIdentityUpdates(generic map[string]string) (map[string]string, error) {
 	updates := map[string]string{}
 	add := func(rawCode, value string) error {
 		channel := normalizeLeadNotifyChannel(rawCode)
@@ -32,14 +27,6 @@ func collectSystemUserNotifyIdentityUpdates(generic map[string]string, legacy []
 		updates[channel] = trimmed
 		return nil
 	}
-	for _, item := range legacy {
-		if item.value == nil {
-			continue
-		}
-		if err := add(item.code, *item.value); err != nil {
-			return nil, err
-		}
-	}
 	for rawCode, value := range generic {
 		if err := add(rawCode, value); err != nil {
 			return nil, err
@@ -49,35 +36,17 @@ func collectSystemUserNotifyIdentityUpdates(generic map[string]string, legacy []
 }
 
 func (r *CreateUserByAdminRequest) notifyIdentityUpdates() (map[string]string, error) {
-	var legacy []legacySystemUserNotifyIdentityInput
 	if r == nil {
 		return map[string]string{}, nil
 	}
-	if r.WeComUserID != "" {
-		value := r.WeComUserID
-		legacy = append(legacy, legacySystemUserNotifyIdentityInput{code: model.LeadNotifyChannelWeCom, value: &value})
-	}
-	if r.FeishuOpenID != "" {
-		value := r.FeishuOpenID
-		legacy = append(legacy, legacySystemUserNotifyIdentityInput{code: model.LeadNotifyChannelFeishu, value: &value})
-	}
-	if r.TelegramChatID != "" {
-		value := r.TelegramChatID
-		legacy = append(legacy, legacySystemUserNotifyIdentityInput{code: model.LeadNotifyChannelTelegram, value: &value})
-	}
-	return collectSystemUserNotifyIdentityUpdates(r.NotifyIdentities, legacy)
+	return collectSystemUserNotifyIdentityUpdates(r.NotifyIdentities)
 }
 
 func (r *UpdateUserByAdminRequest) notifyIdentityUpdates() (map[string]string, error) {
 	if r == nil {
 		return map[string]string{}, nil
 	}
-	legacy := []legacySystemUserNotifyIdentityInput{
-		{code: model.LeadNotifyChannelWeCom, value: r.WeComUserID},
-		{code: model.LeadNotifyChannelFeishu, value: r.FeishuOpenID},
-		{code: model.LeadNotifyChannelTelegram, value: r.TelegramChatID},
-	}
-	return collectSystemUserNotifyIdentityUpdates(r.NotifyIdentities, legacy)
+	return collectSystemUserNotifyIdentityUpdates(r.NotifyIdentities)
 }
 
 func applySystemUserNotifyIdentityUpdates(user *model.SystemUser, updates map[string]string) {

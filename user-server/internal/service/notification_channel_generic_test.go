@@ -37,11 +37,13 @@ func TestNotificationExternalChannelsDeriveFromGroupCapabilities(t *testing.T) {
 	}
 }
 
-func TestNotificationResponseDTOsUseGenericFieldsOnly(t *testing.T) {
+func TestNotificationDTOsUseGenericFieldsOnly(t *testing.T) {
 	for _, typ := range []reflect.Type{
 		reflect.TypeOf(EmployeeNotifySettings{}),
 		reflect.TypeOf(TenantNotifySettings{}),
 		reflect.TypeOf(EmployeeNotifyIdentityOptions{}),
+		reflect.TypeOf(UpdateEmployeeNotifySettingsRequest{}),
+		reflect.TypeOf(UpdateTenantNotifySettingsRequest{}),
 	} {
 		for i := 0; i < typ.NumField(); i++ {
 			field := typ.Field(i)
@@ -55,7 +57,24 @@ func TestNotificationResponseDTOsUseGenericFieldsOnly(t *testing.T) {
 	}
 }
 
-func TestEmployeeNotifyGenericAndLegacySettingsShareGenericStorage(t *testing.T) {
+func TestNotificationRequestsIgnoreLegacyBrandFields(t *testing.T) {
+	var employeeReq UpdateEmployeeNotifySettingsRequest
+	if err := json.Unmarshal([]byte(`{"channels":["in_app"],"notify_identities":{"wecom":"generic"},"sender_bindings":{"wecom":2},"wecom_user_id":"legacy","feishu_open_id":"legacy","telegram_chat_id":"legacy","wecom_sender_id":9,"feishu_sender_id":9,"telegram_sender_id":9}`), &employeeReq); err != nil {
+		t.Fatal(err)
+	}
+	if len(employeeReq.NotifyIdentities) != 1 || employeeReq.NotifyIdentities["wecom"] != "generic" || len(employeeReq.SenderBindings) != 1 || employeeReq.SenderBindings["wecom"] != 2 {
+		t.Fatalf("generic request fields mismatch: %+v", employeeReq)
+	}
+	var tenantReq UpdateTenantNotifySettingsRequest
+	if err := json.Unmarshal([]byte(`{"sender_bindings":{"wecom":4},"wecom":9,"feishu":9,"telegram":9}`), &tenantReq); err != nil {
+		t.Fatal(err)
+	}
+	if len(tenantReq.SenderBindings) != 1 || tenantReq.SenderBindings["wecom"] != 4 {
+		t.Fatalf("tenant generic sender map mismatch: %+v", tenantReq)
+	}
+}
+
+func TestEmployeeNotifyGenericSettingsUseGenericStorage(t *testing.T) {
 	svc, database := identityOptionsTestDB(t)
 	const tenantID uint = 61
 	ctx := tenant.WithTenantID(context.Background(), tenantID)
@@ -90,34 +109,30 @@ func TestEmployeeNotifyGenericAndLegacySettingsShareGenericStorage(t *testing.T)
 	if err := database.First(&storedUser, user.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if storedUser.WeComUserID != "zhangsan" || model.SystemUserNotifyIdentity(&storedUser, channelgroup.CodeWeCom) != "zhangsan" {
-		t.Fatalf("legacy identity mirror mismatch: %+v", storedUser.NotifyIdentities)
+	if model.SystemUserNotifyIdentity(&storedUser, channelgroup.CodeWeCom) != "zhangsan" || storedUser.NotifyIdentities["wecom"] != "zhangsan" {
+		t.Fatalf("generic identity storage mismatch: %+v", storedUser.NotifyIdentities)
 	}
 	var storedPref model.EmployeeNotifyPreference
 	if err := database.Where("tenant_id = ? AND user_id = ?", tenantID, user.ID).First(&storedPref).Error; err != nil {
 		t.Fatal(err)
 	}
-	if storedPref.WeComSenderID != senderID || model.EmployeeNotifySenderBinding(&storedPref, channelgroup.CodeWeCom) != senderID {
-		t.Fatalf("legacy sender mirror mismatch: %+v", storedPref.SenderBindings)
+	if model.EmployeeNotifySenderBinding(&storedPref, channelgroup.CodeWeCom) != senderID || storedPref.SenderBindings["wecom"] != senderID {
+		t.Fatalf("generic sender storage mismatch: %+v", storedPref.SenderBindings)
 	}
-	legacyTelegram := " -1001 "
-	legacySenderCleared := uint(0)
-	legacy, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
+	updated, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
 		Channels:         []string{channelgroup.CodeWeCom, model.LeadNotifyChannelInApp},
 		EventTypes:       []string{model.EmployeeNotifyEventLeadDiscovery},
-		TelegramChatID:   &legacyTelegram,
-		WeComSenderID:    &legacySenderCleared,
-		FeishuOpenID:     nil,
-		NotifyIdentities: nil,
+		NotifyIdentities: map[string]string{channelgroup.CodeTelegram: " -1001 "},
+		SenderBindings:   map[string]uint{channelgroup.CodeWeCom: 0},
 	})
 	if err != nil {
-		t.Fatalf("legacy update: %v", err)
+		t.Fatalf("update generic settings again: %v", err)
 	}
-	if legacy.NotifyIdentities[channelgroup.CodeTelegram] != "-1001" || legacy.NotifyIdentities[channelgroup.CodeWeCom] != "zhangsan" {
-		t.Fatalf("legacy identity parse mismatch: %+v", legacy.NotifyIdentities)
+	if updated.NotifyIdentities[channelgroup.CodeTelegram] != "-1001" || updated.NotifyIdentities[channelgroup.CodeWeCom] != "zhangsan" {
+		t.Fatalf("generic identity update mismatch: %+v", updated.NotifyIdentities)
 	}
-	if legacy.SenderBindings[channelgroup.CodeWeCom] != 0 {
-		t.Fatalf("legacy sender clear mismatch: %+v", legacy.SenderBindings)
+	if updated.SenderBindings[channelgroup.CodeWeCom] != 0 {
+		t.Fatalf("generic sender clear mismatch: %+v", updated.SenderBindings)
 	}
 	if _, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
 		Channels:         []string{model.LeadNotifyChannelInApp},
@@ -134,7 +149,7 @@ func TestEmployeeNotifyGenericAndLegacySettingsShareGenericStorage(t *testing.T)
 	}
 }
 
-func TestTenantNotifySettingsUseGenericSenderMapAndLegacyRequests(t *testing.T) {
+func TestTenantNotifySettingsUseGenericSenderMap(t *testing.T) {
 	svc, database := identityOptionsTestDB(t)
 	const tenantID uint = 62
 	ctx := tenant.WithTenantID(context.Background(), tenantID)
@@ -147,8 +162,7 @@ func TestTenantNotifySettingsUseGenericSenderMapAndLegacyRequests(t *testing.T) 
 		t.Fatal(err)
 	}
 	settings, err := svc.UpdateTenantSettings(ctx, 1, &UpdateTenantNotifySettingsRequest{
-		SenderBindings: map[string]uint{channelgroup.CodeWeCom: wecomAccount.ID},
-		Feishu:         &feishuAccount.ID,
+		SenderBindings: map[string]uint{channelgroup.CodeWeCom: wecomAccount.ID, channelgroup.CodeFeishu: feishuAccount.ID},
 	})
 	if err != nil {
 		t.Fatalf("update tenant senders: %v", err)

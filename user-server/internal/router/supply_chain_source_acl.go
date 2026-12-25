@@ -154,11 +154,11 @@ func supplyChainACLUserChannelIdentity(user model.SystemUser, identitySource str
 	case model.LeadNotifyChannelInApp:
 		return strconv.FormatUint(uint64(user.ID), 10)
 	case "wecom":
-		return strings.TrimSpace(user.WeComUserID)
+		return strings.TrimSpace(model.SystemUserNotifyIdentity(&user, model.LeadNotifyChannelWeCom))
 	case "feishu":
-		return strings.TrimSpace(user.FeishuOpenID)
+		return strings.TrimSpace(model.SystemUserNotifyIdentity(&user, model.LeadNotifyChannelFeishu))
 	case "telegram":
-		return strings.TrimSpace(user.TelegramChatID)
+		return strings.TrimSpace(model.SystemUserNotifyIdentity(&user, model.LeadNotifyChannelTelegram))
 	default:
 		return ""
 	}

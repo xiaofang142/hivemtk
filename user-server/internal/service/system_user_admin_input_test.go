@@ -12,11 +12,11 @@ import (
 func TestSystemUserAdminInput_RejectsInvalidTelegramChatID(t *testing.T) {
 	svc := NewSystemUserServiceWithRepo(newFakeRevocationRepo(plainUser(940301, model.SystemUserRoleAdmin)))
 	_, err := svc.CreateByAdmin(context.Background(), 940301, &CreateUserByAdminRequest{
-		Username:       "audit-member",
-		Password:       "ValidPass123",
-		Email:          "audit@example.test",
-		Role:           "staff",
-		TelegramChatID: "9223372036854775808",
+		Username:         "audit-member",
+		Password:         "ValidPass123",
+		Email:            "audit@example.test",
+		Role:             "staff",
+		NotifyIdentities: map[string]string{"telegram": "9223372036854775808"},
 	})
 	if err == nil || !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("非法 Telegram chat_id 应返回 ErrInvalidInput，实际为 %v", err)

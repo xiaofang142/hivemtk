@@ -16,10 +16,10 @@ func TestClearSenderReferencesRemovesTenantSenderAndEmployeeOverride(t *testing.
 	systemCtx := tenant.WithSystemScope(context.Background())
 
 	prefs := []model.EmployeeNotifyPreference{
-		{TenantID: tenantID, UserID: 18, WeComSenderID: 4, FeishuSenderID: 7, TelegramSenderID: 2},
-		{TenantID: tenantID, UserID: 155, WeComSenderID: 4, FeishuSenderID: 0, TelegramSenderID: 0},
-		{TenantID: tenantID, UserID: 156, WeComSenderID: 5, FeishuSenderID: 7, TelegramSenderID: 2},
-		{TenantID: 99, UserID: 18, WeComSenderID: 4, FeishuSenderID: 7, TelegramSenderID: 2},
+		{TenantID: tenantID, UserID: 18, SenderBindings: model.JSONUintMap{"wecom": 4, "feishu": 7, "telegram": 2}},
+		{TenantID: tenantID, UserID: 155, SenderBindings: model.JSONUintMap{"wecom": 4}},
+		{TenantID: tenantID, UserID: 156, SenderBindings: model.JSONUintMap{"wecom": 5, "feishu": 7, "telegram": 2}},
+		{TenantID: 99, UserID: 18, SenderBindings: model.JSONUintMap{"wecom": 4, "feishu": 7, "telegram": 2}},
 		{TenantID: tenantID, UserID: 157, SenderBindings: model.JSONUintMap{"wecom": 4, "feishu": 7, "telegram": 2}},
 	}
 	for i := range prefs {
@@ -64,20 +64,24 @@ func TestClearSenderReferencesRemovesTenantSenderAndEmployeeOverride(t *testing.
 	for _, pref := range updated {
 		byKey[[2]uint{pref.TenantID, pref.UserID}] = pref
 	}
-	if byKey[[2]uint{tenantID, 18}].WeComSenderID != 0 || byKey[[2]uint{tenantID, 18}].FeishuSenderID != 7 || byKey[[2]uint{tenantID, 18}].TelegramSenderID != 2 {
-		t.Fatalf("expected only wecom override cleared: %+v", byKey[[2]uint{tenantID, 18}])
+	pref18 := byKey[[2]uint{tenantID, 18}]
+	if model.EmployeeNotifySenderBinding(&pref18, model.LeadNotifyChannelWeCom) != 0 || model.EmployeeNotifySenderBinding(&pref18, model.LeadNotifyChannelFeishu) != 7 || model.EmployeeNotifySenderBinding(&pref18, model.LeadNotifyChannelTelegram) != 2 {
+		t.Fatalf("expected only wecom override cleared: %+v", pref18.SenderBindings)
 	}
-	if byKey[[2]uint{tenantID, 155}].WeComSenderID != 0 {
-		t.Fatalf("expected matching tenant user override cleared: %+v", byKey[[2]uint{tenantID, 155}])
+	pref155 := byKey[[2]uint{tenantID, 155}]
+	if model.EmployeeNotifySenderBinding(&pref155, model.LeadNotifyChannelWeCom) != 0 {
+		t.Fatalf("expected matching tenant user override cleared: %+v", pref155.SenderBindings)
 	}
-	if byKey[[2]uint{tenantID, 156}].WeComSenderID != 5 || byKey[[2]uint{tenantID, 156}].FeishuSenderID != 7 {
-		t.Fatalf("unrelated override should remain: %+v", byKey[[2]uint{tenantID, 156}])
+	pref156 := byKey[[2]uint{tenantID, 156}]
+	if model.EmployeeNotifySenderBinding(&pref156, model.LeadNotifyChannelWeCom) != 5 || model.EmployeeNotifySenderBinding(&pref156, model.LeadNotifyChannelFeishu) != 7 {
+		t.Fatalf("unrelated override should remain: %+v", pref156.SenderBindings)
 	}
-	if byKey[[2]uint{99, 18}].WeComSenderID != 4 || byKey[[2]uint{99, 18}].FeishuSenderID != 7 {
-		t.Fatalf("other tenant override should remain: %+v", byKey[[2]uint{99, 18}])
+	prefOther := byKey[[2]uint{99, 18}]
+	if model.EmployeeNotifySenderBinding(&prefOther, model.LeadNotifyChannelWeCom) != 4 || model.EmployeeNotifySenderBinding(&prefOther, model.LeadNotifyChannelFeishu) != 7 {
+		t.Fatalf("other tenant override should remain: %+v", prefOther.SenderBindings)
 	}
 	genericPref := byKey[[2]uint{tenantID, 157}]
-	if genericPref.WeComSenderID != 0 || model.EmployeeNotifySenderBinding(&genericPref, model.LeadNotifyChannelWeCom) != 0 || model.EmployeeNotifySenderBinding(&genericPref, model.LeadNotifyChannelFeishu) != 7 || model.EmployeeNotifySenderBinding(&genericPref, model.LeadNotifyChannelTelegram) != 2 {
+	if model.EmployeeNotifySenderBinding(&genericPref, model.LeadNotifyChannelWeCom) != 0 || model.EmployeeNotifySenderBinding(&genericPref, model.LeadNotifyChannelFeishu) != 7 || model.EmployeeNotifySenderBinding(&genericPref, model.LeadNotifyChannelTelegram) != 2 {
 		t.Fatalf("generic sender binding must clear only matching channel: %+v", genericPref.SenderBindings)
 	}
 

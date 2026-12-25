@@ -402,8 +402,8 @@ func (fixture *supplyChainRuntimeFixture) create(value any) {
 
 func (fixture *supplyChainRuntimeFixture) seed() {
 	fixture.t.Helper()
-	fixture.admin = model.SystemUser{TenantID: fixture.tenantID, Username: "worker-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, WeComUserID: "worker-admin-wecom"}
-	fixture.employee = model.SystemUser{TenantID: fixture.tenantID, Username: "worker-employee", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "worker-employee-wecom", FeishuOpenID: "worker-employee-feishu"}
+	fixture.admin = model.SystemUser{TenantID: fixture.tenantID, Username: "worker-admin", Password: "test-password", Role: model.SystemUserRoleAdmin, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "worker-admin-wecom"}}
+	fixture.employee = model.SystemUser{TenantID: fixture.tenantID, Username: "worker-employee", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "worker-employee-wecom", "feishu": "worker-employee-feishu"}}
 	fixture.create(&fixture.admin)
 	fixture.create(&fixture.employee)
 	fixture.create(&model.ChannelGroup{
@@ -427,8 +427,8 @@ func (fixture *supplyChainRuntimeFixture) seed() {
 	fixture.create(&model.SupplyChainAccountBinding{TenantID: fixture.tenantID, ChannelAccountID: fixture.sellerAccountID, AgentID: fixture.agent.ID, AccountGroupID: fixture.group.GroupID, AccountGroupVersion: fixture.group.Version, Enabled: true, Version: 4})
 	fixture.create(&model.SupplyChainAccountGroupAssignment{TenantID: fixture.tenantID, ChannelAccountID: fixture.buyerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version})
 	fixture.create(&model.SupplyChainAccountGroupAssignment{TenantID: fixture.tenantID, ChannelAccountID: fixture.sellerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version})
-	fixture.create(&model.SupplyChainAccountGroupSnapshot{TenantID: fixture.tenantID, ChannelAccountID: fixture.buyerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version, EmployeeUserID: fixture.employee.ID, ChannelIdentity: fixture.employee.WeComUserID, IdentitySource: "wecom"})
-	fixture.create(&model.SupplyChainAccountGroupSnapshot{TenantID: fixture.tenantID, ChannelAccountID: fixture.sellerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version, EmployeeUserID: fixture.employee.ID, ChannelIdentity: fixture.employee.WeComUserID, IdentitySource: "wecom"})
+	fixture.create(&model.SupplyChainAccountGroupSnapshot{TenantID: fixture.tenantID, ChannelAccountID: fixture.buyerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version, EmployeeUserID: fixture.employee.ID, ChannelIdentity: model.SystemUserNotifyIdentity(&fixture.employee, model.LeadNotifyChannelWeCom), IdentitySource: "wecom"})
+	fixture.create(&model.SupplyChainAccountGroupSnapshot{TenantID: fixture.tenantID, ChannelAccountID: fixture.sellerAccountID, GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version, EmployeeUserID: fixture.employee.ID, ChannelIdentity: model.SystemUserNotifyIdentity(&fixture.employee, model.LeadNotifyChannelWeCom), IdentitySource: "wecom"})
 	effective := fixture.now.Add(-time.Hour)
 	expires := fixture.now.Add(time.Hour)
 	fixture.scope = model.SupplyChainMatchScopeAuthorization{
@@ -1195,7 +1195,7 @@ func TestSupplyChainProductionNotificationVisibilityAuthorizerAdminWithoutExplic
 	adminWithoutGrants := model.SystemUser{
 		TenantID: fixture.tenantID, Username: "worker-admin-without-grants", Password: "test-password",
 		Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Status: 1, Enabled: true,
-		WeComUserID: "worker-admin-without-grants-wecom",
+		NotifyIdentities: model.JSONMap{"wecom": "worker-admin-without-grants-wecom"},
 	}
 	fixture.create(&adminWithoutGrants)
 	permission := NewCustomerPermissionService()

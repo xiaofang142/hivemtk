@@ -265,7 +265,7 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	f := newDurableLeadNotifyFixture(t)
 	f.addUser(t, 77, 11, true, 1)
 	if err := f.db.WithContext(f.ctx).Model(&model.SystemUser{}).
-		Where("id = ?", 77).Update("telegram_chat_id", "778899").Error; err != nil {
+		Where("id = ?", 77).Update("notify_identities", model.JSONMap{"telegram": "778899"}).Error; err != nil {
 		t.Fatalf("写负责人 TG 身份失败：%v", err)
 	}
 	account := &model.ChannelAccount{

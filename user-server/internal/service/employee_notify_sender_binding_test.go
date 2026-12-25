@@ -41,9 +41,9 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 	}
 	senderID := wecomAccount.ID
 	settings, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
-		Channels:      []string{model.LeadNotifyChannelInApp},
-		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
-		WeComSenderID: &senderID,
+		Channels:       []string{model.LeadNotifyChannelInApp},
+		EventTypes:     []string{model.EmployeeNotifyEventLeadDiscovery},
+		SenderBindings: map[string]uint{model.LeadNotifyChannelWeCom: senderID},
 	})
 	if err != nil {
 		t.Fatalf("update sender binding: %v", err)
@@ -63,17 +63,16 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 	}
 	unavailableID := disabledWeCom.ID
 	if _, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
-		Channels:      []string{model.LeadNotifyChannelInApp},
-		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
-		WeComSenderID: &unavailableID,
+		Channels:       []string{model.LeadNotifyChannelInApp},
+		EventTypes:     []string{model.EmployeeNotifyEventLeadDiscovery},
+		SenderBindings: map[string]uint{model.LeadNotifyChannelWeCom: unavailableID},
 	}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected invalid input for disabled sender, got %v", err)
 	}
-	clearedID := uint(0)
 	cleared, err := svc.UpdateUserSettings(ctx, user.ID, user.ID, &UpdateEmployeeNotifySettingsRequest{
-		Channels:      []string{model.LeadNotifyChannelInApp},
-		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
-		WeComSenderID: &clearedID,
+		Channels:       []string{model.LeadNotifyChannelInApp},
+		EventTypes:     []string{model.EmployeeNotifyEventLeadDiscovery},
+		SenderBindings: map[string]uint{model.LeadNotifyChannelWeCom: 0},
 	})
 	if err != nil {
 		t.Fatalf("clear sender binding: %v", err)
@@ -83,18 +82,18 @@ func TestUpdateUserSettingsPersistsPerEmployeeSenderBinding(t *testing.T) {
 	}
 	rejectedID := wecomAccount.ID
 	_, err = svc.UpdateSelfSettings(ctx, user.ID, &UpdateEmployeeNotifySettingsRequest{
-		Channels:      []string{model.LeadNotifyChannelInApp},
-		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
-		WeComSenderID: &rejectedID,
+		Channels:       []string{model.LeadNotifyChannelInApp},
+		EventTypes:     []string{model.EmployeeNotifyEventLeadDiscovery},
+		SenderBindings: map[string]uint{model.LeadNotifyChannelWeCom: rejectedID},
 	})
 	if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "仅管理员可修改通知发送应用") {
 		t.Fatalf("self update must reject sender binding changes with updated terminology, got %v", err)
 	}
 	boundID := wecomAccount.ID
 	if _, err := svc.UpdateUserSettings(ctx, 999, user.ID, &UpdateEmployeeNotifySettingsRequest{
-		Channels:      []string{model.LeadNotifyChannelInApp},
-		EventTypes:    []string{model.EmployeeNotifyEventLeadDiscovery},
-		WeComSenderID: &boundID,
+		Channels:       []string{model.LeadNotifyChannelInApp},
+		EventTypes:     []string{model.EmployeeNotifyEventLeadDiscovery},
+		SenderBindings: map[string]uint{model.LeadNotifyChannelWeCom: boundID},
 	}); err != nil {
 		t.Fatalf("admin update binding: %v", err)
 	}

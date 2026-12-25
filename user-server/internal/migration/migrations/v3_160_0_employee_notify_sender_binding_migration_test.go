@@ -21,9 +21,21 @@ func TestEmployeeNotifySenderBindingMigrationBackfillsTenantDefaults(t *testing.
 	cleanup := func() {
 		_ = database.Exec("DELETE FROM employee_notify_preferences WHERE tenant_id = ?", tenantID).Error
 		_ = database.Exec("DELETE FROM tenant_notify_senders WHERE tenant_id = ?", tenantID).Error
+		for _, column := range []string{"wecom_sender_id", "feishu_sender_id", "telegram_sender_id"} {
+			_ = database.Exec("ALTER TABLE employee_notify_preferences DROP COLUMN IF EXISTS " + quoteIdent(column)).Error
+		}
 	}
 	cleanup()
 	t.Cleanup(cleanup)
+	for _, statement := range []string{
+		"ALTER TABLE employee_notify_preferences ADD COLUMN IF NOT EXISTS wecom_sender_id integer NOT NULL DEFAULT 0",
+		"ALTER TABLE employee_notify_preferences ADD COLUMN IF NOT EXISTS feishu_sender_id integer NOT NULL DEFAULT 0",
+		"ALTER TABLE employee_notify_preferences ADD COLUMN IF NOT EXISTS telegram_sender_id integer NOT NULL DEFAULT 0",
+	} {
+		if err := database.Exec(statement).Error; err != nil {
+			t.Fatalf("add legacy sender column: %v", err)
+		}
+	}
 
 	senders := []model.TenantNotifySender{
 		{TenantID: tenantID, GroupCode: model.LeadNotifyChannelWeCom, PlatformAccountID: 41},
@@ -49,18 +61,19 @@ func TestEmployeeNotifySenderBindingMigrationBackfillsTenantDefaults(t *testing.
 	if err := migration.Up(ctx); err != nil {
 		t.Fatalf("first Up: %v", err)
 	}
-	preferences[0].WeComSenderID = 0
-	if err := database.Model(&model.EmployeeNotifyPreference{}).
-		Where("tenant_id = ? AND user_id = ?", tenantID, 1).
-		Updates(map[string]any{"wecom_sender_id": 0, "feishu_sender_id": 0, "telegram_sender_id": 0}).Error; err != nil {
+	if err := database.Exec("UPDATE employee_notify_preferences SET wecom_sender_id = 0, feishu_sender_id = 0, telegram_sender_id = 0 WHERE tenant_id = ? AND user_id = ?", tenantID, 1).Error; err != nil {
 		t.Fatalf("reset preference: %v", err)
 	}
 	if err := migration.Up(ctx); err != nil {
 		t.Fatalf("second Up (idempotent): %v", err)
 	}
 	for _, userID := range []uint{1, 2} {
-		var stored model.EmployeeNotifyPreference
-		if err := database.Where("tenant_id = ? AND user_id = ?", tenantID, userID).First(&stored).Error; err != nil {
+		var stored struct {
+			WeComSenderID    int `gorm:"column:wecom_sender_id"`
+			FeishuSenderID   int `gorm:"column:feishu_sender_id"`
+			TelegramSenderID int `gorm:"column:telegram_sender_id"`
+		}
+		if err := database.Raw("SELECT wecom_sender_id, feishu_sender_id, telegram_sender_id FROM employee_notify_preferences WHERE tenant_id = ? AND user_id = ?", tenantID, userID).Scan(&stored).Error; err != nil {
 			t.Fatalf("load preference %d: %v", userID, err)
 		}
 		if stored.WeComSenderID != 41 || stored.FeishuSenderID != 42 || stored.TelegramSenderID != 43 {

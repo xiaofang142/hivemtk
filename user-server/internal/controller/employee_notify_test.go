@@ -48,51 +48,52 @@ func employeeNotifyControllerTestDB(t *testing.T) (*EmployeeNotifyController, *g
 	return ctrl, engine
 }
 
-func TestEmployeeNotifyIdentityOptionsAcceptGenericAndLegacyQuery(t *testing.T) {
+func TestEmployeeNotifyIdentityOptionsAcceptGenericQueryAndIgnoreLegacyParams(t *testing.T) {
 	_, engine := employeeNotifyControllerTestDB(t)
-	for _, path := range []string{
-		`/notify-settings/identity-options?sender_bindings=%7B%22wecom%22%3A12%7D`,
-		`/notify-settings/identity-options?wecom_sender_id=12&feishu_sender_id=13`,
-	} {
-		request := httptest.NewRequest(http.MethodGet, path, nil)
-		recorder := httptest.NewRecorder()
-		engine.ServeHTTP(recorder, request)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("%s status=%d body=%s", path, recorder.Code, recorder.Body.String())
-		}
-		var response struct {
-			Code int `json:"code"`
-			Data struct {
-				Channels map[string]service.NotifyIdentityChannelOptions `json:"channels"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
-			t.Fatal(err)
-		}
-		for _, code := range []string{"wecom", "feishu", "telegram"} {
-			if _, ok := response.Data.Channels[code]; !ok {
-				t.Fatalf("%s missing channel %s in %s", path, code, recorder.Body.String())
-			}
+	path := `/notify-settings/identity-options?sender_bindings=%7B%22wecom%22%3A12%7D`
+	request := httptest.NewRequest(http.MethodGet, path, nil)
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("%s status=%d body=%s", path, recorder.Code, recorder.Body.String())
+	}
+	var response struct {
+		Code int `json:"code"`
+		Data struct {
+			Channels map[string]service.NotifyIdentityChannelOptions `json:"channels"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"wecom", "feishu", "telegram"} {
+		if _, ok := response.Data.Channels[code]; !ok {
+			t.Fatalf("%s missing channel %s in %s", path, code, recorder.Body.String())
 		}
 	}
-	request := httptest.NewRequest(http.MethodGet, `/notify-settings/identity-options?sender_bindings=not-json`, nil)
-	recorder := httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, `/notify-settings/identity-options?sender_bindings=not-json`, nil)
+	recorder = httptest.NewRecorder()
 	engine.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("invalid generic sender query status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
-	request = httptest.NewRequest(http.MethodGet, `/notify-settings/identity-options?feishu_sender_id=bad`, nil)
-	recorder = httptest.NewRecorder()
-	engine.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("invalid legacy sender query status=%d body=%s", recorder.Code, recorder.Body.String())
+	for _, legacyPath := range []string{
+		`/notify-settings/identity-options?wecom_sender_id=12&feishu_sender_id=13`,
+		`/notify-settings/identity-options?feishu_sender_id=bad`,
+	} {
+		request = httptest.NewRequest(http.MethodGet, legacyPath, nil)
+		recorder = httptest.NewRecorder()
+		engine.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("legacy sender query %s must be ignored, status=%d body=%s", legacyPath, recorder.Code, recorder.Body.String())
+		}
 	}
 }
 
 func TestEmployeeNotifySettingsExposeGenericIdentityAndSenderFields(t *testing.T) {
 	_, engine := employeeNotifyControllerTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 71)
-	user := &model.SystemUser{TenantID: 71, Username: "notify-controller-user", Password: "x", Role: "staff", Status: 1, Enabled: true, WeComUserID: "zhangsan"}
+	user := &model.SystemUser{TenantID: 71, Username: "notify-controller-user", Password: "x", Role: "staff", Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "zhangsan"}}
 	if err := _db.GetDB().WithContext(ctx).Create(user).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +140,37 @@ func TestEmployeeNotifySelfUpdateRejectsGenericSenderBindings(t *testing.T) {
 	engine.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("self sender binding update status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestEmployeeNotifySelfUpdateIgnoresLegacyIdentityAndSenderFields(t *testing.T) {
+	_, engine := employeeNotifyControllerTestDB(t)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	user := &model.SystemUser{TenantID: 71, ID: 81, Username: "notify-self-legacy-user", Password: "x", Role: "staff", Status: 1, Enabled: true}
+	if err := _db.GetDB().WithContext(ctx).Create(user).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := bytes.NewBufferString(`{"channels":["in_app"],"event_types":["lead_discovery"],"wecom_user_id":"legacy-wecom","feishu_open_id":"legacy-feishu","telegram_chat_id":"-1001","wecom_sender_id":9,"feishu_sender_id":9,"telegram_sender_id":9}`)
+	request := httptest.NewRequest(http.MethodPut, "/auth/notify-settings", body)
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("legacy fields must be ignored, status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var response struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	identities, ok := response.Data["notify_identities"].(map[string]any)
+	if !ok || len(identities) != 0 {
+		t.Fatalf("legacy identity fields must not be stored: %s", recorder.Body.String())
+	}
+	bindings, ok := response.Data["sender_bindings"].(map[string]any)
+	if !ok || bindings["wecom"] != float64(0) {
+		t.Fatalf("legacy sender fields must not be stored: %s", recorder.Body.String())
 	}
 }
 

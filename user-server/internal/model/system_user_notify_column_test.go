@@ -8,12 +8,6 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// 通知标识三列的列名必须与 json 键一致，且必须与迁移真正建出来的列同名。
-//
-// 这条不能用「代码里写了就行」来保证：GORM 的默认命名把 WeCom 拆成 we_com，
-// 于是 WeComUserID 落到 we_com_user_id，而迁移建的是 wecom_user_id。线上实测
-// system_users 里两列并存，人员管理里填的企微 userid 落在迁移列上、程序读写
-// 空的那一列 —— 接口返回恒为空串，线索通知的企微通道因此永远「未配置身份」。
 func TestSystemUserNotifyIdentitiesColumnNames(t *testing.T) {
 	st := reflect.TypeOf(SystemUser{})
 	table := SystemUser{}.TableName()
@@ -27,26 +21,29 @@ func TestSystemUserNotifyIdentitiesColumnNames(t *testing.T) {
 	if jsonKey := strings.Split(f.Tag.Get("json"), ",")[0]; jsonKey != "notify_identities" {
 		t.Fatalf("SystemUser.NotifyIdentities json=%q want notify_identities", jsonKey)
 	}
-	legacy := map[string]string{
-		"WeComUserID":    "wecom_user_id",
-		"FeishuOpenID":   "feishu_open_id",
-		"TelegramChatID": "telegram_chat_id",
-	}
 	for _, name := range []string{"WeComUserID", "FeishuOpenID", "TelegramChatID"} {
-		field, exists := st.FieldByName(name)
-		if !exists {
-			t.Fatalf("SystemUser missing legacy column field %s", name)
+		if _, exists := st.FieldByName(name); exists {
+			t.Fatalf("SystemUser must not declare legacy notify field %s", name)
 		}
-		if got := systemUserColumnName(field, table); got != legacy[name] {
-			t.Fatalf("SystemUser.%s column=%q want %q", name, got, legacy[name])
-		}
-		if jsonKey := strings.Split(field.Tag.Get("json"), ",")[0]; jsonKey != "-" {
-			t.Fatalf("SystemUser.%s json=%q want hidden", name, jsonKey)
+	}
+	pref := reflect.TypeOf(EmployeeNotifyPreference{})
+	senderField, ok := pref.FieldByName("SenderBindings")
+	if !ok {
+		t.Fatal("EmployeeNotifyPreference missing SenderBindings field")
+	}
+	if got := systemUserColumnName(senderField, EmployeeNotifyPreference{}.TableName()); got != "sender_bindings" {
+		t.Fatalf("EmployeeNotifyPreference.SenderBindings column=%q want sender_bindings", got)
+	}
+	if jsonKey := strings.Split(senderField.Tag.Get("json"), ",")[0]; jsonKey != "sender_bindings" {
+		t.Fatalf("EmployeeNotifyPreference.SenderBindings json=%q want sender_bindings", jsonKey)
+	}
+	for _, name := range []string{"WeComSenderID", "FeishuSenderID", "TelegramSenderID"} {
+		if _, exists := pref.FieldByName(name); exists {
+			t.Fatalf("EmployeeNotifyPreference must not declare legacy sender field %s", name)
 		}
 	}
 }
 
-// systemUserColumnName 算出 AutoMigrate 会把这一列落成什么名字。
 func systemUserColumnName(f reflect.StructField, table string) string {
 	if tag := f.Tag.Get("gorm"); tag != "" {
 		for _, part := range strings.Split(tag, ";") {

@@ -9,7 +9,7 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-func TestSystemUserAdminStoresGenericNotifyIdentitiesWithLegacyCompatibility(t *testing.T) {
+func TestSystemUserAdminStoresGenericNotifyIdentities(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.SystemUser{})
 	_db.SetTestDB(database)
 	t.Cleanup(func() { _db.SetTestDB(nil) })
@@ -24,8 +24,7 @@ func TestSystemUserAdminStoresGenericNotifyIdentitiesWithLegacyCompatibility(t *
 		Password:         "ValidPass123",
 		Email:            "notify-staff@example.test",
 		Role:             "staff",
-		NotifyIdentities: map[string]string{"wecom": " zhangsan ", "feishu": "ou_generic"},
-		TelegramChatID:   " -1001 ",
+		NotifyIdentities: map[string]string{"wecom": " zhangsan ", "feishu": "ou_generic", "telegram": " -1001 "},
 	})
 	if err != nil {
 		t.Fatalf("create user: %v", err)
@@ -37,13 +36,11 @@ func TestSystemUserAdminStoresGenericNotifyIdentitiesWithLegacyCompatibility(t *
 	if err := database.First(&stored, created.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if stored.WeComUserID != "zhangsan" || stored.FeishuOpenID != "ou_generic" || stored.TelegramChatID != "-1001" {
-		t.Fatalf("legacy columns not mirrored: %+v", stored)
+	if model.SystemUserNotifyIdentity(&stored, "wecom") != "zhangsan" || model.SystemUserNotifyIdentity(&stored, "feishu") != "ou_generic" || model.SystemUserNotifyIdentity(&stored, "telegram") != "-1001" {
+		t.Fatalf("stored identities mismatch: %+v", stored.NotifyIdentities)
 	}
-	cleared := ""
 	updated, err := svc.UpdateByAdmin(ctx, admin.ID, created.ID, &UpdateUserByAdminRequest{
-		NotifyIdentities: map[string]string{"wecom": ""},
-		TelegramChatID:   &cleared,
+		NotifyIdentities: map[string]string{"wecom": "", "telegram": ""},
 	})
 	if err != nil {
 		t.Fatalf("update user: %v", err)

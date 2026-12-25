@@ -439,9 +439,6 @@ type CreateUserByAdminRequest struct {
 	Status           *int              `json:"status"`
 	Role             string            `json:"role" binding:"required,oneof=admin user staff customer_service"`
 	NotifyIdentities map[string]string `json:"notify_identities"`
-	WeComUserID      string            `json:"wecom_user_id"`
-	FeishuOpenID     string            `json:"feishu_open_id"`
-	TelegramChatID   string            `json:"telegram_chat_id"`
 }
 
 // CreateByAdmin admin 创建账号
@@ -537,9 +534,6 @@ type UpdateUserByAdminRequest struct {
 	Status           *int              `json:"status"`
 	Role             *string           `json:"role"`
 	NotifyIdentities map[string]string `json:"notify_identities"`
-	WeComUserID      *string           `json:"wecom_user_id"`
-	FeishuOpenID     *string           `json:"feishu_open_id"`
-	TelegramChatID   *string           `json:"telegram_chat_id"`
 }
 
 // UpdateByAdmin admin 更新账号

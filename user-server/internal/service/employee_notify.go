@@ -44,12 +44,6 @@ type UpdateEmployeeNotifySettingsRequest struct {
 	EventTypes       []string          `json:"event_types"`
 	NotifyIdentities map[string]string `json:"notify_identities"`
 	SenderBindings   map[string]uint   `json:"sender_bindings"`
-	WeComUserID      *string           `json:"wecom_user_id"`
-	FeishuOpenID     *string           `json:"feishu_open_id"`
-	TelegramChatID   *string           `json:"telegram_chat_id"`
-	WeComSenderID    *uint             `json:"wecom_sender_id"`
-	FeishuSenderID   *uint             `json:"feishu_sender_id"`
-	TelegramSenderID *uint             `json:"telegram_sender_id"`
 }
 
 type NotifySenderOption struct {
@@ -68,9 +62,6 @@ type TenantNotifySettings struct {
 
 type UpdateTenantNotifySettingsRequest struct {
 	SenderBindings map[string]uint `json:"sender_bindings"`
-	WeCom          *uint           `json:"wecom"`
-	Feishu         *uint           `json:"feishu"`
-	Telegram       *uint           `json:"telegram"`
 }
 
 func normalizeEmployeeChannels(raw []string) ([]string, error) {
@@ -158,21 +149,6 @@ func (r *UpdateEmployeeNotifySettingsRequest) notifyIdentityUpdates() (map[strin
 		updates[channel] = trimmed
 		return nil
 	}
-	for _, legacy := range []struct {
-		code  string
-		value *string
-	}{
-		{code: model.LeadNotifyChannelWeCom, value: r.WeComUserID},
-		{code: model.LeadNotifyChannelFeishu, value: r.FeishuOpenID},
-		{code: model.LeadNotifyChannelTelegram, value: r.TelegramChatID},
-	} {
-		if legacy.value == nil {
-			continue
-		}
-		if err := add(legacy.code, *legacy.value); err != nil {
-			return nil, err
-		}
-	}
 	for rawCode, value := range r.NotifyIdentities {
 		if err := add(rawCode, value); err != nil {
 			return nil, err
@@ -194,21 +170,6 @@ func (r *UpdateEmployeeNotifySettingsRequest) notifySenderUpdates() (map[string]
 		updates[channel] = id
 		return nil
 	}
-	for _, legacy := range []struct {
-		code string
-		id   *uint
-	}{
-		{code: model.LeadNotifyChannelWeCom, id: r.WeComSenderID},
-		{code: model.LeadNotifyChannelFeishu, id: r.FeishuSenderID},
-		{code: model.LeadNotifyChannelTelegram, id: r.TelegramSenderID},
-	} {
-		if legacy.id == nil {
-			continue
-		}
-		if err := add(legacy.code, *legacy.id); err != nil {
-			return nil, err
-		}
-	}
 	for rawCode, id := range r.SenderBindings {
 		if err := add(rawCode, id); err != nil {
 			return nil, err
@@ -221,7 +182,7 @@ func (r *UpdateEmployeeNotifySettingsRequest) hasSenderBindingInput() bool {
 	if r == nil {
 		return false
 	}
-	return len(r.SenderBindings) > 0 || r.WeComSenderID != nil || r.FeishuSenderID != nil || r.TelegramSenderID != nil
+	return len(r.SenderBindings) > 0
 }
 
 func (r *UpdateTenantNotifySettingsRequest) senderUpdates() (map[string]uint, error) {
@@ -236,21 +197,6 @@ func (r *UpdateTenantNotifySettingsRequest) senderUpdates() (map[string]uint, er
 		}
 		updates[channel] = id
 		return nil
-	}
-	for _, legacy := range []struct {
-		code string
-		id   *uint
-	}{
-		{code: model.LeadNotifyChannelWeCom, id: r.WeCom},
-		{code: model.LeadNotifyChannelFeishu, id: r.Feishu},
-		{code: model.LeadNotifyChannelTelegram, id: r.Telegram},
-	} {
-		if legacy.id == nil {
-			continue
-		}
-		if err := add(legacy.code, *legacy.id); err != nil {
-			return nil, err
-		}
 	}
 	for rawCode, id := range r.SenderBindings {
 		if err := add(rawCode, id); err != nil {

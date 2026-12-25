@@ -78,9 +78,6 @@ type SystemUser struct {
 	DepartmentID     uint       `json:"department_id" gorm:"index;default:0"`
 	TeamID           uint       `json:"team_id" gorm:"index;default:0"`
 	NotifyIdentities JSONMap    `json:"notify_identities" gorm:"column:notify_identities;type:jsonb;default:'{}'"`
-	WeComUserID      string     `json:"-" gorm:"column:wecom_user_id;size:100;default:''"`
-	FeishuOpenID     string     `json:"-" gorm:"size:100;default:''"`
-	TelegramChatID   string     `json:"-" gorm:"size:128;default:''"`
 	CreatedAt        time.Time  `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt        time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
 }

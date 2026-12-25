@@ -89,7 +89,7 @@ func (r *EmployeeNotifyRepository) UpsertPreference(ctx context.Context, pref *m
 	pref.UpdatedAt = time.Now()
 	return db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "user_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"channels", "event_types", "sender_bindings", "wecom_sender_id", "feishu_sender_id", "telegram_sender_id", "updated_by", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"channels", "event_types", "sender_bindings", "updated_by", "updated_at"}),
 	}).Create(pref).Error
 }
 

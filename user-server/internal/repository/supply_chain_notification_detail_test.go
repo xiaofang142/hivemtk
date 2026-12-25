@@ -93,9 +93,9 @@ func newSupplyChainNotificationDetailFixture(t *testing.T) *supplyChainNotificat
 			t.Fatalf("create fixture %T: %v", value, err)
 		}
 	}
-	buyerEmployee := model.SystemUser{TenantID: tenantID, Username: "detail-buyer-employee-93", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "wecom-buyer-93"}
-	sellerEmployee := model.SystemUser{TenantID: tenantID, Username: "detail-seller-employee-93", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "wecom-seller-93"}
-	bothEmployee := model.SystemUser{TenantID: tenantID, Username: "detail-both-employee-93", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, WeComUserID: "wecom-both-93"}
+	buyerEmployee := model.SystemUser{TenantID: tenantID, Username: "detail-buyer-employee-93", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-buyer-93"}}
+	sellerEmployee := model.SystemUser{TenantID: tenantID, Username: "detail-seller-employee-93", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-seller-93"}}
+	bothEmployee := model.SystemUser{TenantID: tenantID, Username: "detail-both-employee-93", Password: "test-password", Role: model.SystemUserRoleUser, Status: 1, Enabled: true, NotifyIdentities: model.JSONMap{"wecom": "wecom-both-93"}}
 	for _, employee := range []*model.SystemUser{&buyerEmployee, &sellerEmployee, &bothEmployee} {
 		mustCreate(employee)
 	}
