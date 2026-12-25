@@ -1,6 +1,13 @@
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+
+	"hivemtk-user/internal/pkg/channelgroup"
+
+	"gorm.io/gorm"
+)
 
 type ChannelGroup struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
@@ -23,3 +30,16 @@ type ChannelGroup struct {
 }
 
 func (ChannelGroup) TableName() string { return "channel_groups" }
+
+func (g *ChannelGroup) BeforeSave(*gorm.DB) error {
+	if g != nil {
+		g.Code = strings.ToLower(strings.TrimSpace(g.Code))
+	}
+	channelgroup.BumpGroupRegistryVersion()
+	return nil
+}
+
+func (g *ChannelGroup) BeforeDelete(*gorm.DB) error {
+	channelgroup.BumpGroupRegistryVersion()
+	return nil
+}

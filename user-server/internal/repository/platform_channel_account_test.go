@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
@@ -61,6 +62,43 @@ func TestPlatformChannelAccount_PersistentNamespaceIsolation(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestPlatformChannelAccount_ResolveHonorsTenantGroupDisable(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AdapterAccount{}, &model.SystemConfigKV{})
+	t.Cleanup(func() {
+		_ = database.WithContext(tenant.WithSystemScope(context.Background())).
+			Where("key LIKE ?", "channel_group_enabled:%").Delete(&model.SystemConfigKV{}).Error
+	})
+	ctx7 := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx8 := edition.WithContext(tenant.WithTenantID(context.Background(), 8), edition.TypeCustom)
+	group := model.ChannelGroup{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true}
+	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&group).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []struct {
+		tenantID uint
+		account  uint
+	}{
+		{tenantID: 7, account: 41},
+		{tenantID: 8, account: 42},
+	} {
+		if err := database.WithContext(tenant.WithTenantID(context.Background(), scenario.tenantID)).
+			Create(&model.AdapterAccount{GroupCode: "sagex", ID: scenario.account, TenantID: scenario.tenantID, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := NewChannelGroupStateRepositoryWithDB(database)
+	if err := state.Set(ctx7, 7, "sagex", "0"); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewPlatformChannelAccountRepositoryWithDB(database)
+	if _, err := repo.Resolve(ctx7, "qq", "41"); !errors.Is(err, ErrChannelAccountChannelUnavailable) {
+		t.Fatalf("tenant 7 disabled group resolve err=%v", err)
+	}
+	if account, err := repo.Resolve(ctx8, "qq", "42"); err != nil || account == nil || account.TenantID != 8 {
+		t.Fatalf("tenant 8 resolve account=%+v err=%v", account, err)
+	}
 }
 
 func TestPlatformChannelAccount_SynchronizeHealsDanglingMapping(t *testing.T) {

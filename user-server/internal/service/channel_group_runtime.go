@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
@@ -70,23 +70,6 @@ var groupBusinessCapabilities = map[string]map[string]bool{
 	},
 }
 
-var legacyChannelGroupCapabilityOverrides = map[string]map[string]bool{
-	model.ChannelWeComListener: {
-		groupCapabilityMemberSessionLock:          true,
-		groupCapabilityMemberMsgTypeAuthoritative: true,
-		groupCapabilityWeComApplicationEligible:   true,
-		groupCapabilityAIAgentSwitch:              false,
-		groupCapabilityPublishCustomerOnly:        false,
-	},
-	model.ChannelQQ: {
-		groupCapabilityAIAccountGate:        true,
-		groupCapabilityAIAgentSwitch:        true,
-		groupCapabilityOwnsInboundAITrigger: true,
-		groupCapabilityGatewayGroupMention:  true,
-		groupCapabilityPublishCustomerOnly:  false,
-	},
-}
-
 func channelGroupCodeOf(raw string) string {
 	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(raw); ok {
 		return mapped
@@ -95,54 +78,45 @@ func channelGroupCodeOf(raw string) string {
 }
 
 func channelGroupCodeOrNormalized(raw string) string {
-	if mapped := channelGroupCodeOf(raw); mapped != "" {
-		return mapped
-	}
-	return strings.ToLower(strings.TrimSpace(raw))
+	return channelgroup.Normalize(raw)
+}
+
+func normalizeServiceGroupCode(code string) string {
+	return channelgroup.Normalize(code)
 }
 
 func groupHasCapability(groupCode, capability string) bool {
-	groupCode = strings.ToLower(strings.TrimSpace(groupCode))
-	if groupCode == "" {
+	code := normalizeServiceGroupCode(groupCode)
+	if code == "" || capability == "" {
 		return false
 	}
-	if caps := groupBusinessCapabilities[groupCode]; caps != nil && caps[capability] {
-		return true
+	if snapshot := currentChannelGroupCapabilitySnapshot(); snapshot != nil {
+		if databaseCapabilities, ok := snapshot.capabilities[code]; ok {
+			if value, exists := databaseCapabilities[capability]; exists {
+				return value
+			}
+		}
+	}
+	if capabilities := groupBusinessCapabilities[code]; capabilities != nil {
+		if value, exists := capabilities[capability]; exists {
+			return value
+		}
 	}
 	for _, seed := range channelgroup.InitialSeeds() {
-		if seed.Code != groupCode {
+		if seed.Code != code {
 			continue
 		}
-		if enabled, ok := seed.Capabilities[capability]; ok {
-			switch value := enabled.(type) {
-			case bool:
+		if raw, exists := seed.Capabilities[capability]; exists {
+			if value, ok := capabilityBoolValue(raw); ok {
 				return value
-			case string:
-				return strings.EqualFold(strings.TrimSpace(value), "true")
 			}
 		}
 	}
 	return false
 }
 
-func legacyChannelGroupCapabilityOverride(channel, capability string) (bool, bool) {
-	caps, ok := legacyChannelGroupCapabilityOverrides[channel]
-	if !ok {
-		return false, false
-	}
-	value, exists := caps[capability]
-	return value, exists
-}
-
 func channelHasGroupCapability(rawChannel, capability string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(rawChannel))
-	if normalized == "" {
-		return false
-	}
-	if value, exists := legacyChannelGroupCapabilityOverride(normalized, capability); exists {
-		return value
-	}
-	return groupHasCapability(channelGroupCodeOf(normalized), capability)
+	return groupHasCapability(channelgroup.Normalize(rawChannel), capability)
 }
 
 func (s *WebhookService) resolveWebhookAccountGroupCode(ctx context.Context, channel WebhookChannel, accountID string) (string, bool) {
@@ -169,7 +143,7 @@ func (s *WebhookService) resolveWebhookAccountGroupCode(ctx context.Context, cha
 	if err != nil || strings.TrimSpace(groupCode) == "" {
 		return "", false
 	}
-	return strings.ToLower(strings.TrimSpace(groupCode)), true
+	return channelgroup.Normalize(groupCode), true
 }
 
 func (s *WebhookService) webhookGroupCode(ctx context.Context, channel WebhookChannel, accountID string) string {
@@ -180,43 +154,68 @@ func (s *WebhookService) webhookGroupCode(ctx context.Context, channel WebhookCh
 }
 
 func (s *WebhookService) webhookCapability(ctx context.Context, channel WebhookChannel, accountID, capability string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(string(channel)))
-	if value, exists := legacyChannelGroupCapabilityOverride(normalized, capability); exists {
-		return value
-	}
 	if groupCode, ok := s.resolveWebhookAccountGroupCode(ctx, channel, accountID); ok {
 		return groupHasCapability(groupCode, capability)
 	}
-	return channelHasGroupCapability(normalized, capability)
+	return channelHasGroupCapability(string(channel), capability)
 }
 
-func normalizeServiceGroupCode(code string) string {
-	normalized := strings.ToLower(strings.TrimSpace(code))
-	if normalized == "" {
-		return ""
+func channelGroupStateTenantID(ctx context.Context) uint {
+	if ctx == nil || tenant.IsSystemScope(ctx) {
+		return 0
 	}
-	if channelgroup.KnownGroupCode(normalized) {
-		return normalized
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 {
+		return 0
 	}
-	if mapped, ok := channelgroup.ResolveLegacyChannelGroupCode(normalized); ok {
-		return mapped
-	}
-	return normalized
+	return tid
 }
 
-func groupEnabledForRunnable(ctx context.Context, groups repository.ChannelGroupRepository, groupCode string) (bool, error) {
-	if groupCode == "" {
+func channelGroupEffectiveEnabled(ctx context.Context, groups repository.ChannelGroupRepository, states repository.ChannelGroupStateRepository, tenantID uint, groupCode string) (bool, error) {
+	code := normalizeServiceGroupCode(groupCode)
+	if code == "" {
 		return false, nil
 	}
+	if tenant.IsSystemScope(ctx) {
+		tenantID = 0
+	}
+	globalEnabled := false
+	found := false
 	if groups != nil && groups.Available() {
-		group, err := groups.GetByCode(ctx, groupCode)
+		group, err := groups.GetByCode(ctx, code)
 		if err != nil {
 			return false, err
 		}
 		if group != nil {
-			return group.Enabled, nil
+			found = true
+			globalEnabled = group.Enabled
 		}
-		return channelgroup.KnownGroupCode(groupCode), nil
 	}
-	return channelgroup.KnownGroupCode(groupCode), nil
+	if !found {
+		globalEnabled = channelgroup.KnownGroupCode(code)
+	}
+	if !globalEnabled {
+		return false, nil
+	}
+	if tenantID == 0 {
+		return true, nil
+	}
+	if states == nil || !states.Available() {
+		return true, nil
+	}
+	value, err := states.Get(ctx, tenantID, code)
+	if err != nil {
+		return false, err
+	}
+	return parseEnabledState(value), nil
+}
+
+func groupEnabledForRunnable(ctx context.Context, groups repository.ChannelGroupRepository, states repository.ChannelGroupStateRepository, tenantID uint, groupCode string) (bool, error) {
+	if normalizeServiceGroupCode(groupCode) == "" {
+		return false, nil
+	}
+	if tenantID == 0 {
+		tenantID = channelGroupStateTenantID(ctx)
+	}
+	return channelGroupEffectiveEnabled(ctx, groups, states, tenantID, groupCode)
 }

@@ -129,14 +129,7 @@ func RegisteredGroupSenderCodes() []string {
 }
 
 func outboundGroupCodeOf(channel WebhookChannel) string {
-	raw := string(channel)
-	if channelgroup.KnownGroupCode(raw) {
-		return raw
-	}
-	if code, ok := channelgroup.ResolveLegacyChannelGroupCode(raw); ok {
-		return code
-	}
-	return ""
+	return channelgroup.Normalize(string(channel))
 }
 
 func isBridgeOutboundChannel(ch WebhookChannel) bool {

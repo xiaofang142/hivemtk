@@ -21,11 +21,12 @@ import (
 // 策略：会话粘性优先（已有会话绑定账号）-> 启用账号 round-robin。
 // 五层纪律：数据访问全部经 repository，本层不持有 *gorm.DB。
 type ChannelDispatchService struct {
-	convRepo  ChannelDispatchConversationReader
-	accRepo   repository.ChannelAccountRepository
-	groupRepo repository.ChannelGroupRepository
-	gate      ChannelRunnableGate
-	rr        atomic.Uint64
+	convRepo    ChannelDispatchConversationReader
+	accRepo     repository.ChannelAccountRepository
+	groupRepo   repository.ChannelGroupRepository
+	groupStates repository.ChannelGroupStateRepository
+	gate        ChannelRunnableGate
+	rr          atomic.Uint64
 }
 
 type ChannelRunnableGate interface {
@@ -35,6 +36,7 @@ type ChannelRunnableGate interface {
 type channelRowStatusGate struct {
 	accounts repository.ChannelAccountRepository
 	groups   repository.ChannelGroupRepository
+	states   repository.ChannelGroupStateRepository
 }
 
 func (g *channelRowStatusGate) RequireRunnable(ctx context.Context, tenantID, accountID uint) (*ResolvedChannelAccount, error) {
@@ -55,7 +57,7 @@ func (g *channelRowStatusGate) RequireRunnable(ctx context.Context, tenantID, ac
 	if groupCode == "" {
 		return nil, ErrChannelIdentityInvalid
 	}
-	enabled, groupErr := groupEnabledForRunnable(ctx, g.groups, groupCode)
+	enabled, groupErr := groupEnabledForRunnable(ctx, g.groups, g.states, tenantID, groupCode)
 	if groupErr != nil {
 		return nil, groupErr
 	}
@@ -83,11 +85,12 @@ type ChannelDispatchConversationReader interface {
 func NewChannelDispatchService() *ChannelDispatchService {
 	accRepo := repository.NewChannelAccountRepository()
 	groupRepo := repository.NewChannelGroupRepository()
+	stateRepo := repository.NewChannelGroupStateRepository()
 	return NewChannelDispatchServiceWithGate(
 		groupRepo,
 		repository.NewInboxConversationRepository(),
 		accRepo,
-		&channelRowStatusGate{accounts: accRepo, groups: groupRepo},
+		&channelRowStatusGate{accounts: accRepo, groups: groupRepo, states: stateRepo},
 	)
 }
 
@@ -112,10 +115,11 @@ func NewChannelDispatchServiceWithGate(
 		groupRepo = repository.NewChannelGroupRepository()
 	}
 	return &ChannelDispatchService{
-		convRepo:  convRepo,
-		accRepo:   accRepo,
-		groupRepo: groupRepo,
-		gate:      gate,
+		convRepo:    convRepo,
+		accRepo:     accRepo,
+		groupRepo:   groupRepo,
+		groupStates: repository.NewChannelGroupStateRepository(),
+		gate:        gate,
 	}
 }
 
@@ -240,30 +244,35 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 
 // ResolveExplicitOutboundAccount 解析出站账号：只有空账号允许自动分派；bridge 显式账号
 // 必须精确命中租户内启用账号与渠道，任何无效或仓储错误都原样返回，绝不退化为其他账号。
-func (s *ChannelDispatchService) resolveGroupOnlyOutboundAccount(ctx context.Context, acc *model.ChannelAccount, channel string) (string, error) {
+func (s *ChannelDispatchService) resolveGroupOnlyOutboundAccount(ctx context.Context, tenantID uint, acc *model.ChannelAccount, channel string) (string, error) {
 	if acc == nil || acc.Status != 1 {
 		return "", fmt.Errorf("explicit outbound account is disabled")
 	}
 	groupCode := normalizeServiceGroupCode(acc.GroupCode)
-	if groupCode == "" || !channelgroup.KnownGroupCode(groupCode) {
+	if groupCode == "" {
 		return "", fmt.Errorf("explicit outbound account %d has no valid group", acc.ID)
 	}
 	requested := normalizeServiceGroupCode(channel)
-	if channelgroup.KnownGroupCode(requested) && requested != groupCode {
+	if requested != "" && requested != groupCode {
 		return "", fmt.Errorf("explicit outbound account %d group mismatch: account=%s requested=%s", acc.ID, groupCode, channel)
 	}
+	found := false
 	if s.groupRepo != nil && s.groupRepo.Available() {
 		group, err := s.groupRepo.GetByCode(ctx, groupCode)
 		if err != nil {
 			return "", fmt.Errorf("query explicit outbound group: %w", err)
 		}
-		if group != nil {
-			if !group.Enabled {
-				return "", fmt.Errorf("explicit outbound account %d group %s disabled", acc.ID, groupCode)
-			}
-		} else if !channelgroup.KnownGroupCode(groupCode) {
-			return "", fmt.Errorf("explicit outbound account %d group %s not found", acc.ID, groupCode)
-		}
+		found = group != nil
+	}
+	if !found && !channelgroup.KnownGroupCode(groupCode) {
+		return "", fmt.Errorf("explicit outbound account %d group %s not found", acc.ID, groupCode)
+	}
+	enabled, err := groupEnabledForRunnable(ctx, s.groupRepo, s.groupStates, tenantID, groupCode)
+	if err != nil {
+		return "", fmt.Errorf("query explicit outbound group: %w", err)
+	}
+	if !enabled {
+		return "", fmt.Errorf("explicit outbound account %d group %s disabled", acc.ID, groupCode)
 	}
 	return strconv.FormatUint(uint64(acc.ID), 10), nil
 }
@@ -287,7 +296,7 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 				if normalizeServiceGroupCode(acc.GroupCode) != requestedGroup {
 					return "", fmt.Errorf("explicit outbound account %s group mismatch: account=%s requested=%s", accountID, acc.GroupCode, channel)
 				}
-				return s.resolveGroupOnlyOutboundAccount(ctx, acc, channel)
+				return s.resolveGroupOnlyOutboundAccount(ctx, tenantID, acc, channel)
 			}
 		}
 		return accountID, nil
@@ -334,7 +343,7 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 	if normalizeServiceGroupCode(accountRef) == "" {
 		accountRef = acc.GroupCode
 	}
-	if _, err := s.resolveGroupOnlyOutboundAccount(ctx, acc, accountRef); err != nil {
+	if _, err := s.resolveGroupOnlyOutboundAccount(ctx, tenantID, acc, accountRef); err != nil {
 		return "", err
 	}
 	if err := s.runnable(ctx, tenantID, acc.ID); err != nil {

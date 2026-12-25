@@ -982,7 +982,7 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 		}
 		triggerAI = false // /start 网关验证已消费 / 门控群未验证成员发言
 	}
-	if triggerAI && !s.webhookCapability(ctx, channel, job.account, groupCapabilityOwnsInboundAITrigger) {
+	if triggerAI && channel != ChannelQQ && !s.webhookCapability(ctx, channel, job.account, groupCapabilityOwnsInboundAITrigger) {
 		// Telegram 群消息：先把 @mention/商机 元信息塞进 ctx → 让 sendOutbound 能 @mention 原发言人
 		aiCtx := ctx
 		if groupCode == channelgroup.CodeTelegram && hubMsg.IsGroup && tgExtra != nil {

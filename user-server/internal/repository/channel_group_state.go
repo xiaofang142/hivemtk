@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -22,6 +23,7 @@ type ChannelGroupStateRepository interface {
 	Available() bool
 	Get(ctx context.Context, tenantID uint, groupCode string) (value string, err error)
 	Set(ctx context.Context, tenantID uint, groupCode string, value string) error
+	Clear(ctx context.Context, groupCode string) error
 }
 
 type channelGroupStateRepo struct {
@@ -73,4 +75,19 @@ func (r *channelGroupStateRepo) Set(ctx context.Context, tenantID uint, groupCod
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "key"}},
 		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
 	}).Create(&row).Error
+}
+
+func (r *channelGroupStateRepo) Clear(ctx context.Context, groupCode string) error {
+	if !r.Available() {
+		return ErrChannelStoreUnavailable
+	}
+	key := ChannelGroupEnabledKey(groupCode)
+	if key == channelGroupEnabledKeyPrefix {
+		return errors.New("渠道分组编码为空")
+	}
+	scoped := r.db.WithContext(tenant.WithSystemScope(ctx))
+	if !scoped.Migrator().HasTable(&model.SystemConfigKV{}) {
+		return nil
+	}
+	return scoped.Where("key = ?", key).Delete(&model.SystemConfigKV{}).Error
 }

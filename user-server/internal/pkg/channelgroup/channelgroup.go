@@ -1,6 +1,9 @@
 package channelgroup
 
-import "strings"
+import (
+	"strings"
+	"sync/atomic"
+)
 
 const (
 	CodeSageX          = "sagex"
@@ -166,6 +169,16 @@ func InitialSeeds() []Seed {
 	}
 }
 
+var groupRegistryVersion atomic.Uint64
+
+func BumpGroupRegistryVersion() {
+	groupRegistryVersion.Add(1)
+}
+
+func GroupRegistryVersion() uint64 {
+	return groupRegistryVersion.Load()
+}
+
 var legacyChannelGroupCodes = map[string]string{
 	"douyin":          CodeSageX,
 	"douyin_shop":     CodeSageX,
@@ -238,6 +251,17 @@ func ResolveLegacyChannelGroupCode(channelCode string) (string, bool) {
 	}
 	mapped, ok := legacyChannelGroupCodes[code]
 	return mapped, ok
+}
+
+func Normalize(code string) string {
+	normalized := strings.ToLower(strings.TrimSpace(code))
+	if normalized == "" {
+		return ""
+	}
+	if mapped, ok := ResolveLegacyChannelGroupCode(normalized); ok {
+		return mapped
+	}
+	return normalized
 }
 
 func LegacyChannelGroupCode(channelCode string) string {

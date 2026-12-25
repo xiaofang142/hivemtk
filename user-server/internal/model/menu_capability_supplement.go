@@ -97,6 +97,8 @@ var MenuCapabilitySupplement = []MenuCapability{
 	{Pattern: "/api/lead-mining/*/*", MenuKeys: []string{"leadMiningAgents"}},
 	{Pattern: "/api/channels", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/channels/*", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
+	{Pattern: "/api/channel-groups", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
+	{Pattern: "/api/channel-groups/*", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/channel-accounts", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/channel-accounts/*", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/conversation-context", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -53,14 +54,13 @@ func notificationChannelAdapterOf(channel string) (string, notificationChannelAd
 }
 
 func notificationExternalChannelCodes() []string {
-	seeds := channelgroup.SeedsWithCapability(channelgroup.CapabilityNotifyExternal)
-	result := make([]string, 0, len(seeds))
-	for _, seed := range seeds {
-		if _, ok := notificationChannelAdapters[seed.Code]; !ok {
-			continue
+	result := make([]string, 0, len(notificationChannelAdapters))
+	for code := range notificationChannelAdapters {
+		if groupHasCapability(code, channelgroup.CapabilityNotifyExternal) {
+			result = append(result, code)
 		}
-		result = append(result, seed.Code)
 	}
+	sort.Strings(result)
 	return result
 }
 

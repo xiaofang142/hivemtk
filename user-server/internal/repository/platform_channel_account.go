@@ -91,18 +91,51 @@ func platformAccountGroupCode(platform string) string {
 	return normalized
 }
 
-func platformAccountGroupEnabled(ctx context.Context, tx *gorm.DB, groupCode string) (bool, error) {
-	if !tx.WithContext(tenant.WithSystemScope(ctx)).Migrator().HasTable(&model.ChannelGroup{}) {
-		return channelgroup.KnownGroupCode(groupCode), nil
+func parseChannelGroupStateEnabled(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "1", "true":
+		return true
+	case "0", "false":
+		return false
+	default:
+		return false
 	}
-	var group model.ChannelGroup
-	if err := tx.WithContext(tenant.WithSystemScope(ctx)).Where("code = ?", groupCode).Limit(1).Find(&group).Error; err != nil {
+}
+
+func platformAccountGroupEnabled(ctx context.Context, tx *gorm.DB, tenantID uint, groupCode string) (bool, error) {
+	groupCode = channelgroup.Normalize(groupCode)
+	if groupCode == "" {
+		return false, nil
+	}
+	scoped := tx.WithContext(tenant.WithSystemScope(ctx))
+	globalEnabled := channelgroup.KnownGroupCode(groupCode)
+	if scoped.Migrator().HasTable(&model.ChannelGroup{}) {
+		var group model.ChannelGroup
+		if err := scoped.Where("code = ?", groupCode).Limit(1).Find(&group).Error; err != nil {
+			return false, err
+		}
+		if group.ID != 0 {
+			globalEnabled = group.Enabled
+		}
+	}
+	if !globalEnabled {
+		return false, nil
+	}
+	if tenantID == 0 || tenant.IsSystemScope(ctx) {
+		return true, nil
+	}
+	if !scoped.Migrator().HasTable(&model.SystemConfigKV{}) {
+		return true, nil
+	}
+	var state model.SystemConfigKV
+	err := scoped.Where("tenant_id = ? AND key = ?", tenantID, ChannelGroupEnabledKey(groupCode)).Take(&state).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return true, nil
+	}
+	if err != nil {
 		return false, err
 	}
-	if group.ID == 0 {
-		return channelgroup.KnownGroupCode(groupCode), nil
-	}
-	return group.Enabled, nil
+	return parseChannelGroupStateEnabled(state.Value), nil
 }
 
 func NewPlatformChannelAccountRepository() PlatformChannelAccountRepository {
@@ -158,7 +191,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 		if external.ID != uint(id) || external.TenantID != tid {
 			return ErrPlatformAccountIdentity
 		}
-		enabled, err := platformAccountGroupEnabled(ctx, tx, groupCode)
+		enabled, err := platformAccountGroupEnabled(ctx, tx, tid, groupCode)
 		if err != nil {
 			return err
 		}
@@ -229,7 +262,7 @@ func (r *platformChannelAccountRepo) Synchronize(ctx context.Context) error {
 			continue
 		}
 		groupCode := source.groupCode
-		enabled, err := platformAccountGroupEnabled(ctx, r.db, groupCode)
+		enabled, err := platformAccountGroupEnabled(ctx, r.db, tid, groupCode)
 		if err != nil {
 			return err
 		}
