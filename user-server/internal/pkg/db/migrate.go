@@ -82,11 +82,6 @@ func allModels() []any {
 		&contentmodel.Material{},
 		&contentmodel.MaterialCategory{},
 
-		&model.WhatsappAccount{},
-		&model.WhatsappSession{},
-		&model.WhatsappDraft{},
-		&model.WhatsappJob{},
-		&model.WhatsappJobDetail{},
 		&knowledgemodel.RagProduct{},
 		&model.PlatformAccountConfig{},
 		&model.APILog{},
@@ -112,7 +107,6 @@ func allModels() []any {
 		&knowledgemodel.KBDocument{},
 		&model.TikTokCard{},
 		&model.TikTokCardActivity{},
-		&model.WhatsappGroupMessage{},
 		&model.Backup{},
 		&model.RestoreRecord{},
 		&knowledgemodel.RagSession{},
@@ -126,11 +120,6 @@ func allModels() []any {
 		&model.CSATSurvey{},
 		&model.SessionTag{},
 		&model.WeComAccount{},
-		&model.WeComCustomer{},
-		&model.WeComGroup{},
-		&model.WeComGroupMember{},
-		&model.WeComMessage{},
-		&model.WeComTag{},
 		// WechatAccount（表 wechat_accounts）/ WechatMessage（表 wechat_messages）：
 		// 微信公众号接入（公众号账号管理 + 消息收发）。
 		// 生产链路完整：router/platform_routes.go:84 与 router/router.go:738
@@ -142,7 +131,6 @@ func allModels() []any {
 		// 登记后由 AutoMigrate 建表；app_id / msg_id 的 uniqueIndex 经
 		// tenancyidx.Normalize 复合化为 (tenant_id, app_id) / (tenant_id, msg_id)。
 		&model.WechatAccount{},
-		&model.WechatMessage{},
 		// BridgeFollowEvent（表 bridge_follow_events，M-6 2026-11-11）：新用户（非关注好友）
 		// 首触事件 + 自动关注动作审计。dedup_key 唯一索引经 tenancyidx.Normalize 复合化为
 		// (tenant_id, dedup_key)——首触幂等键在租户内唯一。此前未登记建表 ⇒ 首触登记全部
@@ -172,11 +160,6 @@ func allModels() []any {
 		&model.CronJobLease{},
 		&model.SSOIdentity{},
 		&model.FeishuAccount{},
-		&model.FeishuCustomer{},
-		&model.FeishuMessage{},
-		&model.WhatsappMessageTemplate{},
-		&model.WhatsAppMessageQueue{},
-		&model.WhatsAppQueueStatus{},
 		&model.SystemMetrics{},
 		&model.Customer{},
 		// CRM P0: 公司主数据与客户-公司关系（053建表+079 SaaS演进；D-02 双写过渡）
@@ -258,9 +241,6 @@ func allModels() []any {
 		&model.ExternalOrder{},
 		&model.ExternalProduct{},
 		&model.WebhookEvent{},
-		&model.CommunityGroup{},
-		&model.CommunityMember{},
-		&model.CommunityMessage{},
 		&contentmodel.MarketingFlow{},
 		&contentmodel.FlowExecution{},
 		&opsmodel.CustomReport{},

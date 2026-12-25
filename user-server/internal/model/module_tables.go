@@ -164,7 +164,7 @@ var reachSocialOwnedTables = []string{
 	"douyin_cards", "douyin_card_activities", "kuaishou_cards",
 	"kuaishou_card_activities", "xiaohongshu_cards", "xiaohongshu_card_activities",
 	"xianyu_cards", "xianyu_card_activities", "tiktok_cards", "tiktok_card_activities",
-	"wechat_accounts", "wechat_messages",
+	"wechat_accounts",
 }
 
 var reachLinkOwnedTables = []string{
@@ -174,18 +174,13 @@ var reachLinkOwnedTables = []string{
 }
 
 var imWecomOwnedTables = []string{
-	"wecom_accounts", "wecom_account_health", "wecom_groups",
-	"wecom_group_members", "wecom_messages", "wecom_tags", "wecom_customers",
+	"wecom_accounts", "wecom_account_health",
 }
 
 var imIntlOwnedTables = []string{
 	"telegram_accounts", "telegram_group_gates", "telegram_group_members",
-	"qq_accounts", "feishu_accounts", "feishu_customers", "feishu_messages",
-	"dingtalk_app_accounts", "whatsapp_accounts", "whatsapp_sessions",
-	"whatsapp_messages", "whatsapp_drafts", "whatsapp_jobs", "whatsapp_job_details",
-	"whatsapp_message_queues", "whatsapp_queue_statuses", "whatsapp_group_messages",
-	"whatsapp_message_templates", "whatsapp_cloud_accounts",
-	"community_groups", "community_members", "community_messages",
+	"qq_accounts", "feishu_accounts",
+	"dingtalk_app_accounts", "whatsapp_cloud_accounts",
 	"wecom_cs_accounts", "onebot_accounts", "slack_accounts",
 	"wecombot_accounts", "custom_accounts",
 }

@@ -123,11 +123,3 @@ func (r *WechatAccountRepository) Delete(ctx context.Context, id uint) error {
 	}
 	return nil
 }
-
-// CreateMessage 落库公众号消息（收/发共用）
-func (r *WechatAccountRepository) CreateMessage(ctx context.Context, msg *model.WechatMessage) error {
-	if r.db == nil {
-		return gorm.ErrInvalidDB
-	}
-	return r.db.WithContext(ctx).Create(msg).Error
-}

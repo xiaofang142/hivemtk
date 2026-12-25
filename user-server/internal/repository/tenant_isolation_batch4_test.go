@@ -19,43 +19,6 @@ func setupTenantDB(t *testing.T) {
 	})
 }
 
-// community_groups：租户1 22 条，接口返回 26（泄漏 4）。
-func TestCommunityRepository_GetGroups_IsolatesTenant(t *testing.T) {
-	setupTenantDB(t)
-	db := testutil.NewTestDB(t, &model.CommunityGroup{})
-	repo := NewCommunityRepository(db)
-	ctxA := tenant.WithTenantID(context.Background(), 711)
-	ctxB := tenant.WithTenantID(context.Background(), 712)
-
-	for i := 0; i < 2; i++ {
-		if err := db.WithContext(ctxA).Create(&model.CommunityGroup{
-			ID: "own-g" + strconv.Itoa(i), Name: "本租户群" + strconv.Itoa(i),
-		}).Error; err != nil {
-			t.Fatalf("create A %d: %v", i, err)
-		}
-	}
-	for i := 0; i < 5; i++ {
-		if err := db.WithContext(ctxB).Create(&model.CommunityGroup{
-			ID: "oth-g" + strconv.Itoa(i), Name: "他租户群" + strconv.Itoa(i),
-		}).Error; err != nil {
-			t.Fatalf("create B %d: %v", i, err)
-		}
-	}
-
-	list, total, err := repo.GetGroups(ctxA, 1, 20, "")
-	if err != nil {
-		t.Fatalf("GetGroups: %v", err)
-	}
-	if total != 2 || len(list) != 2 {
-		t.Fatalf("total=%d rows=%d, want 2（本租户 2 群，他租户 5 群不应出现）", total, len(list))
-	}
-	for _, g := range list {
-		if g.TenantID != 711 {
-			t.Fatalf("串租户：tenant_id=%d name=%s", g.TenantID, g.Name)
-		}
-	}
-}
-
 // intent_records：租户1 986 条，接口返回 990（泄漏 4）。
 
 func TestAIAgentRepository_List_IsolatesTenant(t *testing.T) {

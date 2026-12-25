@@ -73,12 +73,12 @@ func (r *ProactiveReachRepository) FindActiveAccountID(ctx context.Context, chan
 		return fmt.Sprintf("%d", acc.ID), nil
 	case "whatsapp":
 		var acc struct {
-			ID string
+			ID uint
 		}
-		if err := r.db.WithContext(ctx).Table("whatsapp_accounts").Where("status = ?", "active").Order("created_at ASC").First(&acc).Error; err != nil {
+		if err := r.db.WithContext(ctx).Table("whatsapp_cloud_accounts").Where("status = ?", 1).Order("id ASC").First(&acc).Error; err != nil {
 			return "", err
 		}
-		return acc.ID, nil
+		return fmt.Sprintf("%d", acc.ID), nil
 	case "feishu":
 		var acc struct {
 			ID uint

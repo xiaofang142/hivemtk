@@ -21,7 +21,6 @@ import (
 	"hivemtk-user/internal/pkg/dbstate"
 	"hivemtk-user/internal/pkg/protocolhash"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -353,35 +352,12 @@ func (s *WechatService) SendCustomMessage(ctx context.Context, accountID uint, o
 		return "", wechatAPIError("send", result.Errcode, result.Errmsg)
 	}
 
-	msg := &model.WechatMessage{
-		AccountID:  accountID,
-		FromUser:   "SYSTEM",
-		ToUser:     openID,
-		MsgType:    msgType,
-		Content:    content,
-		MsgID:      fmt.Sprintf("out_%d", time.Now().UnixNano()),
-		IsOutgoing: true,
-	}
-	if err := s.repo.CreateMessage(ctx, msg); err != nil {
-		logger.Warnf("[Wechat] 记录消息失败: %v", err)
-	}
-
-	return msg.MsgID, nil
+	return fmt.Sprintf("out_%d", time.Now().UnixNano()), nil
 }
 
-// SaveIncomingMessage 保存收到的微信消息
+// SaveIncomingMessage 保留入站消息兼容入口；统一消息已由消息中台落库。
 func (s *WechatService) SaveIncomingMessage(ctx context.Context, accountID uint, msg *WechatIncomingMessage, rawXML []byte) error {
-	record := &model.WechatMessage{
-		AccountID:  accountID,
-		FromUser:   msg.FromUserName,
-		ToUser:     msg.ToUserName,
-		MsgType:    msg.MsgType,
-		Content:    msg.Content,
-		MsgID:      msg.MsgID,
-		RawXML:     string(rawXML),
-		IsOutgoing: false,
-	}
-	return s.repo.CreateMessage(ctx, record)
+	return nil
 }
 
 // BuildTextReply 构建文本回复 XML

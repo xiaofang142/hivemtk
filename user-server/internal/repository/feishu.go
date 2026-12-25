@@ -88,56 +88,18 @@ func (r *FeishuAccountRepository) UpdateToken(ctx context.Context, id uint, toke
 	return r.db.WithContext(ctx).Model(&model.FeishuAccount{}).Where("id = ?", id).Updates(updates).Error
 }
 
-// FeishuCustomerRepository 飞书客户仓库
-type FeishuCustomerRepository struct {
-	db *gorm.DB
-}
-
-func (r *FeishuCustomerRepository) SetDB(ctx context.Context, db *gorm.DB) {
-	if db != nil {
-		r.db = db
-	}
-}
-
-func (r *FeishuCustomerRepository) Create(ctx context.Context, c *model.FeishuCustomer) error {
-	return r.db.WithContext(ctx).Create(c).Error
-}
-
-func (r *FeishuCustomerRepository) Update(ctx context.Context, c *model.FeishuCustomer) error {
-	return saveWholeRow(r.db.WithContext(ctx), c)
-}
-
-// FeishuMessageRepository 飞书消息仓库
-type FeishuMessageRepository struct {
-	db *gorm.DB
-}
+// FeishuMessageRepository 保留装配兼容的空仓库；飞书消息统一落消息中台。
+type FeishuMessageRepository struct{}
 
 func NewFeishuMessageRepository() *FeishuMessageRepository {
-	return &FeishuMessageRepository{db: _db.GetDB()}
+	return &FeishuMessageRepository{}
 }
 
-// NewFeishuMessageRepositoryWithDB 用显式句柄构造（装配点/测试注入用）
-func NewFeishuMessageRepositoryWithDB(db *gorm.DB) *FeishuMessageRepository {
-	return &FeishuMessageRepository{db: db}
+func NewFeishuMessageRepositoryWithDB(*gorm.DB) *FeishuMessageRepository {
+	return &FeishuMessageRepository{}
 }
 
-func (r *FeishuMessageRepository) SetDB(ctx context.Context, db *gorm.DB) {
-	if db != nil {
-		r.db = db
-	}
-}
-
-func (r *FeishuMessageRepository) Create(ctx context.Context, m *model.FeishuMessage) error {
-	return r.db.WithContext(ctx).Create(m).Error
-}
-
-func (r *FeishuMessageRepository) GetByMsgID(ctx context.Context, msgID string) (*model.FeishuMessage, error) {
-	var m model.FeishuMessage
-	if err := r.db.WithContext(ctx).Where("msg_id = ?", msgID).First(&m).Error; err != nil {
-		return nil, err
-	}
-	return &m, nil
-}
+func (r *FeishuMessageRepository) SetDB(context.Context, *gorm.DB) {}
 
 // TelegramAccountRepository Telegram 账号仓库
 type TelegramAccountRepository struct {

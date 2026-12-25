@@ -26,10 +26,6 @@ import (
 func setupTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
 		&model.WeComAccount{},
-		&model.WeComCustomer{},
-		&model.WeComGroup{},
-		&model.WeComMessage{},
-		&model.WeComTag{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},

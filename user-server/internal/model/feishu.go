@@ -28,45 +28,6 @@ type FeishuAccount struct {
 
 func (FeishuAccount) TableName() string { return "feishu_accounts" }
 
-// FeishuCustomer 飞书客户
-type FeishuCustomer struct {
-	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
-
-	ID         uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	AccountID  uint      `gorm:"index;not null" json:"account_id"`
-	OpenID     string    `gorm:"type:varchar(200);index;not null" json:"open_id"`
-	UnionID    string    `gorm:"type:varchar(200);index" json:"union_id"`
-	UserID     string    `gorm:"type:varchar(200);index" json:"user_id"`
-	Name       string    `gorm:"type:varchar(100)" json:"name"`
-	Avatar     string    `gorm:"type:varchar(500)" json:"avatar"`
-	Email      string    `gorm:"type:varchar(200)" json:"email"`
-	Mobile     string    `gorm:"type:varchar(50)" json:"mobile"`
-	LastActive time.Time `json:"last_active"`
-	CreatedAt  time.Time `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt  time.Time `gorm:"autoUpdateTime" json:"updated_at"`
-}
-
-func (FeishuCustomer) TableName() string { return "feishu_customers" }
-
-// FeishuMessage 飞书消息
-type FeishuMessage struct {
-	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
-
-	ID        uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	AccountID uint      `gorm:"index;not null" json:"account_id"`
-	MsgID     string    `gorm:"type:varchar(100);unique" json:"msg_id"`
-	ChatID    string    `gorm:"type:varchar(100);index" json:"chat_id"`
-	ChatType  string    `gorm:"type:varchar(20)" json:"chat_type"`
-	SenderID  string    `gorm:"type:varchar(200);index" json:"sender_id"`
-	MsgType   string    `gorm:"type:varchar(20)" json:"msg_type"`
-	Content   string    `gorm:"type:text" json:"content"`
-	Direction string    `gorm:"type:varchar(10);index" json:"direction"`
-	IsAIReply bool      `gorm:"default:false" json:"is_ai_reply"`
-	CreatedAt time.Time `gorm:"autoCreateTime;index" json:"created_at"`
-}
-
-func (FeishuMessage) TableName() string { return "feishu_messages" }
-
 // TelegramAccount Telegram 机器人账号
 type TelegramAccount struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`

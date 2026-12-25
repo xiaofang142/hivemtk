@@ -12,50 +12,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-func setupWhatsappRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
-	whatsappCtrl := controller.NewWhatsappController(service.NewWhatsappService(repository.NewClueRepositoryWithDB(gormDB)))
-	whatsappGroupMsgCtrl := controller.NewGroupMessagingController(
-		whatsappCtrl.GetService(),
-		service.NewClueServiceDefault(service.NewClueScoreService()),
-		service.NewMessageQueueService(),
-		service.NewWhatsAppTemplateService(),
-	)
-
-	auth.GET("/whatsapp/accounts", whatsappCtrl.ListAccounts)
-	auth.GET("/whatsapp/login-status", whatsappCtrl.LoginStatus)
-	auth.GET("/whatsapp/drafts", whatsappCtrl.ListDrafts)
-	auth.GET("/whatsapp/jobs", whatsappCtrl.ListJobs)
-	auth.GET("/whatsapp/jobs/:id", whatsappCtrl.GetJob)
-	auth.GET("/whatsapp/jobs/:id/progress", whatsappGroupMsgCtrl.GetJobProgress)
-	auth.GET("/whatsapp/accounts/:id/login/status", whatsappCtrl.LoginStatus)
-	auth.GET("/whatsapp/lead-groups", whatsappGroupMsgCtrl.GetLeadGroups)
-	auth.GET("/whatsapp/group-messaging/status/:queue_id", whatsappGroupMsgCtrl.GetMessageStatus)
-	auth.GET("/whatsapp/group-messaging/records", whatsappGroupMsgCtrl.GetSendRecords)
-	auth.GET("/whatsapp/templates", whatsappGroupMsgCtrl.GetTemplates)
-	auth.GET("/whatsapp/templates/:id", whatsappGroupMsgCtrl.GetTemplateByID)
-
-	admin := auth.Group("/whatsapp", middleware.AdminAuthMiddleware())
-	{
-		admin.POST("/accounts", whatsappCtrl.CreateAccount)
-		admin.PUT("/accounts/:id", whatsappCtrl.UpdateAccount)
-		admin.DELETE("/accounts/:id", whatsappCtrl.DeleteAccount)
-		admin.POST("/accounts/:id/login/start", whatsappCtrl.StartLogin)
-		admin.POST("/start-login", whatsappCtrl.StartLogin)
-		admin.POST("/drafts", whatsappCtrl.CreateDraft)
-		admin.PUT("/drafts/:id", whatsappCtrl.UpdateDraft)
-		admin.DELETE("/drafts/:id", whatsappCtrl.DeleteDraft)
-		admin.POST("/jobs", whatsappCtrl.CreateJob)
-		admin.DELETE("/jobs/:id", whatsappCtrl.DeleteJob)
-		admin.POST("/group-messaging/send", whatsappGroupMsgCtrl.SelectGroupAndSendMessage)
-		admin.GET("/group-messaging/senders", whatsappGroupMsgCtrl.ListConfirmedSenders)
-		admin.POST("/group-messaging/send-confirmed", whatsappGroupMsgCtrl.SendConfirmed)
-		admin.POST("/bulk-send", whatsappGroupMsgCtrl.BulkSend)
-		admin.POST("/templates", whatsappGroupMsgCtrl.CreateTemplate)
-		admin.PUT("/templates/:id", whatsappGroupMsgCtrl.UpdateTemplate)
-		admin.DELETE("/templates/:id", whatsappGroupMsgCtrl.DeleteTemplate)
-	}
-}
-
 func setupTelegramRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	telegramAccountCtrl := controller.NewTelegramAccountController(
 		service.NewTelegramService(repository.NewTelegramAccountRepositoryWithDB(gormDB)),

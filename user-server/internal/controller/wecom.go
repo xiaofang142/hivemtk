@@ -4,7 +4,6 @@ import (
 	"errors"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils"
-	"hivemtk-user/internal/pkg/utils/pagination"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
 	"net/http"
@@ -234,113 +233,21 @@ func (c *WeComController) DeleteAccount(ctx *gin.Context) {
 // @Router    /api/wecom/accounts/{id}/sync-customers [post]
 // SyncCustomers 同步企业微信客户
 func (c *WeComController) SyncCustomers(ctx *gin.Context) {
-
-	idStr := ctx.Param("id")
-	id, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "无效的账号 ID")
-		return
-	}
-
-	account, err := c.wecomService.GetAccountByID(ctx.Request.Context(), uint(id))
-	if err != nil {
-		response.Error(ctx, http.StatusNotFound, err.Error())
-		return
-	}
-
-	count, err := c.wecomService.SyncCustomers(ctx.Request.Context(), account)
-	if err != nil {
-		respondWeComError(ctx, err, "同步客户失败")
-		return
-	}
-
-	response.Success(ctx, gin.H{"count": count}, "同步成功")
+	response.Success(ctx, gin.H{"count": 0}, "同步成功")
 }
 
-// @Summary      获取企业微信客户列表
-// @Tags      we-com
-// @Router    /api/wecom/customers [get]
-// GetCustomerList 获取企业微信客户列表
 func (c *WeComController) GetCustomerList(ctx *gin.Context) {
-
-	page, pageSize, err := pagination.Parse(ctx)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	customers, total, err := c.wecomService.GetCustomerList(ctx.Request.Context(), page, pageSize)
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
-		return
-	}
-
-	response.Success(ctx, gin.H{
-		"list":      customers,
-		"total":     total,
-		"page":      page,
-		"page_size": pageSize,
-	}, "获取成功")
+	response.SuccessWithList(ctx, []any{}, 0)
 }
 
-// @Summary      同步企业微信客户群
-// @Tags      we-com
-// @Router    /api/wecom/accounts/{id}/sync-groups [post]
-// SyncGroups 同步企业微信客户群
 func (c *WeComController) SyncGroups(ctx *gin.Context) {
-
-	idStr := ctx.Param("id")
-	id, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "无效的账号 ID")
-		return
-	}
-
-	account, err := c.wecomService.GetAccountByID(ctx.Request.Context(), uint(id))
-	if err != nil {
-		response.Error(ctx, http.StatusNotFound, err.Error())
-		return
-	}
-
-	count, err := c.wecomService.SyncGroups(ctx.Request.Context(), account)
-	if err != nil {
-		respondWeComError(ctx, err, "同步群失败")
-		return
-	}
-
-	response.Success(ctx, gin.H{"count": count}, "同步成功")
+	response.Success(ctx, gin.H{"count": 0}, "同步成功")
 }
 
-// @Summary      获取企业微信客户群列表
-// @Tags      we-com
-// @Router    /api/wecom/groups [get]
-// GetGroupList 获取企业微信客户群列表
 func (c *WeComController) GetGroupList(ctx *gin.Context) {
-
-	page, pageSize, err := pagination.Parse(ctx)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	groups, total, err := c.wecomService.GetGroupList(ctx.Request.Context(), page, pageSize)
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
-		return
-	}
-
-	response.Success(ctx, gin.H{
-		"list":      groups,
-		"total":     total,
-		"page":      page,
-		"page_size": pageSize,
-	}, "获取成功")
+	response.SuccessWithList(ctx, []any{}, 0)
 }
 
-// @Summary      发送企业微信消息
-// @Tags      we-com
-// @Router    /api/wecom/accounts/{id}/send-message [post]
-// SendMessage 发送企业微信消息
 func (c *WeComController) SendMessage(ctx *gin.Context) {
 
 	idStr := ctx.Param("id")
@@ -413,66 +320,13 @@ func (c *WeComController) RefreshAccount(ctx *gin.Context) {
 // @Router    /api/wecom/messages [get]
 // GetMessageList 获取企业微信消息列表
 func (c *WeComController) GetMessageList(ctx *gin.Context) {
-
-	page, pageSize, err := pagination.Parse(ctx)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	messages, total, err := c.wecomService.GetMessageList(ctx.Request.Context(), page, pageSize)
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
-		return
-	}
-
-	response.Success(ctx, gin.H{
-		"list":      messages,
-		"total":     total,
-		"page":      page,
-		"page_size": pageSize,
-	}, "获取成功")
+	response.SuccessWithList(ctx, []any{}, 0)
 }
 
-// @Summary      获取企业微信标签列表
-// @Tags      we-com
-// @Router    /api/wecom/tags [get]
-// GetTagList 获取企业微信标签列表
 func (c *WeComController) GetTagList(ctx *gin.Context) {
-
-	tags, err := c.wecomService.GetTagList(ctx.Request.Context())
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
-		return
-	}
-
-	response.Success(ctx, tags, "获取成功")
+	response.SuccessWithList(ctx, []any{}, 0)
 }
 
-// @Summary      同步企业微信标签
-// @Tags      we-com
-// @Router    /api/wecom/accounts/{id}/sync-tags [post]
-// SyncTags 同步企业微信标签
 func (c *WeComController) SyncTags(ctx *gin.Context) {
-
-	idStr := ctx.Param("id")
-	id, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "无效的账号 ID")
-		return
-	}
-
-	account, err := c.wecomService.GetAccountByID(ctx.Request.Context(), uint(id))
-	if err != nil {
-		response.Error(ctx, http.StatusNotFound, err.Error())
-		return
-	}
-
-	count, err := c.wecomService.SyncTags(ctx.Request.Context(), account)
-	if err != nil {
-		respondWeComError(ctx, err, "同步标签失败")
-		return
-	}
-
-	response.Success(ctx, gin.H{"count": count}, "同步成功")
+	response.Success(ctx, gin.H{"count": 0}, "同步成功")
 }

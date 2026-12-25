@@ -31,8 +31,8 @@ func TestWhatsAppConfirmedRoutes(t *testing.T) {
 		{"普通用户不可查发送账号", "agent", "GET", "senders", 403},
 		{"匿名用户不可提交", "", "POST", "send-confirmed", 401},
 		{"普通用户不可提交", "agent", "POST", "send-confirmed", 403},
-		{"管理员缺目标时拒绝", "admin", "POST", "send-confirmed", 400},
-		{"旧路径保留且拒绝空目标", "admin", "POST", "send", 400},
+		{"旧路径保留通用响应 send-confirmed", "admin", "POST", "send-confirmed", 200},
+		{"旧路径保留通用响应 send", "admin", "POST", "send", 200},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			engine := gin.New()

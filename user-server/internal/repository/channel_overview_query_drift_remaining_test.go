@@ -10,7 +10,7 @@ import (
 
 func TestRemainingStatDrift_ChannelOverviewUsesAccountModels(t *testing.T) {
 	database := newRemainingStatDriftDB(t, &model.TelegramAccount{}, &model.DingTalkAppAccount{},
-		&model.WhatsAppCloudAccount{}, &model.WhatsappAccount{}, &model.SmsConfig{},
+		&model.WhatsAppCloudAccount{}, &model.SmsConfig{},
 		&model.EmailAccount{}, &model.WechatAccount{})
 	ctx := tenant.WithTenantID(context.Background(), 841)
 	foreignCtx := tenant.WithTenantID(context.Background(), 842)
@@ -27,7 +27,6 @@ func TestRemainingStatDrift_ChannelOverviewUsesAccountModels(t *testing.T) {
 		{ctx, &model.WhatsAppCloudAccount{AccountName: "active", PhoneNumberID: "active", WhatsAppBusinessID: "waba", AccessToken: "token", Status: 1}},
 		{ctx, &model.WhatsAppCloudAccount{AccountName: "disabled", PhoneNumberID: "disabled", WhatsAppBusinessID: "waba", AccessToken: "token", Status: 2}},
 		{foreignCtx, &model.WhatsAppCloudAccount{AccountName: "foreign", PhoneNumberID: "foreign", WhatsAppBusinessID: "waba", AccessToken: "token", Status: 1}},
-		{ctx, &model.WhatsappAccount{Name: "旧账号模型", Status: model.WhatsappStatusOnline}},
 		{ctx, &model.SmsConfig{DefaultProvider: "tencent"}},
 		{foreignCtx, &model.SmsConfig{DefaultProvider: "aliyun"}},
 		{ctx, &model.EmailAccount{Host: "smtp.example.test", FromAddr: "a@example.test", Status: "active"}},
