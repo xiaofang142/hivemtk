@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const legacyBrandCardTablesVersion = "v3.209.0"
+const legacyBrandCardTablesVersion = "v3.210.0"
 
 type LegacyBrandCardTablesMigration struct {
 	db *gorm.DB
