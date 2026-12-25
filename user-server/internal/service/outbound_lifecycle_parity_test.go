@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -72,7 +71,7 @@ func outboundParityContext(t *testing.T, tenantID uint, channel WebhookChannel, 
 	if bridgeOutboxCapable(channel) {
 		return localBridgeSubmitContext(t, ctx, string(channel), accountID, "text")
 	}
-	return edition.WithContext(ctx, edition.TypeCustom)
+	return ctx
 }
 
 func readOutboundParityRow(t *testing.T, db *gorm.DB, channel WebhookChannel, correlationID string) *model.MessageHub {

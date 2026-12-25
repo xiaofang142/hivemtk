@@ -14,7 +14,7 @@ import (
 )
 
 func TestTriggerInboundAI_HandsLockToOrderedGenerationWithoutRequestCancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(customEditionContext(tenant.WithTenantID(context.Background(), 18)))
+	ctx, cancel := context.WithCancel(defaultTestContext(tenant.WithTenantID(context.Background(), 18)))
 	t.Cleanup(cancel)
 	database := inboundfixture.NewTestDB(t, &model.AIAgent{}, &model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
 	agentID := uint(9)

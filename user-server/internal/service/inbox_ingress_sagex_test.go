@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -16,7 +15,7 @@ func TestInboxTriggerAI_SageXNotificationSuppressedWithEnabledAccountControl(t *
 	for _, platform := range []string{"qq", "personal_wx"} {
 		t.Run(platform, func(t *testing.T) {
 			database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.AIAgent{})
-			ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 501), edition.TypeCustom)
+			ctx := tenant.WithTenantID(context.Background(), 501)
 			account := &model.ChannelAccount{
 				TenantID: 501, GroupCode: platform, Name: "ordinary-" + platform, Type: "dm",
 				IdentifyCode: "sagex-control-" + platform, Status: 1,

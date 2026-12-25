@@ -49,7 +49,7 @@ func (r *channelAccountManageRepo) Available() bool { return r != nil && r.db !=
 // 两方法必须共用它，否则 total 与实际返回行口径漂移。
 func (r *channelAccountManageRepo) managedBase(ctx context.Context, opts ChannelAccountListOptions) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&model.ChannelAccount{})
-	q = applyChannelEditionGate(ctx, q.Where("tenant_id = ?", opts.TenantID).Where("group_code NOT IN ?", managedHiddenGroupCodes()))
+	q = q.Where("tenant_id = ?", opts.TenantID).Where("group_code NOT IN ?", managedHiddenGroupCodes())
 	if opts.GroupCode != "" {
 		q = q.Where("group_code = ?", opts.GroupCode)
 	}

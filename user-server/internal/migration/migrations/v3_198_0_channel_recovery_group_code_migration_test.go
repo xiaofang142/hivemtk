@@ -51,7 +51,7 @@ func TestChannelRecoveryGroupCodeMigrationBackfillsAndIsIdempotent(t *testing.T)
 		{&model.ConversationMembership{}, "tenant_id = ? AND member_id = ?", []any{7, "member1"}, "sagex"},
 		{&model.ConversationMessageDisposition{}, "tenant_id = ? AND message_id = ?", []any{7, "msg1"}, "sagex"},
 		{&model.MessageTombstone{}, "tenant_id = ? AND message_id = ?", []any{7, "msg1"}, "feishu"},
-		{&model.MessageTrace{}, "tenant_id = ? AND trace_id = ?", []any{7, "trace1"}, "custom"},
+		{&model.MessageTrace{}, "tenant_id = ? AND trace_id = ?", []any{7, "trace1"}, "unknown_legacy"},
 	}
 	for _, tc := range cases {
 		var groupCode string

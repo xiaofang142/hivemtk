@@ -69,7 +69,7 @@ func TestWebhookBridgeSender_RejectsBeforeDirectOutboxWrite(t *testing.T) {
 	if !ok {
 		t.Fatal("douyin_shop 应由生产 bridge outbox sender 接管")
 	}
-	ctx := localBridgeSubmitContextCustomEdition(t, tenant.WithTenantID(context.Background(), 501), string(channel), accountID, "text")
+	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 501), string(channel), accountID, "text")
 	var panicValue any
 	func() {
 		defer func() { panicValue = recover() }()

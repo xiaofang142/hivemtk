@@ -16,7 +16,6 @@ import (
 
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/utils"
@@ -51,14 +50,11 @@ type accountPolicyAcceptanceResponse struct {
 func newAccountPolicyAcceptance(t *testing.T) *accountPolicyAcceptance {
 	t.Helper()
 	previousMode := tenant.CurrentMode()
-	previousEdition := edition.Current()
 	previousTestMode := middleware.IsTestMode
 	tenant.SetMode(tenant.ModeOff)
-	edition.ResetForTest(edition.TypeCustom)
 	middleware.IsTestMode = false
 	t.Cleanup(func() {
 		tenant.SetMode(previousMode)
-		edition.ResetForTest(previousEdition)
 		middleware.IsTestMode = previousTestMode
 	})
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.AIAgent{}, &model.SystemUser{}, &model.RoleMenuPermission{})

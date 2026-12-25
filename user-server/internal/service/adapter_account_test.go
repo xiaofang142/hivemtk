@@ -10,7 +10,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
@@ -33,10 +32,6 @@ func TestAdapterAccountServiceTelegramCreateRegisterAndIsolation(t *testing.T) {
 	}
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
-	previousEdition := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(previousEdition) })
-
 	var mu sync.Mutex
 	webhookCalls := make([]string, 0)
 	previousGetUsername, previousSetWebhook := tgGetBotUsernameFn, tgSetWebhookFn

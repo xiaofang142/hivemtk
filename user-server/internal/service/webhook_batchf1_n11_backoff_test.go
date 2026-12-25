@@ -174,9 +174,9 @@ func TestN11_AuthFailureIsNotRetryable(t *testing.T) {
 	}
 }
 
-// TestN11_UnknownChannelCodeKeepsTextFallback 未登记的码不得被"看起来像数字"的东西误判：
+// TestN11_UnknownGroupCodeKeepsTextFallback 未登记的码不得被"看起来像数字"的东西误判：
 // 只有裸 3 位数字（无 status 字样）不构成 HTTP 状态码判据。
-func TestN11_UnknownChannelCodeKeepsTextFallback(t *testing.T) {
+func TestN11_UnknownGroupCodeKeepsTextFallback(t *testing.T) {
 	ce := AsChannelError(errors.New(`wecom send errcode=90303 errmsg=unknown to us`))
 	if ce.Category == CategoryQuotaExhausted || ce.Category == CategoryWindowExpired {
 		t.Fatalf("未登记的码不得凭空落进新类别，got %s", ce.Category)

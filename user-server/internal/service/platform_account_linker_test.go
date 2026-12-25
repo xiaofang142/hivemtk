@@ -6,7 +6,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -15,10 +14,6 @@ func TestPlatformAccountLinkerSurvivesEditionGate(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
-
-	previous := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(previous) })
 
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
 	preset := model.ChannelGroup{TenantID: 0, Code: "wecom", Name: "企业微信", Direction: "both", Enabled: true}
@@ -58,10 +53,6 @@ func TestPlatformAccountLinkerHealsDanglingMapping(t *testing.T) {
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
 
-	previous := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(previous) })
-
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
 	if err := system.Create(&model.ChannelGroup{TenantID: 0, Code: "feishu", Name: "飞书", Direction: "both", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
@@ -97,10 +88,6 @@ func TestPlatformAccountLinkerIsIdempotent(t *testing.T) {
 	t.Cleanup(func() { db.SetTestDB(nil) })
 
 	// 飞书属国内渠道：开源版会被 fail-closed 拒绝，本用例要在定制版下跑。
-	previous := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(previous) })
-
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
 	if err := system.Create(&model.ChannelGroup{TenantID: 0, Code: "feishu", Name: "飞书", Direction: "both", Enabled: true}).Error; err != nil {
 		t.Fatal(err)

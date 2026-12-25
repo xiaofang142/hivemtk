@@ -120,7 +120,7 @@ func batchKQQGroupEvent(evtID, content string) []byte {
 
 func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	ctx := customEditionContext(tenant.ContextWithDefault(context.Background()))
+	ctx := tenant.ContextWithDefault(context.Background())
 	db := inboundfixture.NewTestDB(t, &model.AdapterAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{},
 		&model.IntegrationAccount{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{},
 		&model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},

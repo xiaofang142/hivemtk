@@ -8,15 +8,11 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 )
 
 func TestNewWebhookService_DrainsDueDelayedOnBootWithoutShopAuthorization(t *testing.T) {
 	db := delayedReplayTestDB(t)
-	priorEdition := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(priorEdition) })
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	priorIngress := GlobalInboxIngressService()
 	SetGlobalInboxIngressService(nil)

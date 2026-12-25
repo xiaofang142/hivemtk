@@ -11,12 +11,12 @@ import (
 	"gorm.io/gorm"
 )
 
-func seedCanonicalOutboundAccount(t *testing.T, db *gorm.DB, tenantID uint, channelCode, name string) string {
+func seedCanonicalOutboundAccount(t *testing.T, db *gorm.DB, tenantID uint, groupCode, name string) string {
 	t.Helper()
 	sys := tenant.WithSystemScope(context.Background())
 	acc := &model.ChannelAccount{
-		TenantID: tenantID, GroupCode: canonicalTestGroupCode(channelCode), Name: name,
-		IdentifyCode: fmt.Sprintf("canonical-%s-%d-%s", channelCode, tenantID, name),
+		TenantID: tenantID, GroupCode: canonicalTestGroupCode(groupCode), Name: name,
+		IdentifyCode: fmt.Sprintf("canonical-%s-%d-%s", groupCode, tenantID, name),
 		Status:       1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
 	if err := db.WithContext(sys).Create(acc).Error; err != nil {

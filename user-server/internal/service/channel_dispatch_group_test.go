@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
 
 func TestResolveExplicitOutboundAccountSupportsGroupOnlyAccounts(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
-	context := edition.WithContext(context.Background(), edition.TypeCustom)
+	context := context.Background()
 	groups := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true},
 		{TenantID: 0, Code: "custom", Name: "Custom", Enabled: true},

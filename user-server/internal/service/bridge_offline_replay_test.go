@@ -33,7 +33,7 @@ func seedOfflineAIReplay(t *testing.T, database *gorm.DB, conversationID, conten
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	original, task := seedPendingAIReplay(t, database, ctx, conversationID, content, model.DelayedKindSendRetry, time.Now().Add(-time.Second))
 	seedReplayAISession(t, database, ctx, task)
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, task.GroupCode, task.AccountID, "text")
+	ctx = localBridgeSubmitContext(t, ctx, task.GroupCode, task.AccountID, "text")
 	return ctx, original, task
 }
 
@@ -136,7 +136,7 @@ func TestOfflineReplayService_SkipsCardsAndClaimed(t *testing.T) {
 	quietRow, quiet := seedRetiredQuietHoursReply(t, db, ctx, ChannelDouyin, "conv_quiet", due)
 	for _, task := range []*model.DelayedOutboundReply{card, quiet} {
 		seedReplayAISession(t, db, ctx, task)
-		authorized := localBridgeSubmitContextCustomEdition(t, ctx, task.GroupCode, task.AccountID, "text")
+		authorized := localBridgeSubmitContext(t, ctx, task.GroupCode, task.AccountID, "text")
 		if replayed, failed := svc.ReplayDelayedOutbound(authorized, task.GroupCode, task.AccountID, 50); replayed != 0 || failed != 0 {
 			t.Fatalf("%s 不得由离线回扫投递，成功 %d，失败 %d", task.ConversationID, replayed, failed)
 		}

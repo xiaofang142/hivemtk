@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 
@@ -28,7 +27,7 @@ func douyinLeadFeishuRoute(target string) model.LeadMiningNotifyRoute {
 func newLeadRouteDeliveryFixture(t *testing.T, route model.LeadMiningNotifyRoute) (*durableLeadNotifyFixture, ArchiveClueInput) {
 	t.Helper()
 	fixture := newDurableLeadNotifyFixture(t)
-	fixture.ctx = edition.WithContext(fixture.ctx, edition.TypeCustom)
+	fixture.ctx = fixture.ctx
 	fixture.svc.clues = nil
 	database := fixture.db.WithContext(fixture.ctx)
 	require.NoError(t, database.Create(&model.ChannelAccount{
@@ -48,7 +47,7 @@ func newLeadRouteDeliveryFixture(t *testing.T, route model.LeadMiningNotifyRoute
 	}
 }
 
-func TestLeadRouteDeliveryPolicy_LegacyAccountLabelMatchesChannelCode(t *testing.T) {
+func TestLeadRouteDeliveryPolicy_LegacyAccountLabelMatchesGroupCode(t *testing.T) {
 	route := douyinLeadFeishuRoute("52:ou_legacy")
 	route.GroupCode = "sagex"
 	route.NotifyTypes = nil
@@ -69,7 +68,7 @@ func TestLeadRouteDeliveryPolicy_LegacyAccountLabelMatchesChannelCode(t *testing
 	require.Equal(t, model.LeadNotifyChannelFeishu, items[0].GroupCode)
 }
 
-func TestLeadRouteDeliveryPolicy_CreateStoresChannelCodeAndRejectsCrossTenantAccount(t *testing.T) {
+func TestLeadRouteDeliveryPolicy_CreateStoresGroupCodeAndRejectsCrossTenantAccount(t *testing.T) {
 	fixture, _ := newLeadRouteDeliveryFixture(t, douyinLeadFeishuRoute("52"))
 	routes := NewLeadMiningNotifyRouteService()
 	route := douyinLeadFeishuRoute("52")

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -342,7 +341,7 @@ func TestCRMAccountPairs_ProductionResolveRotationAndRevoke(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	database := testutil.NewTestDB(t, &model.Customer{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
 	// 一账号一码：每个账号各自持有自己的码，同渠道（13）的两个账号不共用。
 	accounts := []model.ChannelAccount{

@@ -12,7 +12,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -42,7 +41,7 @@ func TestChannelGroupGovernanceRoutesRequireAdmin(t *testing.T) {
 		t.Helper()
 		request := httptest.NewRequest(method, "/api"+path, strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
-		ctx := edition.WithContext(tenant.WithTenantID(request.Context(), 7), edition.TypeCustom)
+		ctx := tenant.WithTenantID(request.Context(), 7)
 		response := httptest.NewRecorder()
 		engine.ServeHTTP(response, request.WithContext(ctx))
 		if response.Code != wantStatus {

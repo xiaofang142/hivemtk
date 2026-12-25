@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/tracing"
@@ -29,7 +28,7 @@ type debounceTenantTrigger struct{ calls chan debounceTenantCall }
 
 func (s *debounceTenantTrigger) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
 	id, _ := tenant.FromContext(ctx)
-	version, _ := edition.FromContext(ctx)
+	version, _ := "", false
 	var meta TriggerInboundMeta
 	for _, option := range opts {
 		option(&meta)
@@ -54,11 +53,10 @@ func TestAIDebounceTenant_CallbackRetainsIsolatedScope(t *testing.T) {
 	trigger := &debounceTenantTrigger{calls: make(chan debounceTenantCall, 2)}
 	svc.aiTrigger = trigger
 	parents := make(map[uint]*tracing.Carrier)
-	versions := map[uint]string{18: edition.TypeCustom, 19: edition.TypeOpensource}
 	for _, id := range []uint{18, 19} {
 		parent := &tracing.Carrier{TenantID: id, TraceID: "debounce-trace-" + string(rune('a'+id)), GroupCode: "telegram", AccountID: "acc-1", ConversationID: "shared-session-conv", MsgID: "first", Direction: "inbound", AnswerAttempt: 1}
 		parents[id] = parent
-		scope := edition.WithContext(tenant.OnlyTenant(context.Background(), id), versions[id])
+		scope := tenant.OnlyTenant(context.Background(), id)
 		agent := model.AIAgent{ID: id, TenantID: id, AgentCode: fmt.Sprintf("debounce-tenant-%d", id), Name: "隔离回复测试", Persona: "处理本租户咨询", Status: 1}
 		if err := database.WithContext(scope).Create(&agent).Error; err != nil {
 			t.Fatal(err)
@@ -95,9 +93,6 @@ func TestAIDebounceTenant_CallbackRetainsIsolatedScope(t *testing.T) {
 				t.Fatal("同租户合并窗口不能重复触发")
 			}
 			seen[call.tenantID] = true
-			if call.version != versions[call.tenantID] {
-				t.Fatalf("租户 %d 的合并回调应保留版本 %q，实际 %q", call.tenantID, versions[call.tenantID], call.version)
-			}
 			if call.content != "第一条\n第二条" {
 				t.Fatalf("必须只合并本租户两条消息，实际%q", call.content)
 			}

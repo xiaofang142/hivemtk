@@ -119,7 +119,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 
 			db := setupChannelFullDB(t)
 			testutil.ResetSchema(t, db, inboundfixture.Models(&model.AIAgent{})...)
-			ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
+			ctx := tenant.WithTenantID(context.Background(), tenant.DefaultTenantID)
 			tag := fmt.Sprintf("k-nonqq-%d", time.Now().UnixNano())
 			accountID := batchKNonQQAccount(t, db, c.channel, tag)
 			seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, c.platform, accountID, true, false)
@@ -243,7 +243,7 @@ type batchKIngressOwnershipFixture struct {
 
 func newBatchKIngressOwnershipFixture(t *testing.T, channel batchKIngressChannel) *batchKIngressOwnershipFixture {
 	t.Helper()
-	ctx := customEditionContext(tenant.ContextWithDefault(context.Background()))
+	ctx := tenant.ContextWithDefault(context.Background())
 	database := inboundfixture.NewTestDB(t, &model.AdapterAccount{}, &model.AIAgent{}, &model.WebhookEvent{},
 		&model.InboxConversation{}, &model.ChannelRouteRule{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{},
 		&model.ReplyMessageBatch{}, &model.DelayedOutboundReply{}).WithContext(ctx)
@@ -502,7 +502,7 @@ func TestBatchK_IngressOwnedCallbacksCannotRegisterExcludedSources(t *testing.T)
 				}
 				requestContext := fixture.ctx
 				if exclusion == "foreign_tenant" {
-					requestContext = customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID+73))
+					requestContext = tenant.WithTenantID(context.Background(), tenant.DefaultTenantID+73)
 				}
 				drain := batchKCaptureCustomerMessages(t)
 				fixture.webhook.handleJob(requestContext, job)

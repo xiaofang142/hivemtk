@@ -44,7 +44,7 @@ func TestChannelRouteGroupCodeMigrationBackfillsCoreRouteTables(t *testing.T) {
 	}{
 		{&model.MessageHub{}, "tenant_id = ? AND msg_id = ?", []any{7, "m1"}, "sagex"},
 		{&model.InboxConversation{}, "tenant_id = ? AND conversation_id = ?", []any{7, "conv1"}, "telegram"},
-		{&model.WebhookEvent{}, "tenant_id = ? AND event_id = ?", []any{7, "event1"}, "custom"},
+		{&model.WebhookEvent{}, "tenant_id = ? AND event_id = ?", []any{7, "event1"}, "unknown_legacy"},
 		{&model.ChannelAgentBinding{}, "tenant_id = ? AND account_id = ?", []any{7, "a1"}, "sagex"},
 		{&model.BridgeAccount{}, "tenant_id = ? AND account_id = ?", []any{7, "bridge1"}, "sagex"},
 		{&model.PlatformChannelAccount{}, "tenant_id = ? AND platform_account_id = ?", []any{7, 11}, "feishu"},

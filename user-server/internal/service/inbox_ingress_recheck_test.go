@@ -10,7 +10,6 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
@@ -34,7 +33,7 @@ func newReplyIngressFixture(t *testing.T, platform, accountID string, models ...
 
 func newReplyIngressFixtureWithDB(t *testing.T, openDB func(testing.TB, ...any) *gorm.DB, platform, accountID string, models ...any) *replyIngressFixture {
 	t.Helper()
-	ctx := edition.WithContext(tenant.ContextWithDefault(context.Background()), edition.TypeCustom)
+	ctx := tenant.ContextWithDefault(context.Background())
 	models = append(models,
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.DelayedOutboundReply{}, &model.TenantConfigParam{})

@@ -543,7 +543,7 @@ func (fixture *scAcceptanceFixture) seedConfiguration() {
 					TenantID: fixture.tenantID, ChannelAccountID: accountID,
 					GroupID: fixture.group.GroupID, GroupVersion: fixture.group.Version,
 					EmployeeUserID:  member.ID,
-					ChannelIdentity: fixture.employeeIdentityForChannel(scAcceptanceFindUserKey(fixture, member.ID), identitySource),
+					ChannelIdentity: fixture.employeeIdentityForGroup(scAcceptanceFindUserKey(fixture, member.ID), identitySource),
 					IdentitySource:  identitySource,
 				})
 			}
@@ -1078,7 +1078,7 @@ func (fixture *scAcceptanceFixture) employeeActionService(authorizer *scAcceptan
 	)
 }
 
-func (fixture *scAcceptanceFixture) accountChannelCode(accountKey string) string {
+func (fixture *scAcceptanceFixture) accountGroupCode(accountKey string) string {
 	account := fixture.accounts[accountKey]
 	if fixture.channels[account.GroupCode] {
 		return account.GroupCode
@@ -1088,16 +1088,16 @@ func (fixture *scAcceptanceFixture) accountChannelCode(accountKey string) string
 }
 
 func (fixture *scAcceptanceFixture) employeeChannelIdentity(userKey, accountKey string) string {
-	return fixture.employeeIdentityForChannel(userKey, fixture.accountChannelCode(accountKey))
+	return fixture.employeeIdentityForGroup(userKey, fixture.accountGroupCode(accountKey))
 }
 
-func (fixture *scAcceptanceFixture) employeeIdentityForChannel(userKey string, channelCode string) string {
+func (fixture *scAcceptanceFixture) employeeIdentityForGroup(userKey string, groupCode string) string {
 	user := fixture.users[userKey]
-	switch channelCode {
+	switch groupCode {
 	case "wecom", "feishu", "telegram":
-		return model.SystemUserNotifyIdentity(&user, channelCode)
+		return model.SystemUserNotifyIdentity(&user, groupCode)
 	default:
-		fixture.t.Fatalf("unsupported synthetic channel code %s", channelCode)
+		fixture.t.Fatalf("unsupported synthetic group code %s", groupCode)
 		return ""
 	}
 }
@@ -1228,7 +1228,7 @@ func (fixture *scAcceptanceFixture) publicationWriteFor(accountKey, notification
 			NotificationID: notificationID, ChannelAccountID: fixture.accountIDs[accountKey],
 			GroupID:         fixture.currentBinding(accountKey).AccountGroupID,
 			GroupVersion:    fixture.currentBinding(accountKey).AccountGroupVersion,
-			TemplateVersion: 1, GroupCode: fixture.accountChannelCode(accountKey),
+			TemplateVersion: 1, GroupCode: fixture.accountGroupCode(accountKey),
 			Recipients: recipients,
 		}},
 	}
@@ -1391,15 +1391,15 @@ func (fixture *scAcceptanceFixture) dispatchRecipient(
 ) service.SupplyChainNotificationDispatchRecipient {
 	var identities []service.SupplyChainNotificationDispatchRecipientChannelIdentity
 	if includeIdentity {
-		channelCode := "wecom"
+		groupCode := "wecom"
 		switch channel {
 		case service.SupplyChainNotificationChannelFeishu:
-			channelCode = "feishu"
+			groupCode = "feishu"
 		case service.SupplyChainNotificationChannelTelegram:
-			channelCode = "telegram"
+			groupCode = "telegram"
 		}
 		identities = []service.SupplyChainNotificationDispatchRecipientChannelIdentity{{
-			Channel: channel, ChannelIdentity: fixture.employeeIdentityForChannel(userKey, channelCode),
+			Channel: channel, ChannelIdentity: fixture.employeeIdentityForGroup(userKey, groupCode),
 			IdentityVersion: 1, Current: true,
 		}}
 	}

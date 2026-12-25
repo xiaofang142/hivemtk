@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
 	_db "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 
@@ -165,9 +164,6 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 	if r == nil || r.db == nil {
 		return nil, ErrChannelStoreUnavailable
 	}
-	if edition.IsDomesticGroupCode(groupCode) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-		return nil, ErrChannelAccountChannelUnavailable
-	}
 	var account model.ChannelAccount
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var external struct {
@@ -252,9 +248,6 @@ func (r *platformChannelAccountRepo) Synchronize(ctx context.Context) error {
 		return ErrChannelStoreUnavailable
 	}
 	for platform, source := range platformAccountSources {
-		if edition.IsDomesticGroupCode(source.groupCode) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
-			continue
-		}
 		if !r.db.WithContext(ctx).Migrator().HasTable(source.table) {
 			continue
 		}

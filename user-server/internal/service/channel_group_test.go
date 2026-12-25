@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -23,7 +22,7 @@ func TestChannelGroupServiceListsAndResolvesAccountGroup(t *testing.T) {
 		{TenantID: 0, Code: "custom", Name: "Custom", Enabled: true, SortOrder: 3},
 		{TenantID: 0, Code: "disabled_group", Name: "Disabled", Enabled: false, SortOrder: 4},
 	}
-	tenantContext := edition.WithContext(tenant.WithTenantID(ctx, 7), edition.TypeCustom)
+	tenantContext := tenant.WithTenantID(ctx, 7)
 	for i := range groups {
 		if err := database.WithContext(ctx).Create(&groups[i]).Error; err != nil {
 			t.Fatalf("seed group %d: %v", i, err)
@@ -67,7 +66,7 @@ func TestChannelGroupServiceListsAndResolvesAccountGroup(t *testing.T) {
 
 func TestChannelAccountServiceCreatesAndFiltersByGroupCode(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.SystemConfigKV{}, &model.ChannelAccount{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	groupRows := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true, SortOrder: 1},
 		{TenantID: 0, Code: "custom", Name: "Custom", Enabled: true, SortOrder: 2},
@@ -128,7 +127,7 @@ func TestChannelAccountServiceCreatesAndFiltersByGroupCode(t *testing.T) {
 
 func TestChannelAccountManagementAndIdentifyUseGroupCodeOnly(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.SystemConfigKV{}, &model.ChannelAccount{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	groupRows := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true, SortOrder: 1},
 		{TenantID: 0, Code: "wechat_official", Name: "微信公众号", Enabled: true, SortOrder: 2},

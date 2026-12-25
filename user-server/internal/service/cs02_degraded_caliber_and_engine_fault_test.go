@@ -25,7 +25,6 @@ import (
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 
 	"gorm.io/gorm"
 )
@@ -45,9 +44,6 @@ const (
 // 不是这条失败分支的件）。
 func cs02SetupEmptyEngine(t *testing.T, rag *fakeRAGSearcher) (*WebhookService, *gorm.DB) {
 	t.Helper()
-	previousEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	database := newDouyinReplyTestDB(t)
 	if accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, c01Channel, "cs02-empty"); accountID != c01AccountA1 {
 		t.Fatalf("CS02 canonical 账号 ID=%q，期望 %q", accountID, c01AccountA1)

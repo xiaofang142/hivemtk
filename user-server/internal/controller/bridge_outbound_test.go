@@ -14,7 +14,6 @@ import (
 	"hivemtk-user/internal/bridge"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/testutil/outboundfixture"
@@ -39,9 +38,6 @@ func (s *outboundCommitRecorder) CommitOutboundClaim(ctx context.Context, platfo
 
 func TestBridgeOutboundCommit_HTTPContract(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}).WithContext(tenant.WithTenantID(t.Context(), 1))
-	previousEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	account := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "commit-http", IdentifyCode: "outbound-commit-http", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)
@@ -98,9 +94,6 @@ func TestBridgeOutboundCommit_HTTPRoundTrip(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}).
 		WithContext(tenant.WithTenantID(t.Context(), 1))
 	outboundfixture.Migrate(t, database)
-	previousEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	account := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "round-trip", IdentifyCode: "outbound-round-trip", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.Create(&account).Error; err != nil {
 		t.Fatal(err)

@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -81,12 +80,7 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 		logger.Ctx(ctx).Warn().Msg("AI debounce carrier tenant does not match request")
 		return
 	}
-	tenantCtx := tenant.OnlyTenant(ctx, tenantID)
-	boundTenantID, _ := tenant.FromContext(ctx)
-	if version, ok := edition.FromContext(ctx); ok && boundTenantID == tenantID {
-		tenantCtx = edition.WithContext(tenantCtx, version)
-	}
-	ctx = tenantCtx
+	ctx = tenant.OnlyTenant(ctx, tenantID)
 	if parent != nil {
 		carrier := parent.Child()
 		carrier.TenantID = tenantID
@@ -170,7 +164,7 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 		}
 		mergedEvent.Extra = extraCopy
 	}
-	callbackCtx := context.WithoutCancel(tenantCtx)
+	callbackCtx := context.WithoutCancel(ctx)
 	if carrier := tracing.CarrierFromContext(ctx); carrier != nil {
 		callbackCtx = tracing.WithCarrier(callbackCtx, carrier.Child())
 	}

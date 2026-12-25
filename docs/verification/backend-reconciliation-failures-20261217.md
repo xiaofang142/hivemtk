@@ -27,7 +27,7 @@
 改动文件：
 
 - [pipeline_contract_test.go](../../user-server/internal/channelgw/pipeline_contract_test.go)：保留空批次、新帧／重复帧、错误返回、认领租约、提交与 ACK 幂等断言；契约调用显式传入夹具上下文。
-- [telegram_account_test.go](../../user-server/internal/controller/telegram_account_test.go)：集中补齐入站事务表和事件审计表。
+- `telegram_account_test.go`：集中补齐入站事务表和事件审计表（该旧管理接口测试已随接口清理删除）。
 - [webhook_batchc_d03_http_test.go](../../user-server/internal/controller/webhook_batchc_d03_http_test.go)：补齐公共入站夹具与企微平台账号表，更新安全回调探针。
 
 逐文件移除了这三个文件中的普通说明性注释，未批量处理其他源码。相对最初 assessment 的补充发现是空 `SenderType` 的明确拒绝链；修复仍在原定三个文件内，不放宽方向验证。未修改生产实现、增加 skip 或删去安全断言。

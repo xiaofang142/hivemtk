@@ -269,7 +269,7 @@ func newQQBridgeReceiptFixture(t *testing.T) *qqNativeReceiptFixture {
 	t.Helper()
 	fixture := newQQNativeReceiptFixture(t, "")
 	useLegacyBridgeFixture(t)
-	fixture.ctx = localBridgeSubmitContextCustomEdition(t, fixture.ctx, "qq", fixture.accountID, model.MsgTypeText)
+	fixture.ctx = localBridgeSubmitContext(t, fixture.ctx, "qq", fixture.accountID, model.MsgTypeText)
 	return fixture
 }
 

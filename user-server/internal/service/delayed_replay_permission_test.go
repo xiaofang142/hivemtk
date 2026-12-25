@@ -40,7 +40,7 @@ func TestDelayedReplayPermission_BothPathsRespectHumanAndNewReply(t *testing.T) 
 				kind := model.DelayedKindSendRetry
 				ctx = OutboundSessionIDToContext(ctx, "permission-original-session")
 				original, rec := seedPendingAIReplay(t, database, ctx, "permission-conversation", "合成待投答案", kind, time.Now().Add(-time.Second))
-				ctx = localBridgeSubmitContextCustomEdition(t, ctx, rec.GroupCode, rec.AccountID, "text")
+				ctx = localBridgeSubmitContext(t, ctx, rec.GroupCode, rec.AccountID, "text")
 				if scenario != "会话缺失" {
 					session := seedReplayAISession(t, database, ctx, rec)
 					if scenario != "会话已更换" {

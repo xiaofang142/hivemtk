@@ -22,6 +22,8 @@
 | kuaishou | `dm.send` | bridge |  |
 | kuaishou_shop | `dm.receive` | bridge | 快手小店快语客服（im.kwaixiaodian.com）；Experimental，选择器待真机 |
 | kuaishou_shop | `dm.send` | bridge | outbox 下发；Experimental |
+| onebot | `dm.send` | ws | 出站优先反向 WS，未连接时回落 HTTP /send_private_msg\|/send_group_msg |
+| onebot | `webhook` | webhook | HTTP 上报 + 反向 WS；Bearer token 校验 |
 | pdd | `dm.receive` | bridge | 拼多多商家网页（mms.pinduoduo.com/chat-merchant）；Experimental，选择器待真机；EC-16 commerce cells 未登记 |
 | pdd | `dm.send` | bridge | outbox 下发；Experimental；EC-16 commerce cells 未登记 |
 | personal_wx | `dm.receive` | bridge | 桌面伴生上报；伴生未交付（外部工程） |
@@ -77,6 +79,8 @@
 | kuaishou | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
 | personal_wx | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
 | qq | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
+| sagex | CN | `message.image.send` | bridge | bridge | message.image.send |  | bridge-v1 | design-cell-v1 | 是 |
+| sagex | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
 | tiktok | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
 | weibo | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |
 | xianyu | CN | `message.text.send` | bridge | bridge | message.text.send |  | bridge-v1 | design-cell-v1 | 是 |

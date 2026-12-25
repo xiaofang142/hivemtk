@@ -598,7 +598,7 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ws, db := r49TGSetup(t, "558:AAA-hjob-token", "gatebot")
 			testutil.ResetSchema(t, db, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
-			ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
+			ctx := tenant.WithTenantID(context.Background(), tenant.DefaultTenantID)
 			seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "telegram", "1", true, true)
 			batchKEnforceReplyPolicy(t, ctx, db, "telegram", "1")
 			ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())
@@ -710,7 +710,7 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 	t.Run("未装门控的群不触发", func(t *testing.T) {
 		ws, db := r49TGSetup(t, "559:AAA-nogate-token", "gatebot")
 		testutil.ResetSchema(t, db, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
-		ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
+		ctx := tenant.WithTenantID(context.Background(), tenant.DefaultTenantID)
 		seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "telegram", "1", true, true)
 		batchKEnforceReplyPolicy(t, ctx, db, "telegram", "1")
 		ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())

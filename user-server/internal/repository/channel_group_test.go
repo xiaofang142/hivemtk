@@ -7,7 +7,6 @@ import (
 
 	"gorm.io/gorm"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -57,7 +56,7 @@ func TestChannelGroupRepositoryListsEnabledOrderedGroups(t *testing.T) {
 func TestChannelAccountRepositorySupportsGroupCodeWithoutLegacyChannel(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
 	seedChannelGroupsForRepositoryTest(t, database)
-	context := edition.WithContext(context.Background(), edition.TypeCustom)
+	context := context.Background()
 	repository := NewChannelAccountRepositoryWithDB(database)
 
 	account := model.ChannelAccount{
@@ -93,7 +92,7 @@ func TestChannelAccountRepositorySupportsGroupCodeWithoutLegacyChannel(t *testin
 
 func TestChannelGroupStateRepositoryIsolatesTenantsAndSetsIdempotently(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.SystemConfigKV{})
-	context := edition.WithContext(context.Background(), edition.TypeCustom)
+	context := context.Background()
 	repository := NewChannelGroupStateRepositoryWithDB(database)
 
 	if !repository.Available() {

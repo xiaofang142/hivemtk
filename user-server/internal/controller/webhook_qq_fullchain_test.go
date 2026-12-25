@@ -29,7 +29,6 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/featureflag"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
@@ -256,7 +255,7 @@ func qqBridgeAuthorizerFixture(t *testing.T) {
 
 func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	t.Helper()
-	useWebhookCustomEdition(t)
+	useWebhookTestIdentity(t)
 	t.Setenv("CAPABILITY_PROOF_FAKE", "1")
 	t.Setenv("CAPABILITY_PROOF_FAKE_PROVENANCE", "fake-verifier")
 	// 禁用 AI 回复静默时段(23:00-7:00 延迟队列会拦截出站,干扰测试断言)
@@ -357,7 +356,7 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	if err := database.Create(&agent).Error; err != nil {
 		t.Fatalf("seed ai agent: %v", err)
 	}
-	policyContext := edition.WithContext(tenant.WithTenantID(context.Background(), acc.TenantID), edition.TypeCustom)
+	policyContext := tenant.WithTenantID(context.Background(), acc.TenantID)
 	canonicalAccount, err := repository.NewPlatformChannelAccountRepositoryWithDB(database).
 		Resolve(policyContext, "qq", fmt.Sprintf("%d", acc.ID))
 	if err != nil || canonicalAccount == nil {

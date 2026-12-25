@@ -38,7 +38,7 @@ func seedCanonicalReplyPolicy(t *testing.T, db *gorm.DB, tenantID uint, accountI
 
 func seedPlatformReplyPolicy(t *testing.T, db *gorm.DB, tenantID uint, platform, accountID string, privateReply, groupReply bool) *AgentContext {
 	t.Helper()
-	ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenantID))
+	ctx := tenant.WithTenantID(context.Background(), tenantID)
 	account, err := repository.NewPlatformChannelAccountRepositoryWithDB(db).Resolve(ctx, platform, accountID)
 	if err != nil || account == nil {
 		t.Fatalf("resolve canonical platform account: account=%v err=%v", account, err)

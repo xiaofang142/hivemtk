@@ -15,7 +15,6 @@ var coreOwnedTables = []string{
 	"config_param_audit_logs", "dictionaries", "feature_flags",
 	"feature_flag_audit_logs", "feature_flag_eval_logs", "threshold_policies",
 	"tenant_config_params", "tenant_config_param_audit_logs", "platform_config_kv",
-	"tenant_edition_settings",
 	"obs_config", "platform_accounts", "platform_account_configs",
 	"integration_accounts", "integration_templates", "webhook_events",
 	"webhook_subscriptions", "webhook_deliveries", "bridge_accounts", "api_logs",

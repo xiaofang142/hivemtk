@@ -7,7 +7,6 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -32,7 +31,7 @@ func newChannelBindingFixture(t *testing.T) channelBindingFixture {
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.AIAgent{},
 		&model.ChannelAgentBinding{}, &model.CustomerServiceAgent{}, &model.LeadMiningRule{}, &model.CustomerProfileRule{})
-	ctx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), bindingTenantID)
+	ctx := tenant.WithTenantID(context.Background(), bindingTenantID)
 	group := model.ChannelGroup{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true}
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&group).Error; err != nil {
 		t.Fatalf("创建测试渠道分组失败 %v", err)

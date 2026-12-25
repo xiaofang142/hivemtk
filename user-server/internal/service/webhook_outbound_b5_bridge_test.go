@@ -196,7 +196,7 @@ func TestSendOutbound_Bridge_SenderIDEqualsAccountID_NineChannels(t *testing.T) 
 		releaseReplyClaimForTest(t, eventID)
 		p := &ParsedPayload{EventID: eventID, Sender: sender, Content: "有推荐吗", ChatID: conv}
 
-		ctx := customEditionContext(tenant.WithTenantID(context.Background(), hub.TenantID))
+		ctx := defaultTestContext(tenant.WithTenantID(context.Background(), hub.TenantID))
 		if _, known := capregistry.FindCellDefinition(ch, "CN", "message.text.send", capregistry.ModeBridge); !known {
 			ctx = capregistry.WithSubmissionBinding(ctx, capregistry.SubmissionBinding{
 				Source: capregistry.SubmissionSourceBridge, Platform: ch, ResourceID: account,
@@ -210,7 +210,7 @@ func TestSendOutbound_Bridge_SenderIDEqualsAccountID_NineChannels(t *testing.T) 
 			}
 			continue
 		}
-		ctx = localBridgeSubmitContextCustomEdition(t, ctx, ch, account, "text")
+		ctx = localBridgeSubmitContext(t, ctx, ch, account, "text")
 		if _, err := svc.sendOutbound(ctx, WebhookChannel(ch), account, p, content, hub, nil); err != nil {
 			t.Fatalf("[%s] 正常出库不应报错: %v", ch, err)
 		}
@@ -288,7 +288,7 @@ func TestSendOutbound_Bridge_ReplayKeepsSender(t *testing.T) {
 	releaseReplyClaimForTest(t, "evt-b5-replay-first")
 	first := &ParsedPayload{EventID: "evt-b5-replay-first", Sender: sender, Content: "在吗", ChatID: conv}
 	useLegacyBridgeFixture(t)
-	ctx := localBridgeSubmitContextCustomEdition(t, context.Background(), string(channel), account, "text")
+	ctx := localBridgeSubmitContext(t, context.Background(), string(channel), account, "text")
 	if sent, err := svc.sendOutbound(ctx, channel, account, first, "首发回复", hub, nil); err != nil || !sent {
 		t.Fatalf("首发应成功: sent=%v err=%v", sent, err)
 	}
@@ -367,7 +367,7 @@ func TestSendOutbound_Bridge_MarkdownAlignedWithManualPath(t *testing.T) {
 	releaseReplyClaimForTest(t, "evt-b5-md-ai")
 	p := &ParsedPayload{EventID: "evt-b5-md-ai", Sender: hub.SenderID, Content: "有什么优惠", ChatID: convAI}
 	useLegacyBridgeFixture(t)
-	ctx := localBridgeSubmitContextCustomEdition(t, context.Background(), "douyin", account, "text")
+	ctx := localBridgeSubmitContext(t, context.Background(), "douyin", account, "text")
 	if sent, err := svc.sendOutbound(ctx, ChannelDouyin, account, p, md, hub, nil); err != nil || !sent {
 		t.Fatalf("AI 路径出库应成功: sent=%v err=%v", sent, err)
 	}

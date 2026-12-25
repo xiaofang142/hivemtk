@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-
-	"hivemtk-user/internal/pkg/edition"
 )
 
 // Capability 渠道上的一种能力。
@@ -76,7 +74,7 @@ var domesticCommerceCapabilityProducts = map[string]bool{
 }
 
 func hiddenFromPublicMatrix(product string) bool {
-	return edition.IsDomesticGroupCode(product) || domesticCommerceCapabilityProducts[product]
+	return domesticCommerceCapabilityProducts[product]
 }
 
 // MatrixMarkdown 生成能力矩阵文档（文档 = 注册表的渲染，禁止手改）。

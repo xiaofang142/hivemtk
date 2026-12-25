@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -56,7 +55,7 @@ func TestXCRM03ReopeningAndRevokingGrantsPreservesOnlyRemainingAccess(t *testing
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	database := testutil.NewTestDB(t, &model.SystemUser{}, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{}, &model.BusinessAccountAuthorization{}, &model.Dictionary{}, &model.DictionaryTransition{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	for _, record := range []any{
 		&model.SystemUser{ID: 3, TenantID: 7, Username: "xcrm03-staff", Role: "staff", DataScope: model.DataScopeSelf},
 		&model.ChannelAccount{ID: 11, TenantID: 7, GroupCode: "whatsapp", IdentifyCode: "code-a", DataScope: "{}", Status: 1},
@@ -148,7 +147,7 @@ func TestXCRM04IndependentSearchMergedCustomerUsesOnlyTheAuthorizedOrigin(t *tes
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	database := testutil.NewTestDB(t, &model.Customer{}, &model.Dictionary{}, &model.DictionaryTransition{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	companyA, companyB := int64(101), int64(102)
 	primary := &model.Customer{ID: "merged-master", TenantID: 7, UnifiedID: "master", Name: "隐藏主档", SourceChannel: "telegram", SourceAccountID: "12", Industry: "home", Phone: "13900139000", CompanyID: &companyB}
 	secondary := &model.Customer{ID: "origin-a", TenantID: 7, UnifiedID: "source-a", Name: "可见来源", SourceChannel: "whatsapp", SourceAccountID: "11", Industry: "logistics", Phone: "13800138000", CompanyID: &companyA}
@@ -183,7 +182,7 @@ func TestXCRM04IndependentSearchKeepsAccountIndustryOwnerAndTenantPaired(t *test
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	database := testutil.NewTestDB(t, &model.Customer{}, &model.Dictionary{}, &model.DictionaryTransition{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	self, other := uint(3), uint(4)
 	for _, customer := range []model.Customer{
 		{ID: "a", SourceAccountID: "code-a", Industry: "logistics", OwnerUserID: &self},

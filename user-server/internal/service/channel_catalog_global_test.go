@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -17,7 +16,7 @@ func TestChannelCatalogDatabasePresetIsTenantScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	groups := NewChannelGroupService()
-	ctx := edition.WithContext(tenant.OnlyTenant(context.Background(), 1), edition.TypeOpensource)
+	ctx := tenant.OnlyTenant(context.Background(), 1)
 	if err := groups.SetTenantEnabledByCode(ctx, 1, "email", false); err != nil {
 		t.Fatalf("停用邮件分组失败: %v", err)
 	}
@@ -52,7 +51,7 @@ func TestSetChannelEnabledForTenant_GlobalPreset(t *testing.T) {
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&group).Error; err != nil {
 		t.Fatal(err)
 	}
-	ctx := edition.WithContext(tenant.OnlyTenant(context.Background(), 1), edition.TypeOpensource)
+	ctx := tenant.OnlyTenant(context.Background(), 1)
 	groups := NewChannelGroupService()
 	if err := groups.SetTenantEnabledByCode(ctx, 1, "telegram", false); err != nil {
 		t.Fatalf("关闭全局预设分组失败: %v", err)

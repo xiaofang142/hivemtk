@@ -19,7 +19,6 @@ import (
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/httpclient"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -55,8 +54,6 @@ func setupAdapterAccountControllerTest(t *testing.T) *adapterTestEnv {
 		}
 	}
 	db.SetTestDB(database)
-	previousEdition := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
 	svc := service.NewAdapterAccountServiceWithRepositories(
 		map[string]*repository.AdapterAccountRepository{
 			"feishu":   repository.NewAdapterAccountRepositoryWithDB("feishu", database),
@@ -88,13 +85,12 @@ func setupAdapterAccountControllerTest(t *testing.T) *adapterTestEnv {
 		if tenantID == 0 {
 			requestCtx = ctx.Request.Context()
 		}
-		requestCtx = edition.WithContext(requestCtx, edition.TypeCustom)
+		requestCtx = requestCtx
 		ctx.Request = ctx.Request.WithContext(requestCtx)
 		ctx.Next()
 	}, middleware.AdminAuthMiddleware())
 	ctrl.RegisterRoutes(api)
 	cleanup := func() {
-		edition.SetCurrent(previousEdition)
 		db.SetTestDB(nil)
 	}
 	return &adapterTestEnv{db: database, router: engine, cleanup: cleanup}

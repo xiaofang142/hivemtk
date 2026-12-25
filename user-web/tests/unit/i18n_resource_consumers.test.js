@@ -57,7 +57,7 @@ const identification = { id: 19, account_id: 81, account_name: account.name, cod
 let wrapper
 let previousLocale
 
-async function mountPage(component, channelCode = 'relay_direct') {
+async function mountPage(component, groupCode = 'relay_direct') {
   wrapper = mount(component, { global: { plugins: [ElementPlus, i18n] } })
   await settle(wrapper)
 }

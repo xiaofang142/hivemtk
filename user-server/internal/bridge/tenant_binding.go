@@ -11,7 +11,6 @@ import (
 
 	"hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/pkg/channelgroup"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/service"
@@ -59,14 +58,9 @@ type BridgeResolvedIdentity struct {
 	ClientSource string
 }
 
-// bridgeResolvedTenantCtx 在已由识别码证明租户后派生内部读取 ctx。OnlyTenant 会剥离
-// 其它 value，因此显式保留 edition override，避免国内渠道在 repo gate 中被误判不存在。
+// bridgeResolvedTenantCtx 在已由识别码证明租户后派生内部读取 ctx。
 func bridgeResolvedTenantCtx(rctx context.Context, tenantID uint) context.Context {
-	ctx := tenant.OnlyTenant(rctx, tenantID)
-	if version, ok := edition.FromContext(rctx); ok {
-		ctx = edition.WithContext(ctx, version)
-	}
-	return ctx
+	return tenant.OnlyTenant(rctx, tenantID)
 }
 
 func bridgeIdentifyHintFromRequest(r *http.Request) string {
@@ -230,10 +224,6 @@ func bindBridgeOutboundTenant(ctx context.Context) context.Context {
 func bindBridgeTenant(c *gin.Context, channel, accountID string) (context.Context, error) {
 	rctx := c.Request.Context()
 	identifyCode := bridgeIdentifyHintFromRequest(c.Request)
-	if identifyCode != "" && !edition.AllowsContext(rctx, edition.FeatureDomesticChannels) {
-		rctx = edition.WithContext(rctx, edition.TypeCustom)
-		c.Request = c.Request.WithContext(rctx)
-	}
 	bound, changed, identity, err := resolveBridgeIdentity(rctx, channel, accountID, bridgeTenantHintFromRequest(c.Request), identifyCode)
 	if err != nil {
 		return rctx, err
@@ -254,9 +244,6 @@ func bindBridgeTenant(c *gin.Context, channel, accountID string) (context.Contex
 func BridgeTenantForRequest(r *http.Request, channel, accountID string) (context.Context, *channelgw.BoundIdentity, error) {
 	rctx := r.Context()
 	identifyCode := bridgeIdentifyHintFromRequest(r)
-	if identifyCode != "" && !edition.AllowsContext(rctx, edition.FeatureDomesticChannels) {
-		rctx = edition.WithContext(rctx, edition.TypeCustom)
-	}
 	ctx2, _, identity, err := resolveBridgeIdentity(rctx, channel, accountID, bridgeTenantHintFromRequest(r), identifyCode)
 	if err != nil {
 		return rctx, nil, err

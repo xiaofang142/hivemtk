@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -21,8 +20,8 @@ func TestChannelGroupTenantEnableDomainAndResolverIsolation(t *testing.T) {
 		_ = database.WithContext(tenant.WithSystemScope(context.Background())).
 			Where("key LIKE ?", "channel_group_enabled:%").Delete(&model.SystemConfigKV{}).Error
 	})
-	ctxA := edition.WithContext(tenant.WithTenantID(context.Background(), 1), edition.TypeCustom)
-	ctxB := edition.WithContext(tenant.WithTenantID(context.Background(), 2), edition.TypeCustom)
+	ctxA := tenant.WithTenantID(context.Background(), 1)
+	ctxB := tenant.WithTenantID(context.Background(), 2)
 	groups := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true, SortOrder: 1},
 		{TenantID: 0, Code: "telegram", Name: "Telegram", Enabled: true, SortOrder: 2},
@@ -118,7 +117,7 @@ func TestChannelGroupCRUDAndCustomCodePersistence(t *testing.T) {
 		_ = database.WithContext(tenant.WithSystemScope(context.Background())).
 			Where("key LIKE ?", "channel_group_enabled:%").Delete(&model.SystemConfigKV{}).Error
 	})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	groups := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true, SortOrder: 1},
 		{TenantID: 0, Code: "custom", Name: "Custom", Enabled: true, SortOrder: 2},
@@ -227,7 +226,7 @@ func TestChannelGroupCapabilitiesUseDatabaseTruthAndUnifyLegacyAliases(t *testin
 		_ = database.WithContext(tenant.WithSystemScope(context.Background())).
 			Where("key LIKE ?", "channel_group_enabled:%").Delete(&model.SystemConfigKV{}).Error
 	})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	groupRepo := repository.NewChannelGroupRepositoryWithDB(database)
 	stateRepo := repository.NewChannelGroupStateRepositoryWithDB(database)
 	groupSvc := NewChannelGroupServiceWithDeps(groupRepo, stateRepo)

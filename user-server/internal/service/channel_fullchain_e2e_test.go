@@ -861,7 +861,7 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 		t.Setenv("WECOM_DISABLE_OUTBOUND", "1")
 		db := setupChannelFullDB(t)
 		testutil.ResetSchema(t, db, &model.AIAgent{})
-		ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
+		ctx := defaultTestContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 		account, key := n08Seed(t, db, 41)
 		accountID := fmt.Sprint(account.ID)
 		seedPlatformReplyPolicy(t, db, account.TenantID, model.ChannelWeCom, accountID, true, false)

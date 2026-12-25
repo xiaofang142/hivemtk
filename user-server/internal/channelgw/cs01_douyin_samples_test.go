@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/service"
@@ -80,17 +79,17 @@ func cg01Pipeline(t *testing.T) (context.Context, IngressPipeline, *cg01Counting
 
 func newChannelReplyPipeline(
 	t *testing.T,
-	channelCode, accountName string,
+	groupCode, accountName string,
 ) (context.Context, IngressPipeline, *cg01CountingTrigger, *service.InboxIngressService) {
 	t.Helper()
-	ctx := edition.WithContext(tenant.ContextWithDefault(context.Background()), edition.TypeCustom)
+	ctx := tenant.ContextWithDefault(context.Background())
 	database := inboundfixture.NewTestDB(t,
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 		&model.DelayedOutboundReply{},
 	)
 	agentID := uint(8)
 	if err := database.WithContext(ctx).Create(&model.ChannelAccount{
-		TenantID: tenant.DefaultTenantID, GroupCode: Default.GroupCodeOf(channelCode),
+		TenantID: tenant.DefaultTenantID, GroupCode: Default.GroupCodeOf(groupCode),
 		Name: accountName, IdentifyCode: "cid_" + accountName, DataScope: "{}",
 		Status: 1, AutoReplyAgentID: &agentID, PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1,
 	}).Error; err != nil {

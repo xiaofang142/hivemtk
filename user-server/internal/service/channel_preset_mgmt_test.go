@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/repository"
 )
 
@@ -126,7 +125,7 @@ func seedPresetGroups() *memChannelGroupRepo {
 }
 
 func customEditionTestCtx() context.Context {
-	return edition.WithContext(context.Background(), edition.TypeCustom)
+	return context.Background()
 }
 
 func TestChannelGroupService_TenantStateIsolation(t *testing.T) {

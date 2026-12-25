@@ -33,7 +33,7 @@ const gateRejectMarker = "通用 webhook"
 
 func newWebhookRouteEnv(t *testing.T) (*gin.Engine, *service.WebhookService, *gorm.DB) {
 	t.Helper()
-	useWebhookCustomEdition(t)
+	useWebhookTestIdentity(t)
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
 	database := inboundfixture.NewTestDB(t,
 		&model.WebhookEvent{},

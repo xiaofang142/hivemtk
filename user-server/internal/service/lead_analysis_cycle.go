@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/repository"
@@ -20,11 +19,8 @@ const (
 	leadCycleLease              = 10 * time.Minute
 	leadCycleHeartbeat          = 30 * time.Second
 	leadCycleRetryDelay         = 5 * time.Minute
-	leadCycleEditionRetryDelay  = 30 * time.Second
 	leadCycleUpstreamRetryDelay = 15 * time.Minute
 )
-
-var errLeadAnalysisEditionPending = errors.New("lead analysis edition type pending confirmation")
 
 type leadCyclePolicy struct {
 	AgentID      uint                             `json:"agent_id"`
@@ -73,9 +69,6 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	scope := messagePolicyScope(hub.GroupCode, hub.AccountID, hub.IsGroup, hub.Extra)
 	decision, err := gate.Decide(ctx, scope, AccountMessageLead)
 	if err != nil {
-		if errors.Is(err, ErrChannelIdentityLegacyUnmatched) && !edition.ConfirmedContext(ctx) {
-			return fmt.Errorf("%w: %v", errLeadAnalysisEditionPending, err)
-		}
 		return err
 	}
 	if !decision.Enabled {
@@ -168,9 +161,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 				return
 			}
 			retryAfter := leadCycleRetryDelay
-			if errors.Is(resultErr, errLeadAnalysisEditionPending) {
-				retryAfter = leadCycleEditionRetryDelay
-			} else if errors.Is(resultErr, errLeadAnalysisUpstreamRetryable) {
+			if errors.Is(resultErr, errLeadAnalysisUpstreamRetryable) {
 				retryAfter = leadCycleUpstreamRetryDelay
 			}
 			if releaseErr := s.cycleRepo.Release(settleCtx, identity, cycle.CycleID, cycle.LeaseToken, retryAfter); releaseErr != nil {

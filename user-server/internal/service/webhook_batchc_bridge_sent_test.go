@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -27,7 +26,7 @@ func newBridgeSentTestService(t *testing.T) (*WebhookService, context.Context) {
 		&model.AgentQualityPolicy{}, &model.ReplyDispatchDecision{}, &model.ReplyGroupGrant{}, &model.MessageTrace{},
 	)
 	svc := NewWebhookService()
-	return svc, edition.WithContext(context.Background(), edition.TypeCustom)
+	return svc, context.Background()
 }
 
 func bridgeInboundHub(platform, account, conv, sender string) *model.MessageHub {
@@ -108,7 +107,7 @@ func TestSendOutbound_Bridge_PersistFailureIsNotSent(t *testing.T) {
 	accountID := seedCanonicalBridgeOutboundAccount(t, db, 1, "douyin", "d02-overflow")
 	hub := bridgeInboundHub("douyin", accountID, longConv, "cust-d02-overflow")
 	useLegacyBridgeFixture(t)
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.GroupCode, hub.AccountID, "text")
+	ctx = localBridgeSubmitContext(t, ctx, hub.GroupCode, hub.AccountID, "text")
 	releaseReplyClaimForTest(t, "evt-d02-overflow")
 	p := &ParsedPayload{EventID: "evt-d02-overflow", Sender: hub.SenderID, Content: "在吗", ChatID: hub.ConversationID}
 
@@ -140,7 +139,7 @@ func TestSendOutbound_Bridge_QueuedIsSent(t *testing.T) {
 	accountID := seedCanonicalBridgeOutboundAccount(t, db, 1, "douyin", "d02-ok")
 	hub := bridgeInboundHub("douyin", accountID, "conv-d02-ok", "cust-d02-ok")
 	useLegacyBridgeFixture(t)
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.GroupCode, hub.AccountID, "text")
+	ctx = localBridgeSubmitContext(t, ctx, hub.GroupCode, hub.AccountID, "text")
 	if err := db.Create(hub).Error; err != nil {
 		t.Fatalf("seed inbound: %v", err)
 	}

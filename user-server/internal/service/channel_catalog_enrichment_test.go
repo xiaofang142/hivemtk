@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -39,7 +38,7 @@ func TestChannelCatalogEnrichesPlatformMappingAndCredentialReadiness(t *testing.
 	}).Error; err != nil {
 		t.Fatalf("创建平台账号映射失败：%v", err)
 	}
-	ctx := edition.WithContext(tenant.OnlyTenant(context.Background(), 1), edition.TypeCustom)
+	ctx := tenant.OnlyTenant(context.Background(), 1)
 	result, err := NewChannelDirectoryService().Catalog(ctx, 1)
 	if err != nil {
 		t.Fatalf("读取渠道目录失败：%v", err)

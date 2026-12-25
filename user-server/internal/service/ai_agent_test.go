@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 
@@ -793,7 +792,7 @@ func TestChannelBinding_LoadAgentForChannel_AccountAutoReplyAgentFallback(t *tes
 		t.Fatalf("创建渠道账号失败: %v", err)
 	}
 
-	loadCtx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), 1)
+	loadCtx := tenant.WithTenantID(context.Background(), 1)
 	got, err := bindSvc.LoadAgentForChannel(loadCtx, "tiktok", fmt.Sprint(acc.ID))
 	if err != nil {
 		t.Fatalf("加载账号级智能体失败: %v", err)

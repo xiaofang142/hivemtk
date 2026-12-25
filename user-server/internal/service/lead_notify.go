@@ -13,7 +13,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -971,11 +970,7 @@ func (s *LeadNotifyService) processClaimed(ctx context.Context, item *model.Lead
 }
 
 func leadNotifyOnlyTenant(ctx context.Context, tenantID uint) context.Context {
-	tenantCtx := tenant.OnlyTenant(ctx, tenantID)
-	if version, ok := edition.FromContext(ctx); ok && tenant.WriteTenantID(ctx) == tenantID {
-		return edition.WithContext(tenantCtx, version)
-	}
-	return tenantCtx
+	return tenant.OnlyTenant(ctx, tenantID)
 }
 
 func (s *LeadNotifyService) markClueNotified(ctx context.Context, clueID string) {

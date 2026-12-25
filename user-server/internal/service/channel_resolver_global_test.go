@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -47,7 +46,7 @@ func TestChannelAccountResolver_UsesGlobalGroupCatalog(t *testing.T) {
 		IdentifyCode: "cid_global_preset_case", Status: 1,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
-	createCtx := edition.WithContext(tenant.WithTenantID(context.Background(), 1), edition.TypeCustom)
+	createCtx := tenant.WithTenantID(context.Background(), 1)
 	if err := db.WithContext(createCtx).Create(&account).Error; err != nil {
 		t.Fatalf("创建租户账号失败: %v", err)
 	}

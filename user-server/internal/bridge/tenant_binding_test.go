@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
@@ -327,7 +326,7 @@ func TestBridgeTenantForRequest_IdentifyCode(t *testing.T) {
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "ws")
 	req := httptest.NewRequest(http.MethodGet, "/api/channelbus/gateway", nil)
-	req = req.WithContext(edition.WithContext(req.Context(), edition.TypeCustom))
+	req = req.WithContext(req.Context())
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
 	ctx, _, err := BridgeTenantForRequest(req, "douyin", fixture.AccountID)
 	if err != nil {
@@ -353,7 +352,7 @@ func TestBridgeTenantForRequest_OffModePassesThroughWithoutBinding(t *testing.T)
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "ws-off")
 	req := httptest.NewRequest(http.MethodGet, "/api/channelbus/gateway", nil)
-	req = req.WithContext(edition.WithContext(req.Context(), edition.TypeCustom))
+	req = req.WithContext(req.Context())
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
 	ctx, _, err := BridgeTenantForRequest(req, "douyin", fixture.AccountID)
 	if err != nil || ctx != req.Context() {

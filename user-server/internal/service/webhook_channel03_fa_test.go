@@ -15,7 +15,7 @@ import (
 )
 
 func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
-	ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
+	ctx := defaultTestContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 	database := inboundfixture.NewTestDB(t, &model.WebhookEvent{}, &model.InboxConversation{},
 		&model.AdapterAccount{}, &model.AIAgent{}, &model.ReplyMessageScope{},
 		&model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{}).WithContext(ctx)

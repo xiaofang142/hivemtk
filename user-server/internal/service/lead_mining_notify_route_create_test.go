@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -20,7 +19,7 @@ func newNotifyRouteCreateFixture(t *testing.T) (context.Context, model.ChannelAc
 		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 		&model.LeadMiningNotifyRoute{}, &model.AdapterAccount{},
 	)
-	ctx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), 1)
+	ctx := tenant.WithTenantID(context.Background(), 1)
 	sourceAccount := model.ChannelAccount{TenantID: 1, GroupCode: "douyin", Name: "来源账号", IdentifyCode: "cid_source", Status: 1, DataScope: "{}"}
 	otherTenantAccount := model.ChannelAccount{TenantID: 2, GroupCode: "douyin", Name: "其他租户账号", IdentifyCode: "cid_other", Status: 1, DataScope: "{}"}
 	if err := database.Create(&sourceAccount).Error; err != nil {

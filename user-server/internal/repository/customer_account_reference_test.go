@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -21,7 +20,7 @@ import (
 //  4. 纯数字形式的码被拒绝（与账号 ID 同形，无法消歧）
 func TestCRMAccountSourceReferences_CurrentInFlightAndExpired(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ChannelAccount{})
-	ctx := edition.WithContext(tenant.WithSystemScope(context.Background()), edition.TypeCustom)
+	ctx := tenant.WithSystemScope(context.Background())
 
 	past, future := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
 	accounts := []model.ChannelAccount{
@@ -54,7 +53,7 @@ func TestCRMAccountSourceReferences_CurrentInFlightAndExpired(t *testing.T) {
 // 跨租户同名码：别的租户账号持有同一个码时，不能把该码当作本租户账号的别名。
 func TestCRMAccountSourceReferences_CrossTenantSameCodeRejected(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ChannelAccount{})
-	ctx := edition.WithContext(tenant.WithSystemScope(context.Background()), edition.TypeCustom)
+	ctx := tenant.WithSystemScope(context.Background())
 
 	future := time.Now().Add(time.Hour)
 	rows := []model.ChannelAccount{
@@ -80,7 +79,7 @@ func TestCRMAccountSourceReferences_CrossTenantSameCodeRejected(t *testing.T) {
 // 这是本次改造的核心断言——旧渠道级码会让同渠道多账号共用一个码。
 func TestCRMAccountSourceReferences_SameChannelAccountsDoNotShare(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ChannelAccount{})
-	ctx := edition.WithContext(tenant.WithSystemScope(context.Background()), edition.TypeCustom)
+	ctx := tenant.WithSystemScope(context.Background())
 
 	accounts := []model.ChannelAccount{
 		{ID: 63001, TenantID: 63, GroupCode: "sagex", IdentifyCode: "code-acc-1", DataScope: "{}"},

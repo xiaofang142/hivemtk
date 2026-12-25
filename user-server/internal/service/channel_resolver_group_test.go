@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -15,7 +14,7 @@ import (
 
 func TestChannelAccountResolverResolvesGroupOnlyAccountByIdentifyCodeAndPlatform(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
-	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+	ctx := context.Background()
 	groups := []model.ChannelGroup{
 		{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true},
 		{TenantID: 0, Code: "custom", Name: "Custom", Enabled: false},
@@ -85,7 +84,7 @@ func TestChannelAccountResolverResolvesGroupOnlyAccountByIdentifyCodeAndPlatform
 
 func TestChannelAccountResolverKeepsLegacyChannelGroupCode(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
-	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+	ctx := context.Background()
 	account := model.ChannelAccount{
 		TenantID: 7, GroupCode: "telegram", Name: "legacy account", IdentifyCode: "cid_legacy",
 		Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},

@@ -38,8 +38,7 @@
 
 ## 本地复核依据
 
-- [路由测试](../../user-server/internal/router/wecom_application_test.go)覆盖管理员、普通成员、跨租户读取、识别码和健康接口。
-- [控制器测试](../../user-server/internal/controller/wecom_application_test.go)使用本地加密通知及测试数据库核对建号、握手、错误拒绝、重复通知、密文事件、入箱及凭据轮换。
+- 原路由测试与控制器测试已随旧品牌管理接口清理删除；相关运行链路由服务测试及统一适配器账号测试覆盖。
 - [服务测试](../../user-server/internal/service/wecom_application_test.go)使用模拟触发器和平台回执，核对成员批次、跨应用会话、接管、取消后的结算、日志和额度。
 - [管理端测试](../../user-web/tests/unit/channels_module.test.js)与[渠道账号策略测试](../../user-web/tests/unit/channel_account_policy.test.js)覆盖渠道账号页、应用配置入口与策略编辑；原微信客服管理端测试已随后续渠道页收敛删除。
 

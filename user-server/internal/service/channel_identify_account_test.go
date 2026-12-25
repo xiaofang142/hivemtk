@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
 
 func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelAccount{})
-	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+	ctx := context.Background()
 	accA := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "a", IdentifyCode: "code-a", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	accB := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "b", IdentifyCode: "code-b", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	for _, a := range []*model.ChannelAccount{&accA, &accB} {
@@ -53,7 +52,7 @@ func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 
 func TestChannelIdentifyAccount_RotateWrongAccountRejected(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelAccount{})
-	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+	ctx := context.Background()
 	acc := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "a", IdentifyCode: "code-a", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.WithContext(ctx).Create(&acc).Error; err != nil {
 		t.Fatalf("seed account: %v", err)

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -27,7 +26,7 @@ func TestChannelGroupServiceList_AppliesTenantStateFilters(t *testing.T) {
 		repository.NewChannelGroupStateRepositoryWithDB(database),
 	)
 	tenantCtx := tenant.WithTenantID(context.Background(), 18)
-	ctx := edition.WithContext(tenantCtx, edition.TypeOpensource)
+	ctx := tenantCtx
 	rows, err := svc.List(ctx, 18, "", nil)
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -78,7 +77,7 @@ func TestChannelGroupServiceList_AppliesTenantStateFilters(t *testing.T) {
 	if err != nil || len(options) != 1 || options[0].GroupCode != "wecom" {
 		t.Fatalf("租户启停应进入下拉选项: %+v, %v", options, err)
 	}
-	ctx19 := edition.WithContext(tenant.WithTenantID(context.Background(), 19), edition.TypeOpensource)
+	ctx19 := tenant.WithTenantID(context.Background(), 19)
 	rows, err = svc.List(ctx19, 19, "", &on)
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("另一租户不应受停用状态影响: %+v, %v", rows, err)

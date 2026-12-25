@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/tracing"
@@ -29,9 +28,6 @@ func delayedReplayTestDB(t *testing.T) *gorm.DB {
 
 func installDelayedBridgeAuthorization(t *testing.T, task *model.DelayedOutboundReply) {
 	t.Helper()
-	priorEdition := edition.Current()
-	edition.SetCurrent(edition.TypeCustom)
-	t.Cleanup(func() { edition.SetCurrent(priorEdition) })
 	binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceBridge, task.GroupCode, task.AccountID, "message.text.send", capregistry.ModeBridge)
 	binding.Key.TenantID, evidence.TenantID = task.TenantID, task.TenantID
 	ingress := NewInboxIngressService(func(ctx context.Context, platform, accountID, msgType string, now time.Time) error {

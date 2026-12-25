@@ -23,7 +23,7 @@ import (
 // channel_accounts.id=6，旧逻辑拿 9 与 6 直接比较，必然判成「识别码与路径账号冲突」，
 // 该账号从识别码强制化起再没收到过一条消息（message_hub 里 293 条止于 11-17）。
 func TestWebhookCallbackAccountIDConversion(t *testing.T) {
-	useWebhookCustomEdition(t)
+	useWebhookTestIdentity(t)
 	database := testutil.NewTestDB(t,
 		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 	)
@@ -98,7 +98,7 @@ func TestWebhookCallbackAccountIDConversion(t *testing.T) {
 // TestWebhookCallbackPlatformIDsStayDistinct 证明换算结果真的是平台账号 ID，
 // 而不是把 channel_accounts.id 原样返回（后者正是待修的老行为）。
 func TestWebhookCallbackPlatformIDsStayDistinct(t *testing.T) {
-	useWebhookCustomEdition(t)
+	useWebhookTestIdentity(t)
 	database := testutil.NewTestDB(t,
 		&model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{},
 	)

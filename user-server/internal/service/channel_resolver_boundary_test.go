@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -22,7 +21,7 @@ func TestChannelAccountResolver_IdentifyCodeEnforcesTenantBoundary(t *testing.T)
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(&group).Error; err != nil {
 		t.Fatalf("创建渠道分组失败: %v", err)
 	}
-	seedCtx := edition.WithContext(tenant.WithTenantID(context.Background(), 41), edition.TypeCustom)
+	seedCtx := tenant.WithTenantID(context.Background(), 41)
 	account := &model.ChannelAccount{
 		TenantID: 41, GroupCode: "sagex", Name: "scope-regression", Type: "dm",
 		IdentifyCode: "cid_scope_regression", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
@@ -42,7 +41,7 @@ func TestChannelAccountResolver_IdentifyCodeEnforcesTenantBoundary(t *testing.T)
 		{name: "real_tenant_conflict", tenantID: 99, conflict: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := edition.WithContext(context.Background(), edition.TypeCustom)
+			ctx := context.Background()
 			if tc.tenantID != 0 {
 				ctx = tenant.WithTenantID(ctx, tc.tenantID)
 			}
@@ -227,7 +226,7 @@ func TestChannelAccountResolver_IdentifyCodeResolvesGlobalGroup(t *testing.T) {
 		IdentifyCode: "cid_global_preset_case", Status: 1,
 		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
-	customCtx := edition.WithContext(tenant.WithTenantID(context.Background(), 1), edition.TypeCustom)
+	customCtx := tenant.WithTenantID(context.Background(), 1)
 	if err := db.WithContext(customCtx).Create(account).Error; err != nil {
 		t.Fatalf("创建租户账号失败: %v", err)
 	}
@@ -259,7 +258,7 @@ func TestLeadHistoryScopeGlobalPresetChannel(t *testing.T) {
 		TenantID: 1, GroupCode: "tiktok", Name: "lead-scope-account", Type: "dm",
 		IdentifyCode: "cid_leadscope_global", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
 	}
-	ctx := tenant.WithTenantID(edition.WithContext(context.Background(), edition.TypeCustom), 1)
+	ctx := tenant.WithTenantID(context.Background(), 1)
 	if err := db.WithContext(ctx).Create(account).Error; err != nil {
 		t.Fatalf("创建账号失败: %v", err)
 	}

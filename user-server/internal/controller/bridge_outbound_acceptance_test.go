@@ -21,7 +21,6 @@ import (
 	"gorm.io/gorm"
 	"hivemtk-user/internal/bridge"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/testutil/outboundfixture"
@@ -49,9 +48,6 @@ func outboundAcceptanceFixture(t *testing.T, accountCount, messagesPerAccount in
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}, &model.MessageTrace{}).
 		WithContext(tenant.WithTenantID(t.Context(), 1))
 	outboundfixture.Migrate(t, database)
-	previousEdition := edition.Current()
-	edition.ResetForTest(edition.TypeCustom)
-	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	previousOnlineStore := bridge.GlobalBridgeAccountRepo
 	bridge.RegisterBridgeAccountRepo(bridge.NewBridgeAccountRepository(database))
 	t.Cleanup(func() { bridge.RegisterBridgeAccountRepo(previousOnlineStore) })

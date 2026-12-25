@@ -260,7 +260,7 @@ func TestWebhookAIResultProvenance_AcceptedIsNotPlatformDelivery(t *testing.T) {
 		t.Fatalf("入站 hub 与生成载体必须共享已持久化追踪：carrier=%+v hub_trace=%q", carrier, req.hub.TraceID)
 	}
 	expectedCarrier := *carrier
-	ctx = localBridgeSubmitContextCustomEdition(t, ctx, req.hub.GroupCode, req.accountID, "text")
+	ctx = localBridgeSubmitContext(t, ctx, req.hub.GroupCode, req.accountID, "text")
 	if actualCarrier := tracing.CarrierFromContext(ctx); actualCarrier == nil || *actualCarrier != expectedCarrier {
 		t.Fatalf("桥接授权上下文必须保留生成前载体：实际=%+v 预期=%+v", actualCarrier, expectedCarrier)
 	}

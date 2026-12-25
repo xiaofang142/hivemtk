@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -86,7 +85,6 @@ func TestSendOutbound_BindsSourceTenantBeforeAccountAndCapabilityChecks(t *testi
 				t.Run(testCase.name, func(t *testing.T) {
 					type correlationMarker struct{}
 					ctx := context.WithValue(context.Background(), correlationMarker{}, t.Name())
-					ctx = edition.WithContext(ctx, edition.TypeCustom)
 					ctx = tenant.WithTenantID(ctx, testCase.contextTenant)
 					ctx, cancel := context.WithTimeout(ctx, time.Minute)
 					defer cancel()

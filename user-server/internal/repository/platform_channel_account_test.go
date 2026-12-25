@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/utils"
@@ -15,7 +14,7 @@ import (
 
 func TestPlatformChannelAccount_PersistentNamespaceIsolation(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AdapterAccount{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	for _, row := range []any{
 		&model.ChannelAccount{ID: 41, TenantID: 7, Name: "same", IdentifyCode: "cid_existing", Status: 1, DataScope: "{}"},
 		&model.AdapterAccount{GroupCode: "sagex", ID: 41, TenantID: 7, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1},
@@ -70,8 +69,8 @@ func TestPlatformChannelAccount_ResolveHonorsTenantGroupDisable(t *testing.T) {
 		_ = database.WithContext(tenant.WithSystemScope(context.Background())).
 			Where("key LIKE ?", "channel_group_enabled:%").Delete(&model.SystemConfigKV{}).Error
 	})
-	ctx7 := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
-	ctx8 := edition.WithContext(tenant.WithTenantID(context.Background(), 8), edition.TypeCustom)
+	ctx7 := tenant.WithTenantID(context.Background(), 7)
+	ctx8 := tenant.WithTenantID(context.Background(), 8)
 	group := model.ChannelGroup{TenantID: 0, Code: "sagex", Name: "SageX", Enabled: true}
 	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Create(&group).Error; err != nil {
 		t.Fatal(err)
@@ -103,7 +102,7 @@ func TestPlatformChannelAccount_ResolveHonorsTenantGroupDisable(t *testing.T) {
 
 func TestPlatformChannelAccount_SynchronizeHealsDanglingMapping(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AdapterAccount{})
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	if err := database.WithContext(ctx).Create(&model.AdapterAccount{GroupCode: "sagex", ID: 41, TenantID: 7, AccountName: "same", AppID: "qq", AppSecret: "test", Status: 1}).Error; err != nil {
 		t.Fatal(err)
 	}

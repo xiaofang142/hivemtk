@@ -329,7 +329,7 @@ func normalizeChannelLegacyAliases(tx *gorm.DB) error {
 		var updated int64
 		statement := fmt.Sprintf("UPDATE %s SET %s = ? WHERE %s = ?",
 			quoteIdent(target.table), quoteIdent(target.column), quoteIdent(target.column))
-		for _, alias := range legacyChannelCodes {
+		for _, alias := range legacyGroupCodes {
 			if alias.Old == alias.New {
 				continue
 			}
@@ -462,23 +462,23 @@ func finalizeChannelAccountGroupCodes(tx *gorm.DB) error {
 		tx.Migrator().HasColumn("channel_accounts", "channel_id") &&
 		tx.Migrator().HasColumn("channels", "id") &&
 		tx.Migrator().HasColumn("channels", "code") {
-		var channelCodes []string
+		var groupCodesByID []string
 		if err := tx.Raw(`SELECT DISTINCT c.code
 			FROM channel_accounts a
 			JOIN channels c ON c.id = a.channel_id
 			WHERE (a.group_code = '' OR a.group_code IS NULL)
 			  AND c.code IS NOT NULL AND c.code <> ''
-			ORDER BY 1`).Scan(&channelCodes).Error; err != nil {
+			ORDER BY 1`).Scan(&groupCodesByID).Error; err != nil {
 			return fmt.Errorf("list channel codes for channel_accounts: %w", err)
 		}
-		for _, channelCode := range channelCodes {
+		for _, groupCode := range groupCodesByID {
 			result := tx.Exec(`UPDATE channel_accounts
 				SET group_code = ?
 				WHERE (group_code = '' OR group_code IS NULL)
 				  AND channel_id IN (SELECT id FROM channels WHERE code = ?)`,
-				migrationLegacyGroupCode(channelCode), channelCode)
+				migrationLegacyGroupCode(groupCode), groupCode)
 			if result.Error != nil {
-				return fmt.Errorf("backfill channel_accounts group_code for %s: %w", channelCode, result.Error)
+				return fmt.Errorf("backfill channel_accounts group_code for %s: %w", groupCode, result.Error)
 			}
 			backfilled += result.RowsAffected
 		}
