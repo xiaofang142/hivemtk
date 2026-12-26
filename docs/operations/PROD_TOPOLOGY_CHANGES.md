@@ -3038,3 +3038,24 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 外部 `https://embed.websitetool.cn/v1` 返回 HTTP 530（`error code: 1033`），rerank 同域亦 530；`mtk-prod` 本机 `embedding-server:8208`、`rerank-server:8209` 运行正常但全局配置未切换，本轮以代码快速失败兜底，未改全局 provider。
   - 画像 run `customer_profile_runs` 按会话唯一键 Upsert：模型合法返回空标签时新状态 `no_signal, tags=[]` 会覆盖上一轮已成功 tags（客户主档 tags 与 `customer_tag_assignments` 保留未清），与既有单测语义一致，记录为待产品确认的观测项。
   - 供应链智能体绑定后需在 UI「撮合授权」显式授权（绑定账号自动纳入）才会入队任务；本轮已为测试智能体 12 创建授权并验证入队，属现有授权语义/配置步骤，未改动。
+
+
+## 2026-12-26 渠道分组遗留清债、Reach 渠道分离与生产发布
+
+- 代码范围：`cfe0930cb`（后端与数据模型/迁移/种子/测试）与 `b4b4c48a7`（前端 Reach 渠道选择与死 i18n 词条清理），已推送 `upstream/master` 与 `gitee-upstream/master`。
+- 渠道分组收口：
+  - `sourcechannel.Matches` 拆分为 `Equal` 与 `GroupMatches` 并逐点审计调用方，避免同组不同来源渠道误配。
+  - `normalizeServiceGroupCode` 统一单入口，移除 webhook/inbox/lead 通知等多处重复归一；`ChannelAgentBindingRepository.Update` 写入 `group_code` 前显式 canonical 归一。
+  - 分组能力默认值收敛到 `channelgroup.InitialSeeds()` 单源；`v3.223.0` 将缺失默认能力键合并进生产 `channel_groups.capabilities`，保留显式值。
+  - 删除 `channel_account_resolver` 的 `resolveTenantLegacy` 与 `webhookAccountGroupByChannel` 旧回落；`isBridgeChannel` 仅按注册渠道及同 canonical 分组判定，移除 `webhookPeerIsBridgeIngress` 重复循环。
+- Reach 渠道契约分离：
+  - `ReachPipeline` / `ReachJob` 新增原始投递渠道 `channel`，`group_code` 仅保存 canonical 分组；创建/入队/派发/仓储/步骤/告警/种子统一按 channel 投递、按 group_code 归组，移除 `EnqueueJob` 空渠道回退。
+  - `ReachSendRequest` 区分 `Channel`（投递路径、频控/静默/DNC/同意/成本）与 `GroupCode`（canonical 分组/审计/响应）；`defaultSendPipeline.Send` 对缺失 channel 或 group_code 显式拒绝。
+  - 前端 Reach 编辑器/列表改用原始投递渠道选项（`user-web/src/constants/reachChannels.js`），修正与后端 `channel` 字段契约；`ChannelSelect` 支持显式 options。
+  - 新增 `v3.224.0` 为 `reach_pipelines`/`reach_jobs` 增加 `channel` 列并回填原始渠道；历史 sagex 流水渠道不可逆的 5 条流水保持空 channel。
+- 其它清理：`check-i18n-coverage.py` 支持模板动态键前缀，删除 41 个无引用旧词条并通过 i18n 棘轮；Swagger 与 `docs/verification/api-list.md` 重生成，旧 `/api/channels*` 文档全部消失；`gen_api_list.py` 绝对路径修复，`regression_test.sh` 改用 `/channel-groups/catalog`。
+- 本地验证：`GOTOOLCHAIN=local gofmt` 干净；`go build ./...`、`go vet` 通过；`internal/service` 全量回归 `ok ... 715.092s`；`internal/migration/migrations` 全量含 `TestFullMigrationChainUpThenRollback` 通过；前端 vitest 303 文件/3200 测试通过、Reach 契约 38/38 通过、`npm run build` 通过；`make audit` 所有静态门禁（含 i18n）通过，仅默认口令探针因外部 worktree `/Users/xiaofang/worktrees/hivemtk-channel-group-wt` 的本地 8204 dev server 使用公开 seed 口令报 RED（未触碰）。
+- 生产发布：`deploy-api.sh --force --skip-tests --fail-stop` 成功，线上代码 `b4b4c48a7`（含 `cfe0930cb`），本地/远端二进制 sha256 `38ca905e5b86cdbe51f932ffd5f5bc9624ca007d72e3f52c7061553ec4bc91ac`，镜像 `sha256:c5f2b481555663b4f9b2973ca5626aedff4256c4eb3ac0cf0535e295c91d8d75`，容器启动 `2026-12-26T12:38:18.197870731Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261226-203732`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`；容器/公网 `/api/health` ok，默认口令探针 GREEN。
+- 生产迁移：`migration_records` 251/251 completed，`v3.223.0`、`v3.224.0` 于 `2026-12-26 20:38:26+08` 完成；`channel_groups` 16 行能力矩阵已补齐业务能力键；`reach_pipelines`/`reach_jobs` 已存在 `channel` 列。
+- 前端链 D：本地重新构建（buildId `b4b4c48a7-1798288838312`，PWA precache 639 entries）并 rsync 至 `mtk-prod:/www/wwwroot/hivemtk/user-web/`，保留 `.user.ini`；公网 `/version.json` 与远端一致。
+- 生产路由探针：`/api/health` 200；`/api/channel-groups/options`、`/api/channel-accounts/options`、`/api/adapter-accounts` 401（路由存在需认证）；旧 `/api/channels/catalog` 404（已下线）。

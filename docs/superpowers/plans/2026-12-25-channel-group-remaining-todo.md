@@ -70,7 +70,13 @@
 - [x] 静态门禁：`check-architecture.sh`、`check-error-leak.py`、`check-gorm-only.sh`、`check-md-links-offline.py`、`check_im_touchpoints.py`、`check_model_migration.py`、`check-doc-consistency.sh` 全部 PASS
 - [x] 更新最终交付报告并提交全部变更
 
-## 五、已知非阻塞限制
+## 五、第四轮清债与收口（已完成）
 
-- `user-server/docs/swagger.*` 未重生成：本机 `swag init` 在 Go 1.27 工具链下报 `math/rand/v2` 解析错误；已删除旧路由不再出现在文档生成链路修正后的下一次生成中
-- `docs/verification/api-list.md` 保持历史验证清单，未全量重生成
+- [x] `sourcechannel.Equal/GroupMatches` 语义拆分并逐调用点审计；重复分组归一合并为 `normalizeServiceGroupCode`
+- [x] 分组能力默认值单源化并新增 `v3.223.0` 迁移补齐生产能力键
+- [x] 删除 `channel_account_resolver` 旧租户回落与 `webhookAccountGroupByChannel`；`isBridgeChannel`/`webhookPeerIsBridgeIngress` 去除过宽分组回落
+- [x] Reach `channel`（原始投递渠道）与 `group_code`（canonical 分组）分离，新增 `v3.224.0` 迁移，前端 Reach 渠道选择与后端契约对齐
+- [x] `user-server/docs/swagger.*` 用 `GOTOOLCHAIN=local swag init -g cmd/api/main.go -o ./docs --parseDependency --parseInternal` 重生成；`docs/verification/api-list.md` 用 `scripts/gen_api_list.py --reset` 全量重生成
+- [x] i18n 扫描器支持模板动态键前缀，清理 41 条死词条，`make audit` 全部静态门禁通过（外部 worktree 8204 dev server 的默认口令探针除外）
+- [x] `internal/service` 全量回归 715.092s PASS；迁移全量含 full-chain rollback PASS；前端 vitest 3200 通过、build PASS
+- [x] 生产发布 `b4b4c48a7`，`v3.223.0`/`v3.224.0` completed，前端 buildId `b4b4c48a7-1798288838312` 已上线

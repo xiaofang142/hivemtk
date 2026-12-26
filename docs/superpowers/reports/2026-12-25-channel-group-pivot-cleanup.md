@@ -96,3 +96,10 @@
 - 新增迁移 `v3.222.0` 完成 lead/reply scope canonical 重键与去重（289/108 行、重复 0）、修正 `inbox_assignments.group_code=wecomcs`；修复 `IsolateCycleByID` 缺失 cycle 时 active failure 自动 resolved，旧日志洪泛消失。
 - 验证：本地 clone 重演哈希全部校验通过且幂等；`go build ./...`、`go vet ./...`、`make test-go-fast`、部署预检 `make test-go`、前端 vitest/build 及静态门禁均通过。
 - 生产已发布 `c5db40ac5`（v3.222.0 迁移 completed，249/249 迁移记录完成，0 failed），容器与公网健康检查 ok、默认口令探针 GREEN；完整发布记录见 `docs/operations/PROD_TOPOLOGY_CHANGES.md` 同名章节，台账 `deploy/.api-deploy-state.json` 已更新。
+
+## 第四轮清债与线上发布（2026-12-26）
+
+- 完成 `sourcechannel.Equal`/`GroupMatches` 调用点审计、`normalizeServiceGroupCode` 单源化、分组能力默认值单源化与 `v3.223.0` 能力补齐迁移；删除 `resolveTenantLegacy`、`webhookAccountGroupByChannel` 与 bridge 过宽分组回落。
+- Reach 拆分为原始投递渠道 `channel` 与 canonical 分组 `group_code`，新增 `v3.224.0`；前端 Reach 编辑器/列表改用 11 个投递渠道选项；`ReachSendRequest` 显式校验 channel/group_code，缺失拒绝。
+- Swagger、`docs/verification/api-list.md` 全量重生成；i18n 模板动态键识别 + 41 条死词条清理后棘轮通过。
+- 验证：`internal/service` 全量 715.092s PASS、迁移全链路回滚 PASS、前端 3200 测试 + Reach 契约 38/38 + build PASS；发布 `b4b4c48a7`，`v3.223.0`/`v3.224.0` completed（251/251），生产 `/api/health` ok、默认口令探针 GREEN、前端 buildId `b4b4c48a7-1798288838312` 上线；发布台账见 `docs/operations/PROD_TOPOLOGY_CHANGES.md`。
