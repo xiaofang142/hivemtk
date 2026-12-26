@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/bridge"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
@@ -115,14 +116,17 @@ func (p *pipelineReachSender) Send(ctx context.Context, req *service.ReachSendRe
 	if req == nil {
 		return "", errors.New("nil reach send request")
 	}
-	return p.sendDirect(ctx, req.GroupCode, req.AccountID, req.RecipientID, req.Content)
+	return p.sendDirect(ctx, req.Channel, req.AccountID, req.RecipientID, req.Content)
 }
 
 // SendReach 批量触达入口：统一构造发送意图并过闸，裁决拒绝则零外发。
 func (p *pipelineReachSender) SendReach(ctx context.Context, channel, accountID, to, content string) (string, error) {
+	rawChannel := sourcechannel.Normalize(channel)
+	groupCode := sourcechannel.GroupCode(rawChannel)
 	if p.gate != nil {
 		resp := p.gate.Send(ctx, &service.ReachSendRequest{
-			GroupCode:   channel,
+			GroupCode:   groupCode,
+			Channel:     rawChannel,
 			AccountID:   accountID,
 			RecipientID: to,
 			CustomerID:  to,
@@ -140,7 +144,7 @@ func (p *pipelineReachSender) SendReach(ctx context.Context, channel, accountID,
 		}
 		return resp.MessageID, nil
 	}
-	return p.sendDirect(ctx, channel, accountID, to, content)
+	return p.sendDirect(ctx, rawChannel, accountID, to, content)
 }
 
 // sendDirect 保留原逐渠道路由（闸口放行后才调用；gate 的 ChannelAdapter 也走这里）。

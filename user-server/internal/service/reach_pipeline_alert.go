@@ -36,7 +36,7 @@ func NewHTTPAlertHook(webhookURL string) ReachAlertHook {
 	return func(ctx context.Context, job *model.ReachJob, finalState string, reason string) {
 		payload, err := json.Marshal(map[string]interface{}{
 			"job_id":      job.ID,
-			"channel":     job.GroupCode,
+			"channel":     job.Channel,
 			"account_id":  job.AccountID,
 			"customer_id": job.CustomerID,
 			"final_state": finalState,

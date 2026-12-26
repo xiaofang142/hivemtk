@@ -136,7 +136,8 @@ func TestPipeline_ConsentRevocationBeatsMetadataAssertion(t *testing.T) {
 	pipeline := NewSendPipeline(cfg).(*defaultSendPipeline)
 
 	req := &ReachSendRequest{
-		GroupCode: "wecom", CustomerID: oneID,
+		GroupCode: "wecom",
+		Channel:   "wecom", CustomerID: oneID,
 		Content: "营销内容",
 		Metadata: map[string]string{
 			"one_id":  oneID,
@@ -177,7 +178,8 @@ func TestPipeline_DeferredThenRevokedNeverSends(t *testing.T) {
 
 	const oneID = "one-consent-4"
 	req := &ReachSendRequest{
-		GroupCode: "wecom", CustomerID: oneID, Content: "安静时段的触达",
+		GroupCode: "wecom",
+		Channel:   "wecom", CustomerID: oneID, Content: "安静时段的触达",
 		Metadata: map[string]string{"one_id": oneID, "consent": "true"},
 	}
 	resp := pipeline.Send(context.Background(), req)
@@ -236,7 +238,8 @@ func TestPipeline_RevocationOnlyAllowsLegacyAssertion(t *testing.T) {
 	pipeline := NewSendPipeline(cfg).(*defaultSendPipeline)
 
 	req := &ReachSendRequest{
-		GroupCode: "wecom", CustomerID: "one-legacy",
+		GroupCode: "wecom",
+		Channel:   "wecom", CustomerID: "one-legacy",
 		Content:  "营销内容",
 		Metadata: map[string]string{"one_id": "one-legacy", "consent": "true"},
 	}
@@ -275,7 +278,8 @@ func TestPipeline_DNCQueryFailureFailsClosed(t *testing.T) {
 	pipeline := NewSendPipeline(cfg).(*defaultSendPipeline)
 
 	req := &ReachSendRequest{
-		GroupCode: "wecom", CustomerID: "one-dnc",
+		GroupCode: "wecom",
+		Channel:   "wecom", CustomerID: "one-dnc",
 		Content:  "营销内容",
 		Metadata: map[string]string{"one_id": "one-dnc"},
 	}

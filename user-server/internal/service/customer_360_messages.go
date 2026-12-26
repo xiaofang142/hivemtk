@@ -138,7 +138,7 @@ func customerSourceSessions(customer *model.Customer, sessions []*model.Customer
 	for _, session := range sessions {
 		if session == nil || customer.UnifiedID == "" || session.OneID != "" && session.OneID != customer.UnifiedID ||
 			session.TenantID != 0 && session.TenantID != customer.TenantID ||
-			customer.SourceChannel != "" && !sourcechannel.Matches(string(session.GroupCode), customer.SourceChannel) ||
+			customer.SourceChannel != "" && !sourcechannel.GroupMatches(string(session.GroupCode), customer.SourceChannel) ||
 			merged && (customer.SourceAccountID == "" || customer.SourceChannel == "" || session.UserID == "") ||
 			customer.SourceAccountID != "" && session.AccountID != customer.SourceAccountID && (session.AccountID != "" || merged) {
 			continue
@@ -589,7 +589,7 @@ func customerMessageOriginOwned(customer *model.Customer, origin *model.MessageH
 	if strings.TrimSpace(customer.SourceChannel) == "" {
 		return false
 	}
-	if !sourcechannel.Matches(customer.SourceChannel, string(origin.GroupCode)) {
+	if !sourcechannel.GroupMatches(customer.SourceChannel, string(origin.GroupCode)) {
 		return false
 	}
 	return leadMiningUnifiedIDFor(customer.SourceChannel, origin.AccountID, sender) == customer.UnifiedID

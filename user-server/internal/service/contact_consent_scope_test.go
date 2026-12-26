@@ -40,7 +40,7 @@ func TestScopedConsent_UnprovenImportNeverSends(t *testing.T) {
 	cfg := DefaultSendPipelineConfig(adapter)
 	cfg.ConsentChecker = svc
 	cfg.RequireScopedConsent = true
-	resp := NewSendPipeline(cfg).Send(ctx, &ReachSendRequest{CustomerID: "lead", GroupCode: "email", RecipientID: "fixture", Metadata: map[string]string{"brand": "brand-a"}})
+	resp := NewSendPipeline(cfg).Send(ctx, &ReachSendRequest{CustomerID: "lead", GroupCode: "email", Channel: "email", RecipientID: "fixture", Metadata: map[string]string{"brand": "brand-a"}})
 	require.False(t, resp.Success)
 	require.Zero(t, adapter.Count(ctx))
 }

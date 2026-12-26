@@ -63,7 +63,10 @@ func InitialSeeds() []Seed {
 		{
 			Code: CodeSageX, Name: "SageX 采集与桥接", Direction: DirectionBoth,
 			OutboundPath: OutboundPathBridgeOutbox, MineMode: MineModeBridge,
-			Transports: []string{"http"}, Capabilities: map[string]any{"bridge_outbox": true, "local_collector": true},
+			Transports: []string{"http"}, Capabilities: map[string]any{
+				"bridge_outbox": true, "local_collector": true,
+				"ai_agent_switch": true, "publish_customer_message_only": true, "gateway_group_requires_mention": true,
+			},
 			Enabled: true, SortOrder: 10,
 		},
 		{
@@ -73,13 +76,17 @@ func InitialSeeds() []Seed {
 				"webhook": true, "polling": true,
 				CapabilityNotifyExternal: true, CapabilityNotifyIdentity: true, CapabilityNotifySender: true,
 				CapabilityNotifyIdentityFormat: NotifyIdentityFormatSignedInt64,
+				"ai_account_gate":              true, "ai_agent_switch": true, "gateway_group_requires_mention": true,
 			},
 			Enabled: true, SortOrder: 20,
 		},
 		{
 			Code: CodeWhatsApp, Name: "WhatsApp Cloud API", Direction: DirectionBoth,
 			OutboundPath: OutboundPathDirectAPI, MineMode: MineModeDirect,
-			Transports: []string{"http"}, Capabilities: map[string]any{"webhook": true, "templates": true},
+			Transports: []string{"http"}, Capabilities: map[string]any{
+				"webhook": true, "templates": true,
+				"ai_account_gate": true, "ai_agent_switch": true, "gateway_group_requires_mention": true,
+			},
 			Enabled: true, SortOrder: 30,
 		},
 		{
@@ -88,13 +95,22 @@ func InitialSeeds() []Seed {
 			Transports: []string{"http"}, Capabilities: map[string]any{
 				"webhook": true, "managed_identity": true,
 				CapabilityNotifyExternal: true, CapabilityNotifyIdentity: true, CapabilityNotifySender: true,
+				"webhook_xml_envelope": true, "ai_account_gate": true, "ai_agent_switch": true,
+				"owns_inbound_ai_trigger": true, "gateway_group_requires_mention": true,
+				"member_session_lock": true, "member_msg_type_authoritative": true,
+				"wecom_application_reply_eligible": true, "business_turn_claim": true, "wecom_settlement": true,
 			},
 			Enabled: true, SortOrder: 40,
 		},
 		{
 			Code: CodeWeComCS, Name: "企业微信客服", Direction: DirectionBoth,
 			OutboundPath: OutboundPathDirectAPI, MineMode: MineModeDirect,
-			Transports: []string{"http"}, Capabilities: map[string]any{"webhook": true, "managed_identity": true},
+			Transports: []string{"http"}, Capabilities: map[string]any{
+				"webhook": true, "managed_identity": true,
+				"webhook_xml_envelope": true, "ai_account_gate": true, "ai_agent_switch": true,
+				"auto_reply_text_only": true, "member_msg_type_authoritative": true,
+				"business_turn_claim": true, "wecomcs_reply_reservation": true,
+			},
 			Enabled: true, SortOrder: 50,
 		},
 		{
@@ -103,6 +119,8 @@ func InitialSeeds() []Seed {
 			Transports: []string{"http"}, Capabilities: map[string]any{
 				"webhook": true, "managed_identity": true,
 				CapabilityNotifyExternal: true, CapabilityNotifyIdentity: true, CapabilityNotifySender: true,
+				"ai_account_gate": true, "ai_agent_switch": true, "publish_customer_message_only": true,
+				"gateway_group_requires_mention": true,
 			},
 			Enabled: true, SortOrder: 60,
 		},

@@ -57,7 +57,14 @@ func loadChannelGroupCapabilitySnapshot(ctx context.Context, groups repository.C
 		if code == "" {
 			continue
 		}
-		values := make(map[string]bool, len(rows[i].Capabilities))
+		values := make(map[string]bool)
+		if seed, ok := channelgroup.SeedByCode(code); ok {
+			for key, raw := range seed.Capabilities {
+				if parsed, ok := capabilityBoolValue(raw); ok {
+					values[key] = parsed
+				}
+			}
+		}
 		for key, raw := range rows[i].Capabilities {
 			if parsed, ok := capabilityBoolValue(raw); ok {
 				values[key] = parsed

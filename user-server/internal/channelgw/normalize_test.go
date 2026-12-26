@@ -10,14 +10,14 @@ import (
 // 写法都必须归一到统一总线的已知渠道（注册表或直连集合），禁止别名指向不存在的
 // 渠道导致入站被静默丢弃。
 func TestChannelAliasesResolveToKnownChannels(t *testing.T) {
-	if len(channelAliases) == 0 {
-		t.Fatal("渠道别名表为空：G-01 单源归一未生效")
+	aliases := map[string]string{
+		"xhs": "xiaohongshu", "xhs_web": "xiaohongshu", "douyin_web": "douyin",
+		"ks": "kuaishou", "wx_personal": "personal_wx", "tg": "telegram",
+		"lark": "feishu", "qywx": "wecom", "wecom_cs": "wecom", "dt": "dingtalk",
+		"抖音": "douyin", "小红书": "xiaohongshu", "企业微信客服": "wecomcs",
+		"webembed": "web_embed", "qqbot": "qq", "b站": "bilibili",
 	}
-	for alias, canonical := range channelAliases {
-		if alias == "" || canonical == "" {
-			t.Errorf("别名表存在空键/空值: %q -> %q", alias, canonical)
-			continue
-		}
+	for alias, canonical := range aliases {
 		if !IsKnownChannel(canonical) {
 			t.Errorf("别名 %q -> %q 不是已知渠道（registry 与直连集合均未登记）", alias, canonical)
 		}

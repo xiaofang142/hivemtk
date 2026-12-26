@@ -148,7 +148,7 @@ func (q *PersistentQuietHoursQueue) Defer(ctx context.Context, req *ReachSendReq
 	}
 	req.Metadata["deferred_job_id"] = strconv.FormatUint(uint64(rec.ID), 10)
 	logger.Warnf("[R-4] 触达命中静默窗口，已持久化延迟出站 job=%d channel=%s recipient=%s send_at=%s",
-		rec.ID, req.GroupCode, req.RecipientID, sendAt.Format(time.RFC3339))
+		rec.ID, req.Channel, req.RecipientID, sendAt.Format(time.RFC3339))
 	return nil
 }
 

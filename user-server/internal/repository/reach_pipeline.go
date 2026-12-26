@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 )
 
 // ReachPipelineStats 触达统计聚合结果（一次性返回 Pipeline + Job 全量统计）
@@ -70,7 +70,8 @@ func (r *ReachPipelineRepository) SavePipeline(ctx context.Context, pipe *model.
 		Updates(map[string]any{
 			"name":          pipe.Name,
 			"description":   pipe.Description,
-			"group_code":    reachChannelGroupCode(pipe.GroupCode, pipe.GroupCode),
+			"group_code":    reachChannelGroupCode(pipe.Channel, pipe.GroupCode),
+			"channel":       sourcechannel.Normalize(pipe.Channel),
 			"steps":         pipe.Steps,
 			"retry_policy":  pipe.RetryPolicy,
 			"rate_limit":    pipe.RateLimit,
@@ -95,7 +96,7 @@ func (r *ReachPipelineRepository) ListPipelines(ctx context.Context, channel, st
 	}
 	q := r.db.WithContext(ctx).Model(&model.ReachPipeline{})
 	if channel != "" {
-		q = q.Scopes(groupCodeScope(channel))
+		q = q.Where("channel = ?", sourcechannel.Normalize(channel))
 	}
 	if status != "" {
 		q = q.Where("status = ?", status)
@@ -228,7 +229,7 @@ func (r *ReachPipelineRepository) ListJobs(ctx context.Context, channel, state s
 	}
 	q := r.db.WithContext(ctx).Model(&model.ReachJob{})
 	if channel != "" {
-		q = q.Scopes(groupCodeScope(channel))
+		q = q.Where("channel = ?", sourcechannel.Normalize(channel))
 	}
 	if state != "" {
 		q = q.Where("state = ?", state)
@@ -288,7 +289,8 @@ func (r *ReachPipelineRepository) SaveJob(ctx context.Context, job *model.ReachJ
 		Where("id = ?", job.ID).
 		Updates(map[string]any{
 			"pipeline_id":   job.PipelineID,
-			"group_code":    reachChannelGroupCode(job.GroupCode, job.GroupCode),
+			"group_code":    reachChannelGroupCode(job.Channel, job.GroupCode),
+			"channel":       sourcechannel.Normalize(job.Channel),
 			"customer_id":   job.CustomerID,
 			"account_id":    job.AccountID,
 			"payload":       job.Payload,
@@ -389,8 +391,9 @@ func (r *ReachPipelineRepository) GetStats(ctx context.Context) (*ReachPipelineS
 }
 
 func reachChannelGroupCode(channel, groupCode string) string {
-	if code := strings.ToLower(strings.TrimSpace(groupCode)); code != "" {
-		return code
+	raw := sourcechannel.Normalize(channel)
+	if raw != "" {
+		return sourcechannel.GroupCode(raw)
 	}
-	return strings.ToLower(strings.TrimSpace(channel))
+	return sourcechannel.GroupCode(groupCode)
 }

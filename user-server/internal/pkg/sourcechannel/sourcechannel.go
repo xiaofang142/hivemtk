@@ -49,6 +49,11 @@ var rawAliases = map[string]string{
 	"walmart":                 "walmart_us",
 	"walmart_web":             "walmart_us",
 	"tg":                      "telegram",
+	"dt":                      "dingtalk",
+	"wa":                      "whatsapp",
+	"qqbot":                   "qq",
+	"wechatwork":              "wecom",
+	"webembed":                "web_embed",
 	"lark":                    "feishu",
 	"qywx":                    "wecom",
 	"wechat_work":             "wecom",
@@ -174,14 +179,17 @@ func IsKnown(raw string) bool {
 	return channelgroup.KnownGroupCode(normalized)
 }
 
-func Matches(left, right string) bool {
+func Equal(left, right string) bool {
+	normalizedLeft := Normalize(left)
+	normalizedRight := Normalize(right)
+	return normalizedLeft != "" && normalizedLeft == normalizedRight
+}
+
+func GroupMatches(left, right string) bool {
 	normalizedLeft := Normalize(left)
 	normalizedRight := Normalize(right)
 	if normalizedLeft == "" || normalizedRight == "" {
 		return false
-	}
-	if normalizedLeft == normalizedRight {
-		return true
 	}
 	return GroupCode(normalizedLeft) == GroupCode(normalizedRight)
 }

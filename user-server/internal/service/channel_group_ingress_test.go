@@ -63,7 +63,7 @@ func TestWebhookGroupEnvelopeAndVerifierSelection(t *testing.T) {
 		t.Fatal("feishu must continue to reject XML envelope")
 	}
 	for _, channel := range []WebhookChannel{ChannelWeCom, ChannelWeComCS, WebhookChannel(channelgroup.CodeWeCom), WebhookChannel(channelgroup.CodeWeComCS)} {
-		if _, ok := webhookGroupIngressVerifiers[channelGroupCodeOrNormalized(string(channel))]; !ok {
+		if _, ok := webhookGroupIngressVerifiers[normalizeServiceGroupCode(string(channel))]; !ok {
 			t.Fatalf("missing verifier for %s", channel)
 		}
 	}
@@ -74,7 +74,7 @@ func TestWebhookGroupEnvelopeAndVerifierSelection(t *testing.T) {
 			t.Fatalf("validateInboundAccountBinding(%s) err=%v", channel, err)
 		}
 	}
-	if _, ok := webhookGroupPayloadParsers[channelGroupCodeOrNormalized(string(ChannelWeCom))]; !ok {
+	if _, ok := webhookGroupPayloadParsers[normalizeServiceGroupCode(string(ChannelWeCom))]; !ok {
 		t.Fatal("wecom group parser not registered")
 	}
 }

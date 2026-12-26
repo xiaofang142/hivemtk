@@ -16,7 +16,7 @@ func TestReachDispatch_UnknownNeverRetriesOrFallsBack(t *testing.T) {
 			cfg := DefaultSendPipelineConfig(primary)
 			cfg.RetryPolicy = SendRetryPolicy{MaxRetries: 3, IntervalMs: 1}
 			cfg.FallbackAdapters = map[string]ChannelAdapter{"email": backup}
-			resp := NewSendPipeline(cfg).Send(t.Context(), &ReachSendRequest{GroupCode: "sms", RecipientID: "fixture-phone", Content: "fixture", Fallback: &FallbackConfig{Enabled: true, BackupChannel: "email", MaxAttempts: 2}})
+			resp := NewSendPipeline(cfg).Send(t.Context(), &ReachSendRequest{GroupCode: "sms", Channel: "sms", RecipientID: "fixture-phone", Content: "fixture", Fallback: &FallbackConfig{Enabled: true, BackupChannel: "email", MaxAttempts: 2}})
 			require.False(t, resp.Success)
 			require.EqualValues(t, 1, primary.Count(t.Context()), "未知结果禁止重试")
 			require.Zero(t, backup.Count(t.Context()), "未知结果禁止换渠")
@@ -43,7 +43,7 @@ func TestReachDispatch_RechecksBeforeRetry(t *testing.T) {
 	cfg := DefaultSendPipelineConfig(primary)
 	cfg.PermissionChecker = permission
 	cfg.RetryPolicy = SendRetryPolicy{MaxRetries: 2, IntervalMs: 1}
-	resp := NewSendPipeline(cfg).Send(t.Context(), &ReachSendRequest{GroupCode: "sms", RecipientID: "fixture", Content: "fixture"})
+	resp := NewSendPipeline(cfg).Send(t.Context(), &ReachSendRequest{GroupCode: "sms", Channel: "sms", RecipientID: "fixture", Content: "fixture"})
 	require.False(t, resp.Success)
 	require.EqualValues(t, 1, primary.Count(t.Context()), "撤回后不得再次调用提供方")
 	require.GreaterOrEqual(t, permission.calls, 2)
@@ -51,7 +51,7 @@ func TestReachDispatch_RechecksBeforeRetry(t *testing.T) {
 
 func TestReachDispatch_DryRunNeverInvokesProduction(t *testing.T) {
 	adapter := NewAlwaysFailAdapter(errors.New("production must be unreachable"))
-	resp := NewSendPipeline(DefaultSendPipelineConfig(adapter)).Send(t.Context(), &ReachSendRequest{GroupCode: "sms", RecipientID: "fixture", Content: "fixture", DryRun: true})
+	resp := NewSendPipeline(DefaultSendPipelineConfig(adapter)).Send(t.Context(), &ReachSendRequest{GroupCode: "sms", Channel: "sms", RecipientID: "fixture", Content: "fixture", DryRun: true})
 	require.True(t, resp.Success)
 	require.True(t, resp.DryRun)
 	require.Equal(t, "simulated", resp.DeliveryState)
@@ -65,7 +65,7 @@ func TestReachDispatch_FallbackRequiresIndependentRecipient(t *testing.T) {
 	backup := newSuccessAdapter("backup")
 	cfg := DefaultSendPipelineConfig(primary)
 	cfg.FallbackAdapters = map[string]ChannelAdapter{"email": backup}
-	resp := NewSendPipeline(cfg).Send(t.Context(), &ReachSendRequest{GroupCode: "sms", RecipientID: "fixture", Fallback: &FallbackConfig{Enabled: true, BackupChannel: "email"}})
+	resp := NewSendPipeline(cfg).Send(t.Context(), &ReachSendRequest{GroupCode: "sms", Channel: "sms", RecipientID: "fixture", Fallback: &FallbackConfig{Enabled: true, BackupChannel: "email"}})
 	require.False(t, resp.Success)
 	require.Zero(t, backup.Count(t.Context()))
 	require.False(t, resp.OutcomeUnknown)

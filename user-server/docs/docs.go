@@ -33,6 +33,88 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/api/adapter-accounts": {
+            "get": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "平台应用账号列表",
+                "responses": {}
+            },
+            "post": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "创建平台应用账号",
+                "responses": {}
+            }
+        },
+        "/api/adapter-accounts/{group_code}/{id}": {
+            "get": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "平台应用账号详情",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "更新平台应用账号",
+                "responses": {}
+            },
+            "delete": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "删除平台应用账号",
+                "responses": {}
+            }
+        },
+        "/api/adapter-accounts/{group_code}/{id}/refresh-token": {
+            "post": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "刷新平台应用令牌",
+                "responses": {}
+            }
+        },
+        "/api/adapter-accounts/{group_code}/{id}/register-webhook": {
+            "post": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "注册 Telegram Webhook",
+                "responses": {}
+            }
+        },
+        "/api/adapter-accounts/{group_code}/{id}/status": {
+            "get": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "查询平台应用账号状态",
+                "responses": {}
+            },
+            "put": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "启停平台应用账号",
+                "responses": {}
+            }
+        },
+        "/api/adapter-accounts/{group_code}/{id}/test-send": {
+            "post": {
+                "tags": [
+                    "adapter-account"
+                ],
+                "summary": "测试发送平台应用消息",
+                "responses": {}
+            }
+        },
         "/api/admin/config": {
             "get": {
                 "tags": [
@@ -432,7 +514,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -459,7 +541,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -489,7 +571,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -523,13 +605,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -696,7 +778,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -737,7 +819,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -765,7 +847,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -817,7 +899,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -851,13 +933,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1076,13 +1158,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1127,13 +1209,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1178,13 +1260,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1221,13 +1303,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1258,7 +1340,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.ChangePasswordRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.ChangePasswordRequest"
                         }
                     }
                 ],
@@ -1266,13 +1348,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1300,13 +1382,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "401": {
                         "description": "未登录",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1332,7 +1414,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.LoginRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.LoginRequest"
                         }
                     }
                 ],
@@ -1340,19 +1422,19 @@ const docTemplate = `{
                     "200": {
                         "description": "登录成功，返回 token",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "401": {
                         "description": "认证失败",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1383,7 +1465,7 @@ const docTemplate = `{
                     "200": {
                         "description": "登出成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1520,7 +1602,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.UpdateProfileRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.UpdateProfileRequest"
                         }
                     }
                 ],
@@ -1528,19 +1610,19 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "401": {
                         "description": "未登录",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1568,13 +1650,13 @@ const docTemplate = `{
                     "200": {
                         "description": "刷新成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "401": {
                         "description": "认证失败",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1600,7 +1682,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.RegisterRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.RegisterRequest"
                         }
                     }
                 ],
@@ -1608,19 +1690,19 @@ const docTemplate = `{
                     "200": {
                         "description": "注册成功，返回 token",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "用户名/邮箱已存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1834,7 +1916,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.billDeriveBody"
+                            "$ref": "#/definitions/internal_controller.billDeriveBody"
                         }
                     }
                 ],
@@ -1842,37 +1924,37 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data 为账单视图，reused 区分新开与复用）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "入参不合法（含未知字段：金额、状态、币种都不是入参；账期形状不对也落这一档）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "401": {
                         "description": "会话里没有操作者身份",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "该版报价不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "该版未发出 / 不是链上最新 / 该链已有一次成交 / 无行项目 / 状态写不动",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1906,31 +1988,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data.list 为对账视图数组，data.count 与其同长）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "路径上的报价号为空或超宽",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "401": {
                         "description": "未鉴权",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "500": {
                         "description": "底座或数据异常",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "对账腿未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -1964,37 +2046,37 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data 为对账视图，payments 恒为数组）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "路径上的账单号为空或超宽",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "401": {
                         "description": "未鉴权（读单必须落在鉴权链内，租户由 JWT 中间件绑定）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "该账单号没有对应的应收",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "500": {
                         "description": "底座或数据异常（不透出底层错误串）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "对账腿未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -2025,50 +2107,6 @@ const docTemplate = `{
                 ],
                 "summary": "桥接账号手动发送消息",
                 "responses": {}
-            }
-        },
-        "/api/bridge/token/reset": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "旧 token 转入灰度位（PREV），生成并返回新 token 明文",
-                "tags": [
-                    "Bridge"
-                ],
-                "summary": "轮换桥接凭证",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.Response"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/bridge/token/status": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "返回主/灰度 token 是否已配置，并回显当前明文（便于管理员再次复制）",
-                "tags": [
-                    "Bridge"
-                ],
-                "summary": "桥接凭证状态",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.Response"
-                        }
-                    }
-                }
             }
         },
         "/api/card-stats/{platform}/overall": {
@@ -2191,6 +2229,15 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/api/channel-groups/catalog": {
+            "get": {
+                "tags": [
+                    "channel"
+                ],
+                "summary": "统一渠道目录（已启用渠道 + 渠道下已启用账号）",
+                "responses": {}
+            }
+        },
         "/api/channelbus/capabilities": {
             "get": {
                 "tags": [
@@ -2222,60 +2269,6 @@ const docTemplate = `{
                     "bridge-selector-health"
                 ],
                 "summary": "上报桥接选择器健康数据（扩展侧打点）",
-                "responses": {}
-            }
-        },
-        "/api/channels": {
-            "get": {
-                "tags": [
-                    "channel"
-                ],
-                "summary": "渠道列表",
-                "responses": {}
-            }
-        },
-        "/api/channels/catalog": {
-            "get": {
-                "tags": [
-                    "channel"
-                ],
-                "summary": "统一渠道目录（已启用渠道 + 渠道下已启用账号）",
-                "responses": {}
-            }
-        },
-        "/api/channels/customer/{customer_id}": {
-            "get": {
-                "tags": [
-                    "channel-overview"
-                ],
-                "summary": "列出客户的所有渠道绑定",
-                "responses": {}
-            }
-        },
-        "/api/channels/options": {
-            "get": {
-                "tags": [
-                    "channel"
-                ],
-                "summary": "渠道下拉（预设渠道表驱动，仅启用中）",
-                "responses": {}
-            }
-        },
-        "/api/channels/overview": {
-            "get": {
-                "tags": [
-                    "channel-overview"
-                ],
-                "summary": "列出全部 13 个渠道的当前状态",
-                "responses": {}
-            }
-        },
-        "/api/channels/{id}/tenant-enabled": {
-            "put": {
-                "tags": [
-                    "channel"
-                ],
-                "summary": "租户级渠道开关",
                 "responses": {}
             }
         },
@@ -2541,7 +2534,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ClueEngagementRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.ClueEngagementRequest"
                         }
                     }
                 ],
@@ -2579,7 +2572,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ClueScoreRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreRequest"
                         }
                     }
                 ],
@@ -2590,7 +2583,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.ClueScoreResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreResponse"
                                 }
                             }
                         }
@@ -2625,7 +2618,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.ScoreAllResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.ScoreAllResponse"
                                 }
                             }
                         }
@@ -2666,7 +2659,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.ClueScoreListResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreListResponse"
                                 }
                             }
                         }
@@ -2696,7 +2689,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.ClueScoreResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreResponse"
                                 }
                             }
                         }
@@ -2772,7 +2765,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -2809,13 +2802,13 @@ const docTemplate = `{
                     "200": {
                         "description": "删除成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -2870,7 +2863,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -2912,13 +2905,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "时间窗参数非法",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -2965,7 +2958,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateClueRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.UpdateClueRequest"
                         }
                     }
                 ],
@@ -2973,19 +2966,19 @@ const docTemplate = `{
                     "200": {
                         "description": "线索已更新",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "请求参数错误 / 没有需要更新的字段",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "线索不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -2997,120 +2990,6 @@ const docTemplate = `{
                     "email-gap"
                 ],
                 "summary": "已合并",
-                "responses": {}
-            }
-        },
-        "/api/community/export": {
-            "post": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "导出社群数据",
-                "responses": {}
-            }
-        },
-        "/api/community/groups": {
-            "get": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "获取社群列表",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "创建社群",
-                "responses": {}
-            }
-        },
-        "/api/community/groups/{id}": {
-            "get": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "获取社群详情",
-                "responses": {}
-            },
-            "put": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "更新社群",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "删除社群",
-                "responses": {}
-            }
-        },
-        "/api/community/import": {
-            "post": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "导入社群数据",
-                "responses": {}
-            }
-        },
-        "/api/community/members": {
-            "get": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "获取社群成员列表",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "添加社群成员",
-                "responses": {}
-            }
-        },
-        "/api/community/members/{id}": {
-            "get": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "获取社群成员详情",
-                "responses": {}
-            },
-            "put": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "更新社群成员",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "移除社群成员",
-                "responses": {}
-            }
-        },
-        "/api/community/messages": {
-            "get": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "获取社群消息",
-                "responses": {}
-            }
-        },
-        "/api/community/stats": {
-            "get": {
-                "tags": [
-                    "community"
-                ],
-                "summary": "获取社群统计",
                 "responses": {}
             }
         },
@@ -3222,7 +3101,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.CustomerDTO"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.CustomerDTO"
                         }
                     }
                 ],
@@ -3489,7 +3368,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.RFMComputeRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.RFMComputeRequest"
                         }
                     }
                 ],
@@ -3500,7 +3379,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.CustomerRFMResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.CustomerRFMResponse"
                                 }
                             }
                         }
@@ -3535,7 +3414,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.RFMComputeAllResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.RFMComputeAllResponse"
                                 }
                             }
                         }
@@ -3556,7 +3435,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.RFMDistributionResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.RFMDistributionResponse"
                                 }
                             }
                         }
@@ -3597,7 +3476,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.CustomerRFMListResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.CustomerRFMListResponse"
                                 }
                             }
                         }
@@ -3627,7 +3506,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.CustomerRFMResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.CustomerRFMResponse"
                                 }
                             }
                         }
@@ -4106,7 +3985,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4137,7 +4016,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.mergeRequest"
+                            "$ref": "#/definitions/internal_controller.mergeRequest"
                         }
                     }
                 ],
@@ -4145,13 +4024,13 @@ const docTemplate = `{
                     "200": {
                         "description": "合并成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4185,7 +4064,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4222,7 +4101,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/service.Customer360DTO"
+                                    "$ref": "#/definitions/hivemtk-user_internal_service.Customer360DTO"
                                 }
                             }
                         }
@@ -4555,54 +4434,6 @@ const docTemplate = `{
                 "responses": {}
             }
         },
-        "/api/dingtalk-app/accounts": {
-            "get": {
-                "tags": [
-                    "ding-talk-app-account"
-                ],
-                "summary": "查询钉钉应用账号列表",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "ding-talk-app-account"
-                ],
-                "summary": "创建钉钉应用账号",
-                "responses": {}
-            }
-        },
-        "/api/dingtalk-app/accounts/{id}": {
-            "get": {
-                "tags": [
-                    "ding-talk-app-account"
-                ],
-                "summary": "按 ID 查询钉钉应用账号详情",
-                "responses": {}
-            },
-            "put": {
-                "tags": [
-                    "ding-talk-app-account"
-                ],
-                "summary": "更新钉钉应用账号",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "ding-talk-app-account"
-                ],
-                "summary": "删除钉钉应用账号",
-                "responses": {}
-            }
-        },
-        "/api/dingtalk-app/accounts/{id}/test": {
-            "post": {
-                "tags": [
-                    "ding-talk-app-account"
-                ],
-                "summary": "配置校验通过",
-                "responses": {}
-            }
-        },
         "/api/domain-pool": {
             "get": {
                 "description": "/api/domain-pool 与 /api/domain-pool/list 是同两个注册指向同一个 handler",
@@ -4639,7 +4470,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4662,7 +4493,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.DomainPoolCreateRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.DomainPoolCreateRequest"
                         }
                     }
                 ],
@@ -4670,7 +4501,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4689,7 +4520,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4718,7 +4549,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4737,7 +4568,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4758,7 +4589,7 @@ const docTemplate = `{
                                 "data": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/definitions/service.HealthCheckResult"
+                                        "$ref": "#/definitions/hivemtk-user_internal_service.HealthCheckResult"
                                     }
                                 }
                             }
@@ -4789,7 +4620,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4812,7 +4643,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.DomainPoolUpdateRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.DomainPoolUpdateRequest"
                         }
                     }
                 ],
@@ -4820,7 +4651,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4847,7 +4678,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4876,7 +4707,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4904,7 +4735,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4932,7 +4763,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -4960,7 +4791,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -5195,7 +5026,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.SendEmailRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.SendEmailRequest"
                         }
                     }
                 ],
@@ -5203,13 +5034,13 @@ const docTemplate = `{
                     "200": {
                         "description": "提交成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -5526,7 +5357,7 @@ const docTemplate = `{
                                 "data": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/definitions/model.CustomerEvent"
+                                        "$ref": "#/definitions/hivemtk-user_internal_model.CustomerEvent"
                                     }
                                 }
                             }
@@ -5884,7 +5715,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -5913,7 +5744,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.faqCreateReq"
+                            "$ref": "#/definitions/internal_controller.faqCreateReq"
                         }
                     }
                 ],
@@ -5921,7 +5752,7 @@ const docTemplate = `{
                     "200": {
                         "description": "创建成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -5982,13 +5813,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -6024,7 +5855,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.faqCreateReq"
+                            "$ref": "#/definitions/internal_controller.faqCreateReq"
                         }
                     }
                 ],
@@ -6032,7 +5863,7 @@ const docTemplate = `{
                     "200": {
                         "description": "更新成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -6165,70 +5996,6 @@ const docTemplate = `{
                 "responses": {}
             }
         },
-        "/api/feishu/accounts": {
-            "get": {
-                "tags": [
-                    "feishu-account"
-                ],
-                "summary": "查询飞书账号列表",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "feishu-account"
-                ],
-                "summary": "创建飞书账号",
-                "responses": {}
-            }
-        },
-        "/api/feishu/accounts/{id}": {
-            "get": {
-                "tags": [
-                    "feishu-account"
-                ],
-                "summary": "按 ID 查询飞书账号详情",
-                "responses": {}
-            },
-            "put": {
-                "tags": [
-                    "feishu-account"
-                ],
-                "summary": "更新飞书账号",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "feishu-account"
-                ],
-                "summary": "删除飞书账号",
-                "responses": {}
-            }
-        },
-        "/api/feishu/accounts/{id}/refresh-token": {
-            "get": {
-                "tags": [
-                    "feishu-account"
-                ],
-                "summary": "刷新 access_token",
-                "responses": {}
-            }
-        },
-        "/api/feishu/accounts/{id}/test-send": {
-            "get": {
-                "tags": [
-                    "feishu-account"
-                ],
-                "summary": "测试发送参数缺失，账号校验通过",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "feishu-account"
-                ],
-                "summary": "飞书账号测试发送",
-                "responses": {}
-            }
-        },
         "/api/followups/overdue": {
             "get": {
                 "tags": [
@@ -6329,13 +6096,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "告警不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -8162,7 +7929,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.RecognizeRequest"
+                            "$ref": "#/definitions/internal_controller.RecognizeRequest"
                         }
                     }
                 ],
@@ -8170,7 +7937,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -8201,7 +7968,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.BatchRecognizeRequest"
+                            "$ref": "#/definitions/internal_controller.BatchRecognizeRequest"
                         }
                     }
                 ],
@@ -8209,7 +7976,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -8480,7 +8247,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -8542,13 +8309,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -8632,7 +8399,7 @@ const docTemplate = `{
                     "200": {
                         "description": "list + total",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -8668,7 +8435,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.bindItemReq"
+                            "$ref": "#/definitions/internal_controller.bindItemReq"
                         }
                     }
                 ],
@@ -8676,7 +8443,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -8722,7 +8489,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -9126,19 +8893,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "body 形状不对，或启用时缺 base_url/model",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "500": {
                         "description": "保存失败（含参数中心写口未注入）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -9195,19 +8962,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "body 形状不对，或启用时缺 base_url/model",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "500": {
                         "description": "保存失败（含参数中心写口未注入）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -9365,19 +9132,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "body 形状不对，或启用时缺 base_url/model",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "500": {
                         "description": "保存失败（含参数中心写口未注入）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -9618,7 +9385,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 },
@@ -10258,7 +10025,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -10453,7 +10220,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/service.MergeRuleSet"
+                                    "$ref": "#/definitions/hivemtk-user_internal_service.MergeRuleSet"
                                 }
                             }
                         }
@@ -10484,7 +10251,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.MergeRuleSet"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.MergeRuleSet"
                         }
                     }
                 ],
@@ -10492,13 +10259,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/service.MergeRuleSet"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.MergeRuleSet"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -10531,7 +10298,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/service.MergePreviewRule"
+                                "$ref": "#/definitions/hivemtk-user_internal_service.MergePreviewRule"
                             }
                         }
                     }
@@ -10540,13 +10307,13 @@ const docTemplate = `{
                     "200": {
                         "description": "data: {candidateCount, samples:[{from,to,score}]}",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -10634,7 +10401,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -10667,25 +10434,25 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "id 形状不合法",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -10721,7 +10488,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.opportunityEditBody"
+                            "$ref": "#/definitions/internal_controller.opportunityEditBody"
                         }
                     }
                 ],
@@ -10729,31 +10496,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "入参不合法（含未知字段、缺 version）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "版本过期 / 已收口 / 这一行本身越界",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -10790,7 +10557,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.opportunityVersionBody"
+                            "$ref": "#/definitions/internal_controller.opportunityVersionBody"
                         }
                     }
                 ],
@@ -10798,31 +10565,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "缺 version",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "已收口 / 版本过期 / 这一行越界",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -10860,7 +10627,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.opportunityLostBody"
+                            "$ref": "#/definitions/internal_controller.opportunityLostBody"
                         }
                     }
                 ],
@@ -10868,31 +10635,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "原因为空或超长 / 缺 version",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "已收口 / 版本过期 / 这一行越界",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -10926,19 +10693,19 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -10975,7 +10742,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.opportunityVersionBody"
+                            "$ref": "#/definitions/internal_controller.opportunityVersionBody"
                         }
                     }
                 ],
@@ -10983,31 +10750,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "缺 version",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "这一行不是输单态 / 版本过期 / 越界",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -11045,7 +10812,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.opportunityStageBody"
+                            "$ref": "#/definitions/internal_controller.opportunityStageBody"
                         }
                     }
                 ],
@@ -11053,31 +10820,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "阶段字面值不在值域里 / 缺 version",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "状态机不允许 / 已收口 / 版本过期 / 这一行越界",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -11276,7 +11043,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.RequestPasswordResetRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.RequestPasswordResetRequest"
                         }
                     }
                 ],
@@ -11284,13 +11051,13 @@ const docTemplate = `{
                     "200": {
                         "description": "邮件已发送",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -11352,7 +11119,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.ResetPasswordRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.ResetPasswordRequest"
                         }
                     }
                 ],
@@ -11360,73 +11127,16 @@ const docTemplate = `{
                     "200": {
                         "description": "密码重置成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误或令牌无效",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
-            }
-        },
-        "/api/qq/accounts": {
-            "get": {
-                "tags": [
-                    "q-q-account"
-                ],
-                "summary": "列表",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "q-q-account"
-                ],
-                "summary": "创建 QQ 账号",
-                "responses": {}
-            }
-        },
-        "/api/qq/accounts/{id}": {
-            "get": {
-                "tags": [
-                    "q-q-account"
-                ],
-                "summary": "按 ID 查询 QQ 账号详情",
-                "responses": {}
-            },
-            "put": {
-                "tags": [
-                    "q-q-account"
-                ],
-                "summary": "更新 QQ 账号",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "q-q-account"
-                ],
-                "summary": "删除 QQ 账号",
-                "responses": {}
-            }
-        },
-        "/api/qq/accounts/{id}/test-send": {
-            "post": {
-                "tags": [
-                    "q-q-account"
-                ],
-                "summary": "QQ 账号测试发送",
-                "responses": {}
-            }
-        },
-        "/api/qq/accounts/{id}/verify-callback": {
-            "post": {
-                "tags": [
-                    "q-q-account"
-                ],
-                "summary": "本地签名链路连通。将上方回调地址粘贴到 q.qq.com → 开发者 → 回调配置，平台将发起真实 op13 验证以确认 BotSecret 正确。",
-                "responses": {}
             }
         },
         "/api/quick-replies": {
@@ -11529,7 +11239,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.QuoteGenerateInput"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.QuoteGenerateInput"
                         }
                     }
                 ],
@@ -11537,31 +11247,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data 为报价视图，id 是版本行键）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "入参不合法（含未知字段：正文与收件人不是入参）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "来源商机不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "闸门未开 / 模板未配或读不出 / 话术无生效版本",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -11594,25 +11304,25 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "编号形状不合法",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "报价链不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -11649,7 +11359,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/controller.quoteReviseBody"
+                            "$ref": "#/definitions/internal_controller.quoteReviseBody"
                         }
                     }
                 ],
@@ -11657,31 +11367,31 @@ const docTemplate = `{
                     "200": {
                         "description": "成功（data 为新版视图，version 已递增）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "编号形状不合法 / 体形状不对 / 试图改商机归属或换模板",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "链上一版都没有（先走生成）/ 基准版没有可继承的行项目",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "闸门未开 / 版本号已被占用（有人先一步追加）/ 话术失效",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -11721,25 +11431,25 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "编号形状不合法 / 版本号不是正整数",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "那一版不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -11772,25 +11482,25 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "id 形状不合法",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "报价版本不存在",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -11827,7 +11537,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/controller.quoteSendBody"
+                            "$ref": "#/definitions/internal_controller.quoteSendBody"
                         }
                     }
                 ],
@@ -11835,49 +11545,49 @@ const docTemplate = `{
                     "200": {
                         "description": "已发送",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "202": {
                         "description": "已开待办，等待裁决（data.disposition=awaiting）",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "id 或请求体形状不合法",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "401": {
                         "description": "会话里没有操作者身份",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "报价版本不存在 / 审批号查无此号",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "闸门未开 / 非草稿 / 审批与对象不符 / 无收件人 / 无行项目 / 话术失效 / 状态写不动",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "502": {
                         "description": "外发失败且状态已退回草稿",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "503": {
                         "description": "底座未装配",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -12004,7 +11714,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/service.RagHealthReport"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.RagHealthReport"
                         }
                     }
                 }
@@ -12032,7 +11742,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/service.RagHealthReport"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.RagHealthReport"
                         }
                     }
                 }
@@ -12057,7 +11767,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/controller.CollectRequest"
+                            "$ref": "#/definitions/internal_controller.CollectRequest"
                         }
                     }
                 ],
@@ -12065,7 +11775,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/service.RagRecallMetricsSummary"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.RagRecallMetricsSummary"
                         }
                     }
                 }
@@ -12101,7 +11811,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/service.LowRecallQuery"
+                                "$ref": "#/definitions/hivemtk-user_internal_service.LowRecallQuery"
                             }
                         }
                     }
@@ -12138,7 +11848,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/service.RecallMetrics"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.RecallMetrics"
                         }
                     }
                 }
@@ -12158,7 +11868,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/service.RagRecallMetricsSummary"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.RagRecallMetricsSummary"
                         }
                     }
                 }
@@ -12448,7 +12158,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.RecoveryDistributionResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryDistributionResponse"
                                 }
                             }
                         }
@@ -12475,7 +12185,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.RecoveryEnqueueRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryEnqueueRequest"
                         }
                     }
                 ],
@@ -12486,7 +12196,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.RecoveryQueueResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryQueueResponse"
                                 }
                             }
                         }
@@ -12527,7 +12237,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/dto.RecoveryQueueListResponse"
+                                    "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryQueueListResponse"
                                 }
                             }
                         }
@@ -12558,7 +12268,7 @@ const docTemplate = `{
                                 "data": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/definitions/dto.RecoveryQueueResponse"
+                                        "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryQueueResponse"
                                     }
                                 }
                             }
@@ -12593,7 +12303,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.RecoveryMarkAttemptRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryMarkAttemptRequest"
                         }
                     }
                 ],
@@ -12668,7 +12378,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.RecoveryMarkRecoveredRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryMarkRecoveredRequest"
                         }
                     }
                 ],
@@ -12936,7 +12646,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/service.SecurityOverview"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.SecurityOverview"
                         }
                     }
                 }
@@ -13069,7 +12779,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateShortLinkRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.CreateShortLinkRequest"
                         }
                     }
                 ],
@@ -13077,7 +12787,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -13124,7 +12834,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateShortLinkRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.UpdateShortLinkRequest"
                         }
                     }
                 ],
@@ -13132,7 +12842,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -13175,7 +12885,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -13204,7 +12914,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.SmsConfigRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.SmsConfigRequest"
                         }
                     }
                 ],
@@ -13212,7 +12922,7 @@ const docTemplate = `{
                     "200": {
                         "description": "保存成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -13275,7 +12985,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/sms.DeliveryRateMetrics"
+                            "$ref": "#/definitions/hivemtk-user_internal_service_sms.DeliveryRateMetrics"
                         }
                     }
                 }
@@ -13375,7 +13085,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/controller.WebhookRequest"
+                            "$ref": "#/definitions/internal_controller.WebhookRequest"
                         }
                     }
                 ],
@@ -13529,7 +13239,7 @@ const docTemplate = `{
                     "200": {
                         "description": "删除成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -13577,7 +13287,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -13699,7 +13409,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -13728,7 +13438,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.CreateRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.CreateRequest"
                         }
                     }
                 ],
@@ -13736,13 +13446,13 @@ const docTemplate = `{
                     "200": {
                         "description": "创建成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -13917,13 +13627,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -13959,7 +13669,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.CreateRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_service.CreateRequest"
                         }
                     }
                 ],
@@ -13967,7 +13677,7 @@ const docTemplate = `{
                     "200": {
                         "description": "更新成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -14058,13 +13768,13 @@ const docTemplate = `{
                         "schema": {
                             "allOf": [
                                 {
-                                    "$ref": "#/definitions/response.Response"
+                                    "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                                 },
                                 {
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/service.SopHeatmapReport"
+                                            "$ref": "#/definitions/hivemtk-user_internal_service.SopHeatmapReport"
                                         }
                                     }
                                 }
@@ -14074,7 +13784,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -14217,7 +13927,7 @@ const docTemplate = `{
                             "type": "object",
                             "properties": {
                                 "data": {
-                                    "$ref": "#/definitions/service.SystemInfo"
+                                    "$ref": "#/definitions/hivemtk-user_internal_pkg_shared_service.SystemInfo"
                                 }
                             }
                         }
@@ -14451,122 +14161,6 @@ const docTemplate = `{
                     "system-user-admin"
                 ],
                 "summary": "重置账号密码",
-                "responses": {}
-            }
-        },
-        "/api/telegram/accounts": {
-            "get": {
-                "tags": [
-                    "telegram-account"
-                ],
-                "summary": "列表",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "telegram-account"
-                ],
-                "summary": "创建成功（Bot Token 验证 + Webhook/Polling 配置正在后台自动处理中）",
-                "responses": {}
-            }
-        },
-        "/api/telegram/accounts/{id}": {
-            "get": {
-                "tags": [
-                    "telegram-account"
-                ],
-                "summary": "按 ID 查询 Telegram 账号详情",
-                "responses": {}
-            },
-            "put": {
-                "tags": [
-                    "telegram-account"
-                ],
-                "summary": "更新 Telegram 账号",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "telegram-account"
-                ],
-                "summary": "删除 Telegram 账号",
-                "responses": {}
-            }
-        },
-        "/api/telegram/accounts/{id}/register-webhook": {
-            "post": {
-                "tags": [
-                    "telegram-account"
-                ],
-                "summary": "调用 Telegram setWebhook 接口注册 webhook",
-                "responses": {}
-            }
-        },
-        "/api/telegram/accounts/{id}/status": {
-            "get": {
-                "tags": [
-                    "telegram-account"
-                ],
-                "summary": "校验 Bot Token 与 webhook 注册状态（无需改动账号）",
-                "responses": {}
-            }
-        },
-        "/api/telegram/accounts/{id}/test-send": {
-            "post": {
-                "tags": [
-                    "telegram-account"
-                ],
-                "summary": "Telegram 账号测试发送",
-                "responses": {}
-            }
-        },
-        "/api/telegram/gates": {
-            "get": {
-                "tags": [
-                    "telegram-gate"
-                ],
-                "summary": "网关列表（?account_id= 过滤）",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "telegram-gate"
-                ],
-                "summary": "创建网关配置",
-                "responses": {}
-            }
-        },
-        "/api/telegram/gates/{id}": {
-            "put": {
-                "tags": [
-                    "telegram-gate"
-                ],
-                "summary": "更新网关配置",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "telegram-gate"
-                ],
-                "summary": "删除网关配置",
-                "responses": {}
-            }
-        },
-        "/api/telegram/gates/{id}/members": {
-            "get": {
-                "tags": [
-                    "telegram-gate"
-                ],
-                "summary": "成员验证台账（?status=）",
-                "responses": {}
-            }
-        },
-        "/api/telegram/gates/{id}/members/{member_id}/authorize": {
-            "post": {
-                "tags": [
-                    "telegram-gate"
-                ],
-                "summary": "人工放行兜底（管理员手动验证通过）",
                 "responses": {}
             }
         },
@@ -14986,7 +14580,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/delivery.Record"
+                            "$ref": "#/definitions/hivemtk-user_internal_aiagent_agent_delivery.Record"
                         }
                     },
                     "400": {
@@ -15042,13 +14636,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/delivery.Record"
+                            "$ref": "#/definitions/hivemtk-user_internal_aiagent_agent_delivery.Record"
                         }
                     },
                     "202": {
                         "description": "Accepted",
                         "schema": {
-                            "$ref": "#/definitions/delivery.Record"
+                            "$ref": "#/definitions/hivemtk-user_internal_aiagent_agent_delivery.Record"
                         }
                     },
                     "400": {
@@ -15599,7 +15193,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -15647,540 +15241,16 @@ const docTemplate = `{
                     "200": {
                         "description": "处理成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
-            }
-        },
-        "/api/wechat/accounts": {
-            "get": {
-                "tags": [
-                    "wechat"
-                ],
-                "summary": "查询微信账号列表",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "wechat"
-                ],
-                "summary": "创建微信账号",
-                "responses": {}
-            }
-        },
-        "/api/wechat/accounts/{id}": {
-            "put": {
-                "tags": [
-                    "wechat"
-                ],
-                "summary": "更新微信账号",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "wechat"
-                ],
-                "summary": "删除微信账号",
-                "responses": {}
-            }
-        },
-        "/api/wechat/send": {
-            "post": {
-                "tags": [
-                    "wechat"
-                ],
-                "summary": "发送微信消息",
-                "responses": {}
-            }
-        },
-        "/api/wecom/accounts": {
-            "get": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "获取企业微信账号列表",
-                "responses": {}
-            }
-        },
-        "/api/wecom/accounts/{id}": {
-            "get": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "获取企业微信账号详情",
-                "responses": {}
-            },
-            "put": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "更新企业微信账号",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "删除企业微信账号",
-                "responses": {}
-            }
-        },
-        "/api/wecom/accounts/{id}/send-message": {
-            "post": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "发送企业微信消息",
-                "responses": {}
-            }
-        },
-        "/api/wecom/accounts/{id}/sync-customers": {
-            "post": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "同步企业微信客户",
-                "responses": {}
-            }
-        },
-        "/api/wecom/accounts/{id}/sync-groups": {
-            "post": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "同步企业微信客户群",
-                "responses": {}
-            }
-        },
-        "/api/wecom/accounts/{id}/sync-tags": {
-            "post": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "同步企业微信标签",
-                "responses": {}
-            }
-        },
-        "/api/wecom/customers": {
-            "get": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "获取企业微信客户列表",
-                "responses": {}
-            }
-        },
-        "/api/wecom/groups": {
-            "get": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "获取企业微信客户群列表",
-                "responses": {}
-            }
-        },
-        "/api/wecom/health/accounts": {
-            "get": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "列出企微账号与最新健康度（出参脱敏）",
-                "responses": {}
-            }
-        },
-        "/api/wecom/health/accounts/quota/reset": {
-            "post": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "重置日配额",
-                "responses": {}
-            }
-        },
-        "/api/wecom/health/accounts/risks": {
-            "get": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "查询企微风险账号列表",
-                "responses": {}
-            }
-        },
-        "/api/wecom/health/accounts/select": {
-            "get": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "无可用账号，请先在系统中配置企业微信账号",
-                "responses": {}
-            }
-        },
-        "/api/wecom/health/accounts/summary": {
-            "get": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "查询企微健康度概览",
-                "responses": {}
-            }
-        },
-        "/api/wecom/health/accounts/{id}": {
-            "get": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "拉取企微账号最新健康度",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "上报健康度",
-                "responses": {}
-            }
-        },
-        "/api/wecom/health/accounts/{id}/history": {
-            "get": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "健康度历史",
-                "responses": {}
-            }
-        },
-        "/api/wecom/health/accounts/{id}/quota/consume": {
-            "post": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "消耗配额",
-                "responses": {}
-            }
-        },
-        "/api/wecom/health/accounts/{id}/status": {
-            "post": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "更新企微账号登录状态",
-                "responses": {}
-            }
-        },
-        "/api/wecom/messages": {
-            "get": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "获取企业微信消息列表",
-                "responses": {}
-            }
-        },
-        "/api/wecom/messages/ingest": {
-            "post": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "接入企微消息",
-                "responses": {}
-            }
-        },
-        "/api/wecom/messages/send": {
-            "post": {
-                "tags": [
-                    "we-com-health"
-                ],
-                "summary": "发送企业微信消息",
-                "responses": {}
-            }
-        },
-        "/api/wecom/tags": {
-            "get": {
-                "tags": [
-                    "we-com"
-                ],
-                "summary": "获取企业微信标签列表",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp-cloud/accounts": {
-            "get": {
-                "tags": [
-                    "whats-app-cloud-account"
-                ],
-                "summary": "查询 WhatsApp Cloud 账号列表",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "whats-app-cloud-account"
-                ],
-                "summary": "创建 WhatsApp Cloud 账号",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp-cloud/accounts/{id}": {
-            "get": {
-                "tags": [
-                    "whats-app-cloud-account"
-                ],
-                "summary": "按 ID 查询 WhatsApp Cloud 账号详情",
-                "responses": {}
-            },
-            "put": {
-                "tags": [
-                    "whats-app-cloud-account"
-                ],
-                "summary": "更新 WhatsApp Cloud 账号",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "whats-app-cloud-account"
-                ],
-                "summary": "删除 WhatsApp Cloud 账号",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp-cloud/accounts/{id}/test-send": {
-            "post": {
-                "tags": [
-                    "whats-app-cloud-account"
-                ],
-                "summary": "WhatsApp Cloud 账号测试发送",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/accounts": {
-            "get": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "GET /api/whatsapp/accounts",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "POST /api/whatsapp/accounts",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/accounts/{id}": {
-            "put": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "更新账号",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "删除账号",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/accounts/{id}/login/start": {
-            "post": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "POST /api/whatsapp/accounts/{id}/login/start",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/accounts/{id}/login/status": {
-            "get": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "GET /api/whatsapp/accounts/{id}/login/status",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/bulk-send": {
-            "post": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "批量发送任务已启动",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/drafts": {
-            "get": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "GET /api/whatsapp/drafts",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "POST /api/whatsapp/drafts",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/drafts/{id}": {
-            "put": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "更新草稿",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "删除草稿",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/group-messaging/records": {
-            "get": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "获取发送记录",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/group-messaging/send": {
-            "post": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "消息已添加到发送队列",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/group-messaging/send-confirmed": {
-            "post": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "按已核对的账号和完整收件人名单受理即时群发",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/group-messaging/senders": {
-            "get": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "查询可核对的 WhatsApp 发送账号",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/group-messaging/status/{queue_id}": {
-            "get": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "获取发送状态",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/jobs": {
-            "get": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "列出群发任务",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "群发任务已创建",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/jobs/{id}": {
-            "get": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "获取群发任务详情",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "whatsapp"
-                ],
-                "summary": "删除群发任务",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/jobs/{id}/progress": {
-            "get": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "批量发送进度（BulkMatrix.vue 轮询依赖）",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/lead-groups": {
-            "get": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "获取线索库中的群体",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/templates": {
-            "get": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "获取消息模板列表",
-                "responses": {}
-            },
-            "post": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "创建消息模板",
-                "responses": {}
-            }
-        },
-        "/api/whatsapp/templates/{id}": {
-            "get": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "获取消息模板详情",
-                "responses": {}
-            },
-            "put": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "更新消息模板",
-                "responses": {}
-            },
-            "delete": {
-                "tags": [
-                    "group-messaging"
-                ],
-                "summary": "删除消息模板",
-                "responses": {}
             }
         },
         "/api/workflows/execute": {
@@ -16208,7 +15278,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.WorkflowExecuteRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.WorkflowExecuteRequest"
                         }
                     }
                 ],
@@ -16216,13 +15286,13 @@ const docTemplate = `{
                     "200": {
                         "description": "执行成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16278,7 +15348,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16315,7 +15385,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16352,7 +15422,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16389,7 +15459,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16426,7 +15496,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16455,7 +15525,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.WorkflowVersionCreateRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.WorkflowVersionCreateRequest"
                         }
                     }
                 ],
@@ -16463,13 +15533,13 @@ const docTemplate = `{
                     "200": {
                         "description": "创建成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "400": {
                         "description": "参数错误",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16506,13 +15576,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "404": {
                         "description": "未找到",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16548,7 +15618,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.WorkflowVersionUpdateRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.WorkflowVersionUpdateRequest"
                         }
                     }
                 ],
@@ -16556,13 +15626,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "工作流修订或状态冲突",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16597,7 +15667,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16634,7 +15704,7 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16672,7 +15742,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.WorkflowVersionPublishRequest"
+                            "$ref": "#/definitions/hivemtk-user_internal_dto.WorkflowVersionPublishRequest"
                         }
                     }
                 ],
@@ -16680,13 +15750,13 @@ const docTemplate = `{
                     "200": {
                         "description": "成功",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "409": {
                         "description": "工作流修订或状态冲突",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16714,13 +15784,13 @@ const docTemplate = `{
                     "200": {
                         "description": "ticket + expires_in",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     },
                     "401": {
                         "description": "未认证",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_utils_response.Response"
                         }
                     }
                 }
@@ -16927,306 +15997,7 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "contract.Status": {
-            "type": "object",
-            "properties": {
-                "count": {
-                    "description": "Count 累计被拒次数（同一原因会累加；用于判断\"是不是一直在打\"）",
-                    "type": "integer"
-                },
-                "declared": {
-                    "description": "Declared / Required 两侧版本，排障时第一眼要看的两格",
-                    "type": "integer"
-                },
-                "message": {
-                    "description": "Message 平台给出的原因（可为空 = 没被拒过）",
-                    "type": "string"
-                },
-                "required": {
-                    "type": "integer"
-                },
-                "since": {
-                    "description": "Since 最近一次被拒的时间（RFC3339，空 = 没被拒过）",
-                    "type": "string"
-                }
-            }
-        },
-        "controller.AddBlacklistRequest": {
-            "type": "object",
-            "required": [
-                "domain"
-            ],
-            "properties": {
-                "domain": {
-                    "type": "string"
-                },
-                "platform": {
-                    "type": "string"
-                },
-                "reason": {
-                    "type": "string"
-                },
-                "source": {
-                    "type": "string"
-                },
-                "ttl_hours": {
-                    "type": "integer"
-                }
-            }
-        },
-        "controller.BatchRecognizeRequest": {
-            "type": "object",
-            "properties": {
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/controller.RecognizeRequest"
-                    }
-                },
-                "messages": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
-        },
-        "controller.CollectRequest": {
-            "type": "object",
-            "properties": {
-                "window_seconds": {
-                    "type": "integer"
-                }
-            }
-        },
-        "controller.RecognizeRequest": {
-            "type": "object",
-            "properties": {
-                "context": {
-                    "type": "string"
-                },
-                "customer_id": {
-                    "type": "string"
-                },
-                "message": {
-                    "type": "string"
-                },
-                "platform": {
-                    "type": "string"
-                },
-                "session_id": {
-                    "type": "string"
-                },
-                "text": {
-                    "type": "string"
-                }
-            }
-        },
-        "controller.WebhookRequest": {
-            "type": "object",
-            "required": [
-                "messageId",
-                "phone"
-            ],
-            "properties": {
-                "carrier": {
-                    "type": "string"
-                },
-                "deliveredAt": {
-                    "type": "string"
-                },
-                "errorCode": {
-                    "type": "string"
-                },
-                "errorMsg": {
-                    "type": "string"
-                },
-                "jobId": {
-                    "type": "string"
-                },
-                "messageId": {
-                    "type": "string"
-                },
-                "phone": {
-                    "type": "string"
-                },
-                "provider": {
-                    "type": "string"
-                },
-                "sentAt": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
-                }
-            }
-        },
-        "controller.billDeriveBody": {
-            "type": "object",
-            "properties": {
-                "due_at": {
-                    "type": "string"
-                },
-                "quote_row_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "controller.bindItemReq": {
-            "type": "object",
-            "properties": {
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "item_id": {
-                                "type": "integer"
-                            },
-                            "type": {
-                                "type": "string"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "controller.faqCreateReq": {
-            "type": "object",
-            "required": [
-                "agent_id",
-                "answer",
-                "question"
-            ],
-            "properties": {
-                "agent_id": {
-                    "type": "integer"
-                },
-                "answer": {
-                    "type": "string"
-                },
-                "category": {
-                    "type": "string"
-                },
-                "confidence": {
-                    "type": "number"
-                },
-                "enabled": {
-                    "type": "boolean"
-                },
-                "intent": {
-                    "type": "string"
-                },
-                "keywords": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "question": {
-                    "type": "string"
-                }
-            }
-        },
-        "controller.mergeRequest": {
-            "type": "object",
-            "required": [
-                "primary_id",
-                "secondary_id"
-            ],
-            "properties": {
-                "primary_id": {
-                    "type": "string"
-                },
-                "secondary_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "controller.opportunityEditBody": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "number"
-                },
-                "currency": {
-                    "type": "string"
-                },
-                "expected_close_at": {
-                    "description": "nil = 没有关单日目标（常态）",
-                    "type": "string"
-                },
-                "owner_user_id": {
-                    "type": "string"
-                },
-                "version": {
-                    "type": "integer"
-                }
-            }
-        },
-        "controller.opportunityLostBody": {
-            "type": "object",
-            "properties": {
-                "reason": {
-                    "type": "string"
-                },
-                "version": {
-                    "type": "integer"
-                }
-            }
-        },
-        "controller.opportunityStageBody": {
-            "type": "object",
-            "properties": {
-                "to_stage": {
-                    "type": "string"
-                },
-                "version": {
-                    "type": "integer"
-                }
-            }
-        },
-        "controller.opportunityVersionBody": {
-            "type": "object",
-            "properties": {
-                "version": {
-                    "type": "integer"
-                }
-            }
-        },
-        "controller.quoteReviseBody": {
-            "type": "object",
-            "properties": {
-                "currency": {
-                    "description": "空 = 沿用基准版",
-                    "type": "string"
-                },
-                "lines": {
-                    "description": "对基准行的覆盖与追加，可空",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/service.QuoteLineInput"
-                    }
-                },
-                "opportunity_id": {
-                    "description": "留空 = 继承基准版的归属；给了别的号会被服务层拒",
-                    "type": "string"
-                },
-                "valid_until": {
-                    "description": "nil = 沿用基准版",
-                    "type": "string"
-                }
-            }
-        },
-        "controller.quoteSendBody": {
-            "type": "object",
-            "properties": {
-                "approval_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "delivery.Record": {
+        "hivemtk-user_internal_aiagent_agent_delivery.Record": {
             "type": "object",
             "properties": {
                 "accepted_at": {
@@ -17261,11 +16032,11 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "state": {
-                    "$ref": "#/definitions/delivery.State"
+                    "$ref": "#/definitions/hivemtk-user_internal_aiagent_agent_delivery.State"
                 }
             }
         },
-        "delivery.State": {
+        "hivemtk-user_internal_aiagent_agent_delivery.State": {
             "type": "string",
             "enum": [
                 "intended",
@@ -17301,7 +16072,7 @@ const docTemplate = `{
                 "Absent"
             ]
         },
-        "dto.ClueEngagementRequest": {
+        "hivemtk-user_internal_dto.ClueEngagementRequest": {
             "type": "object",
             "required": [
                 "clue_id",
@@ -17320,13 +16091,13 @@ const docTemplate = `{
                 "payload": {}
             }
         },
-        "dto.ClueScoreListResponse": {
+        "hivemtk-user_internal_dto.ClueScoreListResponse": {
             "type": "object",
             "properties": {
                 "list": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.ClueScoreResponse"
+                        "$ref": "#/definitions/hivemtk-user_internal_dto.ClueScoreResponse"
                     }
                 },
                 "page": {
@@ -17340,7 +16111,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ClueScoreRequest": {
+        "hivemtk-user_internal_dto.ClueScoreRequest": {
             "type": "object",
             "required": [
                 "clue_id"
@@ -17351,7 +16122,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ClueScoreResponse": {
+        "hivemtk-user_internal_dto.ClueScoreResponse": {
             "type": "object",
             "properties": {
                 "account": {
@@ -17395,7 +16166,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateShortLinkRequest": {
+        "hivemtk-user_internal_dto.CreateShortLinkRequest": {
             "type": "object",
             "required": [
                 "original_url",
@@ -17434,13 +16205,13 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CustomerRFMListResponse": {
+        "hivemtk-user_internal_dto.CustomerRFMListResponse": {
             "type": "object",
             "properties": {
                 "list": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.CustomerRFMResponse"
+                        "$ref": "#/definitions/hivemtk-user_internal_dto.CustomerRFMResponse"
                     }
                 },
                 "page": {
@@ -17454,7 +16225,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CustomerRFMResponse": {
+        "hivemtk-user_internal_dto.CustomerRFMResponse": {
             "type": "object",
             "properties": {
                 "avg_order_value": {
@@ -17507,7 +16278,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.DomainPoolCreateRequest": {
+        "hivemtk-user_internal_dto.DomainPoolCreateRequest": {
             "type": "object",
             "required": [
                 "domain"
@@ -17524,7 +16295,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.DomainPoolUpdateRequest": {
+        "hivemtk-user_internal_dto.DomainPoolUpdateRequest": {
             "type": "object",
             "required": [
                 "domain",
@@ -17551,7 +16322,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RFMComputeAllResponse": {
+        "hivemtk-user_internal_dto.RFMComputeAllResponse": {
             "type": "object",
             "properties": {
                 "computed": {
@@ -17562,7 +16333,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RFMComputeRequest": {
+        "hivemtk-user_internal_dto.RFMComputeRequest": {
             "type": "object",
             "properties": {
                 "customer_id": {
@@ -17570,7 +16341,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RFMDistributionResponse": {
+        "hivemtk-user_internal_dto.RFMDistributionResponse": {
             "type": "object",
             "properties": {
                 "distribution": {
@@ -17585,7 +16356,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RecoveryDistributionResponse": {
+        "hivemtk-user_internal_dto.RecoveryDistributionResponse": {
             "type": "object",
             "properties": {
                 "distribution": {
@@ -17600,7 +16371,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RecoveryEnqueueRequest": {
+        "hivemtk-user_internal_dto.RecoveryEnqueueRequest": {
             "type": "object",
             "required": [
                 "customer_id"
@@ -17656,7 +16427,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RecoveryMarkAttemptRequest": {
+        "hivemtk-user_internal_dto.RecoveryMarkAttemptRequest": {
             "type": "object",
             "required": [
                 "channel",
@@ -17677,7 +16448,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RecoveryMarkRecoveredRequest": {
+        "hivemtk-user_internal_dto.RecoveryMarkRecoveredRequest": {
             "type": "object",
             "properties": {
                 "recovery_value": {
@@ -17685,13 +16456,13 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RecoveryQueueListResponse": {
+        "hivemtk-user_internal_dto.RecoveryQueueListResponse": {
             "type": "object",
             "properties": {
                 "list": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.RecoveryQueueResponse"
+                        "$ref": "#/definitions/hivemtk-user_internal_dto.RecoveryQueueResponse"
                     }
                 },
                 "page": {
@@ -17705,7 +16476,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RecoveryQueueResponse": {
+        "hivemtk-user_internal_dto.RecoveryQueueResponse": {
             "type": "object",
             "properties": {
                 "account": {
@@ -17767,7 +16538,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SOPABTestConfig": {
+        "hivemtk-user_internal_dto.SOPABTestConfig": {
             "type": "object",
             "properties": {
                 "enabled": {
@@ -17779,12 +16550,12 @@ const docTemplate = `{
                 "variants": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.SOPABTestVariant"
+                        "$ref": "#/definitions/hivemtk-user_internal_dto.SOPABTestVariant"
                     }
                 }
             }
         },
-        "dto.SOPABTestVariant": {
+        "hivemtk-user_internal_dto.SOPABTestVariant": {
             "type": "object",
             "properties": {
                 "name": {
@@ -17798,7 +16569,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SOPConditionBranch": {
+        "hivemtk-user_internal_dto.SOPConditionBranch": {
             "type": "object",
             "properties": {
                 "condition": {
@@ -17815,7 +16586,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SOPEdge": {
+        "hivemtk-user_internal_dto.SOPEdge": {
             "type": "object",
             "properties": {
                 "from": {
@@ -17829,13 +16600,13 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SOPGraph": {
+        "hivemtk-user_internal_dto.SOPGraph": {
             "type": "object",
             "properties": {
                 "edges": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.SOPEdge"
+                        "$ref": "#/definitions/hivemtk-user_internal_dto.SOPEdge"
                     }
                 },
                 "entry": {
@@ -17853,7 +16624,7 @@ const docTemplate = `{
                 "nodes": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.SOPNode"
+                        "$ref": "#/definitions/hivemtk-user_internal_dto.SOPNode"
                     }
                 },
                 "scenario": {
@@ -17868,7 +16639,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SOPNode": {
+        "hivemtk-user_internal_dto.SOPNode": {
             "type": "object",
             "properties": {
                 "condition": {
@@ -17877,7 +16648,7 @@ const docTemplate = `{
                 "conditions": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.SOPConditionBranch"
+                        "$ref": "#/definitions/hivemtk-user_internal_dto.SOPConditionBranch"
                     }
                 },
                 "config": {
@@ -17904,7 +16675,7 @@ const docTemplate = `{
                     }
                 },
                 "position": {
-                    "$ref": "#/definitions/dto.SOPPosition"
+                    "$ref": "#/definitions/hivemtk-user_internal_dto.SOPPosition"
                 },
                 "prompt": {
                     "type": "string"
@@ -17920,7 +16691,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SOPPosition": {
+        "hivemtk-user_internal_dto.SOPPosition": {
             "type": "object",
             "properties": {
                 "x": {
@@ -17931,7 +16702,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ScoreAllResponse": {
+        "hivemtk-user_internal_dto.ScoreAllResponse": {
             "type": "object",
             "properties": {
                 "limit": {
@@ -17942,7 +16713,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SendEmailRequest": {
+        "hivemtk-user_internal_dto.SendEmailRequest": {
             "type": "object",
             "required": [
                 "content",
@@ -17980,7 +16751,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SmsAliyunConfig": {
+        "hivemtk-user_internal_dto.SmsAliyunConfig": {
             "type": "object",
             "properties": {
                 "accessKeyId": {
@@ -17994,14 +16765,14 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SmsConfigRequest": {
+        "hivemtk-user_internal_dto.SmsConfigRequest": {
             "type": "object",
             "required": [
                 "defaultProvider"
             ],
             "properties": {
                 "aliyun": {
-                    "$ref": "#/definitions/dto.SmsAliyunConfig"
+                    "$ref": "#/definitions/hivemtk-user_internal_dto.SmsAliyunConfig"
                 },
                 "dailyLimit": {
                     "type": "integer",
@@ -18017,7 +16788,7 @@ const docTemplate = `{
                     ]
                 },
                 "huawei": {
-                    "$ref": "#/definitions/dto.SmsHuaweiConfig"
+                    "$ref": "#/definitions/hivemtk-user_internal_dto.SmsHuaweiConfig"
                 },
                 "rateLimit": {
                     "type": "integer",
@@ -18030,11 +16801,11 @@ const docTemplate = `{
                     "minimum": 0
                 },
                 "tencent": {
-                    "$ref": "#/definitions/dto.SmsTencentConfig"
+                    "$ref": "#/definitions/hivemtk-user_internal_dto.SmsTencentConfig"
                 }
             }
         },
-        "dto.SmsHuaweiConfig": {
+        "hivemtk-user_internal_dto.SmsHuaweiConfig": {
             "type": "object",
             "properties": {
                 "appKey": {
@@ -18051,7 +16822,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.SmsTencentConfig": {
+        "hivemtk-user_internal_dto.SmsTencentConfig": {
             "type": "object",
             "properties": {
                 "appId": {
@@ -18068,7 +16839,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UpdateClueRequest": {
+        "hivemtk-user_internal_dto.UpdateClueRequest": {
             "type": "object",
             "properties": {
                 "address": {
@@ -18088,7 +16859,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UpdateShortLinkRequest": {
+        "hivemtk-user_internal_dto.UpdateShortLinkRequest": {
             "type": "object",
             "required": [
                 "id",
@@ -18137,7 +16908,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.WorkflowExecuteRequest": {
+        "hivemtk-user_internal_dto.WorkflowExecuteRequest": {
             "type": "object",
             "required": [
                 "workflow_id"
@@ -18152,7 +16923,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.WorkflowVersionCreateRequest": {
+        "hivemtk-user_internal_dto.WorkflowVersionCreateRequest": {
             "type": "object",
             "required": [
                 "definition",
@@ -18181,7 +16952,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.WorkflowVersionPublishRequest": {
+        "hivemtk-user_internal_dto.WorkflowVersionPublishRequest": {
             "type": "object",
             "required": [
                 "expected_revision"
@@ -18193,7 +16964,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.WorkflowVersionUpdateRequest": {
+        "hivemtk-user_internal_dto.WorkflowVersionUpdateRequest": {
             "type": "object",
             "required": [
                 "definition",
@@ -18220,7 +16991,7 @@ const docTemplate = `{
                 }
             }
         },
-        "model.CustomerEvent": {
+        "hivemtk-user_internal_model.CustomerEvent": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -18233,10 +17004,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "event_source": {
-                    "$ref": "#/definitions/model.EventSource"
+                    "$ref": "#/definitions/hivemtk-user_internal_model.EventSource"
                 },
                 "event_type": {
-                    "$ref": "#/definitions/model.EventType"
+                    "$ref": "#/definitions/hivemtk-user_internal_model.EventType"
                 },
                 "id": {
                     "type": "string"
@@ -18249,7 +17020,7 @@ const docTemplate = `{
                 }
             }
         },
-        "model.DomainBlacklist": {
+        "hivemtk-user_internal_model.DomainBlacklist": {
             "type": "object",
             "properties": {
                 "active": {
@@ -18284,7 +17055,7 @@ const docTemplate = `{
                 }
             }
         },
-        "model.DomainHealthLog": {
+        "hivemtk-user_internal_model.DomainHealthLog": {
             "type": "object",
             "properties": {
                 "action_taken": {
@@ -18337,7 +17108,7 @@ const docTemplate = `{
                 }
             }
         },
-        "model.DomainPool": {
+        "hivemtk-user_internal_model.DomainPool": {
             "type": "object",
             "properties": {
                 "auto_switch_enabled": {
@@ -18408,7 +17179,7 @@ const docTemplate = `{
                 }
             }
         },
-        "model.EventSource": {
+        "hivemtk-user_internal_model.EventSource": {
             "type": "string",
             "enum": [
                 "wechat",
@@ -18425,7 +17196,7 @@ const docTemplate = `{
                 "EventSourceApp"
             ]
         },
-        "model.EventType": {
+        "hivemtk-user_internal_model.EventType": {
             "type": "string",
             "enum": [
                 "page_view",
@@ -18444,7 +17215,7 @@ const docTemplate = `{
                 "EventTypeLogin"
             ]
         },
-        "model.SecurityAuditItem": {
+        "hivemtk-user_internal_model.SecurityAuditItem": {
             "type": "object",
             "properties": {
                 "audit_id": {
@@ -18476,7 +17247,81 @@ const docTemplate = `{
                 }
             }
         },
-        "response.Response": {
+        "hivemtk-user_internal_pkg_contract.Status": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "description": "Count 累计被拒次数（同一原因会累加；用于判断\"是不是一直在打\"）",
+                    "type": "integer"
+                },
+                "declared": {
+                    "description": "Declared / Required 两侧版本，排障时第一眼要看的两格",
+                    "type": "integer"
+                },
+                "message": {
+                    "description": "Message 平台给出的原因（可为空 = 没被拒过）",
+                    "type": "string"
+                },
+                "required": {
+                    "type": "integer"
+                },
+                "since": {
+                    "description": "Since 最近一次被拒的时间（RFC3339，空 = 没被拒过）",
+                    "type": "string"
+                }
+            }
+        },
+        "hivemtk-user_internal_pkg_shared_service.SystemInfo": {
+            "type": "object",
+            "properties": {
+                "alloc_memory": {
+                    "type": "integer"
+                },
+                "cpu_usage": {
+                    "type": "number"
+                },
+                "disk_usage": {
+                    "type": "number"
+                },
+                "go_version": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "memory_usage": {
+                    "type": "number"
+                },
+                "num_cpu": {
+                    "type": "integer"
+                },
+                "num_goroutine": {
+                    "type": "integer"
+                },
+                "platform_contract": {
+                    "description": "PlatformContract 平台最近一次以 **426** 拒绝本机的契约版本状态。\n\n为什么必须出现在响应里而不只写日志：失败若只进日志，运维无从得知\"平台在要求\n本机升级\"。用指针 + ` + "`" + `omitempty` + "`" + `：从未被拒过时整个字段不出现，off 模式（无平台）\n的响应体与改造前逐字节等价——这是硬约束。只进管理员视图：publicSystemInfo\n是白名单裁剪，不列此字段则不泄露平台契约版本。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/hivemtk-user_internal_pkg_contract.Status"
+                        }
+                    ]
+                },
+                "platform_enabled": {
+                    "description": "PlatformEnabled 平台集成是否启用（PLATFORM_ENABLED）。/api/system/info 是 public 端点，\n前端启动即可拿到，用来隐藏那些\"点了必然 403\"的上架入口。",
+                    "type": "boolean"
+                },
+                "server_time": {
+                    "type": "string"
+                },
+                "sys_memory": {
+                    "type": "integer"
+                },
+                "uptime": {
+                    "type": "integer"
+                }
+            }
+        },
+        "hivemtk-user_internal_pkg_utils_response.Response": {
             "type": "object",
             "properties": {
                 "code": {},
@@ -18486,7 +17331,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.AlertRuleRequest": {
+        "hivemtk-user_internal_service.AlertRuleRequest": {
             "type": "object",
             "required": [
                 "name",
@@ -18535,7 +17380,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.ChangePasswordRequest": {
+        "hivemtk-user_internal_service.ChangePasswordRequest": {
             "type": "object",
             "required": [
                 "new_password",
@@ -18551,7 +17396,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.ClueInfo": {
+        "hivemtk-user_internal_service.ClueInfo": {
             "type": "object",
             "properties": {
                 "clue_id": {
@@ -18583,16 +17428,14 @@ const docTemplate = `{
                 }
             }
         },
-        "service.CreateRequest": {
+        "hivemtk-user_internal_service.CreateRequest": {
             "type": "object",
             "required": [
-                "name",
-                "scenario",
-                "sop_graph"
+                "name"
             ],
             "properties": {
                 "ab_test_config": {
-                    "$ref": "#/definitions/dto.SOPABTestConfig"
+                    "$ref": "#/definitions/hivemtk-user_internal_dto.SOPABTestConfig"
                 },
                 "created_by": {
                     "type": "integer"
@@ -18600,8 +17443,17 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "is_active": {
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string"
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/hivemtk-user_internal_dto.SOPNode"
+                    }
                 },
                 "priority": {
                     "type": "integer"
@@ -18610,59 +17462,65 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "sop_graph": {
-                    "$ref": "#/definitions/dto.SOPGraph"
+                    "$ref": "#/definitions/hivemtk-user_internal_dto.SOPGraph"
+                },
+                "status": {
+                    "type": "string"
                 },
                 "trigger_config": {
                     "type": "object",
                     "additionalProperties": {}
+                },
+                "trigger_intent": {
+                    "type": "string"
                 },
                 "trigger_type": {
                     "type": "string"
                 }
             }
         },
-        "service.Customer360DTO": {
+        "hivemtk-user_internal_service.Customer360DTO": {
             "type": "object",
             "properties": {
                 "basic_info": {
-                    "$ref": "#/definitions/service.CustomerBasicInfo"
+                    "$ref": "#/definitions/hivemtk-user_internal_service.CustomerBasicInfo"
                 },
                 "clue_info": {
-                    "$ref": "#/definitions/service.ClueInfo"
+                    "$ref": "#/definitions/hivemtk-user_internal_service.ClueInfo"
                 },
                 "company_relations": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/service.CustomerCompanyRelationDTO"
+                        "$ref": "#/definitions/hivemtk-user_internal_service.CustomerCompanyRelationDTO"
                     }
                 },
                 "interaction_stats": {
-                    "$ref": "#/definitions/service.InteractionStats"
+                    "$ref": "#/definitions/hivemtk-user_internal_service.InteractionStats"
                 },
                 "message_history": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/service.MessageHistoryItem"
+                        "$ref": "#/definitions/hivemtk-user_internal_service.MessageHistoryItem"
                     }
                 },
                 "order_info": {
-                    "$ref": "#/definitions/service.OrderInfo"
+                    "$ref": "#/definitions/hivemtk-user_internal_service.OrderInfo"
                 },
                 "session_history": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/service.SessionHistoryItem"
+                        "$ref": "#/definitions/hivemtk-user_internal_service.SessionHistoryItem"
                     }
                 },
                 "session_stats": {
-                    "$ref": "#/definitions/service.SessionStatistics"
+                    "$ref": "#/definitions/hivemtk-user_internal_service.SessionStatistics"
                 },
                 "user_profile": {
-                    "$ref": "#/definitions/service.UserProfile"
+                    "$ref": "#/definitions/hivemtk-user_internal_service.UserProfile"
                 }
             }
         },
-        "service.CustomerBasicInfo": {
+        "hivemtk-user_internal_service.CustomerBasicInfo": {
             "type": "object",
             "properties": {
                 "business_type": {
@@ -18730,7 +17588,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.CustomerCompanyRelationDTO": {
+        "hivemtk-user_internal_service.CustomerCompanyRelationDTO": {
             "type": "object",
             "properties": {
                 "company_id": {
@@ -18762,7 +17620,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.CustomerDTO": {
+        "hivemtk-user_internal_service.CustomerDTO": {
             "type": "object",
             "properties": {
                 "douyin_open_id": {
@@ -18782,7 +17640,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.HealthCheckResult": {
+        "hivemtk-user_internal_service.HealthCheckResult": {
             "type": "object",
             "properties": {
                 "action_taken": {
@@ -18829,7 +17687,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.InteractionStats": {
+        "hivemtk-user_internal_service.InteractionStats": {
             "type": "object",
             "properties": {
                 "avg_messages_per_session": {
@@ -18864,7 +17722,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.LoginRequest": {
+        "hivemtk-user_internal_service.LoginRequest": {
             "type": "object",
             "required": [
                 "password"
@@ -18885,7 +17743,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.LowRecallQuery": {
+        "hivemtk-user_internal_service.LowRecallQuery": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -18920,7 +17778,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.MergePreviewRule": {
+        "hivemtk-user_internal_service.MergePreviewRule": {
             "type": "object",
             "properties": {
                 "action": {
@@ -18973,7 +17831,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.MergeRule": {
+        "hivemtk-user_internal_service.MergeRule": {
             "type": "object",
             "properties": {
                 "action": {
@@ -19028,23 +17886,23 @@ const docTemplate = `{
                 }
             }
         },
-        "service.MergeRuleSet": {
+        "hivemtk-user_internal_service.MergeRuleSet": {
             "type": "object",
             "properties": {
                 "built_in": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/service.MergeRule"
+                        "$ref": "#/definitions/hivemtk-user_internal_service.MergeRule"
                     }
                 },
                 "custom": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/service.MergeRule"
+                        "$ref": "#/definitions/hivemtk-user_internal_service.MergeRule"
                     }
                 },
                 "strategy": {
-                    "$ref": "#/definitions/service.MergeStrategy"
+                    "$ref": "#/definitions/hivemtk-user_internal_service.MergeStrategy"
                 },
                 "updated_at": {
                     "type": "string"
@@ -19054,7 +17912,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.MergeStrategy": {
+        "hivemtk-user_internal_service.MergeStrategy": {
             "type": "object",
             "properties": {
                 "auto_merge_enabled": {
@@ -19080,7 +17938,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.MessageHistoryItem": {
+        "hivemtk-user_internal_service.MessageHistoryItem": {
             "type": "object",
             "properties": {
                 "account_id": {
@@ -19104,6 +17962,9 @@ const docTemplate = `{
                 "direction": {
                     "type": "string"
                 },
+                "group_code": {
+                    "type": "string"
+                },
                 "group_id": {
                     "type": "string"
                 },
@@ -19116,10 +17977,10 @@ const docTemplate = `{
                 "is_origin": {
                     "type": "boolean"
                 },
-                "message_id": {
-                    "type": "string"
+                "is_target": {
+                    "type": "boolean"
                 },
-                "platform": {
+                "message_id": {
                     "type": "string"
                 },
                 "quote_author_id": {
@@ -19148,7 +18009,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.OrderInfo": {
+        "hivemtk-user_internal_service.OrderInfo": {
             "type": "object",
             "properties": {
                 "last_order_amount": {
@@ -19163,7 +18024,7 @@ const docTemplate = `{
                 "orders": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/service.OrderItem"
+                        "$ref": "#/definitions/hivemtk-user_internal_service.OrderItem"
                     }
                 },
                 "total_amount": {
@@ -19174,13 +18035,16 @@ const docTemplate = `{
                 }
             }
         },
-        "service.OrderItem": {
+        "hivemtk-user_internal_service.OrderItem": {
             "type": "object",
             "properties": {
                 "amount": {
                     "type": "number"
                 },
                 "created_at": {
+                    "type": "string"
+                },
+                "group_code": {
                     "type": "string"
                 },
                 "match_basis": {
@@ -19190,9 +18054,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "pay_time": {
-                    "type": "string"
-                },
-                "platform": {
                     "type": "string"
                 },
                 "product_name": {
@@ -19209,7 +18070,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.QuoteGenerateInput": {
+        "hivemtk-user_internal_service.QuoteGenerateInput": {
             "type": "object",
             "properties": {
                 "currency": {
@@ -19220,7 +18081,7 @@ const docTemplate = `{
                     "description": "对模板/基准行的覆盖与追加，可空",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/service.QuoteLineInput"
+                        "$ref": "#/definitions/hivemtk-user_internal_service.QuoteLineInput"
                     }
                 },
                 "opportunity_id": {
@@ -19237,7 +18098,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.QuoteLineInput": {
+        "hivemtk-user_internal_service.QuoteLineInput": {
             "type": "object",
             "properties": {
                 "discount_percent": {
@@ -19257,7 +18118,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.RagHealthDimension": {
+        "hivemtk-user_internal_service.RagHealthDimension": {
             "type": "object",
             "properties": {
                 "key": {
@@ -19286,7 +18147,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.RagHealthReport": {
+        "hivemtk-user_internal_service.RagHealthReport": {
             "type": "object",
             "properties": {
                 "checked_at": {
@@ -19295,7 +18156,7 @@ const docTemplate = `{
                 "dimensions": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/service.RagHealthDimension"
+                        "$ref": "#/definitions/hivemtk-user_internal_service.RagHealthDimension"
                     }
                 },
                 "grade": {
@@ -19315,7 +18176,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.RagRecallMetricsSummary": {
+        "hivemtk-user_internal_service.RagRecallMetricsSummary": {
             "type": "object",
             "properties": {
                 "avg_latency_ms": {
@@ -19356,7 +18217,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.RecallMetrics": {
+        "hivemtk-user_internal_service.RecallMetrics": {
             "type": "object",
             "properties": {
                 "avg_latency_ms": {
@@ -19388,7 +18249,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.RegisterRequest": {
+        "hivemtk-user_internal_service.RegisterRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -19439,7 +18300,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.RequestPasswordResetRequest": {
+        "hivemtk-user_internal_service.RequestPasswordResetRequest": {
             "type": "object",
             "required": [
                 "email"
@@ -19450,7 +18311,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.ResetPasswordRequest": {
+        "hivemtk-user_internal_service.ResetPasswordRequest": {
             "type": "object",
             "required": [
                 "new_password",
@@ -19466,7 +18327,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.SecurityLastAudit": {
+        "hivemtk-user_internal_service.SecurityLastAudit": {
             "type": "object",
             "properties": {
                 "failed": {
@@ -19497,13 +18358,13 @@ const docTemplate = `{
                     "description": "WeakPassword 弱密码抽样项的结论（result + message）；从未跑过含该项的审计时为 nil。",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/model.SecurityAuditItem"
+                            "$ref": "#/definitions/hivemtk-user_internal_model.SecurityAuditItem"
                         }
                     ]
                 }
             }
         },
-        "service.SecurityOverview": {
+        "hivemtk-user_internal_service.SecurityOverview": {
             "type": "object",
             "properties": {
                 "generated_at": {
@@ -19513,7 +18374,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "last_audit": {
-                    "$ref": "#/definitions/service.SecurityLastAudit"
+                    "$ref": "#/definitions/hivemtk-user_internal_service.SecurityLastAudit"
                 },
                 "login_events_24h": {
                     "type": "integer"
@@ -19530,11 +18391,11 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "unauthorized_access": {
-                    "$ref": "#/definitions/service.SecurityUnauthorizedAccess"
+                    "$ref": "#/definitions/hivemtk-user_internal_service.SecurityUnauthorizedAccess"
                 }
             }
         },
-        "service.SecurityUnauthorizedAccess": {
+        "hivemtk-user_internal_service.SecurityUnauthorizedAccess": {
             "type": "object",
             "properties": {
                 "installed": {
@@ -19566,10 +18427,13 @@ const docTemplate = `{
                 }
             }
         },
-        "service.SessionHistoryItem": {
+        "hivemtk-user_internal_service.SessionHistoryItem": {
             "type": "object",
             "properties": {
                 "agent_name": {
+                    "type": "string"
+                },
+                "group_code": {
                     "type": "string"
                 },
                 "handler_type": {
@@ -19584,9 +18448,6 @@ const docTemplate = `{
                 "message_count": {
                     "type": "integer"
                 },
-                "platform": {
-                    "type": "string"
-                },
                 "rating": {
                     "type": "integer"
                 },
@@ -19598,7 +18459,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.SessionStatistics": {
+        "hivemtk-user_internal_service.SessionStatistics": {
             "type": "object",
             "properties": {
                 "active_sessions": {
@@ -19630,7 +18491,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.SopHeatmapReport": {
+        "hivemtk-user_internal_service.SopHeatmapReport": {
             "type": "object",
             "properties": {
                 "generated_at": {
@@ -19639,7 +18500,7 @@ const docTemplate = `{
                 "nodes": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/sop.NodeHeatmapEntry"
+                        "$ref": "#/definitions/hivemtk-user_internal_service_sop.NodeHeatmapEntry"
                     }
                 },
                 "sop_id": {
@@ -19656,57 +18517,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.SystemInfo": {
-            "type": "object",
-            "properties": {
-                "alloc_memory": {
-                    "type": "integer"
-                },
-                "cpu_usage": {
-                    "type": "number"
-                },
-                "disk_usage": {
-                    "type": "number"
-                },
-                "go_version": {
-                    "type": "string"
-                },
-                "hostname": {
-                    "type": "string"
-                },
-                "memory_usage": {
-                    "type": "number"
-                },
-                "num_cpu": {
-                    "type": "integer"
-                },
-                "num_goroutine": {
-                    "type": "integer"
-                },
-                "platform_contract": {
-                    "description": "PlatformContract 平台最近一次以 **426** 拒绝本机的契约版本状态。\n\n为什么必须出现在响应里而不只写日志：失败若只进日志，运维无从得知\"平台在要求\n本机升级\"。用指针 + ` + "`" + `omitempty` + "`" + `：从未被拒过时整个字段不出现，off 模式（无平台）\n的响应体与改造前逐字节等价——这是硬约束。只进管理员视图：publicSystemInfo\n是白名单裁剪，不列此字段则不泄露平台契约版本。",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/contract.Status"
-                        }
-                    ]
-                },
-                "platform_enabled": {
-                    "description": "PlatformEnabled 平台集成是否启用（PLATFORM_ENABLED）。/api/system/info 是 public 端点，\n前端启动即可拿到，用来隐藏那些\"点了必然 403\"的上架入口。",
-                    "type": "boolean"
-                },
-                "server_time": {
-                    "type": "string"
-                },
-                "sys_memory": {
-                    "type": "integer"
-                },
-                "uptime": {
-                    "type": "integer"
-                }
-            }
-        },
-        "service.UpdateProfileRequest": {
+        "hivemtk-user_internal_service.UpdateProfileRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -19728,7 +18539,7 @@ const docTemplate = `{
                 }
             }
         },
-        "service.UserProfile": {
+        "hivemtk-user_internal_service.UserProfile": {
             "type": "object",
             "properties": {
                 "activity_level": {
@@ -19760,7 +18571,7 @@ const docTemplate = `{
                 }
             }
         },
-        "sms.CarrierStat": {
+        "hivemtk-user_internal_service_sms.CarrierStat": {
             "type": "object",
             "properties": {
                 "delivered": {
@@ -19777,7 +18588,7 @@ const docTemplate = `{
                 }
             }
         },
-        "sms.DeliveryRateMetrics": {
+        "hivemtk-user_internal_service_sms.DeliveryRateMetrics": {
             "type": "object",
             "properties": {
                 "blacklisted": {
@@ -19786,7 +18597,7 @@ const docTemplate = `{
                 "by_carrier": {
                     "type": "object",
                     "additionalProperties": {
-                        "$ref": "#/definitions/sms.CarrierStat"
+                        "$ref": "#/definitions/hivemtk-user_internal_service_sms.CarrierStat"
                     }
                 },
                 "delivered": {
@@ -19818,7 +18629,7 @@ const docTemplate = `{
                 }
             }
         },
-        "sop.NodeHeatmapEntry": {
+        "hivemtk-user_internal_service_sop.NodeHeatmapEntry": {
             "type": "object",
             "properties": {
                 "avg_duration_ms": {
@@ -19844,6 +18655,281 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "integer"
                     }
+                }
+            }
+        },
+        "internal_controller.AddBlacklistRequest": {
+            "type": "object",
+            "required": [
+                "domain"
+            ],
+            "properties": {
+                "domain": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "ttl_hours": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_controller.BatchRecognizeRequest": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_controller.RecognizeRequest"
+                    }
+                },
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "internal_controller.CollectRequest": {
+            "type": "object",
+            "properties": {
+                "window_seconds": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_controller.RecognizeRequest": {
+            "type": "object",
+            "properties": {
+                "context": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "session_id": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_controller.WebhookRequest": {
+            "type": "object",
+            "required": [
+                "messageId",
+                "phone"
+            ],
+            "properties": {
+                "carrier": {
+                    "type": "string"
+                },
+                "deliveredAt": {
+                    "type": "string"
+                },
+                "errorCode": {
+                    "type": "string"
+                },
+                "errorMsg": {
+                    "type": "string"
+                },
+                "jobId": {
+                    "type": "string"
+                },
+                "messageId": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "sentAt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_controller.billDeriveBody": {
+            "type": "object",
+            "properties": {
+                "due_at": {
+                    "type": "string"
+                },
+                "quote_row_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_controller.bindItemReq": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "item_id": {
+                                "type": "integer"
+                            },
+                            "type": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "internal_controller.faqCreateReq": {
+            "type": "object",
+            "required": [
+                "agent_id",
+                "answer",
+                "question"
+            ],
+            "properties": {
+                "agent_id": {
+                    "type": "integer"
+                },
+                "answer": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "confidence": {
+                    "type": "number"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "intent": {
+                    "type": "string"
+                },
+                "keywords": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "question": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_controller.mergeRequest": {
+            "type": "object",
+            "required": [
+                "primary_id",
+                "secondary_id"
+            ],
+            "properties": {
+                "primary_id": {
+                    "type": "string"
+                },
+                "secondary_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_controller.opportunityEditBody": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "expected_close_at": {
+                    "description": "nil = 没有关单日目标（常态）",
+                    "type": "string"
+                },
+                "owner_user_id": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_controller.opportunityLostBody": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_controller.opportunityStageBody": {
+            "type": "object",
+            "properties": {
+                "to_stage": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_controller.opportunityVersionBody": {
+            "type": "object",
+            "properties": {
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_controller.quoteReviseBody": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "description": "空 = 沿用基准版",
+                    "type": "string"
+                },
+                "lines": {
+                    "description": "对基准行的覆盖与追加，可空",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/hivemtk-user_internal_service.QuoteLineInput"
+                    }
+                },
+                "opportunity_id": {
+                    "description": "留空 = 继承基准版的归属；给了别的号会被服务层拒",
+                    "type": "string"
+                },
+                "valid_until": {
+                    "description": "nil = 沿用基准版",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_controller.quoteSendBody": {
+            "type": "object",
+            "properties": {
+                "approval_id": {
+                    "type": "string"
                 }
             }
         }

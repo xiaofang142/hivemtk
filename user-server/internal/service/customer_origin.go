@@ -753,7 +753,7 @@ func customerOriginEventTime(message *model.MessageHub) (time.Time, string, bool
 
 func customerOriginPlatformAllowed(platform string, platforms []string) bool {
 	for _, candidate := range platforms {
-		if sourcechannel.Matches(platform, candidate) {
+		if sourcechannel.GroupMatches(platform, candidate) {
 			return true
 		}
 	}

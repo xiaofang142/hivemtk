@@ -262,6 +262,9 @@ def template_key_references(source: str) -> set[str]:
     scopes = VueLoopScopes(source).scopes
     for call in TEMPLATE_CALL.finditer(source):
         template = call.group(1)
+        head = template.split("${", 1)[0]
+        if "${" in template and head.endswith(".") and PREFIX_KEY.match(head):
+            references.add(head)
         expanded = {""}
         previous_end = 0
         for interpolation in TEMPLATE_EXPRESSION.finditer(template):

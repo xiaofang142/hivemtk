@@ -79,7 +79,7 @@ func TestContactConsentMerge_RetainsFactsAndBlocksSend(t *testing.T) {
 				adapter := newSuccessAdapter("fa14-controlled")
 				cfg := DefaultSendPipelineConfig(adapter)
 				cfg.ConsentChecker, cfg.ConsentMode = consents, ConsentModeRevocationOnly
-				response := NewSendPipeline(cfg).Send(ctx, &ReachSendRequest{GroupCode: "wecom", CustomerID: oneID, Content: "controlled test"})
+				response := NewSendPipeline(cfg).Send(ctx, &ReachSendRequest{GroupCode: "wecom", Channel: "wecom", CustomerID: oneID, Content: "controlled test"})
 				if response.Success || adapter.Count(ctx) != 0 {
 					t.Errorf("%s必须零外发: success=%v calls=%d", want, response.Success, adapter.Count(ctx))
 				}

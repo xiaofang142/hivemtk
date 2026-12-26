@@ -26,59 +26,6 @@ const (
 	groupCapabilityWeComCSReplyReservation    = "wecomcs_reply_reservation"
 )
 
-var groupBusinessCapabilities = map[string]map[string]bool{
-	channelgroup.CodeWeCom: {
-		groupCapabilityWebhookXMLEnvelope:         true,
-		groupCapabilityAIAccountGate:              true,
-		groupCapabilityAIAgentSwitch:              true,
-		groupCapabilityOwnsInboundAITrigger:       true,
-		groupCapabilityGatewayGroupMention:        true,
-		groupCapabilityMemberSessionLock:          true,
-		groupCapabilityMemberMsgTypeAuthoritative: true,
-		groupCapabilityWeComApplicationEligible:   true,
-		groupCapabilityBusinessTurnClaim:          true,
-		groupCapabilityWeComSettlement:            true,
-	},
-	channelgroup.CodeWeComCS: {
-		groupCapabilityWebhookXMLEnvelope:         true,
-		groupCapabilityAIAccountGate:              true,
-		groupCapabilityAIAgentSwitch:              true,
-		groupCapabilityAutoReplyTextOnly:          true,
-		groupCapabilityMemberMsgTypeAuthoritative: true,
-		groupCapabilityBusinessTurnClaim:          true,
-		groupCapabilityWeComCSReplyReservation:    true,
-	},
-	channelgroup.CodeFeishu: {
-		groupCapabilityAIAccountGate:       true,
-		groupCapabilityAIAgentSwitch:       true,
-		groupCapabilityPublishCustomerOnly: true,
-		groupCapabilityGatewayGroupMention: true,
-	},
-	channelgroup.CodeTelegram: {
-		groupCapabilityAIAccountGate:       true,
-		groupCapabilityAIAgentSwitch:       true,
-		groupCapabilityGatewayGroupMention: true,
-	},
-	channelgroup.CodeWhatsApp: {
-		groupCapabilityAIAccountGate:       true,
-		groupCapabilityAIAgentSwitch:       true,
-		groupCapabilityGatewayGroupMention: true,
-	},
-	channelgroup.CodeSageX: {
-		groupCapabilityAIAgentSwitch:       true,
-		groupCapabilityPublishCustomerOnly: true,
-		groupCapabilityGatewayGroupMention: true,
-	},
-}
-
-func channelGroupCodeOf(raw string) string {
-	return sourcechannel.GroupCode(raw)
-}
-
-func channelGroupCodeOrNormalized(raw string) string {
-	return sourcechannel.GroupCode(raw)
-}
-
 func normalizeServiceGroupCode(code string) string {
 	return sourcechannel.GroupCode(code)
 }
@@ -89,23 +36,13 @@ func groupHasCapability(groupCode, capability string) bool {
 		return false
 	}
 	if snapshot := currentChannelGroupCapabilitySnapshot(); snapshot != nil {
-		if databaseCapabilities, ok := snapshot.capabilities[code]; ok {
-			if value, exists := databaseCapabilities[capability]; exists {
-				return value
-			}
+		if capabilities, ok := snapshot.capabilities[code]; ok {
+			return capabilities[capability]
 		}
 	}
-	if capabilities := groupBusinessCapabilities[code]; capabilities != nil {
-		if value, exists := capabilities[capability]; exists {
-			return value
-		}
-	}
-	for _, seed := range channelgroup.InitialSeeds() {
-		if seed.Code != code {
-			continue
-		}
+	if seed, ok := channelgroup.SeedByCode(code); ok {
 		if raw, exists := seed.Capabilities[capability]; exists {
-			if value, ok := capabilityBoolValue(raw); ok {
+			if value, valid := capabilityBoolValue(raw); valid {
 				return value
 			}
 		}
@@ -148,7 +85,7 @@ func (s *WebhookService) webhookGroupCode(ctx context.Context, channel WebhookCh
 	if groupCode, ok := s.resolveWebhookAccountGroupCode(ctx, channel, accountID); ok {
 		return groupCode
 	}
-	return channelGroupCodeOrNormalized(string(channel))
+	return normalizeServiceGroupCode(string(channel))
 }
 
 func (s *WebhookService) webhookCapability(ctx context.Context, channel WebhookChannel, accountID, capability string) bool {

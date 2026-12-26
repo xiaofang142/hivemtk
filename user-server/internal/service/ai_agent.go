@@ -12,6 +12,7 @@ import (
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -732,58 +733,11 @@ func (s *ChannelAgentBindingService) loadAccountAutoReplyAgent(ctx context.Conte
 }
 
 func NormalizeChannelType(ch string) string {
-	ch = strings.ToLower(strings.TrimSpace(ch))
-	switch ch {
-	case "telegram", "tg":
-		return string(model.ChannelTypeTelegram)
-	case "qq", "qqbot":
-		return string(model.ChannelTypeQQ)
-	case "wecom", "wechat_work", "wechatwork":
-		return string(model.ChannelTypeWeCom)
-	case "feishu", "lark":
-		return string(model.ChannelTypeFeishu)
-	case "whatsapp", "wa":
-		return string(model.ChannelTypeWhatsApp)
-	case "dingtalk", "dt":
-		return string(model.ChannelTypeDingTalk)
-	case "douyin", "douyin_web":
-		return string(model.ChannelTypeDouyin)
-	case "xiaohongshu", "xhs", "xhs_web":
-		return string(model.ChannelTypeXiaohongshu)
-	case "kuaishou", "ks", "kuaishou_web":
-		return string(model.ChannelTypeKuaishou)
-	case "xianyu", "xianyu_web":
-		return string(model.ChannelTypeXianyu)
-	case "tiktok", "tiktok_web":
-		return string(model.ChannelTypeTikTok)
-	case "jd", "jd_web", "jingdong":
-		return string(model.ChannelTypeJD)
-	case "bilibili", "bili", "bilibili_web":
-		return string(model.ChannelTypeBilibili)
-	case "weibo", "wb", "weibo_web":
-		return string(model.ChannelTypeWeibo)
-	case "personal_wx", "wx_personal", "wechat_personal":
-		return string(model.ChannelTypePersonalWX)
-	// CH-16 首切片（2026-11-09）：拼多多商家网页渠道，别名与 bridge.NormalizeBridgeChannel 同源。
-	case "pdd", "pdd_web", "pinduoduo":
-		return string(model.ChannelTypePDD)
-	// 2026-11-18 电商店铺五渠道（CH-15/18/19/28/35，二次审核补齐）：
-	// 别名与 bridge.NormalizeBridgeChannel 同源；缺此映射则渠道绑定/AI 标签落库漂移。
-	case "taobao", "taobao_web", "tmall", "qianniu":
-		return string(model.ChannelTypeTaobao)
-	case "douyin_shop", "douyin_shop_web", "jinritemai", "feige":
-		return string(model.ChannelTypeDouyinShop)
-	case "kuaishou_shop", "kuaishou_shop_web", "kwaixiaodian", "kuaishouxiao":
-		return string(model.ChannelTypeKuaishouShop)
-	case "shopee", "shopee_web", "shopee_seller":
-		return string(model.ChannelTypeShopee)
-	case "walmart_us", "walmart", "walmart_web":
-		return string(model.ChannelTypeWalmartUS)
-	case "web_embed", "webembed":
+	normalized := sourcechannel.Normalize(ch)
+	if normalized == "web_embed" || normalized == "webembed" {
 		return string(model.ChannelTypeWebEmbed)
-	default:
-		return ch
 	}
+	return normalized
 }
 
 // 客服挂载域哨兵：控制器据此翻 404/400，避免把仓储原文与 gorm 文案透给前端。

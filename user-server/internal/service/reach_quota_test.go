@@ -205,7 +205,8 @@ func TestPipeline_QuotaSettlement(t *testing.T) {
 	}
 	newReq := func(intent string) *ReachSendRequest {
 		return &ReachSendRequest{
-			GroupCode: "wecom", CustomerID: "pipe",
+			GroupCode: "wecom",
+			Channel:   "wecom", CustomerID: "pipe",
 			Content:  "配额内的触达",
 			Metadata: map[string]string{"action_intent_id": intent, "one_id": "pipe"},
 		}

@@ -100,7 +100,7 @@ func CustomerOrders(ctx context.Context, scope CustomerDataScope, customerID str
 			continue
 		}
 		for _, origin := range origins {
-			if !sourcechannel.Matches(binding.GroupCode, origin.SourceChannel) || binding.AccountID != origin.SourceAccountID || !permissions.CanAccess(scope, &origin) ||
+			if !sourcechannel.GroupMatches(binding.GroupCode, origin.SourceChannel) || binding.AccountID != origin.SourceAccountID || !permissions.CanAccess(scope, &origin) ||
 				binding.OneID != origin.UnifiedID && binding.OneID != origins[0].UnifiedID {
 				continue
 			}
@@ -250,7 +250,7 @@ func customerOrderSessions(customer *model.Customer, sessions []*model.CustomerS
 	}
 	filtered := make([]*model.CustomerSession, 0, len(sessions))
 	for _, session := range sessions {
-		if session != nil && session.OneID == customer.UnifiedID && session.AccountID == customer.SourceAccountID && sourcechannel.Matches(string(session.GroupCode), customer.SourceChannel) && session.TenantID == customer.TenantID {
+		if session != nil && session.OneID == customer.UnifiedID && session.AccountID == customer.SourceAccountID && sourcechannel.GroupMatches(string(session.GroupCode), customer.SourceChannel) && session.TenantID == customer.TenantID {
 			filtered = append(filtered, session)
 		}
 	}

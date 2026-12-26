@@ -44,6 +44,7 @@ func setupDeferredQueue(t *testing.T) (*PersistentQuietHoursQueue, *repository.R
 func deferredTestReq() *ReachSendRequest {
 	return &ReachSendRequest{
 		GroupCode:   "wecom",
+		Channel:     "wecom",
 		AccountID:   "acc-1",
 		RecipientID: "cust-1",
 		CustomerID:  "cust-1",

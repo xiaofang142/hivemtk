@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -18,15 +19,18 @@ func (p *defaultSendPipeline) Send(ctx context.Context, req *ReachSendRequest) *
 	if req == nil {
 		return &SendResponse{Error: ErrSendPermissionDenied.Error(), DeliveryState: "rejected"}
 	}
+	if req.Channel == "" || req.GroupCode == "" {
+		return &SendResponse{Error: "reach send request missing channel or group_code", DeliveryState: "rejected"}
+	}
 	// 测试模式在接触生产适配器、费用和配额之前终结。
 	if req.DryRun || req.Metadata["dry_run"] == "true" {
-		return &SendResponse{Success: true, DryRun: true, DeliveryState: "simulated", GroupCode: req.GroupCode, PrimaryChannel: req.GroupCode}
+		return &SendResponse{Success: true, DryRun: true, DeliveryState: "simulated", GroupCode: req.GroupCode, PrimaryChannel: req.Channel}
 	}
-	LogComplianceReminder(ctx, req.GroupCode, req.RecipientID)
+	LogComplianceReminder(ctx, req.Channel, req.RecipientID)
 
 	start := time.Now()
 	resp := &SendResponse{
-		PrimaryChannel: req.GroupCode,
+		PrimaryChannel: req.Channel,
 		GroupCode:      req.GroupCode,
 		AccountID:      req.AccountID,
 		StepResults:    []SendStepLog{},
@@ -184,24 +188,24 @@ func (p *defaultSendPipeline) runPermission(ctx context.Context, req *ReachSendR
 	if oneID := permissionOneID(req); oneID != "" && (p.config.DoNotContact != nil || p.config.DoNotContactStrict != nil) {
 		blocked := false
 		if p.config.DoNotContactStrict != nil {
-			b, err := p.config.DoNotContactStrict.IsBlockedStrict(ctx, oneID, req.GroupCode)
+			b, err := p.config.DoNotContactStrict.IsBlockedStrict(ctx, oneID, req.Channel)
 			if err != nil {
 				log.Success = false
 				log.Error = ErrSendDoNotContactUnavailable.Error()
 				log.Output = []any{map[string]any{"reason": "dnc_unavailable_fail_closed"}}
-				logger.Warnf("[DNC] pipeline 拒发 customer=%s channel=%s（退订状态查询失败，fail-closed）: %v", oneID, req.GroupCode, err)
+				logger.Warnf("[DNC] pipeline 拒发 customer=%s channel=%s（退订状态查询失败，fail-closed）: %v", oneID, req.Channel, err)
 				log.EndedAt = time.Now()
 				log.DurationMs = time.Since(start).Milliseconds()
 				return log
 			}
 			blocked = b
 		} else {
-			blocked = p.config.DoNotContact.IsBlocked(ctx, oneID, req.GroupCode)
+			blocked = p.config.DoNotContact.IsBlocked(ctx, oneID, req.Channel)
 		}
 		if blocked {
 			log.Success = false
 			log.Error = ErrSendDoNotContact.Error()
-			logger.Warnf("[DNC] pipeline 跳过发送 customer=%s channel=%s（命中全局退订标志位）", oneID, req.GroupCode)
+			logger.Warnf("[DNC] pipeline 跳过发送 customer=%s channel=%s（命中全局退订标志位）", oneID, req.Channel)
 			log.EndedAt = time.Now()
 			log.DurationMs = time.Since(start).Milliseconds()
 			return log
@@ -277,9 +281,9 @@ func (p *defaultSendPipeline) checkSendConsent(ctx context.Context, req *ReachSe
 			log.Error = ErrSendConsentUnavailable.Error()
 			return true
 		}
-		dec = scoped.CheckScopedSendConsent(ctx, oneID, purpose, req.GroupCode, req.Metadata["brand"])
+		dec = scoped.CheckScopedSendConsent(ctx, oneID, purpose, req.Channel, req.Metadata["brand"])
 	} else {
-		dec = checker.CheckSendConsent(ctx, oneID, purpose, req.GroupCode)
+		dec = checker.CheckSendConsent(ctx, oneID, purpose, req.Channel)
 	}
 	switch dec.Status {
 	case ConsentStatusRevoked:
@@ -287,7 +291,7 @@ func (p *defaultSendPipeline) checkSendConsent(ctx context.Context, req *ReachSe
 		log.Success = false
 		log.Error = ErrSendConsentRevoked.Error()
 		log.Output = []any{map[string]any{"reason": ConsentReasonRevoked, "purpose": purpose}}
-		logger.Warnf("[CONSENT] pipeline 拒发 customer=%s channel=%s purpose=%s（已撤回同意，metadata 自述不构成授权）", oneID, req.GroupCode, purpose)
+		logger.Warnf("[CONSENT] pipeline 拒发 customer=%s channel=%s purpose=%s（已撤回同意，metadata 自述不构成授权）", oneID, req.Channel, purpose)
 		return true
 	case ConsentStatusPaused:
 		// 暂停 = 持久延后：恢复时刻明确则延到该点，否则顺延到静默窗口放开。
@@ -313,7 +317,7 @@ func (p *defaultSendPipeline) checkSendConsent(ctx context.Context, req *ReachSe
 			log.Success = false
 			log.Error = ErrSendConsentRequired.Error()
 			log.Output = []any{map[string]any{"reason": ConsentReasonMissing, "purpose": purpose}}
-			logger.Warnf("[CONSENT] pipeline 拒发 customer=%s channel=%s purpose=%s（enforce 模式无可信同意凭据）", oneID, req.GroupCode, purpose)
+			logger.Warnf("[CONSENT] pipeline 拒发 customer=%s channel=%s purpose=%s（enforce 模式无可信同意凭据）", oneID, req.Channel, purpose)
 			return true
 		}
 		// revocation_only：无凭据放行，但 metadata 自述只能标 legacy_assertion 留痕。
@@ -364,7 +368,7 @@ func (p *defaultSendPipeline) resolveQuietHoursDeferrer() SendQuietHoursDeferrer
 // checkQuietHours 返回 (是否已延后, 错误)。错误只用于「命中窗口但无可用入队器/入队失败」，
 // 调用方必须据此拒发——这既不能回执成已延后，也不能当作没命中窗口直接放行。
 func (p *defaultSendPipeline) checkQuietHours(ctx context.Context, req *ReachSendRequest, resp *SendResponse) (bool, error) {
-	if !p.config.QuietHoursEnabled || req.GroupCode == "sms" {
+	if !p.config.QuietHoursEnabled || req.Channel == "sms" {
 		return false, nil
 	}
 	// D02：延迟队列 worker 的重发带豁免标记——这条消息已经等到窗口放开才重发，
@@ -398,13 +402,13 @@ func (p *defaultSendPipeline) checkQuietHours(ctx context.Context, req *ReachSen
 // 入队失败一律按拒绝处理：延迟队列不可用时把消息当"已延后"是静默丢消息。
 func (p *defaultSendPipeline) deferSend(ctx context.Context, req *ReachSendRequest, resp *SendResponse, deferrer SendQuietHoursDeferrer, sendAt time.Time, cause string) bool {
 	if deferrer == nil {
-		logger.Errorf("%s 延迟入队器不可用，按拒绝处理 channel=%s recipient=%s", cause, req.GroupCode, req.RecipientID)
+		logger.Errorf("%s 延迟入队器不可用，按拒绝处理 channel=%s recipient=%s", cause, req.Channel, req.RecipientID)
 		resp.Deferred = false
 		return false
 	}
 	if err := deferrer.Defer(ctx, req, sendAt); err != nil {
 		logger.Errorf("%s 延迟入队失败，按拒绝处理 channel=%s recipient=%s: %v",
-			cause, req.GroupCode, req.RecipientID, err)
+			cause, req.Channel, req.RecipientID, err)
 		resp.Deferred = false
 		return false
 	}
@@ -464,7 +468,7 @@ func (p *defaultSendPipeline) runCompliancePolicy(ctx context.Context, req *Reac
 				"policy_scope":         decision.PolicyScope,
 			}}
 			logger.Warnf("[E1] 静默窗已整条停用（quiet_hours_disabled=true）⇒ 合规延后判定改为立即发送 channel=%s region=%s industry=%s reason=%s",
-				req.GroupCode, decision.Region, decision.Industry, decision.Reason)
+				req.Channel, decision.Region, decision.Industry, decision.Reason)
 			return log
 		}
 		if p.deferSend(ctx, req, resp, p.resolveQuietHoursDeferrer(), decision.SendAt, "[E1] compliance quiet hours") {
@@ -495,7 +499,7 @@ func (p *defaultSendPipeline) runCompliancePolicy(ctx context.Context, req *Reac
 			"policy_scope": decision.PolicyScope,
 		}}
 		logger.Warnf("[E1] 合规策略拒绝外发 channel=%s region=%s industry=%s reason=%s scope=%s",
-			req.GroupCode, decision.Region, decision.Industry, decision.Reason, decision.PolicyScope)
+			req.Channel, decision.Region, decision.Industry, decision.Reason, decision.PolicyScope)
 		return log
 	}
 
@@ -519,10 +523,10 @@ func (p *defaultSendPipeline) runRateLimit(ctx context.Context, req *ReachSendRe
 		log.DurationMs = time.Since(start).Milliseconds()
 		return log
 	}
-	key := fmt.Sprintf("%s:%s:%s", req.GroupCode, req.AccountID, req.CustomerID)
+	key := fmt.Sprintf("%s:%s:%s", req.Channel, req.AccountID, req.CustomerID)
 	spec := p.config.RateLimitSpec
 	if spec.QPS <= 0 && spec.Burst <= 0 {
-		spec = DefaultThirdPartyRateLimitSpec(req.GroupCode)
+		spec = DefaultThirdPartyRateLimitSpec(req.Channel)
 	}
 	if !p.config.RateLimiter.Allow(ctx, key, spec) {
 		log.Success = false
@@ -669,7 +673,9 @@ func (p *defaultSendPipeline) sendWithFallback(ctx context.Context, req *ReachSe
 		return "", err
 	}
 	backupReq := *req
-	backupReq.GroupCode = req.Fallback.BackupChannel
+	backupRaw := sourcechannel.Normalize(req.Fallback.BackupChannel)
+	backupReq.Channel = backupRaw
+	backupReq.GroupCode = sourcechannel.GroupCode(backupRaw)
 	backupReq.AccountID = req.Fallback.BackupAccount
 	backupReq.RecipientID = req.Fallback.BackupRecipientID
 	backupReq.Fallback = nil
@@ -685,6 +691,7 @@ func (p *defaultSendPipeline) sendWithFallback(ctx context.Context, req *ReachSe
 	if err == nil {
 		resp.FallbackUsed = true
 		resp.GroupCode, resp.AccountID = backupReq.GroupCode, backupReq.AccountID
+		resp.PrimaryChannel = backupReq.Channel
 	}
 	return msgID, err
 }
@@ -770,7 +777,7 @@ func (p *defaultSendPipeline) runCost(ctx context.Context, req *ReachSendRequest
 		log.DurationMs = time.Since(start).Milliseconds()
 		return log
 	}
-	cost, err := p.config.CostTracker.Charge(ctx, req.GroupCode, req)
+	cost, err := p.config.CostTracker.Charge(ctx, req.Channel, req)
 	if err != nil {
 		log.Success = false
 		log.Error = err.Error()
@@ -793,7 +800,7 @@ func (p *defaultSendPipeline) runJourney(ctx context.Context, req *ReachSendRequ
 		log.DurationMs = time.Since(start).Milliseconds()
 		return log
 	}
-	if err := p.config.JourneyTracker.RecordTouch(ctx, req.CustomerID, req.GroupCode, "reach_pipeline"); err != nil {
+	if err := p.config.JourneyTracker.RecordTouch(ctx, req.CustomerID, req.Channel, "reach_pipeline"); err != nil {
 		log.Success = false
 		log.Error = err.Error()
 	} else {

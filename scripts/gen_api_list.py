@@ -306,7 +306,7 @@ def main():
         )
     lines.append("")
 
-    with open(safe_resolve(OUT, ROOT), "w", encoding="utf-8") as fh:
+    with open(safe_resolve("docs/verification/api-list.md", ROOT), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines))
     print(f"写入 {OUT}：{len(rows)} 条（{len(files)} 个文件）")
     for m in sorted(by_method):

@@ -499,4 +499,6 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewLegacyNotifyFieldsDropMigration(db))
 	register(NewChannelGroupLegacyCleanupMigration(db))
 	register(NewScopeIdentityRekeyMigration(db))
+	register(NewChannelGroupCapabilitySeedMigration(db))
+	register(NewReachPipelineChannelMigration(db))
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -35,10 +36,7 @@ func (s *ReachPipelineService) EnqueueJob(ctx context.Context, req *EnqueueJobRe
 	if pipe.Status != PipelineStatusActive {
 		return nil, fmt.Errorf("pipeline is not active")
 	}
-	channel := req.Channel
-	if channel == "" {
-		channel = pipe.GroupCode
-	}
+	channel := sourcechannel.Normalize(req.Channel)
 	if !ReachChannels[channel] {
 		return nil, ErrReachInvalidChannel
 	}
@@ -65,7 +63,8 @@ func (s *ReachPipelineService) EnqueueJob(ctx context.Context, req *EnqueueJobRe
 	job := &model.ReachJob{
 
 		PipelineID: req.PipelineID,
-		GroupCode:  channel,
+		GroupCode:  sourcechannel.GroupCode(channel),
+		Channel:    channel,
 		CustomerID: req.CustomerID,
 		AccountID:  req.AccountID,
 		Payload:    payloadMap,

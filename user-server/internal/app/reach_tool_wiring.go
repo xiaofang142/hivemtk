@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/service"
 
@@ -256,8 +257,10 @@ func toServiceReachRequest(req *tooluse.ReachSendRequest) *service.ReachSendRequ
 	if req == nil {
 		return nil
 	}
+	rawChannel := sourcechannel.Normalize(req.GroupCode)
 	out := &service.ReachSendRequest{
-		GroupCode:   req.GroupCode,
+		GroupCode:   sourcechannel.GroupCode(rawChannel),
+		Channel:     rawChannel,
 		AccountID:   req.AccountID,
 		RecipientID: req.RecipientID,
 		CustomerID:  req.CustomerID,

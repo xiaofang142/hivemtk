@@ -1028,7 +1028,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		WithNaturalOrder(event.ClientSeq, event.ConversationKey, event.ReplyToEventID, event.ReplyToSeq),
 	)
 	if event.Extra != nil {
-		if member, ok := event.Extra["wecom_member_id"].(string); ok && channelGroupCodeOf(event.GroupCode) == channelgroup.CodeWeCom {
+		if member, ok := event.Extra["wecom_member_id"].(string); ok && normalizeServiceGroupCode(event.GroupCode) == channelgroup.CodeWeCom {
 			opts = append(opts, WithWeComMemberID(member))
 		}
 		if v, ok := event.Extra["account_namespace"].(string); ok && v != "" {

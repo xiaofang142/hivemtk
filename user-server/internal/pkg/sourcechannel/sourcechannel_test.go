@@ -73,11 +73,20 @@ func TestSourceChannelGroup(t *testing.T) {
 	}
 }
 
-func TestSourceChannelMatchesAndKnown(t *testing.T) {
-	if !Matches("douyin", "sagex") || !Matches("xhs", "xiaohongshu") || !Matches("weixin", "wechat_official") || !Matches("wecom_cs", "wecom") {
+func TestSourceChannelEqualAndGroupMatches(t *testing.T) {
+	if !GroupMatches("douyin", "sagex") || !GroupMatches("xhs", "xiaohongshu") || !GroupMatches("weixin", "wechat_official") || !GroupMatches("wecom_cs", "wecom") {
 		t.Fatal("known aliases must match their canonical group")
 	}
-	if Matches("douyin", "wechat") || Matches("custom", "sagex") || Matches("", "custom") || Matches("", "") {
+	if !GroupMatches("douyin", "qq") || !GroupMatches("personal_wx", "qq") {
+		t.Fatal("channels in the same group must match on group comparison")
+	}
+	if Equal("douyin", "qq") || Equal("personal_wx", "qq") || Equal("douyin", "sagex") {
+		t.Fatal("different raw channels must not match on exact source comparison")
+	}
+	if !Equal("xhs", "xiaohongshu") || !Equal("weixin", "wechat") || !Equal("wecom_cs", "wecom") {
+		t.Fatal("source aliases must match after exact normalization")
+	}
+	if GroupMatches("douyin", "wechat") || GroupMatches("custom", "sagex") || GroupMatches("", "custom") || GroupMatches("", "") || Equal("", "") {
 		t.Fatal("distinct groups or empty values must not match")
 	}
 	for _, value := range []string{"douyin", "xhs", "personal_wx", "qq", "wechat", "weixin", "wecom_cs", "wecomcs", "custom", "web_embed"} {

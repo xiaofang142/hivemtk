@@ -1,204 +1,6 @@
 basePath: /
 definitions:
-  contract.Status:
-    properties:
-      count:
-        description: Count 累计被拒次数（同一原因会累加；用于判断"是不是一直在打"）
-        type: integer
-      declared:
-        description: Declared / Required 两侧版本，排障时第一眼要看的两格
-        type: integer
-      message:
-        description: Message 平台给出的原因（可为空 = 没被拒过）
-        type: string
-      required:
-        type: integer
-      since:
-        description: Since 最近一次被拒的时间（RFC3339，空 = 没被拒过）
-        type: string
-    type: object
-  controller.AddBlacklistRequest:
-    properties:
-      domain:
-        type: string
-      platform:
-        type: string
-      reason:
-        type: string
-      source:
-        type: string
-      ttl_hours:
-        type: integer
-    required:
-    - domain
-    type: object
-  controller.BatchRecognizeRequest:
-    properties:
-      items:
-        items:
-          $ref: '#/definitions/controller.RecognizeRequest'
-        type: array
-      messages:
-        items:
-          type: string
-        type: array
-    type: object
-  controller.CollectRequest:
-    properties:
-      window_seconds:
-        type: integer
-    type: object
-  controller.RecognizeRequest:
-    properties:
-      context:
-        type: string
-      customer_id:
-        type: string
-      message:
-        type: string
-      platform:
-        type: string
-      session_id:
-        type: string
-      text:
-        type: string
-    type: object
-  controller.WebhookRequest:
-    properties:
-      carrier:
-        type: string
-      deliveredAt:
-        type: string
-      errorCode:
-        type: string
-      errorMsg:
-        type: string
-      jobId:
-        type: string
-      messageId:
-        type: string
-      phone:
-        type: string
-      provider:
-        type: string
-      sentAt:
-        type: string
-      status:
-        type: string
-    required:
-    - messageId
-    - phone
-    type: object
-  controller.billDeriveBody:
-    properties:
-      due_at:
-        type: string
-      quote_row_id:
-        type: string
-    type: object
-  controller.bindItemReq:
-    properties:
-      items:
-        items:
-          properties:
-            item_id:
-              type: integer
-            type:
-              type: string
-          type: object
-        type: array
-    type: object
-  controller.faqCreateReq:
-    properties:
-      agent_id:
-        type: integer
-      answer:
-        type: string
-      category:
-        type: string
-      confidence:
-        type: number
-      enabled:
-        type: boolean
-      intent:
-        type: string
-      keywords:
-        items:
-          type: string
-        type: array
-      question:
-        type: string
-    required:
-    - agent_id
-    - answer
-    - question
-    type: object
-  controller.mergeRequest:
-    properties:
-      primary_id:
-        type: string
-      secondary_id:
-        type: string
-    required:
-    - primary_id
-    - secondary_id
-    type: object
-  controller.opportunityEditBody:
-    properties:
-      amount:
-        type: number
-      currency:
-        type: string
-      expected_close_at:
-        description: nil = 没有关单日目标（常态）
-        type: string
-      owner_user_id:
-        type: string
-      version:
-        type: integer
-    type: object
-  controller.opportunityLostBody:
-    properties:
-      reason:
-        type: string
-      version:
-        type: integer
-    type: object
-  controller.opportunityStageBody:
-    properties:
-      to_stage:
-        type: string
-      version:
-        type: integer
-    type: object
-  controller.opportunityVersionBody:
-    properties:
-      version:
-        type: integer
-    type: object
-  controller.quoteReviseBody:
-    properties:
-      currency:
-        description: 空 = 沿用基准版
-        type: string
-      lines:
-        description: 对基准行的覆盖与追加，可空
-        items:
-          $ref: '#/definitions/service.QuoteLineInput'
-        type: array
-      opportunity_id:
-        description: 留空 = 继承基准版的归属；给了别的号会被服务层拒
-        type: string
-      valid_until:
-        description: nil = 沿用基准版
-        type: string
-    type: object
-  controller.quoteSendBody:
-    properties:
-      approval_id:
-        type: string
-    type: object
-  delivery.Record:
+  hivemtk-user_internal_aiagent_agent_delivery.Record:
     properties:
       accepted_at:
         type: string
@@ -222,9 +24,9 @@ definitions:
         description: 持久化发送尝试；外部受理次数以回执为准。
         type: integer
       state:
-        $ref: '#/definitions/delivery.State'
+        $ref: '#/definitions/hivemtk-user_internal_aiagent_agent_delivery.State'
     type: object
-  delivery.State:
+  hivemtk-user_internal_aiagent_agent_delivery.State:
     enum:
     - intended
     - blocked
@@ -255,7 +57,7 @@ definitions:
     - Confirmed
     - Rejected
     - Absent
-  dto.ClueEngagementRequest:
+  hivemtk-user_internal_dto.ClueEngagementRequest:
     properties:
       channel:
         type: string
@@ -268,11 +70,11 @@ definitions:
     - clue_id
     - event_type
     type: object
-  dto.ClueScoreListResponse:
+  hivemtk-user_internal_dto.ClueScoreListResponse:
     properties:
       list:
         items:
-          $ref: '#/definitions/dto.ClueScoreResponse'
+          $ref: '#/definitions/hivemtk-user_internal_dto.ClueScoreResponse'
         type: array
       page:
         type: integer
@@ -281,14 +83,14 @@ definitions:
       total:
         type: integer
     type: object
-  dto.ClueScoreRequest:
+  hivemtk-user_internal_dto.ClueScoreRequest:
     properties:
       clue_id:
         type: string
     required:
     - clue_id
     type: object
-  dto.ClueScoreResponse:
+  hivemtk-user_internal_dto.ClueScoreResponse:
     properties:
       account:
         type: string
@@ -317,7 +119,7 @@ definitions:
       verify_score:
         type: integer
     type: object
-  dto.CreateShortLinkRequest:
+  hivemtk-user_internal_dto.CreateShortLinkRequest:
     properties:
       description:
         type: string
@@ -343,11 +145,11 @@ definitions:
     - original_url
     - short_code
     type: object
-  dto.CustomerRFMListResponse:
+  hivemtk-user_internal_dto.CustomerRFMListResponse:
     properties:
       list:
         items:
-          $ref: '#/definitions/dto.CustomerRFMResponse'
+          $ref: '#/definitions/hivemtk-user_internal_dto.CustomerRFMResponse'
         type: array
       page:
         type: integer
@@ -356,7 +158,7 @@ definitions:
       total:
         type: integer
     type: object
-  dto.CustomerRFMResponse:
+  hivemtk-user_internal_dto.CustomerRFMResponse:
     properties:
       avg_order_value:
         type: integer
@@ -391,7 +193,7 @@ definitions:
       unified_id:
         type: string
     type: object
-  dto.DomainPoolCreateRequest:
+  hivemtk-user_internal_dto.DomainPoolCreateRequest:
     properties:
       domain:
         type: string
@@ -402,7 +204,7 @@ definitions:
     required:
     - domain
     type: object
-  dto.DomainPoolUpdateRequest:
+  hivemtk-user_internal_dto.DomainPoolUpdateRequest:
     properties:
       auto_switch_enabled:
         type: boolean
@@ -420,19 +222,19 @@ definitions:
     - domain
     - id
     type: object
-  dto.RFMComputeAllResponse:
+  hivemtk-user_internal_dto.RFMComputeAllResponse:
     properties:
       computed:
         type: integer
       limit:
         type: integer
     type: object
-  dto.RFMComputeRequest:
+  hivemtk-user_internal_dto.RFMComputeRequest:
     properties:
       customer_id:
         type: string
     type: object
-  dto.RFMDistributionResponse:
+  hivemtk-user_internal_dto.RFMDistributionResponse:
     properties:
       distribution:
         additionalProperties:
@@ -442,7 +244,7 @@ definitions:
       total:
         type: integer
     type: object
-  dto.RecoveryDistributionResponse:
+  hivemtk-user_internal_dto.RecoveryDistributionResponse:
     properties:
       distribution:
         additionalProperties:
@@ -452,7 +254,7 @@ definitions:
       total:
         type: integer
     type: object
-  dto.RecoveryEnqueueRequest:
+  hivemtk-user_internal_dto.RecoveryEnqueueRequest:
     properties:
       account:
         type: string
@@ -491,7 +293,7 @@ definitions:
     required:
     - customer_id
     type: object
-  dto.RecoveryMarkAttemptRequest:
+  hivemtk-user_internal_dto.RecoveryMarkAttemptRequest:
     properties:
       channel:
         type: string
@@ -505,16 +307,16 @@ definitions:
     - channel
     - stage
     type: object
-  dto.RecoveryMarkRecoveredRequest:
+  hivemtk-user_internal_dto.RecoveryMarkRecoveredRequest:
     properties:
       recovery_value:
         type: integer
     type: object
-  dto.RecoveryQueueListResponse:
+  hivemtk-user_internal_dto.RecoveryQueueListResponse:
     properties:
       list:
         items:
-          $ref: '#/definitions/dto.RecoveryQueueResponse'
+          $ref: '#/definitions/hivemtk-user_internal_dto.RecoveryQueueResponse'
         type: array
       page:
         type: integer
@@ -523,7 +325,7 @@ definitions:
       total:
         type: integer
     type: object
-  dto.RecoveryQueueResponse:
+  hivemtk-user_internal_dto.RecoveryQueueResponse:
     properties:
       account:
         type: string
@@ -564,7 +366,7 @@ definitions:
       updated_at:
         type: string
     type: object
-  dto.SOPABTestConfig:
+  hivemtk-user_internal_dto.SOPABTestConfig:
     properties:
       enabled:
         type: boolean
@@ -572,10 +374,10 @@ definitions:
         type: string
       variants:
         items:
-          $ref: '#/definitions/dto.SOPABTestVariant'
+          $ref: '#/definitions/hivemtk-user_internal_dto.SOPABTestVariant'
         type: array
     type: object
-  dto.SOPABTestVariant:
+  hivemtk-user_internal_dto.SOPABTestVariant:
     properties:
       name:
         type: string
@@ -584,7 +386,7 @@ definitions:
       weight:
         type: integer
     type: object
-  dto.SOPConditionBranch:
+  hivemtk-user_internal_dto.SOPConditionBranch:
     properties:
       condition:
         type: string
@@ -595,7 +397,7 @@ definitions:
       priority:
         type: integer
     type: object
-  dto.SOPEdge:
+  hivemtk-user_internal_dto.SOPEdge:
     properties:
       from:
         type: string
@@ -604,11 +406,11 @@ definitions:
       when:
         type: string
     type: object
-  dto.SOPGraph:
+  hivemtk-user_internal_dto.SOPGraph:
     properties:
       edges:
         items:
-          $ref: '#/definitions/dto.SOPEdge'
+          $ref: '#/definitions/hivemtk-user_internal_dto.SOPEdge'
         type: array
       entry:
         type: string
@@ -620,7 +422,7 @@ definitions:
         type: string
       nodes:
         items:
-          $ref: '#/definitions/dto.SOPNode'
+          $ref: '#/definitions/hivemtk-user_internal_dto.SOPNode'
         type: array
       scenario:
         type: string
@@ -630,13 +432,13 @@ definitions:
       version:
         type: string
     type: object
-  dto.SOPNode:
+  hivemtk-user_internal_dto.SOPNode:
     properties:
       condition:
         type: string
       conditions:
         items:
-          $ref: '#/definitions/dto.SOPConditionBranch'
+          $ref: '#/definitions/hivemtk-user_internal_dto.SOPConditionBranch'
         type: array
       config:
         additionalProperties: {}
@@ -655,7 +457,7 @@ definitions:
           type: string
         type: array
       position:
-        $ref: '#/definitions/dto.SOPPosition'
+        $ref: '#/definitions/hivemtk-user_internal_dto.SOPPosition'
       prompt:
         type: string
       tools:
@@ -665,21 +467,21 @@ definitions:
       type:
         type: string
     type: object
-  dto.SOPPosition:
+  hivemtk-user_internal_dto.SOPPosition:
     properties:
       x:
         type: integer
       "y":
         type: integer
     type: object
-  dto.ScoreAllResponse:
+  hivemtk-user_internal_dto.ScoreAllResponse:
     properties:
       limit:
         type: integer
       scored:
         type: integer
     type: object
-  dto.SendEmailRequest:
+  hivemtk-user_internal_dto.SendEmailRequest:
     properties:
       attachments:
         items:
@@ -705,7 +507,7 @@ definitions:
     - subject
     - to
     type: object
-  dto.SmsAliyunConfig:
+  hivemtk-user_internal_dto.SmsAliyunConfig:
     properties:
       accessKeyId:
         type: string
@@ -714,10 +516,10 @@ definitions:
       signName:
         type: string
     type: object
-  dto.SmsConfigRequest:
+  hivemtk-user_internal_dto.SmsConfigRequest:
     properties:
       aliyun:
-        $ref: '#/definitions/dto.SmsAliyunConfig'
+        $ref: '#/definitions/hivemtk-user_internal_dto.SmsAliyunConfig'
       dailyLimit:
         maximum: 100000
         minimum: 100
@@ -729,7 +531,7 @@ definitions:
         - huawei
         type: string
       huawei:
-        $ref: '#/definitions/dto.SmsHuaweiConfig'
+        $ref: '#/definitions/hivemtk-user_internal_dto.SmsHuaweiConfig'
       rateLimit:
         maximum: 1000
         minimum: 1
@@ -739,11 +541,11 @@ definitions:
         minimum: 0
         type: integer
       tencent:
-        $ref: '#/definitions/dto.SmsTencentConfig'
+        $ref: '#/definitions/hivemtk-user_internal_dto.SmsTencentConfig'
     required:
     - defaultProvider
     type: object
-  dto.SmsHuaweiConfig:
+  hivemtk-user_internal_dto.SmsHuaweiConfig:
     properties:
       appKey:
         type: string
@@ -754,7 +556,7 @@ definitions:
       signature:
         type: string
     type: object
-  dto.SmsTencentConfig:
+  hivemtk-user_internal_dto.SmsTencentConfig:
     properties:
       appId:
         type: string
@@ -765,7 +567,7 @@ definitions:
       signName:
         type: string
     type: object
-  dto.UpdateClueRequest:
+  hivemtk-user_internal_dto.UpdateClueRequest:
     properties:
       address:
         type: string
@@ -778,7 +580,7 @@ definitions:
       owner_account:
         type: string
     type: object
-  dto.UpdateShortLinkRequest:
+  hivemtk-user_internal_dto.UpdateShortLinkRequest:
     properties:
       clear_password:
         description: |-
@@ -813,7 +615,7 @@ definitions:
     - id
     - original_url
     type: object
-  dto.WorkflowExecuteRequest:
+  hivemtk-user_internal_dto.WorkflowExecuteRequest:
     properties:
       trigger_payload:
         additionalProperties: {}
@@ -823,7 +625,7 @@ definitions:
     required:
     - workflow_id
     type: object
-  dto.WorkflowVersionCreateRequest:
+  hivemtk-user_internal_dto.WorkflowVersionCreateRequest:
     properties:
       changelog:
         type: string
@@ -843,7 +645,7 @@ definitions:
     - name
     - workflow_id
     type: object
-  dto.WorkflowVersionPublishRequest:
+  hivemtk-user_internal_dto.WorkflowVersionPublishRequest:
     properties:
       expected_revision:
         minimum: 0
@@ -851,7 +653,7 @@ definitions:
     required:
     - expected_revision
     type: object
-  dto.WorkflowVersionUpdateRequest:
+  hivemtk-user_internal_dto.WorkflowVersionUpdateRequest:
     properties:
       changelog:
         type: string
@@ -870,7 +672,7 @@ definitions:
     - expected_revision
     - name
     type: object
-  model.CustomerEvent:
+  hivemtk-user_internal_model.CustomerEvent:
     properties:
       created_at:
         type: string
@@ -879,9 +681,9 @@ definitions:
       event_data:
         type: string
       event_source:
-        $ref: '#/definitions/model.EventSource'
+        $ref: '#/definitions/hivemtk-user_internal_model.EventSource'
       event_type:
-        $ref: '#/definitions/model.EventType'
+        $ref: '#/definitions/hivemtk-user_internal_model.EventType'
       id:
         type: string
       occurred_at:
@@ -889,7 +691,7 @@ definitions:
       tenant_id:
         type: integer
     type: object
-  model.DomainBlacklist:
+  hivemtk-user_internal_model.DomainBlacklist:
     properties:
       active:
         type: boolean
@@ -912,7 +714,7 @@ definitions:
       updated_at:
         type: string
     type: object
-  model.DomainHealthLog:
+  hivemtk-user_internal_model.DomainHealthLog:
     properties:
       action_taken:
         type: string
@@ -947,7 +749,7 @@ definitions:
       tenant_id:
         type: integer
     type: object
-  model.DomainPool:
+  hivemtk-user_internal_model.DomainPool:
     properties:
       auto_switch_enabled:
         type: boolean
@@ -994,7 +796,7 @@ definitions:
       updated_at:
         type: string
     type: object
-  model.EventSource:
+  hivemtk-user_internal_model.EventSource:
     enum:
     - wechat
     - douyin
@@ -1008,7 +810,7 @@ definitions:
     - EventSourceXiaohongshu
     - EventSourceWebsite
     - EventSourceApp
-  model.EventType:
+  hivemtk-user_internal_model.EventType:
     enum:
     - page_view
     - click
@@ -1024,7 +826,7 @@ definitions:
     - EventTypeAddToCart
     - EventTypeSignup
     - EventTypeLogin
-  model.SecurityAuditItem:
+  hivemtk-user_internal_model.SecurityAuditItem:
     properties:
       audit_id:
         type: integer
@@ -1045,14 +847,71 @@ definitions:
       tenant_id:
         type: integer
     type: object
-  response.Response:
+  hivemtk-user_internal_pkg_contract.Status:
+    properties:
+      count:
+        description: Count 累计被拒次数（同一原因会累加；用于判断"是不是一直在打"）
+        type: integer
+      declared:
+        description: Declared / Required 两侧版本，排障时第一眼要看的两格
+        type: integer
+      message:
+        description: Message 平台给出的原因（可为空 = 没被拒过）
+        type: string
+      required:
+        type: integer
+      since:
+        description: Since 最近一次被拒的时间（RFC3339，空 = 没被拒过）
+        type: string
+    type: object
+  hivemtk-user_internal_pkg_shared_service.SystemInfo:
+    properties:
+      alloc_memory:
+        type: integer
+      cpu_usage:
+        type: number
+      disk_usage:
+        type: number
+      go_version:
+        type: string
+      hostname:
+        type: string
+      memory_usage:
+        type: number
+      num_cpu:
+        type: integer
+      num_goroutine:
+        type: integer
+      platform_contract:
+        allOf:
+        - $ref: '#/definitions/hivemtk-user_internal_pkg_contract.Status'
+        description: |-
+          PlatformContract 平台最近一次以 **426** 拒绝本机的契约版本状态。
+
+          为什么必须出现在响应里而不只写日志：失败若只进日志，运维无从得知"平台在要求
+          本机升级"。用指针 + `omitempty`：从未被拒过时整个字段不出现，off 模式（无平台）
+          的响应体与改造前逐字节等价——这是硬约束。只进管理员视图：publicSystemInfo
+          是白名单裁剪，不列此字段则不泄露平台契约版本。
+      platform_enabled:
+        description: |-
+          PlatformEnabled 平台集成是否启用（PLATFORM_ENABLED）。/api/system/info 是 public 端点，
+          前端启动即可拿到，用来隐藏那些"点了必然 403"的上架入口。
+        type: boolean
+      server_time:
+        type: string
+      sys_memory:
+        type: integer
+      uptime:
+        type: integer
+    type: object
+  hivemtk-user_internal_pkg_utils_response.Response:
     properties:
       code: {}
       data: {}
       message:
         type: string
     type: object
-  service.AlertRuleRequest:
+  hivemtk-user_internal_service.AlertRuleRequest:
     properties:
       channels:
         items:
@@ -1086,7 +945,7 @@ definitions:
     - operator
     - source
     type: object
-  service.ChangePasswordRequest:
+  hivemtk-user_internal_service.ChangePasswordRequest:
     properties:
       new_password:
         minLength: 8
@@ -1097,7 +956,7 @@ definitions:
     - new_password
     - old_password
     type: object
-  service.ClueInfo:
+  hivemtk-user_internal_service.ClueInfo:
     properties:
       clue_id:
         type: string
@@ -1118,60 +977,68 @@ definitions:
       status:
         type: string
     type: object
-  service.CreateRequest:
+  hivemtk-user_internal_service.CreateRequest:
     properties:
       ab_test_config:
-        $ref: '#/definitions/dto.SOPABTestConfig'
+        $ref: '#/definitions/hivemtk-user_internal_dto.SOPABTestConfig'
       created_by:
         type: integer
       description:
         type: string
+      is_active:
+        type: boolean
       name:
         type: string
+      nodes:
+        items:
+          $ref: '#/definitions/hivemtk-user_internal_dto.SOPNode'
+        type: array
       priority:
         type: integer
       scenario:
         type: string
       sop_graph:
-        $ref: '#/definitions/dto.SOPGraph'
+        $ref: '#/definitions/hivemtk-user_internal_dto.SOPGraph'
+      status:
+        type: string
       trigger_config:
         additionalProperties: {}
         type: object
+      trigger_intent:
+        type: string
       trigger_type:
         type: string
     required:
     - name
-    - scenario
-    - sop_graph
     type: object
-  service.Customer360DTO:
+  hivemtk-user_internal_service.Customer360DTO:
     properties:
       basic_info:
-        $ref: '#/definitions/service.CustomerBasicInfo'
+        $ref: '#/definitions/hivemtk-user_internal_service.CustomerBasicInfo'
       clue_info:
-        $ref: '#/definitions/service.ClueInfo'
+        $ref: '#/definitions/hivemtk-user_internal_service.ClueInfo'
       company_relations:
         items:
-          $ref: '#/definitions/service.CustomerCompanyRelationDTO'
+          $ref: '#/definitions/hivemtk-user_internal_service.CustomerCompanyRelationDTO'
         type: array
       interaction_stats:
-        $ref: '#/definitions/service.InteractionStats'
+        $ref: '#/definitions/hivemtk-user_internal_service.InteractionStats'
       message_history:
         items:
-          $ref: '#/definitions/service.MessageHistoryItem'
+          $ref: '#/definitions/hivemtk-user_internal_service.MessageHistoryItem'
         type: array
       order_info:
-        $ref: '#/definitions/service.OrderInfo'
+        $ref: '#/definitions/hivemtk-user_internal_service.OrderInfo'
       session_history:
         items:
-          $ref: '#/definitions/service.SessionHistoryItem'
+          $ref: '#/definitions/hivemtk-user_internal_service.SessionHistoryItem'
         type: array
       session_stats:
-        $ref: '#/definitions/service.SessionStatistics'
+        $ref: '#/definitions/hivemtk-user_internal_service.SessionStatistics'
       user_profile:
-        $ref: '#/definitions/service.UserProfile'
+        $ref: '#/definitions/hivemtk-user_internal_service.UserProfile'
     type: object
-  service.CustomerBasicInfo:
+  hivemtk-user_internal_service.CustomerBasicInfo:
     properties:
       business_type:
         type: string
@@ -1216,7 +1083,7 @@ definitions:
       user_phone:
         type: string
     type: object
-  service.CustomerCompanyRelationDTO:
+  hivemtk-user_internal_service.CustomerCompanyRelationDTO:
     properties:
       company_id:
         type: integer
@@ -1237,7 +1104,7 @@ definitions:
       source_ref:
         type: string
     type: object
-  service.CustomerDTO:
+  hivemtk-user_internal_service.CustomerDTO:
     properties:
       douyin_open_id:
         type: string
@@ -1250,7 +1117,7 @@ definitions:
       xiaohongshu_id:
         type: string
     type: object
-  service.HealthCheckResult:
+  hivemtk-user_internal_service.HealthCheckResult:
     properties:
       action_taken:
         type: string
@@ -1281,7 +1148,7 @@ definitions:
       port:
         type: integer
     type: object
-  service.InteractionStats:
+  hivemtk-user_internal_service.InteractionStats:
     properties:
       avg_messages_per_session:
         type: number
@@ -1304,7 +1171,7 @@ definitions:
       xiaohongshu_count:
         type: integer
     type: object
-  service.LoginRequest:
+  hivemtk-user_internal_service.LoginRequest:
     properties:
       email:
         type: string
@@ -1318,7 +1185,7 @@ definitions:
     required:
     - password
     type: object
-  service.LowRecallQuery:
+  hivemtk-user_internal_service.LowRecallQuery:
     properties:
       created_at:
         type: string
@@ -1341,7 +1208,7 @@ definitions:
       session_id:
         type: string
     type: object
-  service.MergePreviewRule:
+  hivemtk-user_internal_service.MergePreviewRule:
     properties:
       action:
         type: string
@@ -1376,7 +1243,7 @@ definitions:
       value:
         type: string
     type: object
-  service.MergeRule:
+  hivemtk-user_internal_service.MergeRule:
     properties:
       action:
         description: auto|review
@@ -1413,24 +1280,24 @@ definitions:
       value:
         type: string
     type: object
-  service.MergeRuleSet:
+  hivemtk-user_internal_service.MergeRuleSet:
     properties:
       built_in:
         items:
-          $ref: '#/definitions/service.MergeRule'
+          $ref: '#/definitions/hivemtk-user_internal_service.MergeRule'
         type: array
       custom:
         items:
-          $ref: '#/definitions/service.MergeRule'
+          $ref: '#/definitions/hivemtk-user_internal_service.MergeRule'
         type: array
       strategy:
-        $ref: '#/definitions/service.MergeStrategy'
+        $ref: '#/definitions/hivemtk-user_internal_service.MergeStrategy'
       updated_at:
         type: string
       version:
         type: integer
     type: object
-  service.MergeStrategy:
+  hivemtk-user_internal_service.MergeStrategy:
     properties:
       auto_merge_enabled:
         type: boolean
@@ -1447,7 +1314,7 @@ definitions:
       window_start:
         type: string
     type: object
-  service.MessageHistoryItem:
+  hivemtk-user_internal_service.MessageHistoryItem:
     properties:
       account_id:
         type: string
@@ -1463,6 +1330,8 @@ definitions:
         type: string
       direction:
         type: string
+      group_code:
+        type: string
       group_id:
         type: string
       id:
@@ -1471,9 +1340,9 @@ definitions:
         type: boolean
       is_origin:
         type: boolean
+      is_target:
+        type: boolean
       message_id:
-        type: string
-      platform:
         type: string
       quote_author_id:
         type: string
@@ -1492,7 +1361,7 @@ definitions:
       session_id:
         type: string
     type: object
-  service.OrderInfo:
+  hivemtk-user_internal_service.OrderInfo:
     properties:
       last_order_amount:
         type: number
@@ -1502,26 +1371,26 @@ definitions:
         type: string
       orders:
         items:
-          $ref: '#/definitions/service.OrderItem'
+          $ref: '#/definitions/hivemtk-user_internal_service.OrderItem'
         type: array
       total_amount:
         type: number
       total_orders:
         type: integer
     type: object
-  service.OrderItem:
+  hivemtk-user_internal_service.OrderItem:
     properties:
       amount:
         type: number
       created_at:
+        type: string
+      group_code:
         type: string
       match_basis:
         type: string
       order_id:
         type: string
       pay_time:
-        type: string
-      platform:
         type: string
       product_name:
         type: string
@@ -1532,7 +1401,7 @@ definitions:
       total_amount:
         type: integer
     type: object
-  service.QuoteGenerateInput:
+  hivemtk-user_internal_service.QuoteGenerateInput:
     properties:
       currency:
         description: 空 = 取模板那份，再空 = 建表默认
@@ -1540,7 +1409,7 @@ definitions:
       lines:
         description: 对模板/基准行的覆盖与追加，可空
         items:
-          $ref: '#/definitions/service.QuoteLineInput'
+          $ref: '#/definitions/hivemtk-user_internal_service.QuoteLineInput'
         type: array
       opportunity_id:
         description: 必填（还价侧留空 = 继承基准那一版的归属）
@@ -1552,7 +1421,7 @@ definitions:
         description: nil = 由模板 valid_days 推，再没有 = 不设
         type: string
     type: object
-  service.QuoteLineInput:
+  hivemtk-user_internal_service.QuoteLineInput:
     properties:
       discount_percent:
         type: number
@@ -1565,7 +1434,7 @@ definitions:
       unit_price:
         type: number
     type: object
-  service.RagHealthDimension:
+  hivemtk-user_internal_service.RagHealthDimension:
     properties:
       key:
         type: string
@@ -1584,13 +1453,13 @@ definitions:
       weighted_score:
         type: number
     type: object
-  service.RagHealthReport:
+  hivemtk-user_internal_service.RagHealthReport:
     properties:
       checked_at:
         type: string
       dimensions:
         items:
-          $ref: '#/definitions/service.RagHealthDimension'
+          $ref: '#/definitions/hivemtk-user_internal_service.RagHealthDimension'
         type: array
       grade:
         type: string
@@ -1603,7 +1472,7 @@ definitions:
       window_start:
         type: string
     type: object
-  service.RagRecallMetricsSummary:
+  hivemtk-user_internal_service.RagRecallMetricsSummary:
     properties:
       avg_latency_ms:
         type: number
@@ -1630,7 +1499,7 @@ definitions:
       zero_hit_count:
         type: integer
     type: object
-  service.RecallMetrics:
+  hivemtk-user_internal_service.RecallMetrics:
     properties:
       avg_latency_ms:
         type: number
@@ -1651,7 +1520,7 @@ definitions:
       zero_hit_count:
         type: integer
     type: object
-  service.RegisterRequest:
+  hivemtk-user_internal_service.RegisterRequest:
     properties:
       address:
         type: string
@@ -1694,14 +1563,14 @@ definitions:
     - password
     - username
     type: object
-  service.RequestPasswordResetRequest:
+  hivemtk-user_internal_service.RequestPasswordResetRequest:
     properties:
       email:
         type: string
     required:
     - email
     type: object
-  service.ResetPasswordRequest:
+  hivemtk-user_internal_service.ResetPasswordRequest:
     properties:
       new_password:
         minLength: 8
@@ -1712,7 +1581,7 @@ definitions:
     - new_password
     - token
     type: object
-  service.SecurityLastAudit:
+  hivemtk-user_internal_service.SecurityLastAudit:
     properties:
       failed:
         type: integer
@@ -1732,17 +1601,17 @@ definitions:
         type: integer
       weak_password:
         allOf:
-        - $ref: '#/definitions/model.SecurityAuditItem'
+        - $ref: '#/definitions/hivemtk-user_internal_model.SecurityAuditItem'
         description: WeakPassword 弱密码抽样项的结论（result + message）；从未跑过含该项的审计时为 nil。
     type: object
-  service.SecurityOverview:
+  hivemtk-user_internal_service.SecurityOverview:
     properties:
       generated_at:
         type: string
       high_risk_login_events_24h:
         type: integer
       last_audit:
-        $ref: '#/definitions/service.SecurityLastAudit'
+        $ref: '#/definitions/hivemtk-user_internal_service.SecurityLastAudit'
       login_events_24h:
         type: integer
       open_alerts:
@@ -1754,9 +1623,9 @@ definitions:
       open_alerts_total:
         type: integer
       unauthorized_access:
-        $ref: '#/definitions/service.SecurityUnauthorizedAccess'
+        $ref: '#/definitions/hivemtk-user_internal_service.SecurityUnauthorizedAccess'
     type: object
-  service.SecurityUnauthorizedAccess:
+  hivemtk-user_internal_service.SecurityUnauthorizedAccess:
     properties:
       installed:
         description: recorder 是否装配过（有 kv 行即视为装配）
@@ -1779,9 +1648,11 @@ definitions:
         description: 近 7 天总数
         type: integer
     type: object
-  service.SessionHistoryItem:
+  hivemtk-user_internal_service.SessionHistoryItem:
     properties:
       agent_name:
+        type: string
+      group_code:
         type: string
       handler_type:
         type: string
@@ -1791,8 +1662,6 @@ definitions:
         type: string
       message_count:
         type: integer
-      platform:
-        type: string
       rating:
         type: integer
       session_id:
@@ -1800,7 +1669,7 @@ definitions:
       status:
         type: string
     type: object
-  service.SessionStatistics:
+  hivemtk-user_internal_service.SessionStatistics:
     properties:
       active_sessions:
         type: integer
@@ -1821,13 +1690,13 @@ definitions:
       user_rating:
         type: integer
     type: object
-  service.SopHeatmapReport:
+  hivemtk-user_internal_service.SopHeatmapReport:
     properties:
       generated_at:
         type: string
       nodes:
         items:
-          $ref: '#/definitions/sop.NodeHeatmapEntry'
+          $ref: '#/definitions/hivemtk-user_internal_service_sop.NodeHeatmapEntry'
         type: array
       sop_id:
         type: integer
@@ -1838,47 +1707,7 @@ definitions:
       variant:
         type: string
     type: object
-  service.SystemInfo:
-    properties:
-      alloc_memory:
-        type: integer
-      cpu_usage:
-        type: number
-      disk_usage:
-        type: number
-      go_version:
-        type: string
-      hostname:
-        type: string
-      memory_usage:
-        type: number
-      num_cpu:
-        type: integer
-      num_goroutine:
-        type: integer
-      platform_contract:
-        allOf:
-        - $ref: '#/definitions/contract.Status'
-        description: |-
-          PlatformContract 平台最近一次以 **426** 拒绝本机的契约版本状态。
-
-          为什么必须出现在响应里而不只写日志：失败若只进日志，运维无从得知"平台在要求
-          本机升级"。用指针 + `omitempty`：从未被拒过时整个字段不出现，off 模式（无平台）
-          的响应体与改造前逐字节等价——这是硬约束。只进管理员视图：publicSystemInfo
-          是白名单裁剪，不列此字段则不泄露平台契约版本。
-      platform_enabled:
-        description: |-
-          PlatformEnabled 平台集成是否启用（PLATFORM_ENABLED）。/api/system/info 是 public 端点，
-          前端启动即可拿到，用来隐藏那些"点了必然 403"的上架入口。
-        type: boolean
-      server_time:
-        type: string
-      sys_memory:
-        type: integer
-      uptime:
-        type: integer
-    type: object
-  service.UpdateProfileRequest:
+  hivemtk-user_internal_service.UpdateProfileRequest:
     properties:
       email:
         maxLength: 100
@@ -1894,7 +1723,7 @@ definitions:
     - phone
     - real_name
     type: object
-  service.UserProfile:
+  hivemtk-user_internal_service.UserProfile:
     properties:
       activity_level:
         type: string
@@ -1915,7 +1744,7 @@ definitions:
           type: string
         type: array
     type: object
-  sms.CarrierStat:
+  hivemtk-user_internal_service_sms.CarrierStat:
     properties:
       delivered:
         type: integer
@@ -1926,13 +1755,13 @@ definitions:
       total:
         type: integer
     type: object
-  sms.DeliveryRateMetrics:
+  hivemtk-user_internal_service_sms.DeliveryRateMetrics:
     properties:
       blacklisted:
         type: integer
       by_carrier:
         additionalProperties:
-          $ref: '#/definitions/sms.CarrierStat'
+          $ref: '#/definitions/hivemtk-user_internal_service_sms.CarrierStat'
         type: object
       delivered:
         type: integer
@@ -1953,7 +1782,7 @@ definitions:
       window_start:
         type: string
     type: object
-  sop.NodeHeatmapEntry:
+  hivemtk-user_internal_service_sop.NodeHeatmapEntry:
     properties:
       avg_duration_ms:
         type: number
@@ -1971,6 +1800,187 @@ definitions:
         additionalProperties:
           type: integer
         type: object
+    type: object
+  internal_controller.AddBlacklistRequest:
+    properties:
+      domain:
+        type: string
+      platform:
+        type: string
+      reason:
+        type: string
+      source:
+        type: string
+      ttl_hours:
+        type: integer
+    required:
+    - domain
+    type: object
+  internal_controller.BatchRecognizeRequest:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_controller.RecognizeRequest'
+        type: array
+      messages:
+        items:
+          type: string
+        type: array
+    type: object
+  internal_controller.CollectRequest:
+    properties:
+      window_seconds:
+        type: integer
+    type: object
+  internal_controller.RecognizeRequest:
+    properties:
+      context:
+        type: string
+      customer_id:
+        type: string
+      message:
+        type: string
+      platform:
+        type: string
+      session_id:
+        type: string
+      text:
+        type: string
+    type: object
+  internal_controller.WebhookRequest:
+    properties:
+      carrier:
+        type: string
+      deliveredAt:
+        type: string
+      errorCode:
+        type: string
+      errorMsg:
+        type: string
+      jobId:
+        type: string
+      messageId:
+        type: string
+      phone:
+        type: string
+      provider:
+        type: string
+      sentAt:
+        type: string
+      status:
+        type: string
+    required:
+    - messageId
+    - phone
+    type: object
+  internal_controller.billDeriveBody:
+    properties:
+      due_at:
+        type: string
+      quote_row_id:
+        type: string
+    type: object
+  internal_controller.bindItemReq:
+    properties:
+      items:
+        items:
+          properties:
+            item_id:
+              type: integer
+            type:
+              type: string
+          type: object
+        type: array
+    type: object
+  internal_controller.faqCreateReq:
+    properties:
+      agent_id:
+        type: integer
+      answer:
+        type: string
+      category:
+        type: string
+      confidence:
+        type: number
+      enabled:
+        type: boolean
+      intent:
+        type: string
+      keywords:
+        items:
+          type: string
+        type: array
+      question:
+        type: string
+    required:
+    - agent_id
+    - answer
+    - question
+    type: object
+  internal_controller.mergeRequest:
+    properties:
+      primary_id:
+        type: string
+      secondary_id:
+        type: string
+    required:
+    - primary_id
+    - secondary_id
+    type: object
+  internal_controller.opportunityEditBody:
+    properties:
+      amount:
+        type: number
+      currency:
+        type: string
+      expected_close_at:
+        description: nil = 没有关单日目标（常态）
+        type: string
+      owner_user_id:
+        type: string
+      version:
+        type: integer
+    type: object
+  internal_controller.opportunityLostBody:
+    properties:
+      reason:
+        type: string
+      version:
+        type: integer
+    type: object
+  internal_controller.opportunityStageBody:
+    properties:
+      to_stage:
+        type: string
+      version:
+        type: integer
+    type: object
+  internal_controller.opportunityVersionBody:
+    properties:
+      version:
+        type: integer
+    type: object
+  internal_controller.quoteReviseBody:
+    properties:
+      currency:
+        description: 空 = 沿用基准版
+        type: string
+      lines:
+        description: 对基准行的覆盖与追加，可空
+        items:
+          $ref: '#/definitions/hivemtk-user_internal_service.QuoteLineInput'
+        type: array
+      opportunity_id:
+        description: 留空 = 继承基准版的归属；给了别的号会被服务层拒
+        type: string
+      valid_until:
+        description: nil = 沿用基准版
+        type: string
+    type: object
+  internal_controller.quoteSendBody:
+    properties:
+      approval_id:
+        type: string
     type: object
 info:
   contact: {}
@@ -1992,6 +2002,62 @@ paths:
       summary: 查询 TG 账户列表（bot token 掩码）
       tags:
       - account
+  /api/adapter-accounts:
+    get:
+      responses: {}
+      summary: 平台应用账号列表
+      tags:
+      - adapter-account
+    post:
+      responses: {}
+      summary: 创建平台应用账号
+      tags:
+      - adapter-account
+  /api/adapter-accounts/{group_code}/{id}:
+    delete:
+      responses: {}
+      summary: 删除平台应用账号
+      tags:
+      - adapter-account
+    get:
+      responses: {}
+      summary: 平台应用账号详情
+      tags:
+      - adapter-account
+    put:
+      responses: {}
+      summary: 更新平台应用账号
+      tags:
+      - adapter-account
+  /api/adapter-accounts/{group_code}/{id}/refresh-token:
+    post:
+      responses: {}
+      summary: 刷新平台应用令牌
+      tags:
+      - adapter-account
+  /api/adapter-accounts/{group_code}/{id}/register-webhook:
+    post:
+      responses: {}
+      summary: 注册 Telegram Webhook
+      tags:
+      - adapter-account
+  /api/adapter-accounts/{group_code}/{id}/status:
+    get:
+      responses: {}
+      summary: 查询平台应用账号状态
+      tags:
+      - adapter-account
+    put:
+      responses: {}
+      summary: 启停平台应用账号
+      tags:
+      - adapter-account
+  /api/adapter-accounts/{group_code}/{id}/test-send:
+    post:
+      responses: {}
+      summary: 测试发送平台应用消息
+      tags:
+      - adapter-account
   /api/admin/config:
     get:
       responses: {}
@@ -2256,7 +2322,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: AI 智能体列表
@@ -2276,7 +2342,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 启用的 AI 智能体列表
       tags:
       - AI Agent
@@ -2300,11 +2366,11 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 未找到
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: AI 智能体详情
@@ -2345,7 +2411,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 精确查询智能体编码
@@ -2431,7 +2497,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 告警历史
       tags:
       - 告警
@@ -2458,7 +2524,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 告警规则列表
       tags:
       - 告警
@@ -2476,7 +2542,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 获取告警规则详情
       tags:
       - 告警
@@ -2507,7 +2573,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 销冠员工列表
@@ -2528,11 +2594,11 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 销冠能力画像
@@ -2680,11 +2746,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 查询安全告警列表
       tags:
       - A域-认证安全
@@ -2713,11 +2779,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 忽略安全告警
       tags:
       - A域-认证安全
@@ -2746,11 +2812,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 处理（标记已解决）安全告警
       tags:
       - A域-认证安全
@@ -2774,11 +2840,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 查询登录事件列表
       tags:
       - A域-认证安全
@@ -2793,18 +2859,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.ChangePasswordRequest'
+          $ref: '#/definitions/hivemtk-user_internal_service.ChangePasswordRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 修改当前用户密码
@@ -2821,11 +2887,11 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "401":
           description: 未登录
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 获取当前登录用户信息
@@ -2842,22 +2908,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.LoginRequest'
+          $ref: '#/definitions/hivemtk-user_internal_service.LoginRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 登录成功，返回 token
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "401":
           description: 认证失败
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 用户登录
       tags:
       - Auth
@@ -2874,7 +2940,7 @@ paths:
         "200":
           description: 登出成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 登出
@@ -2962,22 +3028,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.UpdateProfileRequest'
+          $ref: '#/definitions/hivemtk-user_internal_service.UpdateProfileRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "401":
           description: 未登录
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 修改当前登录用户资料
@@ -2994,11 +3060,11 @@ paths:
         "200":
           description: 刷新成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "401":
           description: 认证失败
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 刷新 JWT 令牌
@@ -3015,22 +3081,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.RegisterRequest'
+          $ref: '#/definitions/hivemtk-user_internal_service.RegisterRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 注册成功，返回 token
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 用户名/邮箱已存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 用户注册
       tags:
       - Auth
@@ -3168,34 +3234,34 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.billDeriveBody'
+          $ref: '#/definitions/internal_controller.billDeriveBody'
       produces:
       - application/json
       responses:
         "200":
           description: 成功（data 为账单视图，reused 区分新开与复用）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 入参不合法（含未知字段：金额、状态、币种都不是入参；账期形状不对也落这一档）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "401":
           description: 会话里没有操作者身份
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 该版报价不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 该版未发出 / 不是链上最新 / 该链已有一次成交 / 无行项目 / 状态写不动
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 由已成交报价派生账单
@@ -3216,27 +3282,27 @@ paths:
         "200":
           description: 成功（data 为对账视图，payments 恒为数组）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 路径上的账单号为空或超宽
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "401":
           description: 未鉴权（读单必须落在鉴权链内，租户由 JWT 中间件绑定）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 该账单号没有对应的应收
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "500":
           description: 底座或数据异常（不透出底层错误串）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 对账腿未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 读一张账单的对账视图
@@ -3257,23 +3323,23 @@ paths:
         "200":
           description: 成功（data.list 为对账视图数组，data.count 与其同长）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 路径上的报价号为空或超宽
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "401":
           description: 未鉴权
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "500":
           description: 底座或数据异常
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 对账腿未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 按报价读它开过的全部账单
@@ -3297,32 +3363,6 @@ paths:
       summary: 桥接账号手动发送消息
       tags:
       - bridge-account
-  /api/bridge/token/reset:
-    post:
-      description: 旧 token 转入灰度位（PREV），生成并返回新 token 明文
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.Response'
-      security:
-      - BearerAuth: []
-      summary: 轮换桥接凭证
-      tags:
-      - Bridge
-  /api/bridge/token/status:
-    get:
-      description: 返回主/灰度 token 是否已配置，并回显当前明文（便于管理员再次复制）
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.Response'
-      security:
-      - BearerAuth: []
-      summary: 桥接凭证状态
-      tags:
-      - Bridge
   /api/card-stats/{platform}/overall:
     get:
       responses: {}
@@ -3404,6 +3444,12 @@ paths:
       summary: 无效的智能体ID
       tags:
       - channel-agent-binding
+  /api/channel-groups/catalog:
+    get:
+      responses: {}
+      summary: 统一渠道目录（已启用渠道 + 渠道下已启用账号）
+      tags:
+      - channel
   /api/channelbus/capabilities:
     get:
       responses: {}
@@ -3427,42 +3473,6 @@ paths:
       summary: 上报桥接选择器健康数据（扩展侧打点）
       tags:
       - bridge-selector-health
-  /api/channels:
-    get:
-      responses: {}
-      summary: 渠道列表
-      tags:
-      - channel
-  /api/channels/{id}/tenant-enabled:
-    put:
-      responses: {}
-      summary: 租户级渠道开关
-      tags:
-      - channel
-  /api/channels/catalog:
-    get:
-      responses: {}
-      summary: 统一渠道目录（已启用渠道 + 渠道下已启用账号）
-      tags:
-      - channel
-  /api/channels/customer/{customer_id}:
-    get:
-      responses: {}
-      summary: 列出客户的所有渠道绑定
-      tags:
-      - channel-overview
-  /api/channels/options:
-    get:
-      responses: {}
-      summary: 渠道下拉（预设渠道表驱动，仅启用中）
-      tags:
-      - channel
-  /api/channels/overview:
-    get:
-      responses: {}
-      summary: 列出全部 13 个渠道的当前状态
-      tags:
-      - channel-overview
   /api/chat-channels:
     get:
       responses: {}
@@ -3637,7 +3647,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/dto.ClueEngagementRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.ClueEngagementRequest'
       produces:
       - application/json
       responses:
@@ -3661,7 +3671,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/dto.ClueScoreRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.ClueScoreRequest'
       produces:
       - application/json
       responses:
@@ -3670,7 +3680,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.ClueScoreResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.ClueScoreResponse'
             type: object
       summary: 评分单条线索
       tags:
@@ -3692,7 +3702,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.ScoreAllResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.ScoreAllResponse'
             type: object
       summary: 批量评分所有线索
       tags:
@@ -3711,7 +3721,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.ClueScoreResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.ClueScoreResponse'
             type: object
       summary: 查询线索评分
       tags:
@@ -3737,7 +3747,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.ClueScoreListResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.ClueScoreListResponse'
             type: object
       summary: 按等级分页查询评分
       tags:
@@ -3784,7 +3794,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 获取线索列表
@@ -3806,22 +3816,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.UpdateClueRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.UpdateClueRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 线索已更新
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 请求参数错误 / 没有需要更新的字段
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 线索不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 编辑线索
@@ -3850,11 +3860,11 @@ paths:
         "200":
           description: 删除成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 删除线索
@@ -3889,7 +3899,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 获取线索统计数据
@@ -3916,11 +3926,11 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 时间窗参数非法
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 获取线索统计（带时间窗与多维聚合）
@@ -3932,84 +3942,6 @@ paths:
       summary: 获取线索类型列表
       tags:
       - clue
-  /api/community/export:
-    post:
-      responses: {}
-      summary: 导出社群数据
-      tags:
-      - community
-  /api/community/groups:
-    get:
-      responses: {}
-      summary: 获取社群列表
-      tags:
-      - community
-    post:
-      responses: {}
-      summary: 创建社群
-      tags:
-      - community
-  /api/community/groups/{id}:
-    delete:
-      responses: {}
-      summary: 删除社群
-      tags:
-      - community
-    get:
-      responses: {}
-      summary: 获取社群详情
-      tags:
-      - community
-    put:
-      responses: {}
-      summary: 更新社群
-      tags:
-      - community
-  /api/community/import:
-    post:
-      responses: {}
-      summary: 导入社群数据
-      tags:
-      - community
-  /api/community/members:
-    get:
-      responses: {}
-      summary: 获取社群成员列表
-      tags:
-      - community
-    post:
-      responses: {}
-      summary: 添加社群成员
-      tags:
-      - community
-  /api/community/members/{id}:
-    delete:
-      responses: {}
-      summary: 移除社群成员
-      tags:
-      - community
-    get:
-      responses: {}
-      summary: 获取社群成员详情
-      tags:
-      - community
-    put:
-      responses: {}
-      summary: 更新社群成员
-      tags:
-      - community
-  /api/community/messages:
-    get:
-      responses: {}
-      summary: 获取社群消息
-      tags:
-      - community
-  /api/community/stats:
-    get:
-      responses: {}
-      summary: 获取社群统计
-      tags:
-      - community
   /api/config/dictionaries/{parent}:
     get:
       responses: {}
@@ -4080,7 +4012,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/service.CustomerDTO'
+          $ref: '#/definitions/hivemtk-user_internal_service.CustomerDTO'
       produces:
       - application/json
       responses:
@@ -4262,7 +4194,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.CustomerRFMResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.CustomerRFMResponse'
             type: object
       summary: 查询客户 RFM
       tags:
@@ -4277,7 +4209,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/dto.RFMComputeRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.RFMComputeRequest'
       produces:
       - application/json
       responses:
@@ -4286,7 +4218,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.CustomerRFMResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.CustomerRFMResponse'
             type: object
       summary: 计算单个客户 RFM
       tags:
@@ -4308,7 +4240,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.RFMComputeAllResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.RFMComputeAllResponse'
             type: object
       summary: 批量计算所有客户 RFM
       tags:
@@ -4321,7 +4253,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.RFMDistributionResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.RFMDistributionResponse'
             type: object
       summary: 分层分布
       tags:
@@ -4347,7 +4279,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.CustomerRFMListResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.CustomerRFMListResponse'
             type: object
       summary: 按分层分页查询
       tags:
@@ -4641,7 +4573,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/service.Customer360DTO'
+                $ref: '#/definitions/hivemtk-user_internal_service.Customer360DTO'
             type: object
         "404":
           description: 客户不存在
@@ -4755,7 +4687,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: OneID 列表
@@ -4772,18 +4704,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.mergeRequest'
+          $ref: '#/definitions/internal_controller.mergeRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 合并成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 合并 OneID 客户身份
@@ -4804,7 +4736,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: OneID 统计
@@ -4960,39 +4892,6 @@ paths:
       summary: CSV 模板下载
       tags:
       - dialogue-eval
-  /api/dingtalk-app/accounts:
-    get:
-      responses: {}
-      summary: 查询钉钉应用账号列表
-      tags:
-      - ding-talk-app-account
-    post:
-      responses: {}
-      summary: 创建钉钉应用账号
-      tags:
-      - ding-talk-app-account
-  /api/dingtalk-app/accounts/{id}:
-    delete:
-      responses: {}
-      summary: 删除钉钉应用账号
-      tags:
-      - ding-talk-app-account
-    get:
-      responses: {}
-      summary: 按 ID 查询钉钉应用账号详情
-      tags:
-      - ding-talk-app-account
-    put:
-      responses: {}
-      summary: 更新钉钉应用账号
-      tags:
-      - ding-talk-app-account
-  /api/dingtalk-app/accounts/{id}/test:
-    post:
-      responses: {}
-      summary: 配置校验通过
-      tags:
-      - ding-talk-app-account
   /api/domain-pool:
     get:
       description: /api/domain-pool 与 /api/domain-pool/list 是同两个注册指向同一个 handler
@@ -5015,7 +4914,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 域名池列表
       tags:
       - 域名池
@@ -5028,14 +4927,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.DomainPoolCreateRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.DomainPoolCreateRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 创建域名
       tags:
       - 域名池
@@ -5054,7 +4953,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 删除域名
       tags:
       - 域名池
@@ -5071,7 +4970,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 按 ID 读单个域名
       tags:
       - 域名池
@@ -5084,14 +4983,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.DomainPoolUpdateRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.DomainPoolUpdateRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 更新域名
       tags:
       - 域名池
@@ -5110,7 +5009,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 查询域名是否在平台黑名单
       tags:
       - 域名池
@@ -5128,7 +5027,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 按 ID 触发连通性检查
       tags:
       - 域名池
@@ -5146,7 +5045,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 轮换激活到备用域名
       tags:
       - 域名池
@@ -5164,7 +5063,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 停用域名
       tags:
       - 域名池
@@ -5176,7 +5075,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 域名告警列表
       tags:
       - 域名池
@@ -5195,7 +5094,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 处理域名告警
       tags:
       - 域名池
@@ -5207,7 +5106,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 批量连通性检查
       tags:
       - 域名池
@@ -5220,7 +5119,7 @@ paths:
             properties:
               data:
                 items:
-                  $ref: '#/definitions/service.HealthCheckResult'
+                  $ref: '#/definitions/hivemtk-user_internal_service.HealthCheckResult'
                 type: array
             type: object
       summary: 全部域名健康度探测
@@ -5375,18 +5274,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.SendEmailRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.SendEmailRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 提交成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 发送单封邮件
@@ -5623,7 +5522,7 @@ paths:
             properties:
               data:
                 items:
-                  $ref: '#/definitions/model.CustomerEvent'
+                  $ref: '#/definitions/hivemtk-user_internal_model.CustomerEvent'
                 type: array
             type: object
       summary: 获取客户事件历史
@@ -5825,7 +5724,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: FAQ 列表
@@ -5841,14 +5740,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.faqCreateReq'
+          $ref: '#/definitions/internal_controller.faqCreateReq'
       produces:
       - application/json
       responses:
         "200":
           description: 创建成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 新增 FAQ
@@ -5874,11 +5773,11 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 未找到
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: FAQ 详情
@@ -5899,14 +5798,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.faqCreateReq'
+          $ref: '#/definitions/internal_controller.faqCreateReq'
       produces:
       - application/json
       responses:
         "200":
           description: 更新成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 更新 FAQ
@@ -6011,50 +5910,6 @@ paths:
       summary: 查询长期未更新的过期旗标
       tags:
       - feature-flag
-  /api/feishu/accounts:
-    get:
-      responses: {}
-      summary: 查询飞书账号列表
-      tags:
-      - feishu-account
-    post:
-      responses: {}
-      summary: 创建飞书账号
-      tags:
-      - feishu-account
-  /api/feishu/accounts/{id}:
-    delete:
-      responses: {}
-      summary: 删除飞书账号
-      tags:
-      - feishu-account
-    get:
-      responses: {}
-      summary: 按 ID 查询飞书账号详情
-      tags:
-      - feishu-account
-    put:
-      responses: {}
-      summary: 更新飞书账号
-      tags:
-      - feishu-account
-  /api/feishu/accounts/{id}/refresh-token:
-    get:
-      responses: {}
-      summary: 刷新 access_token
-      tags:
-      - feishu-account
-  /api/feishu/accounts/{id}/test-send:
-    get:
-      responses: {}
-      summary: 测试发送参数缺失，账号校验通过
-      tags:
-      - feishu-account
-    post:
-      responses: {}
-      summary: 飞书账号测试发送
-      tags:
-      - feishu-account
   /api/followups/{id}/cancel:
     post:
       responses: {}
@@ -6112,11 +5967,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 告警不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 删除 GEO 告警
@@ -7346,14 +7201,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.RecognizeRequest'
+          $ref: '#/definitions/internal_controller.RecognizeRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 单条意图识别
@@ -7370,14 +7225,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.BatchRecognizeRequest'
+          $ref: '#/definitions/internal_controller.BatchRecognizeRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 批量意图识别
@@ -7557,7 +7412,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 知识库列表
@@ -7590,11 +7445,11 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 未找到
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 知识库详情
@@ -7642,7 +7497,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 解绑知识库成员
@@ -7674,7 +7529,7 @@ paths:
         "200":
           description: list + total
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 知识库成员列表
@@ -7695,14 +7550,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.bindItemReq'
+          $ref: '#/definitions/internal_controller.bindItemReq'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 批量绑定内容进知识库
@@ -7983,15 +7838,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: body 形状不对，或启用时缺 base_url/model
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "500":
           description: 保存失败（含参数中心写口未注入）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 保存全局 Embedding 提供商手动配置
@@ -8028,15 +7883,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: body 形状不对，或启用时缺 base_url/model
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "500":
           description: 保存失败（含参数中心写口未注入）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 保存全局 LLM 提供商手动配置
@@ -8141,15 +7996,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: body 形状不对，或启用时缺 base_url/model
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "500":
           description: 保存失败（含参数中心写口未注入）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 保存全局 Rerank 提供商手动配置
@@ -8314,7 +8169,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 催收腿运行时状态
       tags:
       - LTC
@@ -8741,7 +8596,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 未恢复告警概览
       tags:
       - 告警
@@ -8868,7 +8723,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/service.MergeRuleSet'
+                $ref: '#/definitions/hivemtk-user_internal_service.MergeRuleSet'
             type: object
       security:
       - BearerAuth: []
@@ -8885,18 +8740,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.MergeRuleSet'
+          $ref: '#/definitions/hivemtk-user_internal_service.MergeRuleSet'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/service.MergeRuleSet'
+            $ref: '#/definitions/hivemtk-user_internal_service.MergeRuleSet'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 保存 OneID 合并规则集
@@ -8920,7 +8775,7 @@ paths:
         required: true
         schema:
           items:
-            $ref: '#/definitions/service.MergePreviewRule'
+            $ref: '#/definitions/hivemtk-user_internal_service.MergePreviewRule'
           type: array
       produces:
       - application/json
@@ -8928,11 +8783,11 @@ paths:
         "200":
           description: 'data: {candidateCount, samples:[{from,to,score}]}'
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 合并规则命中预览
@@ -8988,19 +8843,19 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: id 形状不合法
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 商机不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 读取单条商机
@@ -9021,30 +8876,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.opportunityEditBody'
+          $ref: '#/definitions/internal_controller.opportunityEditBody'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 入参不合法（含未知字段、缺 version）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 商机不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 版本过期 / 已收口 / 这一行本身越界
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 整份改写商机的可编辑四格
@@ -9065,30 +8920,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.opportunityVersionBody'
+          $ref: '#/definitions/internal_controller.opportunityVersionBody'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 缺 version
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 商机不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 已收口 / 版本过期 / 这一行越界
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 作废商机（误建或重复）
@@ -9110,30 +8965,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.opportunityLostBody'
+          $ref: '#/definitions/internal_controller.opportunityLostBody'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 原因为空或超长 / 缺 version
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 商机不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 已收口 / 版本过期 / 这一行越界
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 标记商机输单（必须给原因）
@@ -9154,15 +9009,15 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 商机不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 列出某条商机当前可请求的动作
@@ -9183,30 +9038,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.opportunityVersionBody'
+          $ref: '#/definitions/internal_controller.opportunityVersionBody'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 缺 version
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 商机不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 这一行不是输单态 / 版本过期 / 越界
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 把输单商机拉回在跑（清空输单原因并重算赢率）
@@ -9228,30 +9083,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.opportunityStageBody'
+          $ref: '#/definitions/internal_controller.opportunityStageBody'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 阶段字面值不在值域里 / 缺 version
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 商机不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 状态机不允许 / 已收口 / 版本过期 / 这一行越界
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 推进或回退商机阶段
@@ -9266,7 +9121,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 商机状态机与值域（机器规则）
@@ -9399,18 +9254,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.RequestPasswordResetRequest'
+          $ref: '#/definitions/hivemtk-user_internal_service.RequestPasswordResetRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 邮件已发送
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 忘记密码
       tags:
       - Public
@@ -9449,61 +9304,21 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.ResetPasswordRequest'
+          $ref: '#/definitions/hivemtk-user_internal_service.ResetPasswordRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 密码重置成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误或令牌无效
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 重置密码
       tags:
       - Public
-  /api/qq/accounts:
-    get:
-      responses: {}
-      summary: 列表
-      tags:
-      - q-q-account
-    post:
-      responses: {}
-      summary: 创建 QQ 账号
-      tags:
-      - q-q-account
-  /api/qq/accounts/{id}:
-    delete:
-      responses: {}
-      summary: 删除 QQ 账号
-      tags:
-      - q-q-account
-    get:
-      responses: {}
-      summary: 按 ID 查询 QQ 账号详情
-      tags:
-      - q-q-account
-    put:
-      responses: {}
-      summary: 更新 QQ 账号
-      tags:
-      - q-q-account
-  /api/qq/accounts/{id}/test-send:
-    post:
-      responses: {}
-      summary: QQ 账号测试发送
-      tags:
-      - q-q-account
-  /api/qq/accounts/{id}/verify-callback:
-    post:
-      responses: {}
-      summary: 本地签名链路连通。将上方回调地址粘贴到 q.qq.com → 开发者 → 回调配置，平台将发起真实 op13 验证以确认 BotSecret
-        正确。
-      tags:
-      - q-q-account
   /api/quick-replies:
     get:
       responses: {}
@@ -9566,30 +9381,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.QuoteGenerateInput'
+          $ref: '#/definitions/hivemtk-user_internal_service.QuoteGenerateInput'
       produces:
       - application/json
       responses:
         "200":
           description: 成功（data 为报价视图，id 是版本行键）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 入参不合法（含未知字段：正文与收件人不是入参）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 来源商机不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 闸门未开 / 模板未配或读不出 / 话术无生效版本
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 由商机生成一版报价草稿
@@ -9609,19 +9424,19 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: id 形状不合法
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 报价版本不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 读取单版报价（含这一版当前开着的审批）
@@ -9642,42 +9457,42 @@ paths:
         in: body
         name: body
         schema:
-          $ref: '#/definitions/controller.quoteSendBody'
+          $ref: '#/definitions/internal_controller.quoteSendBody'
       produces:
       - application/json
       responses:
         "200":
           description: 已发送
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "202":
           description: 已开待办，等待裁决（data.disposition=awaiting）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: id 或请求体形状不合法
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "401":
           description: 会话里没有操作者身份
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 报价版本不存在 / 审批号查无此号
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 闸门未开 / 非草稿 / 审批与对象不符 / 无收件人 / 无行项目 / 话术失效 / 状态写不动
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "502":
           description: 外发失败且状态已退回草稿
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 发送一版报价（未过审批则只开一条待办）
@@ -9697,19 +9512,19 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 编号形状不合法
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 报价链不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 读取某张报价单的最新版本
@@ -9730,30 +9545,30 @@ paths:
         in: body
         name: body
         schema:
-          $ref: '#/definitions/controller.quoteReviseBody'
+          $ref: '#/definitions/internal_controller.quoteReviseBody'
       produces:
       - application/json
       responses:
         "200":
           description: 成功（data 为新版视图，version 已递增）
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 编号形状不合法 / 体形状不对 / 试图改商机归属或换模板
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 链上一版都没有（先走生成）/ 基准版没有可继承的行项目
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 闸门未开 / 版本号已被占用（有人先一步追加）/ 话术失效
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 在既有报价链上追加一版（还价）
@@ -9778,19 +9593,19 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 编号形状不合法 / 版本号不是正整数
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 那一版不存在
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "503":
           description: 底座未装配
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 按版本号读取某一版报价
@@ -9876,7 +9691,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/service.RagHealthReport'
+            $ref: '#/definitions/hivemtk-user_internal_service.RagHealthReport'
       summary: RAG 系统健康度评分
       tags:
       - RAG Health
@@ -9894,7 +9709,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/service.RagHealthReport'
+            $ref: '#/definitions/hivemtk-user_internal_service.RagHealthReport'
       summary: 强制刷新健康度评分
       tags:
       - RAG Health
@@ -9908,14 +9723,14 @@ paths:
         in: body
         name: body
         schema:
-          $ref: '#/definitions/controller.CollectRequest'
+          $ref: '#/definitions/internal_controller.CollectRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/service.RagRecallMetricsSummary'
+            $ref: '#/definitions/hivemtk-user_internal_service.RagRecallMetricsSummary'
       summary: 手动触发一次召回率指标采集
       tags:
       - RAG Recall
@@ -9938,7 +9753,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/service.LowRecallQuery'
+              $ref: '#/definitions/hivemtk-user_internal_service.LowRecallQuery'
             type: array
       summary: 查询召回率低于阈值的样本
       tags:
@@ -9963,7 +9778,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/service.RecallMetrics'
+            $ref: '#/definitions/hivemtk-user_internal_service.RecallMetrics'
       summary: 查询时间窗口内的召回指标聚合
       tags:
       - RAG Recall
@@ -9976,7 +9791,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/service.RagRecallMetricsSummary'
+            $ref: '#/definitions/hivemtk-user_internal_service.RagRecallMetricsSummary'
       summary: 获取最近一次召回率监控快照
       tags:
       - RAG Recall
@@ -10176,7 +9991,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/dto.RecoveryMarkAttemptRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.RecoveryMarkAttemptRequest'
       produces:
       - application/json
       responses:
@@ -10224,7 +10039,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/dto.RecoveryMarkRecoveredRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.RecoveryMarkRecoveredRequest'
       produces:
       - application/json
       responses:
@@ -10246,7 +10061,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.RecoveryDistributionResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.RecoveryDistributionResponse'
             type: object
       summary: 阶段分布
       tags:
@@ -10261,7 +10076,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/dto.RecoveryEnqueueRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.RecoveryEnqueueRequest'
       produces:
       - application/json
       responses:
@@ -10270,7 +10085,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.RecoveryQueueResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.RecoveryQueueResponse'
             type: object
       summary: 手动入队
       tags:
@@ -10296,7 +10111,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/dto.RecoveryQueueListResponse'
+                $ref: '#/definitions/hivemtk-user_internal_dto.RecoveryQueueListResponse'
             type: object
       summary: 按阶段分页
       tags:
@@ -10315,7 +10130,7 @@ paths:
             properties:
               data:
                 items:
-                  $ref: '#/definitions/dto.RecoveryQueueResponse'
+                  $ref: '#/definitions/hivemtk-user_internal_dto.RecoveryQueueResponse'
                 type: array
             type: object
       summary: 列出可触达任务
@@ -10486,7 +10301,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/service.SecurityOverview'
+            $ref: '#/definitions/hivemtk-user_internal_service.SecurityOverview'
       summary: 安全总览
       tags:
       - Security
@@ -10576,14 +10391,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.CreateShortLinkRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.CreateShortLinkRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 创建短链
@@ -10611,14 +10426,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.UpdateShortLinkRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.UpdateShortLinkRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 更新短链
@@ -10639,7 +10454,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 获取短信配置
@@ -10655,14 +10470,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.SmsConfigRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.SmsConfigRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 保存成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 保存短信配置
@@ -10705,7 +10520,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/sms.DeliveryRateMetrics'
+            $ref: '#/definitions/hivemtk-user_internal_service_sms.DeliveryRateMetrics'
       summary: 短信到达率聚合指标
       tags:
       - SMS Delivery
@@ -10769,7 +10584,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/controller.WebhookRequest'
+          $ref: '#/definitions/internal_controller.WebhookRequest'
       produces:
       - application/json
       responses:
@@ -10842,7 +10657,7 @@ paths:
         "200":
           description: 删除成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 删除短信任务
@@ -10878,7 +10693,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 短信任务执行记录
@@ -10982,7 +10797,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: SOP 智能体列表
@@ -10998,18 +10813,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.CreateRequest'
+          $ref: '#/definitions/hivemtk-user_internal_service.CreateRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 创建成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 创建 SOP 智能体
@@ -11076,11 +10891,11 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 未找到
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 获取 SOP 详情
@@ -11101,14 +10916,14 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/service.CreateRequest'
+          $ref: '#/definitions/hivemtk-user_internal_service.CreateRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 更新成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 更新 SOP 智能体
@@ -11162,15 +10977,15 @@ paths:
           description: OK
           schema:
             allOf:
-            - $ref: '#/definitions/response.Response'
+            - $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/service.SopHeatmapReport'
+                  $ref: '#/definitions/hivemtk-user_internal_service.SopHeatmapReport'
               type: object
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: SOP 节点转化热力图
@@ -11322,7 +11137,7 @@ paths:
           schema:
             properties:
               data:
-                $ref: '#/definitions/service.SystemInfo'
+                $ref: '#/definitions/hivemtk-user_internal_pkg_shared_service.SystemInfo'
             type: object
       summary: 获取系统信息
       tags:
@@ -11481,85 +11296,6 @@ paths:
       summary: 重置账号密码
       tags:
       - system-user-admin
-  /api/telegram/accounts:
-    get:
-      responses: {}
-      summary: 列表
-      tags:
-      - telegram-account
-    post:
-      responses: {}
-      summary: 创建成功（Bot Token 验证 + Webhook/Polling 配置正在后台自动处理中）
-      tags:
-      - telegram-account
-  /api/telegram/accounts/{id}:
-    delete:
-      responses: {}
-      summary: 删除 Telegram 账号
-      tags:
-      - telegram-account
-    get:
-      responses: {}
-      summary: 按 ID 查询 Telegram 账号详情
-      tags:
-      - telegram-account
-    put:
-      responses: {}
-      summary: 更新 Telegram 账号
-      tags:
-      - telegram-account
-  /api/telegram/accounts/{id}/register-webhook:
-    post:
-      responses: {}
-      summary: 调用 Telegram setWebhook 接口注册 webhook
-      tags:
-      - telegram-account
-  /api/telegram/accounts/{id}/status:
-    get:
-      responses: {}
-      summary: 校验 Bot Token 与 webhook 注册状态（无需改动账号）
-      tags:
-      - telegram-account
-  /api/telegram/accounts/{id}/test-send:
-    post:
-      responses: {}
-      summary: Telegram 账号测试发送
-      tags:
-      - telegram-account
-  /api/telegram/gates:
-    get:
-      responses: {}
-      summary: 网关列表（?account_id= 过滤）
-      tags:
-      - telegram-gate
-    post:
-      responses: {}
-      summary: 创建网关配置
-      tags:
-      - telegram-gate
-  /api/telegram/gates/{id}:
-    delete:
-      responses: {}
-      summary: 删除网关配置
-      tags:
-      - telegram-gate
-    put:
-      responses: {}
-      summary: 更新网关配置
-      tags:
-      - telegram-gate
-  /api/telegram/gates/{id}/members:
-    get:
-      responses: {}
-      summary: 成员验证台账（?status=）
-      tags:
-      - telegram-gate
-  /api/telegram/gates/{id}/members/{member_id}/authorize:
-    post:
-      responses: {}
-      summary: 人工放行兜底（管理员手动验证通过）
-      tags:
-      - telegram-gate
   /api/template-market/categories:
     get:
       responses: {}
@@ -11838,7 +11574,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/delivery.Record'
+            $ref: '#/definitions/hivemtk-user_internal_aiagent_agent_delivery.Record'
         "400":
           description: Bad Request
           schema:
@@ -11876,11 +11612,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/delivery.Record'
+            $ref: '#/definitions/hivemtk-user_internal_aiagent_agent_delivery.Record'
         "202":
           description: Accepted
           schema:
-            $ref: '#/definitions/delivery.Record'
+            $ref: '#/definitions/hivemtk-user_internal_aiagent_agent_delivery.Record'
         "400":
           description: Bad Request
           schema:
@@ -12145,7 +11881,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 接收渠道 Webhook 回调（无 account_id）
       tags:
       - Webhook
@@ -12178,11 +11914,11 @@ paths:
         "200":
           description: 处理成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       summary: 接收渠道 Webhook 回调
       tags:
       - Webhook
@@ -12291,361 +12027,6 @@ paths:
       summary: WhatsApp Cloud 回调 URL 验证
       tags:
       - Webhook
-  /api/wechat/accounts:
-    get:
-      responses: {}
-      summary: 查询微信账号列表
-      tags:
-      - wechat
-    post:
-      responses: {}
-      summary: 创建微信账号
-      tags:
-      - wechat
-  /api/wechat/accounts/{id}:
-    delete:
-      responses: {}
-      summary: 删除微信账号
-      tags:
-      - wechat
-    put:
-      responses: {}
-      summary: 更新微信账号
-      tags:
-      - wechat
-  /api/wechat/send:
-    post:
-      responses: {}
-      summary: 发送微信消息
-      tags:
-      - wechat
-  /api/wecom/accounts:
-    get:
-      responses: {}
-      summary: 获取企业微信账号列表
-      tags:
-      - we-com
-  /api/wecom/accounts/{id}:
-    delete:
-      responses: {}
-      summary: 删除企业微信账号
-      tags:
-      - we-com
-    get:
-      responses: {}
-      summary: 获取企业微信账号详情
-      tags:
-      - we-com
-    put:
-      responses: {}
-      summary: 更新企业微信账号
-      tags:
-      - we-com
-  /api/wecom/accounts/{id}/send-message:
-    post:
-      responses: {}
-      summary: 发送企业微信消息
-      tags:
-      - we-com
-  /api/wecom/accounts/{id}/sync-customers:
-    post:
-      responses: {}
-      summary: 同步企业微信客户
-      tags:
-      - we-com
-  /api/wecom/accounts/{id}/sync-groups:
-    post:
-      responses: {}
-      summary: 同步企业微信客户群
-      tags:
-      - we-com
-  /api/wecom/accounts/{id}/sync-tags:
-    post:
-      responses: {}
-      summary: 同步企业微信标签
-      tags:
-      - we-com
-  /api/wecom/customers:
-    get:
-      responses: {}
-      summary: 获取企业微信客户列表
-      tags:
-      - we-com
-  /api/wecom/groups:
-    get:
-      responses: {}
-      summary: 获取企业微信客户群列表
-      tags:
-      - we-com
-  /api/wecom/health/accounts:
-    get:
-      responses: {}
-      summary: 列出企微账号与最新健康度（出参脱敏）
-      tags:
-      - we-com-health
-  /api/wecom/health/accounts/{id}:
-    get:
-      responses: {}
-      summary: 拉取企微账号最新健康度
-      tags:
-      - we-com-health
-    post:
-      responses: {}
-      summary: 上报健康度
-      tags:
-      - we-com-health
-  /api/wecom/health/accounts/{id}/history:
-    get:
-      responses: {}
-      summary: 健康度历史
-      tags:
-      - we-com-health
-  /api/wecom/health/accounts/{id}/quota/consume:
-    post:
-      responses: {}
-      summary: 消耗配额
-      tags:
-      - we-com-health
-  /api/wecom/health/accounts/{id}/status:
-    post:
-      responses: {}
-      summary: 更新企微账号登录状态
-      tags:
-      - we-com-health
-  /api/wecom/health/accounts/quota/reset:
-    post:
-      responses: {}
-      summary: 重置日配额
-      tags:
-      - we-com-health
-  /api/wecom/health/accounts/risks:
-    get:
-      responses: {}
-      summary: 查询企微风险账号列表
-      tags:
-      - we-com-health
-  /api/wecom/health/accounts/select:
-    get:
-      responses: {}
-      summary: 无可用账号，请先在系统中配置企业微信账号
-      tags:
-      - we-com-health
-  /api/wecom/health/accounts/summary:
-    get:
-      responses: {}
-      summary: 查询企微健康度概览
-      tags:
-      - we-com-health
-  /api/wecom/messages:
-    get:
-      responses: {}
-      summary: 获取企业微信消息列表
-      tags:
-      - we-com
-  /api/wecom/messages/ingest:
-    post:
-      responses: {}
-      summary: 接入企微消息
-      tags:
-      - we-com-health
-  /api/wecom/messages/send:
-    post:
-      responses: {}
-      summary: 发送企业微信消息
-      tags:
-      - we-com-health
-  /api/wecom/tags:
-    get:
-      responses: {}
-      summary: 获取企业微信标签列表
-      tags:
-      - we-com
-  /api/whatsapp-cloud/accounts:
-    get:
-      responses: {}
-      summary: 查询 WhatsApp Cloud 账号列表
-      tags:
-      - whats-app-cloud-account
-    post:
-      responses: {}
-      summary: 创建 WhatsApp Cloud 账号
-      tags:
-      - whats-app-cloud-account
-  /api/whatsapp-cloud/accounts/{id}:
-    delete:
-      responses: {}
-      summary: 删除 WhatsApp Cloud 账号
-      tags:
-      - whats-app-cloud-account
-    get:
-      responses: {}
-      summary: 按 ID 查询 WhatsApp Cloud 账号详情
-      tags:
-      - whats-app-cloud-account
-    put:
-      responses: {}
-      summary: 更新 WhatsApp Cloud 账号
-      tags:
-      - whats-app-cloud-account
-  /api/whatsapp-cloud/accounts/{id}/test-send:
-    post:
-      responses: {}
-      summary: WhatsApp Cloud 账号测试发送
-      tags:
-      - whats-app-cloud-account
-  /api/whatsapp/accounts:
-    get:
-      responses: {}
-      summary: GET /api/whatsapp/accounts
-      tags:
-      - whatsapp
-    post:
-      responses: {}
-      summary: POST /api/whatsapp/accounts
-      tags:
-      - whatsapp
-  /api/whatsapp/accounts/{id}:
-    delete:
-      responses: {}
-      summary: 删除账号
-      tags:
-      - whatsapp
-    put:
-      responses: {}
-      summary: 更新账号
-      tags:
-      - whatsapp
-  /api/whatsapp/accounts/{id}/login/start:
-    post:
-      responses: {}
-      summary: POST /api/whatsapp/accounts/{id}/login/start
-      tags:
-      - whatsapp
-  /api/whatsapp/accounts/{id}/login/status:
-    get:
-      responses: {}
-      summary: GET /api/whatsapp/accounts/{id}/login/status
-      tags:
-      - whatsapp
-  /api/whatsapp/bulk-send:
-    post:
-      responses: {}
-      summary: 批量发送任务已启动
-      tags:
-      - group-messaging
-  /api/whatsapp/drafts:
-    get:
-      responses: {}
-      summary: GET /api/whatsapp/drafts
-      tags:
-      - whatsapp
-    post:
-      responses: {}
-      summary: POST /api/whatsapp/drafts
-      tags:
-      - whatsapp
-  /api/whatsapp/drafts/{id}:
-    delete:
-      responses: {}
-      summary: 删除草稿
-      tags:
-      - whatsapp
-    put:
-      responses: {}
-      summary: 更新草稿
-      tags:
-      - whatsapp
-  /api/whatsapp/group-messaging/records:
-    get:
-      responses: {}
-      summary: 获取发送记录
-      tags:
-      - group-messaging
-  /api/whatsapp/group-messaging/send:
-    post:
-      responses: {}
-      summary: 消息已添加到发送队列
-      tags:
-      - group-messaging
-  /api/whatsapp/group-messaging/send-confirmed:
-    post:
-      responses: {}
-      summary: 按已核对的账号和完整收件人名单受理即时群发
-      tags:
-      - group-messaging
-  /api/whatsapp/group-messaging/senders:
-    get:
-      responses: {}
-      summary: 查询可核对的 WhatsApp 发送账号
-      tags:
-      - group-messaging
-  /api/whatsapp/group-messaging/status/{queue_id}:
-    get:
-      responses: {}
-      summary: 获取发送状态
-      tags:
-      - group-messaging
-  /api/whatsapp/jobs:
-    get:
-      responses: {}
-      summary: 列出群发任务
-      tags:
-      - whatsapp
-    post:
-      responses: {}
-      summary: 群发任务已创建
-      tags:
-      - whatsapp
-  /api/whatsapp/jobs/{id}:
-    delete:
-      responses: {}
-      summary: 删除群发任务
-      tags:
-      - whatsapp
-    get:
-      responses: {}
-      summary: 获取群发任务详情
-      tags:
-      - whatsapp
-  /api/whatsapp/jobs/{id}/progress:
-    get:
-      responses: {}
-      summary: 批量发送进度（BulkMatrix.vue 轮询依赖）
-      tags:
-      - group-messaging
-  /api/whatsapp/lead-groups:
-    get:
-      responses: {}
-      summary: 获取线索库中的群体
-      tags:
-      - group-messaging
-  /api/whatsapp/templates:
-    get:
-      responses: {}
-      summary: 获取消息模板列表
-      tags:
-      - group-messaging
-    post:
-      responses: {}
-      summary: 创建消息模板
-      tags:
-      - group-messaging
-  /api/whatsapp/templates/{id}:
-    delete:
-      responses: {}
-      summary: 删除消息模板
-      tags:
-      - group-messaging
-    get:
-      responses: {}
-      summary: 获取消息模板详情
-      tags:
-      - group-messaging
-    put:
-      responses: {}
-      summary: 更新消息模板
-      tags:
-      - group-messaging
   /api/workflows/execute:
     post:
       consumes:
@@ -12657,18 +12038,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.WorkflowExecuteRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.WorkflowExecuteRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 执行成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 执行工作流
@@ -12704,7 +12085,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 执行实例列表
@@ -12727,7 +12108,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 获取执行详情
@@ -12750,7 +12131,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 获取节点执行明细
@@ -12773,7 +12154,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 停止执行
@@ -12796,7 +12177,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 工作流版本列表
@@ -12812,18 +12193,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.WorkflowVersionCreateRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.WorkflowVersionCreateRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 创建成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "400":
           description: 参数错误
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 创建工作流版本
@@ -12846,7 +12227,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 删除工作流版本
@@ -12868,11 +12249,11 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "404":
           description: 未找到
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 获取工作流版本详情
@@ -12893,18 +12274,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.WorkflowVersionUpdateRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.WorkflowVersionUpdateRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 工作流修订或状态冲突
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 更新工作流版本
@@ -12927,7 +12308,7 @@ paths:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 归档工作流版本
@@ -12949,18 +12330,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/dto.WorkflowVersionPublishRequest'
+          $ref: '#/definitions/hivemtk-user_internal_dto.WorkflowVersionPublishRequest'
       produces:
       - application/json
       responses:
         "200":
           description: 成功
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "409":
           description: 工作流修订或状态冲突
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 发布工作流版本
@@ -12979,11 +12360,11 @@ paths:
         "200":
           description: ticket + expires_in
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
         "401":
           description: 未认证
           schema:
-            $ref: '#/definitions/response.Response'
+            $ref: '#/definitions/hivemtk-user_internal_pkg_utils_response.Response'
       security:
       - BearerAuth: []
       summary: 铸造 WebSocket 一次性 ticket

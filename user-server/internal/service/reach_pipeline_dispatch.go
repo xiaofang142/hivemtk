@@ -29,8 +29,8 @@ func (s *ReachPipelineService) dispatchOutbound(ctx context.Context, job *model.
 	if job == nil {
 		return "", fmt.Errorf("job is nil")
 	}
-	if !ReachChannels[job.GroupCode] {
-		return "", fmt.Errorf("unsupported channel: %s", job.GroupCode)
+	if !ReachChannels[job.Channel] {
+		return "", fmt.Errorf("unsupported channel: %s", job.Channel)
 	}
 	if job.CustomerID == "" {
 		return "", fmt.Errorf("customer_id is empty")
@@ -39,7 +39,7 @@ func (s *ReachPipelineService) dispatchOutbound(ctx context.Context, job *model.
 	if s.sender != nil {
 		content, cerr := s.prepareContent(ctx, job)
 		if cerr != nil || strings.TrimSpace(content) == "" {
-			content = fmt.Sprintf("[%s] 触达消息", job.GroupCode)
+			content = fmt.Sprintf("[%s] 触达消息", job.Channel)
 		}
 
 		// FA-REACH-02 发送凭据协议：先看耐久凭据，杜绝恢复/双 worker 重复外发。
@@ -57,7 +57,7 @@ func (s *ReachPipelineService) dispatchOutbound(ctx context.Context, job *model.
 			// failed → 可安全重发（下方重新登记 sending 凭据）。
 		}
 
-		intentKey := reachSendIntentKey(job.TenantID, job.ID, job.GroupCode, job.AccountID, job.CustomerID, content)
+		intentKey := reachSendIntentKey(job.TenantID, job.ID, job.Channel, job.AccountID, job.CustomerID, content)
 
 		// 发送前先耐久登记 sending 凭据；落库失败则不发送（无凭据不出网）。
 		sending := &reachSendCredential{
@@ -70,7 +70,7 @@ func (s *ReachPipelineService) dispatchOutbound(ctx context.Context, job *model.
 			return "", fmt.Errorf("发送凭据登记失败（未发送）: %w", err)
 		}
 
-		mid, err := s.sender.SendReach(ctx, job.GroupCode, job.AccountID, job.CustomerID, content)
+		mid, err := s.sender.SendReach(ctx, job.Channel, job.AccountID, job.CustomerID, content)
 		if err != nil {
 			// 明确失败：登记 failed 凭据（best-effort），下轮可安全重试。
 			sending.State = reachSendStateFailed
@@ -86,7 +86,7 @@ func (s *ReachPipelineService) dispatchOutbound(ctx context.Context, job *model.
 		// 若此落库失败，库内仍是 sending 凭据 → 恢复按"未知"处理，不重发。
 		sending.State = reachSendStateAccepted
 		sending.MessageID = mid
-		sending.Delivery = reachSendDeliveryFor(job.GroupCode)
+		sending.Delivery = reachSendDeliveryFor(job.Channel)
 		setReachSendCredential(job, sending)
 		if err := s.saveJob(ctx, job); err != nil {
 			return "", fmt.Errorf("发送成功但凭据落库失败（不重发）: %w", err)
@@ -96,7 +96,7 @@ func (s *ReachPipelineService) dispatchOutbound(ctx context.Context, job *model.
 		}
 		job.Payload["_last_send"] = map[string]any{
 			"message_id": mid,
-			"channel":    job.GroupCode,
+			"channel":    job.Channel,
 			"delivery":   sending.Delivery,
 			"sent_at":    time.Now().Format(time.RFC3339),
 		}
@@ -108,10 +108,10 @@ func (s *ReachPipelineService) dispatchOutbound(ctx context.Context, job *model.
 		"douyin": true, "kuaishou": true, "xiaohongshu": true,
 		"tiktok": true, "xianyu": true,
 	}
-	if bridgeChannels[job.GroupCode] {
+	if bridgeChannels[job.Channel] {
 		content, _ := s.prepareContent(ctx, job)
 		if strings.TrimSpace(content) == "" {
-			content = fmt.Sprintf("[%s] 触达消息", job.GroupCode)
+			content = fmt.Sprintf("[%s] 触达消息", job.Channel)
 		}
 		convID := func() string {
 			if v, ok := job.Payload["conversation_id"].(string); ok {
@@ -122,17 +122,17 @@ func (s *ReachPipelineService) dispatchOutbound(ctx context.Context, job *model.
 		if convID == "" {
 			convID = job.CustomerID
 		}
-		err := DeliverBridgeOutbound(ctx, job.GroupCode, job.AccountID, convID, "text", content, "")
+		err := DeliverBridgeOutbound(ctx, job.Channel, job.AccountID, convID, "text", content, "")
 		if err != nil {
-			logger.Ctx(ctx).Warn().Err(err).Str("channel", job.GroupCode).Str("account", job.AccountID).Msg("bridge outbound failed (stub path)")
-			return "", fmt.Errorf("bridge channel %s not ready: %w", job.GroupCode, err)
+			logger.Ctx(ctx).Warn().Err(err).Str("channel", job.Channel).Str("account", job.AccountID).Msg("bridge outbound failed (stub path)")
+			return "", fmt.Errorf("bridge channel %s not ready: %w", job.Channel, err)
 		}
-		mid := fmt.Sprintf("bridge_%s_%s_%d", job.GroupCode, job.CustomerID, now)
+		mid := fmt.Sprintf("bridge_%s_%s_%d", job.Channel, job.CustomerID, now)
 		if job.Payload == nil {
 			job.Payload = model.JSONMap{}
 		}
 		job.Payload["_last_send"] = map[string]any{
-			"message_id": mid, "channel": job.GroupCode,
+			"message_id": mid, "channel": job.Channel,
 			"sent_at": time.Now().Format(time.RFC3339),
 			"via":     "bridge",
 		}
@@ -143,7 +143,7 @@ func (s *ReachPipelineService) dispatchOutbound(ctx context.Context, job *model.
 	// 若在这里编一个 "msg_渠道_客户_纳秒" 的假消息号并回成功：作业被记成已投递，
 	// 假号还会被 trackSendResult 抄进 _tracking，运营台把它当平台回执看。
 	// 没出网就不能说发过，这里必须失败，让作业停在可重跑的失败态。
-	return "", fmt.Errorf("channel %s 没有装配真实发送器，本条没有出网", job.GroupCode)
+	return "", fmt.Errorf("channel %s 没有装配真实发送器，本条没有出网", job.Channel)
 }
 
 func (s *ReachPipelineService) trackSendResult(ctx context.Context, job *model.ReachJob, _ StepResult) error {

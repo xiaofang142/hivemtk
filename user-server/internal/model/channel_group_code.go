@@ -279,14 +279,24 @@ func (t *IntegrationTemplate) BeforeSave(db *gorm.DB) error {
 
 func (p *ReachPipeline) BeforeSave(db *gorm.DB) error {
 	if p != nil {
-		p.GroupCode = normalizedChannelGroupCode(db, p.GroupCode)
+		if p.Channel != "" {
+			p.Channel = sourcechannel.Normalize(p.Channel)
+			p.GroupCode = normalizedChannelGroupCode(db, p.Channel)
+		} else {
+			p.GroupCode = normalizedChannelGroupCode(db, p.GroupCode)
+		}
 	}
 	return nil
 }
 
 func (j *ReachJob) BeforeSave(db *gorm.DB) error {
 	if j != nil {
-		j.GroupCode = normalizedChannelGroupCode(db, j.GroupCode)
+		if j.Channel != "" {
+			j.Channel = sourcechannel.Normalize(j.Channel)
+			j.GroupCode = normalizedChannelGroupCode(db, j.Channel)
+		} else {
+			j.GroupCode = normalizedChannelGroupCode(db, j.GroupCode)
+		}
 	}
 	return nil
 }

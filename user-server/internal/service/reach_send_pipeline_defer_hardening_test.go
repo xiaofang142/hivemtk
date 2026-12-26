@@ -39,7 +39,8 @@ func TestSendPipeline_ComplianceDeferredWhenQuietHoursDisabledSendsImmediately(t
 	cfg.QuietHoursDeferrer = nil // 旧实现在这个组合下回退到从未 Start 的全局队列
 
 	resp := NewSendPipeline(cfg).Send(context.Background(), &ReachSendRequest{
-		GroupCode: "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
+		GroupCode: "email",
+		Channel:   "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
 	})
 	if !resp.Success {
 		t.Fatalf("静默窗停用时合规延后应改为立即发送，实际失败: %s", resp.Error)
@@ -65,7 +66,8 @@ func TestSendPipeline_QuietHoursWithoutDispatcherFailsClosed(t *testing.T) {
 	cfg.QuietHoursClock = func() time.Time { return cstTime(23, 0) }
 
 	resp := NewSendPipeline(cfg).Send(context.Background(), &ReachSendRequest{
-		GroupCode: "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
+		GroupCode: "email",
+		Channel:   "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
 	})
 	if resp.Success || resp.Deferred {
 		t.Fatalf("无可用派发器时必须明确失败，实际 success=%v deferred=%v", resp.Success, resp.Deferred)
@@ -91,7 +93,8 @@ func TestSendPipeline_ComplianceDeferredWithoutDispatcherFailsClosed(t *testing.
 	cfg.QuietHoursClock = func() time.Time { return cstTime(12, 0) } // 避开 R-4，单测 E1
 
 	resp := NewSendPipeline(cfg).Send(context.Background(), &ReachSendRequest{
-		GroupCode: "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
+		GroupCode: "email",
+		Channel:   "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
 	})
 	if resp.Success || resp.Deferred {
 		t.Fatalf("合规延后无派发器时必须失败，实际 success=%v deferred=%v", resp.Success, resp.Deferred)
@@ -118,7 +121,8 @@ func TestSendPipeline_ConsentPausedDefersThroughStartedQueue(t *testing.T) {
 	cfg.QuietHoursDeferrer = q // QuietHoursEnabled=false：只有同意暂停会用到队列
 
 	resp := NewSendPipeline(cfg).Send(context.Background(), &ReachSendRequest{
-		GroupCode: "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
+		GroupCode: "email",
+		Channel:   "email", RecipientID: "a@b.com", CustomerID: "c1", Content: "hello",
 	})
 	if !resp.Success || !resp.Deferred {
 		t.Fatalf("同意暂停应延后成功，实际 success=%v deferred=%v err=%q", resp.Success, resp.Deferred, resp.Error)
@@ -138,7 +142,7 @@ func TestMemoryQuietHoursQueue_DeferRequiresTenantInOnMode(t *testing.T) {
 	t.Cleanup(func() { tenant.SetMode(prev) })
 
 	q := NewMemoryQuietHoursQueue()
-	err := q.Defer(context.Background(), &ReachSendRequest{GroupCode: "email", RecipientID: "a@b.com"}, time.Now())
+	err := q.Defer(context.Background(), &ReachSendRequest{GroupCode: "email", Channel: "email", RecipientID: "a@b.com"}, time.Now())
 	if err == nil {
 		t.Fatal("on 模式下无租户 ctx 必须拒绝入队")
 	}
@@ -173,7 +177,7 @@ func TestMemoryQuietHoursQueue_DispatchBindsOriginatingTenant(t *testing.T) {
 	q.Start(startCtx, p)
 
 	if err := q.Defer(tenant.WithTenantID(context.Background(), 2002),
-		&ReachSendRequest{GroupCode: "email", RecipientID: "a@b.com"}, time.Now()); err != nil {
+		&ReachSendRequest{GroupCode: "email", Channel: "email", RecipientID: "a@b.com"}, time.Now()); err != nil {
 		t.Fatalf("Defer: %v", err)
 	}
 	select {

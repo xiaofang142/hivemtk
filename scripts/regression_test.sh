@@ -35,7 +35,7 @@ check_get "/channel-groups/options" "0"
 check_get "/channel-accounts/options" "0"
 check_get "/channel-accounts/managed" "0"
 check_get "/identify-codes" "0"
-check_get "/channels/catalog" "0"
+check_get "/channel-groups/catalog" "0"
 check_get "/channelbus/capabilities" "0"
 
 GROUPS=$(curl -s "${AUTH[@]}" "$BASE/channel-groups/options")

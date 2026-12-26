@@ -1629,7 +1629,7 @@ func matchesCustomerFilters(dto *Customer360DTO, filters map[string]string) bool
 		if dto.BasicInfo != nil {
 			got = dto.BasicInfo.SourcePlatform
 		}
-		if !sourcechannel.Matches(got, want) {
+		if !sourcechannel.GroupMatches(got, want) {
 			return false
 		}
 	}
@@ -1660,7 +1660,7 @@ func matchesCustomerFilters(dto *Customer360DTO, filters map[string]string) bool
 				got = dto.BasicInfo.SourcePlatform
 			}
 		}
-		if !sourcechannel.Matches(got, want) {
+		if !sourcechannel.GroupMatches(got, want) {
 			return false
 		}
 	}

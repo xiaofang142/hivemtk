@@ -80,7 +80,7 @@ func parseGenericWebhookPayload(channel WebhookChannel, body []byte) (*ParsedPay
 }
 
 func (s *WebhookService) validateInboundAccountBinding(ctx context.Context, channel WebhookChannel, accountID string, body []byte) error {
-	groupCode := channelGroupCodeOrNormalized(string(channel))
+	groupCode := normalizeServiceGroupCode(string(channel))
 	if validate, ok := webhookGroupBindingValidators[groupCode]; ok {
 		return validate(s, ctx, channel, accountID, body)
 	}
@@ -211,17 +211,5 @@ func gateQQAccountAI(s *WebhookService, ctx context.Context, _ string, accountNu
 }
 
 func webhookPeerIsBridgeIngress(channel string) bool {
-	if isBridgeChannel(channel) {
-		return true
-	}
-	groupCode := channelGroupCodeOf(channel)
-	if groupCode == "" || len(bridgeChannels) == 0 {
-		return false
-	}
-	for member := range bridgeChannels {
-		if channelGroupCodeOf(member) == groupCode {
-			return true
-		}
-	}
-	return false
+	return isBridgeChannel(channel)
 }

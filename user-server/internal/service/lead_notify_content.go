@@ -69,7 +69,7 @@ func channelDisplayName(code string) string {
 	if name, ok := channelDisplayNames[normalized]; ok {
 		return name
 	}
-	if groupCode := channelGroupCodeOf(normalized); groupCode != "" {
+	if groupCode := normalizeServiceGroupCode(normalized); groupCode != "" {
 		for _, seed := range channelgroup.InitialSeeds() {
 			if seed.Code == groupCode {
 				return seed.Name

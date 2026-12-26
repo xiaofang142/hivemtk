@@ -103,6 +103,14 @@ func TestInboxGroupKeyPreservesIdentityAndScope(t *testing.T) {
 			t.Fatalf("唯一映射旧群未归并：total=%d list=%v members=%v err=%v", total, list, members, err)
 		}
 	})
+	t.Run("alias_platform_normalizes_before_group_key_check", func(t *testing.T) {
+		aliasQuery := query
+		aliasQuery.Platform = "微信公众号"
+		list, total, members, err := svc.GetGroupThread(ctx, aliasQuery, InboxScope{Role: "admin"})
+		if err != nil || total != 2 || len(list) != 2 || len(members) != 2 {
+			t.Fatalf("别名平台群键校验失败：total=%d list=%d members=%d err=%v", total, len(list), len(members), err)
+		}
+	})
 	t.Run("card_identity_matches_thread_identity", func(t *testing.T) {
 		cards := []*model.InboxConversation{
 			{TenantID: 1, GroupCode: "wechat_official", AccountID: "account-a", ConversationID: "legacy-native-a"},

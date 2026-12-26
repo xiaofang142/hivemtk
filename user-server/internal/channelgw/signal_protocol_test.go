@@ -271,38 +271,27 @@ func TestSignal_HistoryToEvent_ZeroTimestampRemainsUnknown(t *testing.T) {
 }
 
 func TestSignal_NormalizeChannelAliases(t *testing.T) {
-	// 别名表只收敛「历史上真的出现过」的写法。实测发现它**不含** wx/tg/wa/mp
-	// 与中文渠道名，且未命中时不做 fail-closed 而是原样小写返回 ——
-	// 准入判断交给 IsKnownChannel。这两点与直觉不同，钉死以免后人误用。
 	cases := map[string]string{
 		"xhs": "xiaohongshu", "xhs_web": "xiaohongshu", "xiaohongshu_web": "xiaohongshu",
-		"douyin_web":   "douyin",
-		"kuaishou_web": "kuaishou", "ks": "kuaishou",
-		"xianyu_web": "xianyu",
-		"tiktok_web": "tiktok",
-		"jingdong":   "jd", "jd_chat": "jd", "jd_web": "jd",
-		"bili": "bilibili", "b站": "bilibili",
-		"wb":          "weibo",
-		"wx_personal": "personal_wx", "personal_wechat": "personal_wx",
-		"pinduoduo": "pdd", "pdd_web": "pdd",
-		"tmall": "taobao", "qianniu": "taobao", "taobao_web": "taobao",
-		"jinritemai": "douyin_shop", "feige": "douyin_shop",
-		"kwaixiaodian": "kuaishou_shop",
-		"walmart":      "walmart_us",
+		"douyin_web": "douyin", "kuaishou_web": "kuaishou", "ks": "kuaishou",
+		"xianyu_web": "xianyu", "tiktok_web": "tiktok", "jingdong": "jd",
+		"jd_chat": "jd", "jd_web": "jd", "bili": "bilibili", "b站": "bilibili",
+		"wb": "weibo", "wx_personal": "personal_wx", "personal_wechat": "personal_wx",
+		"pinduoduo": "pdd", "pdd_web": "pdd", "tmall": "taobao", "qianniu": "taobao",
+		"taobao_web": "taobao", "jinritemai": "douyin_shop", "feige": "douyin_shop",
+		"kwaixiaodian": "kuaishou_shop", "walmart": "walmart_us",
+		"tg": "telegram", "lark": "feishu", "qywx": "wecom", "weixin": "wechat",
+		"抖音": "douyin", "企业微信": "wecom", "企业微信客服": "wecomcs",
 	}
 	for in, want := range cases {
 		if got := NormalizeChannel(in); got != want {
 			t.Errorf("NormalizeChannel(%q) = %q, want %q", in, got, want)
 		}
 	}
-
-	// 大小写与空白归一
 	if got := NormalizeChannel("  XHS  "); got != "xiaohongshu" {
 		t.Errorf("未去空白/大小写归一: %q", got)
 	}
-
-	// 未登记别名原样返回（小写），不是空串 —— 这是「不猜」而不是「拒绝」
-	for _, in := range []string{"somenewplatform", "wx", "tg", "wa", "mp", "抖音"} {
+	for _, in := range []string{"somenewplatform", "wx", "mp"} {
 		got := NormalizeChannel(in)
 		want := strings.ToLower(in)
 		if got != want {

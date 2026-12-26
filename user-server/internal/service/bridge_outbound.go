@@ -199,7 +199,7 @@ func isBridgeChannel(channel string) bool {
 		return true
 	}
 	canonical := normalizeServiceGroupCode(normalized)
-	if canonical == "" {
+	if canonical == "" || len(bridgeChannels) == 0 {
 		return false
 	}
 	for name := range bridgeChannels {

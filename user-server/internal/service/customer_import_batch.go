@@ -254,7 +254,7 @@ func (batch *customerImportBatch) process(ctx context.Context, record map[string
 			outcome.failed = true
 			return outcome, nil
 		}
-		if (existing.SourceAccountID != "" && customer.SourceAccountID != existing.SourceAccountID) || (existing.SourceChannel != "" && !sourcechannel.Matches(existing.SourceChannel, customer.SourceChannel)) {
+		if (existing.SourceAccountID != "" && customer.SourceAccountID != existing.SourceAccountID) || (existing.SourceChannel != "" && !sourcechannel.Equal(existing.SourceChannel, customer.SourceChannel)) {
 			return reject("source_account_id", "客户来源不一致，请先核对来源并处理合并", false)
 		}
 	}

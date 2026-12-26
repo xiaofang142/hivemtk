@@ -456,7 +456,7 @@ func (p *ConfigCompliancePolicy) Evaluate(ctx context.Context, req *ReachSendReq
 		return ComplianceDecision{Allowed: true, Reason: ComplianceReasonAllowed}
 	}
 	return p.Decide(ctx, ComplianceInput{
-		GroupCode:   req.GroupCode,
+		GroupCode:   req.Channel,
 		CustomerID:  req.CustomerID,
 		RecipientID: req.RecipientID,
 		Region:      metadataString(req.Metadata, ReachMetaRegion),
@@ -471,7 +471,7 @@ func (p *ConfigCompliancePolicy) RecordSent(ctx context.Context, req *ReachSendR
 		return
 	}
 	p.RecordSentInput(ctx, ComplianceInput{
-		GroupCode:   req.GroupCode,
+		GroupCode:   req.Channel,
 		CustomerID:  req.CustomerID,
 		RecipientID: req.RecipientID,
 		Region:      metadataString(req.Metadata, ReachMetaRegion),

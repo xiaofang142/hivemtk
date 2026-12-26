@@ -22,6 +22,7 @@ func TestReachAlertHook_InvokedOnFire(t *testing.T) {
 	svc.fireAlert(context.Background(), &model.ReachJob{
 		ID:         1,
 		GroupCode:  "telegram",
+		Channel:    "telegram",
 		AccountID:  "acc1",
 		CustomerID: "user1",
 	}, "failed", "boom")

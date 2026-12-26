@@ -23,6 +23,7 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
@@ -216,7 +217,7 @@ func NewReachPipelineService(repo *repository.ReachPipelineRepository) *ReachPip
 type CreatePipelineRequest struct {
 	Name        string          `json:"name" binding:"required"`
 	Description string          `json:"description"`
-	GroupCode   string          `json:"group_code" binding:"required"`
+	Channel     string          `json:"channel" binding:"required"`
 	Steps       []string        `json:"steps"`
 	RetryPolicy RetryPolicy     `json:"retry_policy"`
 	RateLimit   RateLimitConfig `json:"rate_limit"`
@@ -227,7 +228,8 @@ func (s *ReachPipelineService) CreatePipeline(ctx context.Context, req *CreatePi
 	if s.repo == nil || !s.repo.Available() {
 		return nil, fmt.Errorf("db is nil")
 	}
-	if !ReachChannels[req.GroupCode] {
+	channel := sourcechannel.Normalize(req.Channel)
+	if !ReachChannels[channel] {
 		return nil, ErrReachInvalidChannel
 	}
 	steps := req.Steps
@@ -252,7 +254,8 @@ func (s *ReachPipelineService) CreatePipeline(ctx context.Context, req *CreatePi
 
 		Name:        req.Name,
 		Description: req.Description,
-		GroupCode:   req.GroupCode,
+		GroupCode:   sourcechannel.GroupCode(channel),
+		Channel:     channel,
 		Steps:       model.JSONArray(toIfaceSliceFromStrings(steps)),
 		RetryPolicy: retryMap,
 		RateLimit:   rateMap,
@@ -278,7 +281,8 @@ func (s *ReachPipelineService) UpdatePipeline(ctx context.Context, id uint, req 
 	if s.repo == nil || !s.repo.Available() {
 		return nil, fmt.Errorf("db is nil")
 	}
-	if !ReachChannels[req.GroupCode] {
+	channel := sourcechannel.Normalize(req.Channel)
+	if !ReachChannels[channel] {
 		return nil, ErrReachInvalidChannel
 	}
 	steps := req.Steps
@@ -304,7 +308,8 @@ func (s *ReachPipelineService) UpdatePipeline(ctx context.Context, id uint, req 
 	}
 	pipe.Name = req.Name
 	pipe.Description = req.Description
-	pipe.GroupCode = req.GroupCode
+	pipe.GroupCode = sourcechannel.GroupCode(channel)
+	pipe.Channel = channel
 	pipe.Steps = model.JSONArray(toIfaceSliceFromStrings(steps))
 	pipe.RetryPolicy = retryMap
 	pipe.RateLimit = rateMap

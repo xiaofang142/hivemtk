@@ -443,6 +443,7 @@ func TestE2E_ReachPipeline_ChannelDispatch(t *testing.T) {
 	for _, ch := range []string{"telegram", "whatsapp", "feishu"} {
 		_, err := bridge.Send(context.Background(), &service.ReachSendRequest{
 			GroupCode:   ch,
+			Channel:     ch,
 			AccountID:   "1",
 			RecipientID: "x",
 			Content:     "x",

@@ -392,6 +392,7 @@ func TestEvaluate_ReadsMetadata(t *testing.T) {
 	p := newTestCompliancePolicy(t, `{"enabled":true,"industries":{"medical":{"require_opt_in":true}}}`)
 	req := &ReachSendRequest{
 		GroupCode: "wecom",
+		Channel:   "wecom",
 		Metadata:  map[string]string{ReachMetaIndustry: "medical"},
 	}
 	if dec := p.Evaluate(context.Background(), req); dec.Allowed {

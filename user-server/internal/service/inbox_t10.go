@@ -118,6 +118,7 @@ type InboxGroupThreadQuery struct {
 }
 
 func (s *InboxService) GetGroupThread(ctx context.Context, q InboxGroupThreadQuery, sc InboxScope) ([]map[string]any, int64, []repository.InboxGroupMember, error) {
+	q.Platform = normalizeServiceGroupCode(q.Platform)
 	if s == nil || s.hubRepo == nil || q.Platform == "" || q.AccountID == "" {
 		return []map[string]any{}, 0, []repository.InboxGroupMember{}, nil
 	}

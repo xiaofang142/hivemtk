@@ -505,13 +505,13 @@ func applyLeadMiningIdentity(c *model.Customer, platform, senderID string) {
 		return
 	}
 	switch p {
-	case "wechat", "weixin", "individual_wechat":
+	case "wechat":
 		c.WechatOpenID = id
 	case "qq":
 		c.QQOpenID = id
-	case "wecom", "qywx", "wework":
+	case "wecom":
 		c.WeComExternalID = id
-	case "feishu", "lark":
+	case "feishu":
 		c.FeishuOpenID = id
 	case "douyin":
 		c.DouyinOpenID = id
@@ -519,7 +519,7 @@ func applyLeadMiningIdentity(c *model.Customer, platform, senderID string) {
 		c.TikTokOpenID = id
 	case "kuaishou":
 		c.KuaishouOpenID = id
-	case "xiaohongshu", "xhs":
+	case "xiaohongshu":
 		c.XiaohongshuID = id
 	case "xianyu":
 		c.XianyuID = id

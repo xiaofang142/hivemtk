@@ -156,7 +156,7 @@ func (r *Registry) MineModeOf(name string) string {
 // 但同样是「聚合消息有多少渠道，发掘就要有多少渠道」覆盖范围。
 // 与注册表的 ChannelSpec.MineMode=direct 同一语义，统一由 LeadMiningChannels 投影。
 var DirectMineChannels = []string{
-	"wecom", "feishu", "telegram", "whatsapp", "qq", "wechat", "weixin",
+	"wecom", "feishu", "telegram", "whatsapp", "qq", "wechat",
 	"personal_wx", "dingtalk", "sms", "email", "wecomcs", "wecom_listener", "onebot", "slack", "wecombot", "custom", "web_embed",
 }
 

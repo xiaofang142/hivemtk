@@ -98,6 +98,7 @@ var (
 
 type ReachSendRequest struct {
 	GroupCode   string
+	Channel     string
 	AccountID   string
 	RecipientID string
 	CustomerID  string

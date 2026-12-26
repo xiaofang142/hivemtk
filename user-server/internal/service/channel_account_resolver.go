@@ -9,7 +9,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
-	"hivemtk-user/internal/pkg/dbstate"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -139,14 +138,11 @@ func (r *ChannelAccountResolver) AccountPlatformMatches(ctx context.Context, ten
 	if !enabled {
 		return false, nil
 	}
-	requested := strings.ToLower(strings.TrimSpace(platform))
+	requested := normalizeServiceGroupCode(platform)
 	if requested == "" {
 		return true, nil
 	}
-	if normalizeServiceGroupCode(requested) == groupCode || requested == groupCode {
-		return true, nil
-	}
-	return false, nil
+	return requested == groupCode, nil
 }
 
 func (r *ChannelAccountResolver) ResolveByAccountRef(ctx context.Context, platform, ref string) (*ResolvedChannelAccount, error) {
@@ -162,18 +158,12 @@ func (r *ChannelAccountResolver) ResolveByAccountRef(ctx context.Context, platfo
 		tid = tenant.DefaultTenantID
 	}
 	ctx = tenant.WithTenantID(ctx, tid)
-	platform = strings.ToLower(strings.TrimSpace(platform))
+	platform = normalizeServiceGroupCode(platform)
 	accountMatchesPlatform := func(resolved *ResolvedChannelAccount) bool {
 		if platform == "" {
 			return true
 		}
-		if resolved == nil {
-			return false
-		}
-		if strings.EqualFold(resolved.GroupCode, platform) {
-			return true
-		}
-		return normalizeServiceGroupCode(platform) == normalizeServiceGroupCode(resolved.GroupCode)
+		return resolved != nil && normalizeServiceGroupCode(resolved.GroupCode) == platform
 	}
 	resolved, identifyErr := r.resolveByIdentifyCode(ctx, ref)
 	if identifyErr == nil {
@@ -269,19 +259,13 @@ func (r *ChannelAccountResolver) ResolveTenant(ctx context.Context, channel Webh
 	if tid, bound := tenant.FromContext(ctx); bound && tid != 0 {
 		return tid, nil
 	}
-	return r.resolveTenantLegacy(ctx, channel, accountID)
+	return 0, fmt.Errorf("%w: channel=%s account=%s", ErrChannelTenantUnresolved, channel, accountID)
 }
 
 func channelGroupMatchesWebhookCode(c WebhookChannel, groupCode string) bool {
 	got := normalizeServiceGroupCode(string(c))
 	want := normalizeServiceGroupCode(groupCode)
-	if got == "" || want == "" {
-		return false
-	}
-	if got == want {
-		return true
-	}
-	return false
+	return got != "" && want != "" && got == want
 }
 
 func (r *ChannelAccountResolver) ResolveTrusted(ctx context.Context, identifyCode, platform, accountRef string) (*ResolvedChannelAccount, error) {
@@ -334,42 +318,6 @@ func (r *ChannelAccountResolver) ResolveTrusted(ctx context.Context, identifyCod
 		return nil, ErrChannelIdentityInvalid
 	}
 	return resolved, nil
-}
-
-func (r *ChannelAccountResolver) resolveTenantLegacy(ctx context.Context, channel WebhookChannel, accountID string) (uint, error) {
-	gdb := dbstate.Get()
-	if gdb == nil {
-		return 0, fmt.Errorf("db 未初始化")
-	}
-	groupCode, hasGroup := webhookAccountGroupByChannel[channel]
-	if hasGroup && accountID != "" {
-		if id, err := strconv.ParseUint(accountID, 10, 32); err == nil && id > 0 {
-			tid, err := tenant.SingleTenantByKey(ctx, gdb, model.AdapterAccount{}.TableName(), "group_code = ? AND id = ?", groupCode, uint(id))
-			if err != nil {
-				return 0, err
-			}
-			if tid != 0 {
-				return tid, nil
-			}
-		}
-	}
-	tid, err := tenant.SingleTenantByKey(ctx, gdb, "integration_accounts", "group_code = ?", strings.ToLower(strings.TrimSpace(string(channel))))
-	if err != nil {
-		return 0, err
-	}
-	if tid != 0 {
-		return tid, nil
-	}
-	if accountID == "" && hasGroup {
-		tid, err = tenant.SingleTenantByKey(ctx, gdb, model.AdapterAccount{}.TableName(), "group_code = ? AND id > ?", groupCode, 0)
-		if err != nil {
-			return 0, err
-		}
-		if tid != 0 {
-			return tid, nil
-		}
-	}
-	return 0, fmt.Errorf("%w: channel=%s account=%s", ErrChannelTenantUnresolved, channel, accountID)
 }
 
 func (r *ChannelAccountResolver) Identify(ctx context.Context, tenantID, accountID uint, conversationType, speakerID, memberRole string) (*ChannelIdentity, error) {

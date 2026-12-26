@@ -574,7 +574,7 @@ func webhookInboundCapable(channel WebhookChannel) bool {
 	if _, ok := webhookInboundAdapters[channel]; ok {
 		return true
 	}
-	groupCode := channelGroupCodeOf(string(channel))
+	groupCode := normalizeServiceGroupCode(string(channel))
 	if groupCode == "" {
 		return false
 	}
@@ -619,21 +619,6 @@ func webhookInboundRejectReason(channel WebhookChannel) string {
 // 这类没有专用表的渠道退到 integration_accounts 按平台取密钥。
 //
 // 这张表同时是租户反查的**权威源**：主键全库唯一，按它自证不存在歧义。
-var webhookAccountGroupByChannel = map[WebhookChannel]string{
-	ChannelWeCom:     "wecom",
-	ChannelWechat:    "wechat_official",
-	ChannelFeishu:    "feishu",
-	ChannelTelegram:  "telegram",
-	ChannelWhatsapp:  "whatsapp",
-	ChannelDingTalk:  "dingtalk",
-	ChannelQQ:        "sagex",
-	ChannelWeComCS:   "wecomcs",
-	ChannelOneBot:    "onebot",
-	ChannelSlack:     "slack",
-	ChannelWeCombBot: "wecombot",
-	ChannelCustom:    "custom",
-}
-
 // ResolveTenantByChannelAccount 渠道回调的租户解析链（specs/001-saas-multi-tenant T022）。
 //
 // 解析顺序与"处理器随后真正读的那张表"对齐，否则绑定的租户与取到密钥的租户不是
@@ -697,7 +682,7 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 	if err != nil {
 		return &ReceiveResult{Accepted: false, Reason: "parse error: " + err.Error()}, nil
 	}
-	if verify, ok := webhookGroupIngressVerifiers[channelGroupCodeOrNormalized(string(req.Channel))]; ok {
+	if verify, ok := webhookGroupIngressVerifiers[normalizeServiceGroupCode(string(req.Channel))]; ok {
 		payload, err = verify(s, ctx, req, payload)
 		if err != nil {
 			return &ReceiveResult{VerifyFail: true, Reason: err.Error()}, nil
@@ -901,7 +886,7 @@ type ParsedPayload struct {
 }
 
 func (s *WebhookService) ParsePayload(ctx context.Context, channel WebhookChannel, body []byte) (*ParsedPayload, error) {
-	groupCode := channelGroupCodeOf(string(channel))
+	groupCode := normalizeServiceGroupCode(string(channel))
 	if parser, ok := webhookGroupPayloadParsers[groupCode]; ok {
 		return parser(channel, body)
 	}

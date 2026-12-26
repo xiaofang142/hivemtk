@@ -126,7 +126,7 @@ func (q *MemoryQuietHoursQueue) Defer(ctx context.Context, req *ReachSendRequest
 	default:
 	}
 	logger.Warnf("[R-4] 触达命中全渠道 quiet hours，进入延迟队列 channel=%s recipient=%s send_at=%s",
-		req.GroupCode, req.RecipientID, sendAt.Format(time.RFC3339))
+		req.Channel, req.RecipientID, sendAt.Format(time.RFC3339))
 	return nil
 }
 

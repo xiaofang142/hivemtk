@@ -54,7 +54,7 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 	if gate, ok := webhookChannelAIGates[normalizedChannel]; ok {
 		return gate(s, ctx, accountID, accID)
 	}
-	groupCode := channelGroupCodeOrNormalized(string(channel))
+	groupCode := normalizeServiceGroupCode(string(channel))
 	if resolvedGroup, ok := s.resolveWebhookAccountGroupCode(ctx, channel, accountID); ok {
 		groupCode = resolvedGroup
 	}
@@ -447,7 +447,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 
-	if channelGroupCodeOf(channel) == channelgroup.CodeWeCom {
+	if normalizeServiceGroupCode(channel) == channelgroup.CodeWeCom {
 		valid := meta.AccountNamespace == AccountNamespacePlatform && validWeComMember(meta.WeComMemberID) && meta.WeComMemberID == customerID
 		if meta.IsGroup {
 			valid = valid && strings.TrimSpace(meta.GroupID) != "" && conversationID == "wecom-group-"+accountID+"-"+meta.GroupID
@@ -458,7 +458,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 			return
 		}
 	}
-	if channelGroupCode := channelGroupCodeOf(channel); channelGroupCode == channelgroup.CodeWeComCS || channelGroupCode == channelgroup.CodeWeCom {
+	if channelGroupCode := normalizeServiceGroupCode(channel); channelGroupCode == channelgroup.CodeWeComCS || channelGroupCode == channelgroup.CodeWeCom {
 		if meta.MessageID == "" {
 			meta.MessageID = eventID
 		}
@@ -505,7 +505,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 
-	if channelGroupCodeOf(channel) == channelgroup.CodeTelegram && meta.IsGroup {
+	if normalizeServiceGroupCode(channel) == channelgroup.CodeTelegram && meta.IsGroup {
 		if accID, cerr := strconv.ParseUint(accountID, 10, 64); cerr == nil && accID > 0 &&
 			s.tgGate.MemberUnverified(ctx, uint(accID), conversationID, customerID) {
 			logger.Ctx(ctx).Info().
@@ -553,7 +553,7 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 		direction = "inbound"
 	}
 	extra := model.JSONMap{"sender_name": meta.SenderName}
-	if channelGroupCodeOf(channel) == channelgroup.CodeWeCom && meta.WeComMemberID != "" {
+	if normalizeServiceGroupCode(channel) == channelgroup.CodeWeCom && meta.WeComMemberID != "" {
 		extra["wecom_member_id"] = meta.WeComMemberID
 	}
 	if meta.AccountNamespace != "" {

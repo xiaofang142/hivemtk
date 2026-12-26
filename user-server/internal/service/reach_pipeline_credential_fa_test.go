@@ -69,7 +69,7 @@ func faCredSetup(t *testing.T) (*ReachPipelineService, *gorm.DB, *faCredSender) 
 
 func faCredNewJob(t *testing.T, svc *ReachPipelineService, channel string) *model.ReachJob {
 	pipe, err := svc.CreatePipeline(context.Background(), &CreatePipelineRequest{
-		Name: "cred-pipe", GroupCode: channel, Steps: DefaultPipelineSteps,
+		Name: "cred-pipe", Channel: channel, Steps: DefaultPipelineSteps,
 		RetryPolicy: DefaultRetryPolicy(), RateLimit: DefaultRateLimit(),
 	})
 	if err != nil {

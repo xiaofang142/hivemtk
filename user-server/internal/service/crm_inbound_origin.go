@@ -80,7 +80,7 @@ func recordInboundOrigin(ctx context.Context, customers repository.CustomerRepos
 			return ErrChannelTenantUnresolved
 		}
 		matches := func(origin *model.Customer) bool {
-			return origin.UnifiedID == incoming.UnifiedID && (origin.SourceAccountID == "" || origin.SourceAccountID == incoming.SourceAccountID) && (origin.SourceChannel == "" || sourcechannel.Matches(origin.SourceChannel, incoming.SourceChannel) || isWebVisitorPlatform(origin.SourceChannel) && isWebVisitorPlatform(incoming.SourceChannel))
+			return origin.UnifiedID == incoming.UnifiedID && (origin.SourceAccountID == "" || origin.SourceAccountID == incoming.SourceAccountID) && (origin.SourceChannel == "" || sourcechannel.Equal(origin.SourceChannel, incoming.SourceChannel) || isWebVisitorPlatform(origin.SourceChannel) && isWebVisitorPlatform(incoming.SourceChannel))
 		}
 		if (row.CRMOrigins == "" || row.CRMOrigins == "[]") && matches(row) {
 			fillInboundOrigin(row, incoming, at, hub)

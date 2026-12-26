@@ -45,7 +45,7 @@ func (s *ReachPipelineService) runStep(ctx context.Context, step string, job *mo
 			res.Output = map[string]any{"account_id": job.AccountID}
 		}
 	case StepRateLimit:
-		if !s.checkRateLimit(ctx, job.GroupCode, job.AccountID, job.CustomerID, rl, isTransactionalPayload(job)) {
+		if !s.checkRateLimit(ctx, job.Channel, job.AccountID, job.CustomerID, rl, isTransactionalPayload(job)) {
 			res.Success = false
 			res.Error = ErrReachRateLimited.Error()
 		} else {
@@ -75,7 +75,7 @@ func (s *ReachPipelineService) runStep(ctx context.Context, step string, job *mo
 			res.Output = map[string]any{
 				"sent":       true,
 				"message_id": messageID,
-				"channel":    job.GroupCode,
+				"channel":    job.Channel,
 			}
 		}
 	case StepTrackResult:
@@ -88,7 +88,7 @@ func (s *ReachPipelineService) runStep(ctx context.Context, step string, job *mo
 				"tracked":     true,
 				"job_id":      job.ID,
 				"customer_id": job.CustomerID,
-				"channel":     job.GroupCode,
+				"channel":     job.Channel,
 			}
 		}
 	case StepRetry:
@@ -157,8 +157,8 @@ func (s *ReachPipelineService) generateMessage(ctx context.Context, job *model.R
 	cleaned := strings.TrimSpace(base)
 	cleaned = strings.Join(strings.Fields(cleaned), " ")
 	if v, ok := job.Payload["include_channel_footer"]; ok {
-		if b, _ := v.(bool); b && job.GroupCode != "" {
-			footer := fmt.Sprintf("\n\n[via %s @ %s]", job.GroupCode, time.Now().Format("2006-01-02 15:04:05"))
+		if b, _ := v.(bool); b && job.Channel != "" {
+			footer := fmt.Sprintf("\n\n[via %s @ %s]", job.Channel, time.Now().Format("2006-01-02 15:04:05"))
 			cleaned += footer
 		}
 	}
@@ -178,7 +178,7 @@ func (s *ReachPipelineService) aggregateReport(ctx context.Context, job *model.R
 	report := map[string]any{
 		"job_id":            job.ID,
 		"pipeline_id":       job.PipelineID,
-		"channel":           job.GroupCode,
+		"channel":           job.Channel,
 		"customer_id":       job.CustomerID,
 		"total_steps":       len(results),
 		"success_steps":     0,
@@ -235,7 +235,7 @@ func renderReachTemplate(template string, job *model.ReachJob) string {
 	autoVars := map[string]string{
 		"customer_id": job.CustomerID,
 		"account_id":  job.AccountID,
-		"channel":     job.GroupCode,
+		"channel":     job.Channel,
 		"date":        time.Now().Format("2006-01-02"),
 		"time":        time.Now().Format("15:04:05"),
 		"datetime":    time.Now().Format("2006-01-02 15:04:05"),

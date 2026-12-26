@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -517,7 +518,7 @@ func (r *ChannelAgentBindingRepository) GetBindingByChatID(ctx context.Context, 
 // 保留零值语义：is_primary/enabled 为 nil 时跳过（保留原值），显式 false 落库。
 func (r *ChannelAgentBindingRepository) Update(ctx context.Context, b *model.ChannelAgentBinding) error {
 	updates := map[string]any{
-		"group_code": b.GroupCode,
+		"group_code": sourcechannel.GroupCode(b.GroupCode),
 		"account_id": b.AccountID,
 		"chat_id":    b.ChatID,
 		"chat_type":  b.ChatType,

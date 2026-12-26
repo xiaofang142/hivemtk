@@ -235,7 +235,7 @@ func recordComplianceDecision(ctx context.Context, req *ReachSendRequest, d Comp
 		return
 	}
 	recordComplianceDecisionEntry(ctx, &ReachComplianceLog{
-		GroupCode:   req.GroupCode,
+		GroupCode:   req.Channel,
 		RecipientID: req.RecipientID,
 		Decision:    d.Decision(),
 		Reason:      d.Reason,
