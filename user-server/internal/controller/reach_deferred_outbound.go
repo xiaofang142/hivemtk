@@ -21,13 +21,13 @@ func NewReachDeferredOutboundController(q *service.PersistentQuietHoursQueue) *R
 }
 
 // List 延迟出站列表（状态/渠道过滤 + 分页）
-// GET /api/reach/deferred-outbound?status=pending&channel=wecom&page=1&page_size=20
+// GET /api/reach/deferred-outbound?status=pending&group_code=wecom&page=1&page_size=20
 func (ctrl *ReachDeferredOutboundController) List(ctx *gin.Context) {
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(ctx.DefaultQuery("page_size", "20"))
 	rows, total, err := ctrl.queue.ListDeferredOutbounds(
 		ctx.Request.Context(),
-		ctx.Query("channel"),
+		ctx.Query("group_code"),
 		ctx.Query("status"),
 		page, pageSize,
 	)

@@ -85,7 +85,14 @@ func StopReachQuietDispatchers(ctx context.Context) {
 // nil 时（旧调用方/测试）退回进程内队列——入队语义一致，仅重启丢队。
 func newReachSendPipelineWithDB(adapter tooluse.ReachAdapter, db *gorm.DB) tooluse.ReachSendPipelinePort {
 
-	cfg := service.NewDefaultRateLimitedPipelineConfigWithCache(&reachChannelAdapterBridge{adapter: adapter})
+	bridge := &reachChannelAdapterBridge{adapter: adapter}
+	cfg := service.NewDefaultRateLimitedPipelineConfigWithCache(bridge)
+	cfg.FallbackAdapters = map[string]service.ChannelAdapter{
+		"wecom": bridge, "wecomcs": bridge, "wechat": bridge, "sms": bridge, "email": bridge,
+		"card": bridge, "dingtalk": bridge, "telegram": bridge, "whatsapp": bridge, "feishu": bridge,
+		"douyin": bridge, "kuaishou": bridge, "xiaohongshu": bridge, "tiktok": bridge, "xianyu": bridge,
+		"jd": bridge, "bilibili": bridge, "weibo": bridge, "personal_wx": bridge, "web": bridge,
+	}
 	// E1：挂上地区×行业合规策略判定器。
 	//
 	// 用全局单例而不是在这里 new 一个：判定器必须与 proactive 外发路径（工具/API/cron 共用
@@ -211,25 +218,37 @@ func (b *reachChannelAdapterBridge) Send(ctx context.Context, req *service.Reach
 	if b.adapter == nil {
 		return "", service.ErrSendChannelNotConfig
 	}
-	switch req.GroupCode {
+	channel := sourcechannel.Normalize(req.Channel)
+	if channel == "" {
+		return "", fmt.Errorf("unknown channel: %s", req.Channel)
+	}
+	switch channel {
 	case "sms":
 		return b.adapter.SendSMS(ctx, req.RecipientID, req.Content, req.TemplateID, req.Params)
 	case "email":
 		return b.adapter.SendEmail(ctx, req.RecipientID, req.Subject, req.Content, req.Attachments)
 	case "wecom":
 		return b.adapter.SendWeCom(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
-	case "weixin":
+	case "wechat":
 		return b.adapter.SendWeixin(ctx, req.RecipientID, req.MsgType, req.Content)
-	case "douyin", "douyin_web":
+	case "douyin":
 		return b.adapter.SendDouyin(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
-	case "kuaishou", "kuaishou_web":
+	case "kuaishou":
 		return b.adapter.SendKuaishou(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
-	case "xiaohongshu", "xhs", "xhs_web":
+	case "xiaohongshu":
 		return b.adapter.SendXHS(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
-	case "tiktok", "tiktok_web":
+	case "tiktok":
 		return b.adapter.SendTikTok(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
-	case "xianyu", "xianyu_web":
+	case "xianyu":
 		return b.adapter.SendXianyu(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
+	case "jd":
+		return b.adapter.SendJD(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
+	case "bilibili":
+		return b.adapter.SendBilibili(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
+	case "weibo":
+		return b.adapter.SendWeibo(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
+	case "personal_wx":
+		return b.adapter.SendPersonalWX(ctx, req.AccountID, req.RecipientID, req.MsgType, req.Content)
 	case "dingtalk":
 		return b.adapter.SendDingTalk(ctx, req.RecipientID, req.MsgType, req.Content)
 	case "telegram":
@@ -249,7 +268,7 @@ func (b *reachChannelAdapterBridge) Send(ctx context.Context, req *service.Reach
 		}
 		return b.adapter.SendCard(ctx, subchannel, req.AccountID, req.RecipientID, req.CardID)
 	default:
-		return "", fmt.Errorf("unknown channel: %s", req.GroupCode)
+		return "", fmt.Errorf("unknown channel: %s", req.Channel)
 	}
 }
 
@@ -276,10 +295,11 @@ func toServiceReachRequest(req *tooluse.ReachSendRequest) *service.ReachSendRequ
 	}
 	if req.Fallback != nil {
 		out.Fallback = &service.FallbackConfig{
-			Enabled:       req.Fallback.Enabled,
-			BackupChannel: req.Fallback.BackupChannel,
-			BackupAccount: req.Fallback.BackupAccount,
-			MaxAttempts:   req.Fallback.MaxAttempts,
+			Enabled:           req.Fallback.Enabled,
+			BackupChannel:     req.Fallback.BackupChannel,
+			BackupAccount:     req.Fallback.BackupAccount,
+			BackupRecipientID: req.Fallback.BackupRecipientID,
+			MaxAttempts:       req.Fallback.MaxAttempts,
 		}
 	}
 	return out

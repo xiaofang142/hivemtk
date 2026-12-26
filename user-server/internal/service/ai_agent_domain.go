@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 )
 
 // boolDefaultTrue 三态布尔落到「默认开启」能力开关：nil（未传）= true，显式 false 保留。
@@ -289,7 +290,7 @@ type ChannelBindingDTO struct {
 // CreateChannelBinding 创建渠道绑定
 func (s *ChannelAgentBindingService) CreateChannelBinding(ctx context.Context, req *ChannelBindingDTO) (*model.ChannelAgentBinding, error) {
 	b := &model.ChannelAgentBinding{
-		GroupCode: NormalizeChannelType(req.GroupCode),
+		GroupCode: sourcechannel.GroupCode(req.GroupCode),
 		AccountID: req.AccountID,
 		AgentID:   req.AgentID,
 		IsPrimary: boolDefaultTrue(req.IsPrimary),
@@ -317,7 +318,7 @@ func (s *ChannelAgentBindingService) UpdateChannelBindingFromJSON(ctx context.Co
 	// PATCH 语义：未传的字段保留原值，防止漏字段把绑定意外停用
 	var rawKeys map[string]json.RawMessage
 	_ = json.Unmarshal(rawJSON, &rawKeys)
-	existing.GroupCode = NormalizeChannelType(req.GroupCode)
+	existing.GroupCode = sourcechannel.GroupCode(req.GroupCode)
 	existing.AccountID = req.AccountID
 	existing.AgentID = req.AgentID
 	if _, ok := rawKeys["is_primary"]; ok && req.IsPrimary != nil {

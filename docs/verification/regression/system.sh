@@ -5,7 +5,7 @@ set -uo pipefail
 
 # 台账 #856｜D-35 不存在 platform-account 删除 → 404（RowsAffected 守卫，不再假成功）
 case_856_delete_missing_404() {
-  curl -sS -m 20 -X DELETE -H "$(auth)" "$K4_BASE/api/platform-accounts/999999"
+  curl -sS -m 20 -X DELETE -H "$(auth)" "$K4_BASE/api/adapter-accounts/wecom/999999"
 }
 
 # 台账 #980｜D-978 部分保存不清零布尔开关（FillUnsetFromExisting）

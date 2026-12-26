@@ -9,6 +9,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -77,7 +78,7 @@ func (l *ComplianceAuditLogger) record(ctx context.Context, channel, recipientID
 	l.mu.Lock()
 	l.buf = append(l.buf, &ReachComplianceLog{
 		TenantID:    tenant.WriteTenantID(ctx),
-		GroupCode:   channel,
+		GroupCode:   sourcechannel.GroupCode(channel),
 		RecipientID: recipientID,
 	})
 	if len(l.buf) > complianceFlushBatchSize*10 {
@@ -235,7 +236,7 @@ func recordComplianceDecision(ctx context.Context, req *ReachSendRequest, d Comp
 		return
 	}
 	recordComplianceDecisionEntry(ctx, &ReachComplianceLog{
-		GroupCode:   req.Channel,
+		GroupCode:   req.GroupCode,
 		RecipientID: req.RecipientID,
 		Decision:    d.Decision(),
 		Reason:      d.Reason,

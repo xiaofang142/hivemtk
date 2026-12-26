@@ -758,8 +758,7 @@ async function loadChannelGroups() {
 function accountGroupLabel(row) {
   const group = groupOptions.value.find((item) => item.group_code === row.group_code)
   if (group) return group.name || group.group_code
-  if (row.group_code) return row.group_code
-  return row.group_code ? catalog.channelLabel(row.group_code) : '-'
+  return row.group_code || '-'
 }
 
 function mergeOwnerUserIDs(selected) {

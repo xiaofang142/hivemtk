@@ -1,7 +1,7 @@
 # 统一渠道消息总线协议 — 架构、数据流、逐条核验与整改报告
 
 > 版本：2026-11-27（复核版）
-> 2026-12-25 架构校正：渠道主数据已由 `channel_groups`（分组编码 `group_code`）承载，原 `channels` 表与 `model.Channel` 已在迁移 `v3.211.0` 删除；平台账号凭据已收敛到 `adapter_accounts`（按 `group_code` 分区，`config` JSONB 保留协议字段）。旧 `/api/channels*` 仅保留兼容响应。
+> 2026-12-25 架构校正：渠道主数据已由 `channel_groups`（分组编码 `group_code`）承载，原 `channels` 表与 `model.Channel` 已在迁移 `v3.211.0` 删除；平台账号凭据已收敛到 `adapter_accounts`（按 `group_code` 分区，`config` JSONB 保留协议字段）。旧 `/api/channels*` 兼容路由已全部删除，不再注册。
 > 适用范围：`hivemtk-user/user-server`（服务端消息总线层）、`hivemtk-user/hivemtk-bridge`（浏览器扩展兼容层）、`hivemtk-user/embed-sdk` + `user-web/src/views/chat/embed`（网页客服）、`sagex`（桌面伴生监听）、各 webhook/cron 机器人渠道。
 >
 > **本版口径**：上一版把合规矩阵几乎全部标成 ✅，经逐条源码复核后确认过于乐观。本文把「语义总线」与「线路协议」分开表述，凡未在同一线路上归一的地方一律标 ⚠️/❌，并给出已实施整改与待整改清单。验收以本文 §7 的逐条核验表和 §9 的实测证据为准。
@@ -12,7 +12,7 @@
 
 - **语义层已经统一**：所有渠道最终都归一化成 `model.MessageEvent` → `service.InboxIngressService` → `message_hub` / 统一收件箱 → AI 会话，这一层是真正的「消息总线内核」。
 - **线路层尚未统一**：Bridge 扩展系列完整使用 `channelgw` 的 `IngestMessage` / `OutboundReply` / outbox claim / ack 三段协议；SageX 已并入门户 `/api/channelbus/gateway`（客户端字段仍独立），webhook/cron 机器人渠道、web_embed 各有自己的上报与回执线路，仅在服务端适配层归一；这是下一步整改主战场。
-- **识别码已单点收敛**：账号级 `channel_accounts.identify_code` 是唯一权威；渠道级码表 `channel_identify_codes` 已由 `migrations/109_drop_channel_identify_codes.sql` 删除，代码不再读写。分组归属使用 `channel_groups` 的 `group_code`，原 `channels` 表与 `model.Channel` 已由 `v3.211.0` 移除；旧 `/api/channels*` 仅保留兼容响应。
+- **识别码已单点收敛**：账号级 `channel_accounts.identify_code` 是唯一权威；渠道级码表 `channel_identify_codes` 已由 `migrations/109_drop_channel_identify_codes.sql` 删除，代码不再读写。分组归属使用 `channel_groups` 的 `group_code`，原 `channels` 表与 `model.Channel` 已由 `v3.211.0` 移除；旧 `/api/channels*` 兼容路由已全部删除，不再注册。
 
 ---
 

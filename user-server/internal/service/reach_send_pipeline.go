@@ -13,6 +13,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"hivemtk-user/internal/pkg/sourcechannel"
 )
 
 const (
@@ -291,36 +293,35 @@ func DefaultSendPipelineConfig(adapter ChannelAdapter) SendPipelineConfig {
 }
 
 var defaultThirdPartyRateLimitByChannel = map[string]RateLimitSpec{
-	"sms":          {QPS: 50, Burst: 100},
-	"email":        {QPS: 30, Burst: 60},
-	"wecom":        {QPS: 30, Burst: 60},
-	"weixin":       {QPS: 30, Burst: 60},
-	"douyin":       {QPS: 30, Burst: 60},
-	"douyin_web":   {QPS: 30, Burst: 60},
-	"kuaishou":     {QPS: 30, Burst: 60},
-	"kuaishou_web": {QPS: 30, Burst: 60},
-	"xiaohongshu":  {QPS: 30, Burst: 60},
-	"xhs":          {QPS: 30, Burst: 60},
-	"xhs_web":      {QPS: 30, Burst: 60},
-	"tiktok":       {QPS: 30, Burst: 60},
-	"tiktok_web":   {QPS: 30, Burst: 60},
-	"xianyu":       {QPS: 30, Burst: 60},
-	"xianyu_web":   {QPS: 30, Burst: 60},
-	// 2026-11 新增桥接渠道：非电商/新链路先保守一档（风控未知）。
+	"sms":         {QPS: 50, Burst: 100},
+	"email":       {QPS: 30, Burst: 60},
+	"wecom":       {QPS: 30, Burst: 60},
+	"wecomcs":     {QPS: 30, Burst: 60},
+	"wechat":      {QPS: 30, Burst: 60},
+	"douyin":      {QPS: 30, Burst: 60},
+	"kuaishou":    {QPS: 30, Burst: 60},
+	"xiaohongshu": {QPS: 30, Burst: 60},
+	"tiktok":      {QPS: 30, Burst: 60},
+	"xianyu":      {QPS: 30, Burst: 60},
 	"jd":          {QPS: 20, Burst: 40},
 	"bilibili":    {QPS: 20, Burst: 40},
 	"weibo":       {QPS: 20, Burst: 40},
 	"personal_wx": {QPS: 10, Burst: 20},
-	// 2026-11-19 OBS-1 收口：pdd 桥接限速与 personal_wx 同档（网页私信保守值）。
-	"pdd":      {QPS: 10, Burst: 20},
-	"dingtalk": {QPS: 30, Burst: 60},
-	"telegram": {QPS: 30, Burst: 60},
-	"whatsapp": {QPS: 30, Burst: 60},
-	"feishu":   {QPS: 30, Burst: 60},
+	"pdd":         {QPS: 10, Burst: 20},
+	"dingtalk":    {QPS: 30, Burst: 60},
+	"telegram":    {QPS: 30, Burst: 60},
+	"whatsapp":    {QPS: 30, Burst: 60},
+	"feishu":      {QPS: 30, Burst: 60},
+	"slack":       {QPS: 30, Burst: 60},
+	"onebot":      {QPS: 30, Burst: 60},
+	"wecombot":    {QPS: 30, Burst: 60},
+	"custom":      {QPS: 30, Burst: 60},
+	"web":         {QPS: 30, Burst: 60},
+	"card":        {QPS: 20, Burst: 40},
 }
 
 func DefaultThirdPartyRateLimitSpec(channel string) RateLimitSpec {
-	if spec, ok := defaultThirdPartyRateLimitByChannel[channel]; ok {
+	if spec, ok := defaultThirdPartyRateLimitByChannel[sourcechannel.Normalize(channel)]; ok {
 		return spec
 	}
 	return RateLimitSpec{}

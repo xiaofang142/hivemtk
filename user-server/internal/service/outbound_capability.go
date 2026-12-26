@@ -10,6 +10,8 @@ import (
 	"hivemtk-user/internal/capregistry"
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -20,9 +22,12 @@ import (
 // capability_submit_denied: capability_mapping_missing，且这是 non-retryable 失败，消息会永久
 // 卡在 pending（生产 16 条抖音滞留 1099 分钟即此形态）。配置期 fail fast 把失败前移到可修复点。
 func ValidateBridgeOutboundCapabilityPreflight(channel, accountID string) error {
-	normalized := NormalizeChannelType(channel)
+	normalized := sourcechannel.GroupCode(channel)
 	if normalized == "" {
 		return bizerr.New(bizerr.CodeParamInvalid, "渠道不能为空，无法校验桥接出站能力")
+	}
+	if spec, ok := channelgroup.SeedByCode(normalized); ok && spec.OutboundPath == channelgroup.OutboundPathDirectAPI {
+		return nil
 	}
 	for _, cell := range capregistry.CellDefinitions() {
 		if cell.Product == normalized && cell.Action == "message.text.send" && cell.Carrier == capregistry.ModeBridge {

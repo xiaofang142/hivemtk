@@ -69,7 +69,7 @@
               size="small"
               effect="plain"
             >
-              {{ channelLabel(row.channel) }}
+              {{ channelLabel(row.group_code) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -221,7 +221,7 @@ const load = async () => {
   try {
     const res = await reachPipelineApi.getDeferredOutbounds({
       status: filters.status || undefined,
-      channel: filters.channel || undefined,
+      group_code: filters.channel || undefined,
       page: pager.page,
       page_size: pager.page_size
     })

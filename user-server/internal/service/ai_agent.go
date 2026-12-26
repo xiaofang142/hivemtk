@@ -518,7 +518,7 @@ func NewChannelAgentBindingServiceWithRepos(
 // 业务约束：agentID 必须存在且启用；若 is_primary=true，需先清除同账号其他主绑定
 func (s *ChannelAgentBindingService) Create(ctx context.Context, b *model.ChannelAgentBinding) error {
 	if b.GroupCode == "" {
-		return errors.New("channel_type 不能为空")
+		return errors.New("group_code 不能为空")
 	}
 	if b.AccountID == "" {
 		return errors.New("account_id 不能为空")
@@ -639,7 +639,7 @@ func (s *ChannelAgentBindingService) Delete(ctx context.Context, id uint) error 
 //     (tenant_id, channel_type, account_id, COALESCE(chat_id,”)), 即使并发也只有一条主绑定能落地
 func (s *ChannelAgentBindingService) ReplaceBinding(ctx context.Context, channelType, accountID string, agentID uint) (*model.ChannelAgentBinding, error) {
 	if channelType == "" {
-		return nil, errors.New("channel_type 不能为空")
+		return nil, errors.New("group_code 不能为空")
 	}
 	if accountID == "" {
 		return nil, errors.New("account_id 不能为空")

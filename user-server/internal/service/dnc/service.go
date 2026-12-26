@@ -8,8 +8,8 @@ import (
 
 	"hivemtk-user/internal/identity"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/dbstate"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
@@ -186,7 +186,7 @@ func (s *DoNotContactService) Block(ctx context.Context, oneID, channel, source 
 
 	groupCode := ""
 	if strings.TrimSpace(channel) != "" {
-		groupCode = channelgroup.Normalize(channel)
+		groupCode = sourcechannel.GroupCode(channel)
 	}
 	record := &model.CustomerDoNotContact{
 		OneID:     oneID,

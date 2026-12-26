@@ -25,10 +25,11 @@ type ReachSendRequest struct {
 
 // ReachFallbackConfig 降级配置（镜像 service.FallbackConfig）
 type ReachFallbackConfig struct {
-	Enabled       bool
-	BackupChannel string
-	BackupAccount string
-	MaxAttempts   int
+	Enabled           bool
+	BackupChannel     string
+	BackupAccount     string
+	BackupRecipientID string
+	MaxAttempts       int
 }
 
 // ReachSendResponse 发送结果（镜像 service.SendResponse）

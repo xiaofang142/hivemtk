@@ -128,7 +128,7 @@ func (s *ContactConsentService) Record(ctx context.Context, in ConsentRecordInpu
 	ev := &model.ContactConsentEvent{
 		OneID:            oneID,
 		Purpose:          purpose,
-		GroupCode:        strings.ToLower(strings.TrimSpace(in.GroupCode)),
+		GroupCode:        normalizeServiceGroupCode(in.GroupCode),
 		Decision:         decision,
 		StatementVersion: in.StatementVersion,
 		Source:           source,
@@ -173,7 +173,7 @@ func (s *ContactConsentService) SetPreference(ctx context.Context, oneID, purpos
 	return s.repo.UpsertPreference(ctx, &model.ContactPreference{
 		OneID:       oneID,
 		Purpose:     purpose,
-		GroupCode:   strings.ToLower(strings.TrimSpace(channel)),
+		GroupCode:   normalizeServiceGroupCode(channel),
 		Paused:      paused,
 		PausedUntil: pausedUntil,
 		Timezone:    strings.TrimSpace(timezone),
@@ -195,7 +195,7 @@ func (s *ContactConsentService) CheckSendConsent(ctx context.Context, oneID, pur
 		return ConsentDecision{Status: ConsentStatusMissing, Reason: ConsentReasonMissing}
 	}
 	purpose = normalizeConsentPurpose(purpose)
-	channel = strings.ToLower(strings.TrimSpace(channel))
+	channel = normalizeServiceGroupCode(channel)
 
 	ids, err := s.repo.LinkedOneIDs(ctx, strings.TrimSpace(oneID))
 	if err != nil {

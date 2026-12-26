@@ -248,7 +248,7 @@ const loadDetail = async () => {
     if (!channel?.channel_id || ![channel.channel_id, String(channel.id)].includes(channelId)) throw new Error('渠道详情与地址不匹配')
     const [agents, bindings] = await Promise.all([
       listEnabledAgents(),
-      listBindings({ channel_type: 'web_embed', account_id: channel.channel_id })
+      listBindings({ group_code: 'web', account_id: channel.channel_id })
     ])
     if (revision !== detailRevision) return
     const options = Array.isArray(agents) ? agents : agents?.list ?? agents?.items
@@ -277,7 +277,7 @@ const syncDefaultAgentBinding = async (channelId, agentId, binding) => {
   if ((binding?.agent_id ?? null) === agentId) return
   if (binding && !binding.id) throw new Error('缺少绑定编号')
   if (!agentId) return deleteBinding(binding.id)
-  const payload = { channel_type: 'web_embed', account_id: channelId, agent_id: agentId, enabled: true }
+  const payload = { group_code: 'web', account_id: channelId, agent_id: agentId, enabled: true }
   if (binding) return updateBinding(binding.id, payload)
   return createBinding({ ...payload, is_primary: true })
 }

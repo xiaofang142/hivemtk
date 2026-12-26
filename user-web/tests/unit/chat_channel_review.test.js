@@ -149,7 +149,7 @@ describe('客服渠道复验', () => {
     wrapper.vm.form.default_agent_id = 3
     wrapper.vm.originsText = first.allowed_origins
     await wrapper.vm.onSubmit()
-    expect(createBinding).toHaveBeenCalledWith({ channel_type: 'web_embed', account_id: 'north', agent_id: 3, is_primary: true, enabled: true })
+    expect(createBinding).toHaveBeenCalledWith({ group_code: 'web', account_id: 'north', agent_id: 3, is_primary: true, enabled: true })
     expect(wrapper.vm.embedCode).not.toContain('data-app-key')
   })
 

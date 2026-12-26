@@ -501,4 +501,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewScopeIdentityRekeyMigration(db))
 	register(NewChannelGroupCapabilitySeedMigration(db))
 	register(NewReachPipelineChannelMigration(db))
+	register(NewReachPipelineMissingChannelMigration(db))
 }

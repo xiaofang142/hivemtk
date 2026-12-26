@@ -13,7 +13,7 @@
       class="mb-16"
     >
       <el-descriptions-item :label="$t('渠道类型')">
-        {{ channelTypeLabel }}
+        {{ groupCodeLabel }}
       </el-descriptions-item>
       <el-descriptions-item :label="$t('账号ID')">
         {{ accountId }}
@@ -184,7 +184,7 @@ onMounted(() => { catalog.ensure() })
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
-  channelType: { type: String, required: true },
+  groupCode: { type: String, required: true },
   accountId: { type: [String, Number], required: true },
   accountLabel: { type: String, default: '' },
   accountEnabled: { type: Boolean, default: true }
@@ -196,7 +196,7 @@ const visible = computed({
   set: (v) => emit('update:modelValue', v)
 })
 
-const channelTypeLabel = computed(() => catalog.channelLabel(props.channelType))
+const groupCodeLabel = computed(() => catalog.channelLabel(props.groupCode))
 
 const loading = ref(false)
 const adding = ref(false)
@@ -214,7 +214,7 @@ const loadBindings = async () => {
   if (!props.accountId) return
   loading.value = true
   try {
-    const res = await listBindings({ channel_type: props.channelType, account_id: String(props.accountId) })
+    const res = await listBindings({ group_code: props.groupCode, account_id: String(props.accountId) })
     bindings.value = res?.list || []
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error('加载绑定失败：' + (e.message || '未知错误'))
@@ -245,7 +245,7 @@ const addBinding = async () => {
   adding.value = true
   try {
     await createBinding({
-      channel_type: props.channelType,
+      group_code: props.groupCode,
       account_id: String(props.accountId),
       agent_id: addForm.agent_id,
       is_primary: addForm.is_primary,
@@ -265,7 +265,7 @@ const addBinding = async () => {
 const setPrimary = async (row) => {
   try {
     await updateBinding(row.id, {
-      channel_type: row.channel_type,
+      group_code: row.group_code,
       account_id: row.account_id,
       agent_id: row.agent_id,
       is_primary: true,

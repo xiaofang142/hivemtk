@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/repository"
 )
 
@@ -210,12 +211,10 @@ func (s *AssignmentService) assignRoundRobin(sess *model.CustomerSession, candid
 func extractSessionSkills(sess *model.CustomerSession) []string {
 
 	var skills []string
-	switch sess.GroupCode {
-	case "wechat", "weixin", "personal_wx", "wecom":
+	switch sourcechannel.GroupCode(sess.GroupCode) {
+	case "wecom", "wechat_official":
 		skills = append(skills, "wechat")
-	case "douyin", "kuaishou", "tiktok", "xiaohongshu", "xianyu",
-		"jd", "bilibili", "weibo", "pdd", "qq",
-		"taobao", "douyin_shop", "kuaishou_shop", "shopee", "walmart_us":
+	case "sagex":
 		skills = append(skills, "social_media")
 	}
 	if sess.Priority >= 3 {

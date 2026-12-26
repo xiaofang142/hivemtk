@@ -56,10 +56,7 @@
 
 ## 接口与界面
 
-- `GET /api/channels/edition`：返回 `version_type` 与来源（`tenant`/`env`/`default`）。
-- `PUT /api/channels/edition`：仅管理员（`RequireAdminMiddleware`），接受
-  `opensource` / `custom`（含既有别名归一化），非法值 400。
-- 前端在渠道页顶部展示版本类型、来源与说明；非管理员只读。
+- 原 `GET /api/channels/edition`、`PUT /api/channels/edition` 兼容接口及前端渠道版本控制已随渠道分组整改（`v3.211.0` 及 2026-12-25 清理）下线，当前不再注册。
 
 ## 验证
 

@@ -38,6 +38,7 @@ import (
 	"sync"
 	"time"
 
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -429,7 +430,7 @@ func normalizeChannelList(in []string) []string {
 	}
 	out := make([]string, 0, len(in))
 	for _, ch := range in {
-		ch = strings.ToLower(strings.TrimSpace(ch))
+		ch = sourcechannel.GroupCode(ch)
 		if ch != "" {
 			out = append(out, ch)
 		}
@@ -456,7 +457,7 @@ func (p *ConfigCompliancePolicy) Evaluate(ctx context.Context, req *ReachSendReq
 		return ComplianceDecision{Allowed: true, Reason: ComplianceReasonAllowed}
 	}
 	return p.Decide(ctx, ComplianceInput{
-		GroupCode:   req.Channel,
+		GroupCode:   req.GroupCode,
 		CustomerID:  req.CustomerID,
 		RecipientID: req.RecipientID,
 		Region:      metadataString(req.Metadata, ReachMetaRegion),
@@ -471,7 +472,7 @@ func (p *ConfigCompliancePolicy) RecordSent(ctx context.Context, req *ReachSendR
 		return
 	}
 	p.RecordSentInput(ctx, ComplianceInput{
-		GroupCode:   req.Channel,
+		GroupCode:   req.GroupCode,
 		CustomerID:  req.CustomerID,
 		RecipientID: req.RecipientID,
 		Region:      metadataString(req.Metadata, ReachMetaRegion),
@@ -581,7 +582,7 @@ type ruleJudgement struct {
 // 为什么拒绝类排在延后类之前：一条被地区明令禁止的渠道，不该因为「现在是静默时段」
 // 而进延迟队列，然后 8 小时后照样发出去。
 func (p *ConfigCompliancePolicy) judgeRule(ctx context.Context, rule ComplianceRule, in ComplianceInput, region, industry string, now time.Time) ruleJudgement {
-	channel := strings.ToLower(strings.TrimSpace(in.GroupCode))
+	channel := sourcechannel.GroupCode(in.GroupCode)
 
 	if containsString(rule.DeniedChannels, channel) {
 		return ruleJudgement{kind: ComplianceDecisionDeny, reason: ComplianceReasonChannelDenied}
@@ -635,7 +636,7 @@ func complianceUsageKey(ctx context.Context, region, industry string, in Complia
 		who = "-"
 	}
 	return strconv.FormatUint(uint64(tenantScopeID(ctx)), 10) + "|" +
-		strings.Join([]string{region, industry, strings.ToLower(strings.TrimSpace(in.GroupCode)), who}, "|")
+		strings.Join([]string{region, industry, sourcechannel.GroupCode(in.GroupCode), who}, "|")
 }
 
 func lookupComplianceRule(rules map[string]ComplianceRule, key string) (ComplianceRule, bool) {

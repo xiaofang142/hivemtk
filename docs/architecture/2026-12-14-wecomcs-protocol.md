@@ -41,16 +41,16 @@
 
 | 入口 | 用途与参数 |
 | --- | --- |
-| 管理员 `/channels/accounts`（旧路径 `/wecomcs/account`、`/wecomAccount/list` 已重定向） | 查看渠道账号与微信客服配置、获取回调路径、编辑客服账号并前往完整策略编辑。自建应用使用独立接口 `/api/wecom/accounts`；客服账号使用 `/api/wecom/cs-accounts`。 |
-| 管理员 `POST /api/wecom/cs-accounts` | 在当前租户的同一个事务中创建客服账号、关联私聊渠道账号和识别码。渠道目录为空时也能创建。同一租户内 `corp_id` 和 `open_kfid` 的组合不可重复。 |
-| 管理员 `GET /api/wecom/cs-accounts` | 查当前租户账号、开关、回调路径和 `cursor_updated_at`。响应不含 Secret、固定回调 Token、EncodingAESKey 和游标正文。回调路径包含账号识别码。 |
-| 管理员 `PUT /api/wecom/cs-accounts/{id}` | 至少更新 `secret`、`callback_token`、`encoding_aes_key`、`ai_agent_enabled`、`status` 中的一项。编辑框内凭据留空时页面省略对应字段，直接调用接口时也应省略未更换的凭据。`status` 取 `1` 启用或 `0` 停用，轮换凭据保留拉取进度。 |
+| 管理员 `/channels/accounts`（旧路径 `/wecomcs/account`、`/wecomAccount/list` 已重定向） | 查看渠道账号与微信客服配置、获取回调路径、编辑客服账号并前往完整策略编辑。自建应用使用 `/api/adapter-accounts`（`group_code=wecom`）；客服账号使用 `/api/adapter-accounts`（`group_code=wecomcs`）。 |
+| 管理员 `POST /api/adapter-accounts`（请求体 `group_code=wecomcs`） | 在当前租户的同一个事务中创建客服账号、关联私聊渠道账号和识别码。渠道目录为空时也能创建。同一租户内 `corp_id` 和 `open_kfid` 的组合不可重复。 |
+| 管理员 `GET /api/adapter-accounts?group_code=wecomcs` | 查当前租户账号、开关、回调路径和 `cursor_updated_at`。响应不含 Secret、固定回调 Token、EncodingAESKey 和游标正文。回调路径包含账号识别码。 |
+| 管理员 `PUT /api/adapter-accounts/wecomcs/{id}` | 至少更新 `secret`、`callback_token`、`encoding_aes_key`、`ai_agent_enabled`、`status` 中的一项。编辑框内凭据留空时页面省略对应字段，直接调用接口时也应省略未更换的凭据。`status` 取 `1` 启用或 `0` 停用，轮换凭据保留拉取进度。 |
 | 「配置私聊策略」与 `/channels/accounts?channel_account_id={id}` | 跳转并自动打开关联渠道账号的完整编辑弹窗：核对负责人和数据范围、启用渠道账号、选择自动回复智能体、打开单聊回复并设置触发条数。通用渠道和账号接口限制直接建号、改绑、改为群聊或删除关联，允许编辑已有私聊策略。 |
 
 ### 接通一个客服账号
 
 1. 在企业微信管理后台的微信客服中开启 API 管理，给应用授予目标客服账号的管理权限。核对企业 ID、允许调用客服接口的应用 Secret 和客服账号 ID。准备平台回调页上的固定 Token 和 EncodingAESKey。
-2. 当前租户管理员进入「渠道账号管理」→「微信客服配置」→「添加客服账号」。也可向 `POST /api/wecom/cs-accounts` 提交下方 JSON。替换占位符，名称和两个 ID 各不超过 100 个字符，Secret 和固定 Token 各不超过 200 个字符，字段首尾不得有空白。`encoding_aes_key` 为 43 个字符，Base64 解码后为 32 字节。账号创建时启用，AI 默认关闭。
+2. 当前租户管理员进入「渠道账号管理」→「微信客服配置」→「添加客服账号」。也可向 `POST /api/adapter-accounts`（请求体 `group_code=wecomcs`） 提交下方 JSON。替换占位符，名称和两个 ID 各不超过 100 个字符，Secret 和固定 Token 各不超过 200 个字符，字段首尾不得有空白。`encoding_aes_key` 为 43 个字符，Base64 解码后为 32 字节。账号创建时启用，AI 默认关闭。
 
    ```json
    {
@@ -65,7 +65,7 @@
    ```
 
 3. 记下返回的 `data.id` 和 `data.channel_account_id`。前者定位客服账号，后者定位回复策略。将本项目对外的 HTTPS 服务地址与 `data.callback_path` 拼接，整段填回企微回调 URL，包括 `/api/webhook/wecomcs/{id}?identify_code=...` 中的查询参数。保存时平台会发 GET 验证。每条回调路径绑定一个客服账号，通知中的 `OpenKfId` 必须与之相符。
-4. 在客服账号下点「配置私聊策略」，跳转到渠道账号完整编辑弹窗并自动打开关联的私聊渠道账号，核对负责人、数据授权和渠道账号启用状态，绑定可用的自动回复智能体 `auto_reply_agent_id`，开启单聊回复 `private_reply_enabled`。`private_reply_message_threshold` 默认 `2`，设为 `1` 可在首条符合条件的客户文字后触发。保存后返回「微信客服配置」→「编辑配置」，开启「客服 AI」。对应请求为 `PUT /api/wecom/cs-accounts/{id}`，请求体为 `{"ai_agent_enabled":true}`。
+4. 在客服账号下点「配置私聊策略」，跳转到渠道账号完整编辑弹窗并自动打开关联的私聊渠道账号，核对负责人、数据授权和渠道账号启用状态，绑定可用的自动回复智能体 `auto_reply_agent_id`，开启单聊回复 `private_reply_enabled`。`private_reply_message_threshold` 默认 `2`，设为 `1` 可在首条符合条件的客户文字后触发。保存后返回「微信客服配置」→「编辑配置」，开启「客服 AI」。对应请求为 `PUT /api/adapter-accounts/wecomcs/{id}`，请求体为 `{"ai_agent_enabled":true}`。
 5. 渠道账号列表综合两个账号的状态、客服 AI、智能体绑定和单聊开关显示自动回复状态。渠道侧满足条件但无法读取客服配置时显示「待确认」。平台实时会话状态和发送额度在投递时检查。关闭「客服 AI」仍可接收客户消息。停用整个客服账号后，回调、补拉与发送都会受限。
 6. 管理员从 `/channels/accounts` 或 `/channels/identify-codes` 重置客服识别码后，重新打开「微信客服配置」核对新路径，立即同步更新企业微信中的完整回调 URL。更换固定 Token 或 EncodingAESKey 时也需保持两端一致。普通成员不能重置微信客服识别码。
 

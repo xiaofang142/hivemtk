@@ -668,12 +668,12 @@ func (p *defaultSendPipeline) sendWithFallback(ctx context.Context, req *ReachSe
 	if !sendDefinitelyRejected(err) || req.Fallback == nil || !req.Fallback.Enabled || req.Fallback.BackupChannel == "" || req.Fallback.BackupRecipientID == "" {
 		return "", err
 	}
-	backupAdapter := p.config.FallbackAdapters[req.Fallback.BackupChannel]
+	backupRaw := sourcechannel.Normalize(req.Fallback.BackupChannel)
+	backupAdapter := p.config.FallbackAdapters[backupRaw]
 	if backupAdapter == nil {
 		return "", err
 	}
 	backupReq := *req
-	backupRaw := sourcechannel.Normalize(req.Fallback.BackupChannel)
 	backupReq.Channel = backupRaw
 	backupReq.GroupCode = sourcechannel.GroupCode(backupRaw)
 	backupReq.AccountID = req.Fallback.BackupAccount

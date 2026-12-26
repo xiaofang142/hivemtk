@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/errhttp"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
 
@@ -582,14 +583,13 @@ func (ctrl *ChannelAgentBindingController) RegisterRoutes(router *gin.RouterGrou
 // @Tags      channel-agent-binding
 // @Router    /api/channel-agent-bindings [get]
 func (ctrl *ChannelAgentBindingController) List(c *gin.Context) {
-	channelType := c.Query("channel_type")
+	groupCode := c.Query("group_code")
 	accountID := c.Query("account_id")
-	if channelType == "" || accountID == "" {
-		response.Error(c, http.StatusBadRequest, "参数缺失", "channel_type 和 account_id 必填")
+	if groupCode == "" || accountID == "" {
+		response.Error(c, http.StatusBadRequest, "参数缺失", "group_code 和 account_id 必填")
 		return
 	}
-	channelType = service.NormalizeChannelType(channelType)
-	list, err := ctrl.svc.ListByChannelAccount(c.Request.Context(), channelType, accountID)
+	list, err := ctrl.svc.ListByChannelAccount(c.Request.Context(), groupCode, accountID)
 	if err != nil {
 		replyChannelBindingError(c, err, "查询绑定失败")
 		return
@@ -615,10 +615,9 @@ func (ctrl *ChannelAgentBindingController) ListByAgent(c *gin.Context) {
 }
 
 type channelBindingReq struct {
-	GroupCode   string `json:"group_code"`
-	ChannelType string `json:"channel_type"`
-	AccountID   string `json:"account_id" binding:"required"`
-	AgentID     uint   `json:"agent_id" binding:"required"`
+	GroupCode string `json:"group_code" binding:"required"`
+	AccountID string `json:"account_id" binding:"required"`
+	AgentID   uint   `json:"agent_id" binding:"required"`
 	// ChatID/ChatType/Priority 同样是 PATCH 语义（指针）：未传 = Update 保留原值。
 	// 否则前端只改主绑定（不传 chat_id）时会把群组级绑定的 chat_id 清空，
 	// 既把群路由悄悄降级成账号默认绑定，又会与同账号的默认绑定撞唯一键（409）。
@@ -636,15 +635,11 @@ type channelBindingReq struct {
 func (ctrl *ChannelAgentBindingController) Create(c *gin.Context) {
 	var req channelBindingReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, http.StatusBadRequest, "请求参数错误：channel_type、account_id、agent_id 均为必填")
+		response.Error(c, http.StatusBadRequest, "请求参数错误：group_code、account_id、agent_id 均为必填")
 		return
 	}
-	bindingGroup := req.GroupCode
-	if bindingGroup == "" {
-		bindingGroup = req.ChannelType
-	}
 	b := &model.ChannelAgentBinding{
-		GroupCode: service.NormalizeChannelType(bindingGroup),
+		GroupCode: sourcechannel.GroupCode(req.GroupCode),
 		AccountID: req.AccountID,
 		AgentID:   req.AgentID,
 		ChatID:    strOrEmpty(req.ChatID),
@@ -680,14 +675,10 @@ func (ctrl *ChannelAgentBindingController) Update(c *gin.Context) {
 	}
 	var req channelBindingReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Error(c, http.StatusBadRequest, "请求参数错误：channel_type、account_id、agent_id 均为必填")
+		response.Error(c, http.StatusBadRequest, "请求参数错误：group_code、account_id、agent_id 均为必填")
 		return
 	}
-	updateGroup := req.GroupCode
-	if updateGroup == "" {
-		updateGroup = req.ChannelType
-	}
-	existing.GroupCode = service.NormalizeChannelType(updateGroup)
+	existing.GroupCode = sourcechannel.GroupCode(req.GroupCode)
 	existing.AccountID = req.AccountID
 	existing.AgentID = req.AgentID
 	// chat_id/chat_type/priority 允许修改（群组路由调整场景），未传保留原值

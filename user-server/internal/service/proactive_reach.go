@@ -416,7 +416,7 @@ func (s *ProactiveReachService) ReachByCustomer(ctx context.Context, req *Proact
 			return
 		}
 		GlobalCompliancePolicy().RecordSentInput(ctx, ComplianceInput{
-			GroupCode:   sentChannel,
+			GroupCode:   normalizeServiceGroupCode(sentChannel),
 			CustomerID:  req.CustomerID,
 			RecipientID: sentRecipient,
 			Region:      req.Region,

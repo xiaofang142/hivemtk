@@ -418,7 +418,7 @@ flowchart TB
 | 模块（路径） | 作用 / 解决什么问题 | 如何配置 | 如何使用 |
 |------|------------------|---------|---------|
 | 网页客服渠道（`/chatChannel/list`） | 客服 Widget 渠道管理：AppKey + 域名白名单 / 每个官网站点一个渠道，白名单防盗刷 | 新建渠道 → 拿 AppKey → 按第 6 节嵌入 | 官网发一条测试消息 → 收件箱出现会话 |
-| WhatsApp Cloud | Meta WhatsApp 官方通道账号接入 / 国际客户的主渠道 | 通过平台账号接口 `/api/whatsapp-cloud/accounts` 绑定账号 → 回调地址填 `…/api/webhook/whatsapp/<账号ID>`（Meta 校验）；管理端旧路径重定向到 `/channels/accounts` | 收件箱接收测试消息并核对账号策略 |
+| WhatsApp Cloud | Meta WhatsApp 官方通道账号接入 / 国际客户的主渠道 | 通过平台账号接口 `/api/adapter-accounts`（`group_code=whatsapp`） 绑定账号 → 回调地址填 `…/api/webhook/whatsapp/<账号ID>`（Meta 校验）；管理端旧路径重定向到 `/channels/accounts` | 收件箱接收测试消息并核对账号策略 |
 
 #### 3.3.7 销售智能组（admin）
 
@@ -458,15 +458,15 @@ flowchart TB
 
 - **作用**：Meta WhatsApp Cloud API 官方通道账号接入；入站消息进入统一收件箱，AI 回复与账号策略统一在渠道账号配置。旧草稿箱、群发任务、模板群发页面已退役，旧 `/api/whatsapp/*` 不再承载业务。
 - **解决什么问题**：海外客户私信统一进入消息总线与收件箱，不再维护独立品牌任务表。
-- **如何配置**：通过平台账号接口 `/api/whatsapp-cloud/accounts` 绑定 Meta 账号；管理端旧路径 `/whatsapp-cloud`、`/whatsapp/account` 已重定向到 `/channels/accounts`。
+- **如何配置**：通过平台账号接口 `/api/adapter-accounts`（`group_code=whatsapp`） 绑定 Meta 账号；管理端旧路径 `/whatsapp-cloud`、`/whatsapp/account` 已重定向到 `/channels/accounts`。
 - **如何使用**：在统一收件箱处理客户会话，在 `/channels/accounts` 维护对应渠道账号与回复策略。
 
 #### 3.4.5 Telegram / 飞书
 
 | 模块（路径） | 作用 / 解决什么问题 | 如何配置 | 如何使用 |
 |------|------------------|---------|---------|
-| Telegram 平台账号（入口重定向至 `/channels/accounts`，接口 `/api/telegram/accounts`；入群管控 `/api/telegram/gates`） | Telegram Bot 账号管理 + AI 自动化 + 入群审批管控 / 海外社群运营与防灌水 | @BotFather 建 Bot → 通过平台账号接口绑定 Token → 在渠道账号页关联策略 | Bot 收发一条验证；入群管控接口配置群规则 |
-| 飞书平台账号（入口重定向至 `/channels/accounts`，接口 `/api/feishu/accounts`） | 飞书应用接入 / 组织内通知 | 开放平台建应用 → 绑定 → 事件订阅回调指向本系统（信封验签自动校验） | 发一条应用消息验证 |
+| Telegram 平台账号（入口重定向至 `/channels/accounts`，接口 `/api/adapter-accounts`（`group_code=telegram`）） | Telegram Bot 账号管理 + AI 自动化 + 入群审批管控 / 海外社群运营与防灌水 | @BotFather 建 Bot → 通过平台账号接口绑定 Token → 在渠道账号页关联策略 | Bot 收发一条验证；入群管控接口配置群规则 |
+| 飞书平台账号（入口重定向至 `/channels/accounts`，接口 `/api/adapter-accounts`（`group_code=feishu`）） | 飞书应用接入 / 组织内通知 | 开放平台建应用 → 绑定 → 事件订阅回调指向本系统（信封验签自动校验） | 发一条应用消息验证 |
 
 #### 3.4.6 短链管理 / 活码管理 / 工作流编排
 
@@ -703,10 +703,10 @@ curl http://localhost:8204/health       # 检查依赖探针；通过后仍需�
 | 渠道 | 方式 | 接入步骤（页面路径） | 验证 |
 |------|------|---------------------|------|
 | **TikTok** | Bridge | 第 5 节装扩展 → 登录 TikTok 网页版 → [渠道账号管理]（`/channels/accounts`）确认账号注册 → 用另一账号给自己发私信 | 收件箱出现会话；popup 健康灯绿 |
-| **企业微信** | 官方 API | 企微开放平台建应用拿 AppID/Secret → 通过 `/api/wecom/accounts` 绑定并在 [渠道账号管理]（`/channels/accounts`）核对账号策略 → 回调 URL 填 `https://<你的域名>/api/webhook/wecom/<账号ID>`（加解密由系统处理） | 发一条应用消息，收件箱可见即通 |
-| **飞书** | Webhook | 通过 `/api/feishu/accounts` 绑定；开放平台事件订阅回调填 `…/api/webhook/feishu/<账号ID>`（信封验签自动校验） | 同上 |
-| **Telegram** | 官方 Bot API | @BotFather 建 Bot 拿 Token → 通过 `/api/telegram/accounts` 绑定；入群管控使用 `/api/telegram/gates` | Bot 收发一条 |
-| **WhatsApp** | Webhook（官方通道） | Meta 后台配回调 URL `…/api/webhook/whatsapp/<账号ID>`（Meta 自动校验）→ 通过 `/api/whatsapp-cloud/accounts` 绑定并在 [渠道账号管理]（`/channels/accounts`）维护策略 | 收件箱收到测试消息 |
+| **企业微信** | 官方 API | 企微开放平台建应用拿 AppID/Secret → 通过 `/api/adapter-accounts`（`group_code=wecom`） 绑定并在 [渠道账号管理]（`/channels/accounts`）核对账号策略 → 回调 URL 填 `https://<你的域名>/api/webhook/wecom/<账号ID>`（加解密由系统处理） | 发一条应用消息，收件箱可见即通 |
+| **飞书** | Webhook | 通过 `/api/adapter-accounts`（`group_code=feishu`） 绑定；开放平台事件订阅回调填 `…/api/webhook/feishu/<账号ID>`（信封验签自动校验） | 同上 |
+| **Telegram** | 官方 Bot API | @BotFather 建 Bot 拿 Token → 通过 `/api/adapter-accounts`（`group_code=telegram`） 绑定 | Bot 收发一条 |
+| **WhatsApp** | Webhook（官方通道） | Meta 后台配回调 URL `…/api/webhook/whatsapp/<账号ID>`（Meta 自动校验）→ 通过 `/api/adapter-accounts`（`group_code=whatsapp`） 绑定并在 [渠道账号管理]（`/channels/accounts`）维护策略 | 收件箱收到测试消息 |
 | **短信** | 官方 API | [短信触达 → 短信配置]（`/sms/config`）配阿里云凭证 → 建列表 → 建草稿 → 发任务 | 测试号码收短信 |
 | **邮件** | 官方 API | [邮件触达 → 邮件账号]（`/email/smtp`）配 SMTP → 建列表 → 建草稿 → 发任务 → [送达分析] 看打开/点击追踪 | 测试邮箱收信，追踪数据回传 |
 

@@ -327,7 +327,7 @@ const onSubmit = async () => {
     if (agentId) {
       try {
         await createBinding({
-          channel_type: 'web_embed',
+          group_code: 'web',
           account_id: channelId,
           agent_id: agentId,
           is_primary: true,

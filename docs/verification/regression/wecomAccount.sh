@@ -8,8 +8,8 @@ set -uo pipefail
 # 注意：本用例真实出网到企微上游（qyapi.weixin.qq.com）
 case_1085_send_upstream_502() {
   RESP=$(curl -sS -m 20 -X POST -H "$(auth)" -H 'Content-Type: application/json' \
-    -d '{"name":"k4-d42-temp","corp_id":"k4fakecorpid","corp_secret":"k4fakesecret","agent_id":1000002,"agent_secret":"k4agentsecret"}' \
-    "$K4_BASE/api/wecom/accounts")
+    -d '{"group_code":"wecom","account_name":"k4-d42-temp","corp_id":"k4fakecorpid","corp_secret":"k4fakesecret","agent_id":1000002,"agent_secret":"k4agentsecret"}' \
+    "$K4_BASE/api/adapter-accounts")
   echo "$RESP"
   AID=$(printf '%s' "$RESP" | python -X utf8 -I -c "import sys,json;print(json.load(sys.stdin).get('data',{}).get('id',''))" 2>/dev/null || true)
   echo
@@ -19,7 +19,7 @@ case_1085_send_upstream_502() {
       "$K4_BASE/api/wecom/messages/send"
     echo
     echo "assert: HTTP 应 502 且 code=UPSTREAM_FAILURE_5005、message 含 errcode=40013"
-    curl -sS -m 20 -X DELETE -H "$(auth)" "$K4_BASE/api/wecom/accounts/$AID" >/dev/null
+    curl -sS -m 20 -X DELETE -H "$(auth)" "$K4_BASE/api/adapter-accounts/wecom/$AID" >/dev/null
     echo "cleanup: 已删除临时账号 id=$AID"
   fi
 }
