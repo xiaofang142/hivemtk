@@ -419,10 +419,25 @@ func (e *SalesEngine) runAgentLoop(
 	}
 	logger.Warnf("[AgentLoop] exited: stop_reason=%s total_tool_calls=%d, has_last_result=%v, llm_error=%v",
 		stopReason, totalToolCalls, lastResult != nil, firstLLMError)
+	if stopReason == "max_iterations_exhausted" && lastResult != nil {
+		finalContent, finalResult, finalErr := e.synthesizeAgentLoopFinalAnswer(
+			agentLoopCtx, ctx, req, scenario, prompt, targetLang, messages, curMaxTokens,
+		)
+		if finalErr == nil {
+			if content := strings.TrimSpace(finalContent); content != "" {
+				logger.Infof("[AgentLoop] final synthesis after max_iterations_exhausted content_len=%d", len(content))
+				stopReason = stopReasonCompleted
+				writeLoopSpan(content, nil)
+				return content, finalResult, collectedCards, nil
+			}
+		}
+		logger.Warnf("[AgentLoop] final synthesis failed after max_iterations_exhausted: %v", finalErr)
+		writeLoopSpan(e.emptyReplyFallback(), finalErr)
+		return e.emptyReplyFallback(), lastResult, collectedCards, finalErr
+	}
 	if lastResult != nil {
 		content := strings.TrimSpace(lastResult.Content)
 		if content == "" {
-
 			content = e.emptyReplyFallback()
 		}
 		writeLoopSpan(content, firstLLMError)
@@ -437,6 +452,61 @@ func (e *SalesEngine) runAgentLoop(
 	exhaustedErr := fmt.Errorf("agent loop exhausted with no final content")
 	writeLoopSpan("", exhaustedErr)
 	return "", nil, nil, exhaustedErr
+}
+
+func (e *SalesEngine) synthesizeAgentLoopFinalAnswer(
+	loopCtx context.Context,
+	parentCtx context.Context,
+	req *SalesRequest,
+	scenario llm.DispatchScenario,
+	prompt string,
+	targetLang string,
+	messages []llm.ChatMessage,
+	curMaxTokens int,
+) (string, *llm.DispatchResult, error) {
+	finalMessages := make([]llm.ChatMessage, 0, len(messages)+1)
+	finalMessages = append(finalMessages, messages...)
+	finalMessages = append(finalMessages, llm.ChatMessage{
+		Role:    "user",
+		Content: "工具调用轮次已达上限。请立即基于系统预检索知识和以上工具返回结果，直接给出面向客户的最终回复；不要再调用任何工具。信息不足时如实说明并给出下一步建议。",
+	})
+	finalMaxTokens := curMaxTokens
+	if finalMaxTokens < 1024 {
+		finalMaxTokens = 1024
+	}
+	sessionRef, idem := salesGenerateDispatchCallContext(req, "agentloop-final")
+	dispatchReq := llm.DispatchRequest{
+		Scenario:              scenario,
+		Model:                 salesGenerateAgentModel(req),
+		Prompt:                prompt,
+		SystemPrompt:          e.personaWithLang(parentCtx, req.Config.Persona, targetLang),
+		MaxTokens:             finalMaxTokens,
+		Temperature:           req.Config.Temperature,
+		TopP:                  req.Config.TopP,
+		FrequencyPenalty:      req.Config.FrequencyPenalty,
+		PresencePenalty:       req.Config.PresencePenalty,
+		Messages:              finalMessages,
+		ExecutionScenarioID:   string(agentcontext.ExecutionScenarioSalesGenerate),
+		LLMSessionRef:         sessionRef,
+		RequestIdempotencyKey: idem,
+	}
+	finalCtx, cancel := context.WithTimeout(loopCtx, agentLoopMaxPerIterTimeout)
+	defer cancel()
+	result, err := e.dispatchReply(finalCtx, req, dispatchReq, "reply_finalize",
+		func(callCtx context.Context, callReq llm.DispatchRequest) (*llm.DispatchResult, error) {
+			return e.dispatcher.Dispatch(callCtx, callReq)
+		}, func(*llm.DispatchResult) error { return nil })
+	if err != nil {
+		return "", nil, err
+	}
+	if result == nil {
+		return "", nil, fmt.Errorf("final synthesis returned nil result")
+	}
+	content := strings.TrimSpace(result.Content)
+	if content == "" {
+		return "", result, fmt.Errorf("final synthesis returned empty content (finish_reason=%s)", result.FinishReason)
+	}
+	return e.calibrate(parentCtx, content, targetLang), result, nil
 }
 
 type agentLoopToolCallOutcome struct {
