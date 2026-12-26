@@ -145,6 +145,28 @@ func (r *messageJourneyRepo) ReplySummary(ctx context.Context, since time.Time) 
 	if err != nil {
 		return JourneyReplyCounts{}, err
 	}
+	directQuery, err := r.scoped(ctx)
+	if err != nil {
+		return JourneyReplyCounts{}, err
+	}
+	var directRow JourneyReplyCounts
+	err = directQuery.Table("message_hub AS direct").
+		Select(`COALESCE(SUM(CASE WHEN direct.status = 'delivered' THEN 1 ELSE 0 END), 0) AS confirmed,
+			COALESCE(SUM(CASE WHEN direct.status IN ('failed', 'send_failed', 'expired') THEN 1 ELSE 0 END), 0) AS failed,
+			COALESCE(SUM(CASE WHEN direct.status = 'unknown' THEN 1 ELSE 0 END), 0) AS unknown,
+			COALESCE(SUM(CASE WHEN direct.status NOT IN ('delivered', 'failed', 'send_failed', 'expired', 'unknown') THEN 1 ELSE 0 END), 0) AS generated`).
+		Where(`direct.created_at >= ? AND direct.direction = 'outbound' AND direct.is_ai_reply
+			AND direct.extra ~ '"origin"[[:space:]]*:[[:space:]]*"ai"'
+			AND direct.extra ~ '"scenario"[[:space:]]*:[[:space:]]*"auto_reply"'
+			AND NOT EXISTS (SELECT 1 FROM reply_dispatch_decisions AS recorded WHERE recorded.tenant_id = direct.tenant_id AND recorded.outbound_hub_id = direct.id)`, since).
+		Scan(&directRow).Error
+	if err != nil {
+		return JourneyReplyCounts{}, err
+	}
+	row.Generated += directRow.Generated
+	row.Confirmed += directRow.Confirmed
+	row.Failed += directRow.Failed
+	row.Unknown += directRow.Unknown
 	traceQuery, err := r.scoped(ctx)
 	if err != nil {
 		return JourneyReplyCounts{}, err
@@ -154,15 +176,19 @@ func (r *messageJourneyRepo) ReplySummary(ctx context.Context, since time.Time) 
 		Count(&row.Skipped).Error; err != nil {
 		return JourneyReplyCounts{}, err
 	}
-	averageTenantID := tenant.DefaultTenantID
-	if tenantID, ok := tenant.FromContext(ctx); ok && tenantID != 0 {
-		averageTenantID = tenantID
+	averageQuery, err := r.scoped(ctx)
+	if err != nil {
+		return JourneyReplyCounts{}, err
 	}
-	averageQuery := r.db.WithContext(ctx)
 	err = averageQuery.Table("message_hub AS outbound").
 		Select("COALESCE(AVG(EXTRACT(EPOCH FROM GREATEST(outbound.sent_at - outbound.created_at, interval '0')) * 1000), 0)::bigint").
-		Joins("JOIN reply_dispatch_decisions AS dispatch ON dispatch.tenant_id = outbound.tenant_id AND dispatch.outbound_hub_id = outbound.id").
-		Where("outbound.tenant_id = ? AND dispatch.tenant_id = ? AND outbound.created_at >= ? AND outbound.direction = 'outbound' AND outbound.is_ai_reply AND outbound.status = 'delivered' AND dispatch.decision = 'confirmed' AND dispatch.delivery_status = 'confirmed'", averageTenantID, averageTenantID, since).
+		Where(`outbound.created_at >= ? AND outbound.direction = 'outbound' AND outbound.is_ai_reply AND outbound.status = 'delivered'
+			AND (
+				(outbound.extra ~ '"origin"[[:space:]]*:[[:space:]]*"ai"'
+					AND outbound.extra ~ '"scenario"[[:space:]]*:[[:space:]]*"auto_reply"'
+					AND NOT EXISTS (SELECT 1 FROM reply_dispatch_decisions AS direct_record WHERE direct_record.tenant_id = outbound.tenant_id AND direct_record.outbound_hub_id = outbound.id))
+				OR EXISTS (SELECT 1 FROM reply_dispatch_decisions AS confirmed_record WHERE confirmed_record.tenant_id = outbound.tenant_id AND confirmed_record.outbound_hub_id = outbound.id AND confirmed_record.decision = 'confirmed' AND confirmed_record.delivery_status = 'confirmed')
+			)`, since).
 		Scan(&row.AvgMs).Error
 	return row, err
 }

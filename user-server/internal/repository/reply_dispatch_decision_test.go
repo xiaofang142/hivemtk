@@ -121,3 +121,50 @@ func TestReplyDispatch_EnforcedPolicyRechecksGroupGrantAndAllowsDirectReply(t *t
 		t.Fatalf("有效群授权与私聊应可领取、撤销授权应阻断：授权群=%t 私聊=%t 撤销群=%t，实际领取 %v", claimed[authorized.ID], claimed[direct.ID], claimed[revoked.ID], claimed)
 	}
 }
+
+func TestReplySummary_CountsDirectAIReplyOutboxWithoutDoubleCountingDecisions(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyDispatchDecision{}, &model.MessageTrace{})
+	ctx := tenant.OnlyTenant(context.Background(), 7521)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	sequence := 0
+	createOutbound := func(tenantID uint, status string, extra model.JSONMap, sentAfter time.Duration) model.MessageHub {
+		t.Helper()
+		sequence++
+		row := model.MessageHub{
+			TenantID: tenantID, GroupCode: "synthetic", AccountID: "57", MsgID: fmt.Sprintf("summary-%d", sequence),
+			Direction: "outbound", Status: status, MsgType: "text", ConversationID: "summary-conversation",
+			IsAIReply: true, Extra: extra, CreatedAt: now, SentAt: now.Add(sentAfter),
+		}
+		if err := database.WithContext(ctx).Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	autoReply := func(scenario string) model.JSONMap {
+		return model.JSONMap{"origin": "ai", "scenario": scenario}
+	}
+	createOutbound(7521, "pending", autoReply("auto_reply"), 0)
+	createOutbound(7521, "delivered", autoReply("auto_reply"), 500*time.Millisecond)
+	createOutbound(7521, "failed", autoReply("auto_reply"), 0)
+	createOutbound(7521, "expired", autoReply("auto_reply"), 0)
+	createOutbound(7521, "unknown", autoReply("auto_reply"), 0)
+	createOutbound(7521, "delivered", model.JSONMap{"delivery_kind": "internal_notification"}, 0)
+	createOutbound(7521, "delivered", model.JSONMap{"delivery_kind": "batch_ack"}, 0)
+	createOutbound(7522, "pending", autoReply("auto_reply"), 0)
+	decisionCovered := createOutbound(7521, "delivered", autoReply("other"), time.Second)
+	decision := model.ReplyDispatchDecision{
+		TenantID: 7521, OutboundHubID: decisionCovered.ID, SourceHubID: 1, AccountID: 1,
+		GrantID: 1, GrantVersion: 1, PolicyVersion: 1, AgentID: 1,
+		Decision: "confirmed", Reason: "synthetic_confirmed", DeliveryStatus: "confirmed",
+	}
+	if err := database.WithContext(ctx).Create(&decision).Error; err != nil {
+		t.Fatal(err)
+	}
+	counts, err := NewMessageJourneyRepository(database).ReplySummary(ctx, now.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Generated != 1 || counts.Confirmed != 2 || counts.Failed != 2 || counts.Unknown != 1 || counts.AvgMs != 750 {
+		t.Fatalf("直接自动回复与派发决策聚合不符: %+v", counts)
+	}
+}
