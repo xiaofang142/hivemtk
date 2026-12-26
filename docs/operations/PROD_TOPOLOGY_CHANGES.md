@@ -3100,3 +3100,25 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 生产发布：`deploy-api.sh --force --skip-tests --fail-stop` 成功，线上代码 `cd615c424`，镜像 `sha256:3a11cdb737151e2e27ee70731d62d10bd0677f3709f4cbf4c2d51d77dd01da4d`，线上二进制 sha256 前缀 `9d1213e7a6189061`，容器启动 `2026-12-26T17:31:26.700562509Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261227-012932`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，failure_action=stop；部署台账已更新。
 - 前端链 D：重新构建 buildId `cd615c424-1798306228375`（buildTime `2026-12-26T17:30:32.961Z`，precache 639 entries），rsync 到 `mtk-prod:/www/wwwroot/hivemtk/user-web/`（保留 `.user.ini`），公网 `/version.json` 一致。
 - 线上核验：`migration_records` 252/252 completed，`v3.225.0` 完成于 `2026-12-27 01:31:35+08`；`reach_pipelines` id1/7/8/9/11（空 channel，原 active 4 条）均 archived，仅 id10 `wecom/wecom` active；`reach_jobs` 0；`reach_pipelines`/`reach_jobs` 均有 `group_code` 与 `channel` 列；`/api/health` 200 ok，`/version.json` 与远端 buildId 一致；`/api/channel-groups/options`、`/api/adapter-accounts`、`/api/channel-agent-bindings`、`/api/reach/pipelines` 均 401（路由存在需鉴权）；公网默认口令探针 GREEN。
+
+## 2026-12-27 二次审核加固、画像标签统一 ID 与消息旅程自动回复统计修复
+
+- 代码范围：`36ba7720e fix(review): harden tenant isolation, profile tags, migration and agent loop fallbacks`、`5046a35b2 fix(journey): count direct AI replies in message journey`、`ccba28608 fix(crm): load business dictionaries from authenticated read endpoint`，均已推送 `upstream/master` 与 `gitee-upstream/master`。
+- 二次审核修复：
+  - 画像/客户 360 标签解析支持线索挖掘统一 ID `lm:<platform>:<account>:<user>`（`resolveCustomerByKey`、`resolveCustomerForSessions` 候选键补全），修复客户 360 会话不显示画像标签问题；新增统一 ID 回归测试。
+  - `embedding_cache` Redis L1 键改用租户前缀，`queryDBCache`/命中计数显式带租户条件，on 模式无租户不写库并告警；`EmbeddingService.EmbedOne` 对 nil cfg 使用默认配置并统一 10s 超时与单次重试。
+  - `rag_hybrid_migration.go` 对老表 `embedding_cache` 自愈补齐 `tenant_id` 并重建不匹配的唯一约束为 `(tenant_id,text_hash,model)`；新增老表升级回归测试。
+  - `AgentLoop` 最终合成失败时返回兜底确认文案、保留已收集卡片并返回 `err=nil`，不再丢失降级语义；测试断言更新。
+  - 供应链提取 worker 构造时保证租约覆盖模型超时（`ModelTimeout+1m` 下界）；`config_param` 并发加载竞态测试改为 channel 同步消除 sleep 假通过；同步修正发布文档口径。
+  - 回归证据：`go test ./internal/aiagent/llm ./internal/aiagent/rag/retrieval ./internal/migration/migrations`、定向 `internal/service` 用例、`go vet`、`go build ./cmd/api` 全部通过。
+- 消息旅程与 CRM 字典修复：
+  - `ReplySummary` 在保留 `reply_dispatch_decisions` 聚合的同时，统计 `message_hub` 中 `origin=ai` 且 `scenario=auto_reply` 的直接 AI 回复（按 `reply_dispatch_decisions.outbound_hub_id` NOT EXISTS 去重，映射 delivered→confirmed、failed/send_failed/expired→failed、unknown→unknown、其余→generated），并修正 `AvgMs` 查询以包含直接 AI 回复；新增 `TestReplySummary_CountsDirectAIReplyOutboxWithoutDoubleCountingDecisions` 覆盖 pending/delivered/failed/expired/unknown、通知/batch_ack 排除、跨租户隔离与 decision 不重复计数。定向 repository/service 测试与 build 通过。
+  - CRM 业务字典前端改走登录可读的 `GET /api/config/dictionaries/:parent` 并归一为 `{list, transitions}`，修复客服/员工在客户 360 页面出现“分类加载失败，请重新加载页面”；更新前端单测通过。
+- 任务三线上全旅程验收：
+  - 管理端配置旅程：人员管理创建 `qa26_cs`（客服）/`qa26_staff`（员工）；角色管理、渠道账号 57、智能体 82/83/84/12、供应链配置、客服会话等页面核验通过。
+  - 多角色旅程：`qa26_cs`/`qa26_staff` 经 UI 登录，普通角色访问人员管理/角色管理/渠道账号/消息旅程返回 403，可访问会话/线索/收件箱/供应链等业务页（self 范围线索为空）；`qa26_cs` 客户 360 页不再出现分类加载失败提示（`/api/config/dictionaries/crm_industry` 200）。
+  - 合成消息旅程（账号 57，客户 A/B/C 共 5 条入站 + 3 条回复）：ACK accepted；三条首轮入站均生成中文 AI 回复/转人工提示（outbound 255947/255948/255950 因无 bridge client 保持 pending）；画像 run 39533（C 价格敏感）、39531（B 关注价格）、39463（A 保留价格敏感/高意向等）completed；追加第 2 条入站（message_hub 256050/256051）后触发线索判定 70955/70956 均判为需求线索，B 新建线索 `796259af-060b-4b37-8362-5109c84d19c7`（验收客户B26），A 复用既有线索 `cdf2d695-a172-452c-8310-bf5aef5383c7`。
+  - 结果页线上复核（admin）：`/message-journey` 自动回复段显示 27 次生成/0 送达并明确提示未送达原因（替代此前“没有任何自动回复”）；质量读数自动回复 0/27；`/clue/list` 线索总数 328、今日新增 3；`/customer360/list` 出现验收客户 B26/C26；`/customerSession/list` 显示验收客户26/B26/C26 及 AI/人工标记；`/messageHub/list`、`/system/trace`、`/supplyChain/workspace` 正常加载无页面错误。
+- 生产发布：
+  - `36ba7720e`：2026-12-27 01:18 +08 部署，二进制 sha256 `5c4e623cf8ce99cb5f95867b347fbb6fc6b2d09ed672db27a79b049e51a84124`，容器启动 `2026-12-26T17:18:45.614256003Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261227-011635`。
+  - `ccba28608`：2026-12-27 02:17 +08 部署（`deploy-api.sh --skip-tests --fail-stop`），本地/远端二进制 sha256 `4eed07e2f6179a21a5b10e92e21abcffac4ea4c6fa45d0b5ad6f14e20b1a1173`，镜像 `sha256:7deaf01463dd91980e8542c8d98e648c58597b94790407ee92920ad4135f80af`，容器启动 `2026-12-26T18:16:52.911200742Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261227-021517`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，容器/公网健康检查与默认口令探针 GREEN；部署台账 `deploy/.api-deploy-state.json` 已同步。
