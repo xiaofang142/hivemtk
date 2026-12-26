@@ -635,7 +635,6 @@ func (s *ConfigParamService) getString(ctx context.Context, group, key string) (
 		return "", false
 	}
 
-	s.loaded[loadKey] = true
 	s.mu.Unlock()
 
 	// 这里传 includeDeprecated=true，与管理端 List 的口径**故意相反**：
@@ -680,6 +679,7 @@ func (s *ConfigParamService) getString(ctx context.Context, group, key string) (
 	for k, v := range effective {
 		s.cache[prefix+group+"."+k] = paramEntry{value: v, expiresAt: filledAt}
 	}
+	s.loaded[loadKey] = true
 	s.mu.Unlock()
 
 	s.mu.RLock()
