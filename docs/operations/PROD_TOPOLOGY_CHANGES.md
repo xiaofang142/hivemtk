@@ -3015,3 +3015,26 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 新消息资格：部署后新入站 27 条全部 `bridge_lead_eligible=true`，其中 25 条 `analysis_eligible=true`（另 2 条为账号策略未开启线索分析的正常消息）；新产生的 bridge 任务正常进入队列。
   - 日志与探针：部署后日志中 `lead analysis identity is invalid`、`持久分析周期未完成`、`失败隔离扫描失败` 均为 0 次；容器内与公网 `/api/health` 均 ok；默认口令探针 GREEN（公开 seed 口令 401）。
 - 边界：`user-server/docs/docs.go` Swagger 旧 `/api/channels*` 文档残留仍受 Go 1.27 下 `swag init` 工具链阻塞，未重生成；发布台账 `deploy/.api-deploy-state.json` 已由部署脚本更新至 `c5db40ac500df8fa4acc70fa045872f7b054a70b`。
+
+## 2026-12-26 线上全链路巡检：前端一致性部署与 embedding 查询快速失败修复
+
+- 背景：使用 ego-browser 在线上模拟管理员配置人员、渠道账号与四类智能体，并以 `sagex` 网关构造合成消息完成入站、线索、画像、回复、供应链全链路。发现三类问题：生产 SPA 仍为 12-23 旧包并调用已删除 `/api/channels`；外部 embedding 端点故障时查询路径重试 5 次拖慢 AI 首响；回复智能体首选平台垫资 `qwen-plus` 调用返回 400 后降级商户模型，个别回复出现乱码。
+- 链 D 前端一致性部署：
+  - 旧线上产物为 buildId `9f3594661-1797991160618`、入口 `assets/index-BT3lC1Yb.js`、旧 chunk `channels-BdCC_Cm6.js`，渠道管理页请求已移除 `/api/channels` 报「渠道加载失败，请重新查询」；后端为 12-26 代码。
+  - 在 `hivemtk-user/user-web` 基于 master `c06cb5325` 重新构建，产物 buildId `c06cb5325-1798275347077`、入口 `assets/index-By-oYBcL.js`；rsync 到 `mtk-prod:/www/wwwroot/hivemtk/user-web/`，保留 `.user.ini`；旧站点备份 `/www/wwwroot/hivemtk/user-web.snapshot-20261226-165609.tgz`（3,411,629 字节）。
+  - 线上 ego-browser 复核：渠道管理页正常渲染，接口改为 `/api/channel-groups` 返回 200，旧「渠道加载失败」提示消失。
+- 链 A 后端修复（隔离 worktree `/Users/xiaofang/worktrees/hivemtk-embed-query-wt`，分支 `fix/hybrid-embed-query-deadline`，基于 master `c06cb5325`，均已推送 `upstream/fix/hybrid-embed-query-deadline`）：
+  - `c9d80e96d fix(rag): bound embedding query retries to fast-fail budget`：`HybridSearcher.embedQuery` 复制配置并限制 `RequestTimeout≤10s`、`MaxRetries=1`，调用加 10s `context.WithTimeout`，使云端 embedding 5xx 时快速失败降级关键词检索；测试 `TestHybridSearcher_EmbedQueryCapsTimeout`、`TestHybridSearcher_EmbedQueryFailsFastWithoutRetry` 通过，`go vet` 通过。
+  - `ee60fda3b fix(rag): fail fast for single embedding queries`：`EmbeddingService.EmbedOne` 同样限制单条查询 10s 超时与单次请求，保留批量入库 `Embed` 重试；新增 `TestEmbeddingOneServerErrorFailsFast`，定向测试 `./internal/aiagent/llm` 7.531s 通过。
+  - `2613ff264 fix(rag): cap cached embedding query budget`：`CachedEmbeddingClient.EmbedOne` 复制配置并限制 10s/单次请求，覆盖经缓存装饰器的查询路径；新增 `TestCachedEmbedding_EmbedOne_CapsDeadlineAndRetries`，`go test ./internal/aiagent/rag/retrieval -run 'TestCachedEmbedding|TestHybridSearcher_EmbedQuery' -count=1` 通过（DB 集成用例按既有环境 SKIP）。
+- 生产发布与验证：
+  - `c9d80e96d` 部署 `2026-12-26T18:39:04+08:00`，二进制 sha256 前缀 `a7de61b0f41c…`，镜像 `sha256:568e0200b010bef1272a5afef5047bf342e9b06187eb8108b51f1bd74d751986`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261226-183659`。
+  - `ee60fda3b` 部署 `2026-12-26T18:47:58+08:00`，二进制 sha256 前缀 `f1d581bc…`，镜像 `sha256:880833a9…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261226-184629`。
+  - `2613ff264` 部署 `2026-12-26T18:54:32+08:00`（容器启动 `2026-12-26T10:54:18.090688282Z`），二进制 sha256 前缀 `ff878bd7869517b4…`，镜像 `sha256:d3701fdb…`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261226-185254`，schema 指纹保持 `a516d2eb…`，失败策略 stop；容器/公网健康与默认口令探针 GREEN。三次发布均从干净 detached worktree 执行 `deploy-api.sh --skip-tests --fail-stop`，发布台账已更新。
+  - 线上回归（测试账号 57，会话 `qa26-conv-qa26-1798278283`）：修复前 event3 的 `retrieval_embedding` 耗时 31.9s 并多次重试 5 次，event4 AI 调度 79s/乱码；修复后 event6 起 `retrieval_embedding` 首轮在 10s 硬截止返回 `context deadline exceeded`，后续单次调用约 197–446ms 快速失败并由关键词检索 2–45ms 降级；event10 `ai_dispatch` 53.3s 完成，outbound `251157` 为可读中文、如实说明无报价资料并登记微信与预约需求，无乱码/推理泄漏（账号 57 无 bridge client，外发保持 pending）。event8 outbound `251086` 亦正常。重复提交相同批次 ACK 均为 `duplicate`，幂等生效。
+  - 四类智能体在测试会话均产生结果：线索判定 69563/69621/69697/69730/69760；画像 run 39463 多次 completed；供应链任务 7 个均 completed、生成 3 个条目（2 买家 1 卖家）与通知事件；回复 outbound 250604/250752/250966/251086/251157。
+- 保留问题与边界：
+  - 平台垫资 provider `platform-dashscope`（`qwen-plus`）绑定存在且模型一致，但 `/llm-api/v1/chat/completions` 透传上游 DashScope HTTP 400，user-server 每次降级到商户 `merchant-sensenova-t18`（`sensenova-6.8-flash-lite`），模型输出质量不稳定（event4 曾乱码，其余正常）；需平台侧排查上游 400 原因/密钥与额度，本轮未改平台配置。
+  - 外部 `https://embed.websitetool.cn/v1` 返回 HTTP 530（`error code: 1033`），rerank 同域亦 530；`mtk-prod` 本机 `embedding-server:8208`、`rerank-server:8209` 运行正常但全局配置未切换，本轮以代码快速失败兜底，未改全局 provider。
+  - 画像 run `customer_profile_runs` 按会话唯一键 Upsert：模型合法返回空标签时新状态 `no_signal, tags=[]` 会覆盖上一轮已成功 tags（客户主档 tags 与 `customer_tag_assignments` 保留未清），与既有单测语义一致，记录为待产品确认的观测项。
+  - 供应链智能体绑定后需在 UI「撮合授权」显式授权（绑定账号自动纳入）才会入队任务；本轮已为测试智能体 12 创建授权并验证入队，属现有授权语义/配置步骤，未改动。
