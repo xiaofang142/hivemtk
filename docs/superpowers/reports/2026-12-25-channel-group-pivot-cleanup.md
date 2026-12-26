@@ -88,3 +88,11 @@
 - 检查并清理了上一轮遗漏：`msg_hourly_summary` 旧 `platform` 列与别名值、`inbox_assignments.platform`、`platform_accounts` 运行时/种子/驾驶舱依赖、遗留备份/废弃表、14 个旧命名索引、过期 e2e 脚本 `deep_platform_account.sh`。
 - 新增并注册迁移 `v3.221.0`，本地从生产快照（迁移前 2026-12-25 dump 与迁移后 live dump）分别复演完整 AutoMigrate + versioned migrations 均通过；完整记录与生产核验见 `docs/operations/PROD_TOPOLOGY_CHANGES.md` 的 2026-12-26 章节。
 - 生产已发布 `1f81a12e9`，v3.221.0 已完成，248 条迁移记录全部 completed，健康检查与默认口令探针 GREEN。
+
+## 二轮深度审计与修复（2026-12-26）
+
+- 修复 bridge 分组码资格丢失：`leadMiningGroupCapable` 兼容 canonical 分组能力，`bridgeLeadEventEligible` 对 `event.GroupCode=sagex` 不再误判；新增 `TestBridgeLeadEventEligible_AcceptsCanonicalGroupCode`、`TestLeadMiningGroupCapabilityProjection`。
+- 修复 bridge 任务积压：`BridgeLeadWorker` 每租户每 pass 处理 100 条，新增 `TestBridgeLeadWorker_DrainsBoundBatchPerPass`；生产 `bridge_lead_tasks` pending 从 92,786 持续下降，新入站 `bridge_lead_eligible=true`。
+- 新增迁移 `v3.222.0` 完成 lead/reply scope canonical 重键与去重（289/108 行、重复 0）、修正 `inbox_assignments.group_code=wecomcs`；修复 `IsolateCycleByID` 缺失 cycle 时 active failure 自动 resolved，旧日志洪泛消失。
+- 验证：本地 clone 重演哈希全部校验通过且幂等；`go build ./...`、`go vet ./...`、`make test-go-fast`、部署预检 `make test-go`、前端 vitest/build 及静态门禁均通过。
+- 生产已发布 `c5db40ac5`（v3.222.0 迁移 completed，249/249 迁移记录完成，0 failed），容器与公网健康检查 ok、默认口令探针 GREEN；完整发布记录见 `docs/operations/PROD_TOPOLOGY_CHANGES.md` 同名章节，台账 `deploy/.api-deploy-state.json` 已更新。

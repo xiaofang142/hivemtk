@@ -2993,3 +2993,25 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `humanize_scores.platform`、`low_quality_samples.platform` 与 humanize polisher 的 `PolishContext.Platform`/`HumanizeEvalInput.Platform` 属于 AI 拟人风格平台域（生产 0 行；样式映射覆盖 wechat/douyin/xiaohongshu/xianyu/tiktok/email 等），不是渠道分组 `channel_code` 债务，本轮保留并记录。
   - `cards.platform`、`card_activities.platform`、`payments.platform`、`rag_sessions.platform` 等独立通用业务域字段保留；`platform_accounts` 已删除。
   - `user-server/docs/docs.go` Swagger 因 Go 1.27 下 `swag init` 对 `math/rand/v2` 报错仍未重生成（旧 `/api/channels*` 文档残留），属已知工具链阻塞。
+
+## 2026-12-26 渠道分组二轮深度审计：v3.222.0 scope 重键、线索隔离与 bridge 修复发布
+
+- 发布代码 `c5db40ac500df8fa4acc70fa045872f7b054a70b`（5 个提交：`9294c4e96 fix(scopes): rekey lead and reply scope identities for canonical groups`、`e8f1cc610 fix(lead): resolve orphaned isolation failures when cycle is missing`、`8068cd820 fix(bridge-lead): drain queued tasks in bounded batches`、`e06922bfb chore(e2e): align channel endpoints with channel group routes`、`c5db40ac5 fix(lead): accept canonical channel group code in bridge eligibility`），已推送 `upstream/master` 与 `gitee-upstream/master`。
+- 修复内容：
+  - 新增迁移 `v3.222.0`（`v3_222_0_scope_identity_rekey_migration.go`，已注册 `initial_schema.go`）：在迁移包内复刻 lead/reply scope 哈希算法，按 canonical scope 合并 `lead_analysis_scopes` 与 `reply_message_scopes` 重复行，解决 running batch 冲突并修正 `inbox_assignments.group_code`（`custom → wecomcs`）；`Down` 返回 nil，支持幂等重跑。
+  - `IsolateCycleByID` 遇到缺失 cycle 的 `gorm.ErrRecordNotFound` 不再返回错误，事务内将对应 active `agent_work_failures` 标记为 `resolved` 并清零次数，消除失败隔离扫描日志刷屏。
+  - `BridgeLeadWorker` 每租户每 pass 最多处理 100 条（`bridgeLeadWorkerPassLimit=100`），与 `Reconcile(100)` 对齐，修复 1 条/s 吞吐导致的 bridge 任务积压。
+  - bridge 资格修复：`lead_mining.go` 新增 `leadMiningGroupCapable(groupCode)`，`bridgeLeadEventEligible` 同时接受渠道名与 canonical 分组码能力（`event.GroupCode=sagex` 不再导致 `bridge_lead_eligible=false`）；保留 `analysis_eligible` 作为线索分析准入边界。
+  - 更新过时 e2e 渠道端点脚本为 `/api/channel-groups/catalog`，渠道管理项数 15→14。
+- 验证：
+  - 本地生产 clone `prod_v3222_rehearsal_20261226` 重演 v3.222.0：迁移前 lead_scopes 356/dup 67、reply_scopes 109/dup 1、`inbox_assignments.group_code=custom`；迁移后 lead_scopes 289/dup 0、reply_scopes 108/dup 0、orphan 0、bad conversation_scope 0、running batch 0、`inbox_assignments.group_code=wecomcs`；独立重算全部 289+108 个 scope 哈希 `bad_lead=0 bad_reply=0`；二次执行幂等稳定。
+  - 定向测试：新增迁移测试、`TestAgentWorkFailure_IsolateMissingCycleResolvesActiveFailure`、`TestBridgeLeadWorker_DrainsBoundBatchPerPass`、`TestBridgeLeadEventEligible_AcceptsCanonicalGroupCode`、`TestLeadMiningGroupCapabilityProjection` 通过；`go build ./...`、`go vet ./...`、`make test-go-fast`（EXIT 0）通过；部署预检 `make test-go`（真实 DB 全包串行）通过。
+  - 静态门禁：`check-architecture.sh`、`check-error-leak.py`、`check-gorm-only.sh`、`check-md-links-offline.py`、`check_model_migration.py`、`check-doc-consistency.sh`、`check-enum-consistency.sh` 通过；前端 `npx vitest run tests/unit/salesCockpit_metric_semantics.test.js` 4/4 通过、`npm run build` 通过。
+- 生产发布与线上核验：
+  - 部署链 A `deploy/deploy-api.sh --force --fail-stop` 全流程通过；线上代码 `c5db40ac500df8fa4acc70fa045872f7b054a70b`，二进制 sha256 `35fd88a0f1b9c29118d08d6863d19a8b7ae71d2ca32bb40e24d653ad60da9ec8`，镜像 `sha256:e707ad94032c0d6be49e378441cd5622d31d402d53a67b6d6b8ee03ce94c63e1`，容器启动 `2026-12-26T05:54:48.914754221Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261226-132317`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，失败策略 stop。
+  - `migration_records` 共 249 行全部 completed、0 failed，含 `v3.222.0`（`executed_at=2026-12-26 13:55:04.55767+08`）。
+  - 数据核验：`lead_analysis_scopes` 289 行 / 重复自然键 0；`reply_message_scopes` 108 行 / 重复自然键 0；`inbox_assignments` 仅 1 行且 `group_code=wecomcs`。
+  - 收据与 bridge：`lead_analysis_receipts` 状态 `consumed=129728 / pending=263 / review=299`（pending 持续从 314 收敛）；`bridge_lead_tasks` 从 `pending=92786` 持续下降，12-26 13:56 快照为 `completed=18198 / pending=83407 / running=1 / skipped=28009`。
+  - 新消息资格：部署后新入站 27 条全部 `bridge_lead_eligible=true`，其中 25 条 `analysis_eligible=true`（另 2 条为账号策略未开启线索分析的正常消息）；新产生的 bridge 任务正常进入队列。
+  - 日志与探针：部署后日志中 `lead analysis identity is invalid`、`持久分析周期未完成`、`失败隔离扫描失败` 均为 0 次；容器内与公网 `/api/health` 均 ok；默认口令探针 GREEN（公开 seed 口令 401）。
+- 边界：`user-server/docs/docs.go` Swagger 旧 `/api/channels*` 文档残留仍受 Go 1.27 下 `swag init` 工具链阻塞，未重生成；发布台账 `deploy/.api-deploy-state.json` 已由部署脚本更新至 `c5db40ac500df8fa4acc70fa045872f7b054a70b`。
