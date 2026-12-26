@@ -171,6 +171,19 @@ func leadMiningChannelCapable(platform string) bool {
 	return ok
 }
 
+func leadMiningGroupCapable(groupCode string) bool {
+	normalized := normalizeServiceGroupCode(groupCode)
+	if normalized == "" {
+		return false
+	}
+	for _, channel := range LeadMiningChannels() {
+		if normalizeServiceGroupCode(channel) == normalized {
+			return true
+		}
+	}
+	return false
+}
+
 func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{

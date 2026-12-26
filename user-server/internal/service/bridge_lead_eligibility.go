@@ -8,7 +8,7 @@ import (
 )
 
 func bridgeLeadEventEligible(event *model.MessageEvent, accountID string, notice bool, now time.Time) bool {
-	if event == nil || notice || (len(LeadMiningChannels()) > 0 && !leadMiningChannelCapable(event.GroupCode)) {
+	if event == nil || notice || (len(LeadMiningChannels()) > 0 && !leadMiningChannelCapable(event.GroupCode) && !leadMiningGroupCapable(event.GroupCode)) {
 		return false
 	}
 	if event.SenderType != "customer" && event.SenderType != "user" {

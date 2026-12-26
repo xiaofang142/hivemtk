@@ -20,6 +20,26 @@ func TestLeadMiningChannelCapabilityProjection(t *testing.T) {
 	}
 }
 
+func TestLeadMiningGroupCapabilityProjection(t *testing.T) {
+	previous := LeadMiningChannels()
+	SetLeadMiningChannels([]string{"qq", "douyin", "wecom"})
+	t.Cleanup(func() {
+		if len(previous) > 0 {
+			SetLeadMiningChannels(previous)
+		}
+	})
+	for _, group := range []string{"sagex", "qq", "douyin", "wecom"} {
+		if !leadMiningGroupCapable(group) {
+			t.Fatalf("分组 %s 下存在可发掘渠道，应参与发掘", group)
+		}
+	}
+	for _, group := range []string{"card", "unknown_group", ""} {
+		if leadMiningGroupCapable(group) {
+			t.Fatalf("分组 %s 无发掘渠道，不得参与发掘", group)
+		}
+	}
+}
+
 func TestNotifyLeadMined_Gates(t *testing.T) {
 	s := &WebhookService{}
 	for _, hub := range []*model.MessageHub{

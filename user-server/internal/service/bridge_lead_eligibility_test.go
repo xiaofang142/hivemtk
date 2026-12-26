@@ -12,6 +12,42 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
+func TestBridgeLeadEventEligible_AcceptsCanonicalGroupCode(t *testing.T) {
+	previous := LeadMiningChannels()
+	SetLeadMiningChannels([]string{"qq", "douyin", "wecom"})
+	t.Cleanup(func() {
+		if len(previous) > 0 {
+			SetLeadMiningChannels(previous)
+		}
+	})
+	now := time.Now()
+	event := &model.MessageEvent{
+		EventID:        "group-code-eligible",
+		GroupCode:      "sagex",
+		SenderID:       "customer-one",
+		SenderType:     "customer",
+		ConversationID: "group-code-conversation",
+		Content:        "请问采购方案和报价",
+		MsgType:        "text",
+		Timestamp:      now,
+	}
+	if !bridgeLeadEventEligible(event, "lead-account", false, now) {
+		t.Fatal("canonical group code must be eligible when group has lead mining capability")
+	}
+	event.GroupCode = "qq"
+	if !bridgeLeadEventEligible(event, "lead-account", false, now) {
+		t.Fatal("channel code must remain eligible")
+	}
+	event.GroupCode = "card"
+	if bridgeLeadEventEligible(event, "lead-account", false, now) {
+		t.Fatal("group without lead mining capability must not be eligible")
+	}
+	event.GroupCode = "unknown_group"
+	if bridgeLeadEventEligible(event, "lead-account", false, now) {
+		t.Fatal("unknown group must not be eligible")
+	}
+}
+
 func TestBridgeLead_OnlyTrustedLiveInboundIsEligible(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
