@@ -72,7 +72,7 @@ var migrationLegacyChannelGroupCodes = map[string]string{
 }
 
 func resolveMigrationLegacyGroupCode(code string) (string, bool) {
-	normalized := strings.ToLower(strings.TrimSpace(code))
+	normalized := strings.ToLower(strings.TrimSpace(strings.Trim(strings.TrimSpace(code), "\"'")))
 	if channelgroup.KnownGroupCode(normalized) {
 		return normalized, true
 	}
