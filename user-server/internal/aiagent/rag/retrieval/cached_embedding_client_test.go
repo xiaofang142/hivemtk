@@ -11,19 +11,33 @@ import (
 )
 
 type mockEmbeddingService struct {
-	mu       sync.Mutex
-	called   int
-	lastText []string
-	vectors  [][]float32
-	useEmpty bool
-	err      error
+	mu            sync.Mutex
+	called        int
+	lastText      []string
+	lastConfig    *llm.EmbeddingConfig
+	lastRemaining time.Duration
+	lastHasDead   bool
+	vectors       [][]float32
+	useEmpty      bool
+	err           error
 }
 
-func (m *mockEmbeddingService) Embed(_ context.Context, _ *llm.EmbeddingConfig, texts []string) ([][]float32, error) {
+func (m *mockEmbeddingService) Embed(ctx context.Context, cfg *llm.EmbeddingConfig, texts []string) ([][]float32, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.called++
 	m.lastText = texts
+	if cfg != nil {
+		copied := *cfg
+		m.lastConfig = &copied
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		m.lastHasDead = true
+		m.lastRemaining = time.Until(deadline)
+	} else {
+		m.lastHasDead = false
+		m.lastRemaining = 0
+	}
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -208,6 +222,33 @@ func TestCachedEmbedding_EmbedOne_ReturnsVector(t *testing.T) {
 	}
 	if len(vec) != 1024 {
 		t.Errorf("vec dim=%d want=1024", len(vec))
+	}
+}
+
+func TestCachedEmbedding_EmbedOne_CapsDeadlineAndRetries(t *testing.T) {
+	inner := &mockEmbeddingService{}
+	c := NewCachedEmbeddingClient(inner, nil, nil, nil)
+	cfg := inner.DefaultConfig()
+	cfg.RequestTimeout = 60
+	cfg.MaxRetries = 5
+	_, err := c.EmbedOne(context.Background(), cfg, "hello")
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if inner.lastConfig == nil {
+		t.Fatal("inner config not captured")
+	}
+	if inner.lastConfig.MaxRetries != 1 {
+		t.Fatalf("EmbedOne should force MaxRetries=1, got %d", inner.lastConfig.MaxRetries)
+	}
+	if inner.lastConfig.RequestTimeout <= 0 || inner.lastConfig.RequestTimeout > 10 {
+		t.Fatalf("EmbedOne should cap RequestTimeout to 10s, got %d", inner.lastConfig.RequestTimeout)
+	}
+	if !inner.lastHasDead || inner.lastRemaining <= 0 || inner.lastRemaining > 10*time.Second {
+		t.Fatalf("EmbedOne should cap context deadline to 10s, has=%v remaining=%s", inner.lastHasDead, inner.lastRemaining)
+	}
+	if cfg.MaxRetries != 5 || cfg.RequestTimeout != 60 {
+		t.Fatalf("EmbedOne must not mutate caller config, got retries=%d timeout=%d", cfg.MaxRetries, cfg.RequestTimeout)
 	}
 }
 

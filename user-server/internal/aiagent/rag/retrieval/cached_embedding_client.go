@@ -161,6 +161,20 @@ func (c *CachedEmbeddingClient) Embed(ctx context.Context, cfg *llm.EmbeddingCon
 }
 
 func (c *CachedEmbeddingClient) EmbedOne(ctx context.Context, cfg *llm.EmbeddingConfig, text string) ([]float32, error) {
+	if cfg == nil {
+		cfg = c.inner.DefaultConfig()
+	}
+	if cfg != nil {
+		queryCfg := *cfg
+		if queryCfg.RequestTimeout <= 0 || queryCfg.RequestTimeout > retrievalEmbeddingTimeoutSeconds {
+			queryCfg.RequestTimeout = retrievalEmbeddingTimeoutSeconds
+		}
+		queryCfg.MaxRetries = 1
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, retrievalEmbeddingTimeoutSeconds*time.Second)
+		defer cancel()
+		cfg = &queryCfg
+	}
 	vectors, err := c.Embed(ctx, cfg, []string{text})
 	if err != nil {
 		return nil, err
