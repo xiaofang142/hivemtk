@@ -3085,3 +3085,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 线索判定持续产出：event25 `70262` is_clue=t 需求线索（上海美业抖音代运营预算 2 万询价），event24 `70211` is_clue=t score=90；event26/28 非线索判定正常落库。
   - 事件 25/26 验证 AgentLoop 最终合成：第 2 路径工具调用 5 轮 `max_iterations_exhausted total_tool_calls=9` 后触发 `final synthesis ... content_len=1305`、`stop_reason=completed`，输出完整中文架构/RAG/合作说明；因 confidence 0.6875<0.70 转人工属阈值正常行为，未再产生兜底抱歉文案。
   - 事件 27/28（22:58，部署 `e6575c4ed` 后）最终回归：event28 trace `retrieval_embedding ok 222ms`、`retrieval_vector ok 6ms`、`retrieval_rerank ok 2ms`、tool_call 召回 chunk 7770 等，`ai_dispatch ok confidence=0.8175 handler_type=ai ai_replied=true`、`ai_result ok answer_accepted enqueued=true send_accepted=true`；outbound `254393` status=pending 中文正常回答 L1 入口层/L2 路由层；画像 run completed tags 保留；供应链事件 27/28 completed attempts 1；日志无 `使用平台下发 embedding 配置`、无 530、无 DashScope 400、无缓存持久化错误。会话状态 `handler_type=ai status=ai_handling ai_reply_count=1`。
+
+## 2026-12-27 渠道分组审计收口、绑定契约与 Reach 空渠道归档发布
+
+- 代码范围：`cd615c424 refactor(channel-group): unify binding and reach delivery contracts with audit cleanup`（33 files，+373/-198，父提交 `36ba7720e`），已推送 `upstream/master` 与 `gitee-upstream/master`。
+- 后端审计修复：
+  - 渠道-智能体绑定 API 去除 `channel_type` 旧新并行兜底：列表/创建/更新统一 `group_code` 并 canonical 归一；`ValidateBridgeOutboundCapabilityPreflight` 对已知 `direct_api` 分组放行、桥接分组继续校验能力格，避免非桥接分组绑定误拒。
+  - 迁移别名映射改由 `sourcechannel.Normalize/GroupCode` 单源驱动，删除手写 62-key 映射表。
+  - Reach 工具桥按 `Channel` 原始投递渠道分发（含 weixin/douyin/kuaishou/xiaohongshu/jd/bilibili/weibo/personal_wx），补齐 jd/bilibili/weibo/personal_wx 与 fallback 生产装配（`BackupRecipientID`、`FallbackAdapters` 全渠道接线、fallback 查表前归一）。
+  - 合规策略/计数/审计日志显式 canonical `group_code`，Proactive 日计数同口径；限流表去重补全并按归一渠道查表；会话技能按 canonical 分组映射（sagex→social_media、wecom/wechat_official→wechat）；DNC/ContactConsent 服务入口显式 canonical。
+  - 新增迁移 `v3.225.0`：归档 `channel` 为空的 active `reach_pipelines`，取消 `channel` 为空的活跃 `reach_jobs`；注册于 `initial_schema.go`。
+  - 前端同步：`AgentBindingDialog`/chatChannel 创建编辑改 `group_code`；`DeferredOutbound` 列表改 `group_code` 查询与展示；`account-manage` 删除不可达分支；活文档与回归脚本旧 `/api/channels*`、`/api/feishu|wecom|telegram/accounts` 等改为 `/api/adapter-accounts` 并移除已下线接口描述。
+- 验证：全量 Go 回归 `internal/service/controller/app/repository/router/migration/bridge/tooluse/dnc/cmd` RC 0（`/tmp/go_full_v3225_final.log`）；迁移全包 PASS（含 `TestFullMigrationChainUpThenRollback`）；`gofmt`/`go build ./...`/`go vet` PASS；前端 vitest 303 文件/3200 测试 PASS、`npm run build` PASS（buildId `cd615c424-1798306228375`）；`make audit` 除外部 worktree `/Users/xiaofang/worktrees/hivemtk-channel-group-wt` 本地 8204 dev server（PID 24593）使用公开默认口令导致探针 RED 外全部静态门通过（未触碰该进程）。
+- 生产发布：`deploy-api.sh --force --skip-tests --fail-stop` 成功，线上代码 `cd615c424`，镜像 `sha256:3a11cdb737151e2e27ee70731d62d10bd0677f3709f4cbf4c2d51d77dd01da4d`，线上二进制 sha256 前缀 `9d1213e7a6189061`，容器启动 `2026-12-26T17:31:26.700562509Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261227-012932`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，failure_action=stop；部署台账已更新。
+- 前端链 D：重新构建 buildId `cd615c424-1798306228375`（buildTime `2026-12-26T17:30:32.961Z`，precache 639 entries），rsync 到 `mtk-prod:/www/wwwroot/hivemtk/user-web/`（保留 `.user.ini`），公网 `/version.json` 一致。
+- 线上核验：`migration_records` 252/252 completed，`v3.225.0` 完成于 `2026-12-27 01:31:35+08`；`reach_pipelines` id1/7/8/9/11（空 channel，原 active 4 条）均 archived，仅 id10 `wecom/wecom` active；`reach_jobs` 0；`reach_pipelines`/`reach_jobs` 均有 `group_code` 与 `channel` 列；`/api/health` 200 ok，`/version.json` 与远端 buildId 一致；`/api/channel-groups/options`、`/api/adapter-accounts`、`/api/channel-agent-bindings`、`/api/reach/pipelines` 均 401（路由存在需鉴权）；公网默认口令探针 GREEN。

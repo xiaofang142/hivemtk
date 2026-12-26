@@ -103,3 +103,13 @@
 - Reach 拆分为原始投递渠道 `channel` 与 canonical 分组 `group_code`，新增 `v3.224.0`；前端 Reach 编辑器/列表改用 11 个投递渠道选项；`ReachSendRequest` 显式校验 channel/group_code，缺失拒绝。
 - Swagger、`docs/verification/api-list.md` 全量重生成；i18n 模板动态键识别 + 41 条死词条清理后棘轮通过。
 - 验证：`internal/service` 全量 715.092s PASS、迁移全链路回滚 PASS、前端 3200 测试 + Reach 契约 38/38 + build PASS；发布 `b4b4c48a7`，`v3.223.0`/`v3.224.0` completed（251/251），生产 `/api/health` ok、默认口令探针 GREEN、前端 buildId `b4b4c48a7-1798288838312` 上线；发布台账见 `docs/operations/PROD_TOPOLOGY_CHANGES.md`。
+
+## 第五轮审计清债与线上发布（2026-12-27）
+
+- 后端审计子智能体与服务/契约子智能体只读复核：无活动 `channel_code`/`ChannelCode` 非迁移代码，旧 `/api/channels*` 等管理端点无注册；本轮修复真债务后提交 `cd615c424`。
+- 绑定契约：去除 `channel_type` 与 `group_code` 双字段兜底，前后端统一 `group_code` canonical；`ValidateBridgeOutboundCapabilityPreflight` 对 `direct_api` 已知分组放行，桥接渠道仍按能力格校验。
+- 迁移与 Reach：迁移别名表委托 `sourcechannel` 单源；Reach 工具桥按原始 `Channel` 分发并补齐 jd/bilibili/weibo/personal_wx 与生产 fallback 装配；合规策略/计数/审计日志、限流表、会话技能、DNC/ContactConsent 统一 canonical/归一化口径；新增 `v3.225.0` 归档空 channel active pipeline、取消空 channel 活跃 job。
+- 文档脚本：活文档与回归脚本移除已删旧品牌/旧 channels 路由，改指 `/api/adapter-accounts` 与 `/api/channel-groups`；历史报告保留。
+- 验证：全量 Go 回归 RC 0（`/tmp/go_full_v3225_final.log`，含 service 全量约 715s）、迁移全链路 PASS、前端 303 文件/3200 测试与 build PASS、gofmt/build/vet PASS；`make audit` 仅外部 worktree 本地 8204 dev server 默认口令探针 RED（未触碰）。
+- 生产发布与核验：`cd615c424` 部署成功（容器启动 `2026-12-26T17:31:26Z`，回滚点 `user-server.bak-20261227-012932`），前端 buildId `cd615c424-1798306228375` 上线；`v3.225.0` completed（252/252），生产空 channel pipeline 已归档、仅 id10 wecom active，`/api/health` ok、默认口令探针 GREEN、鉴权路由探针符合预期。
+- 剩余待决观测（非本轮代码债务）：DNC/同意按 canonical group 隔离（同组平台共享，待产品确认）；`sourcechannel.GroupCode` 未知透传与 `channelgw.GroupCodeOf` 空串双标准；resolver/runtime 缺分组行默认能力回落；通知/集成表保留 raw 平台领域词汇。生产历史 pending 由 OutboxReclaimSweep 7 天回收，账号57 无 bridge 客户端导致 pending 属预期；供应链模型 `merchant-sensenova-t18` 仍有间歇超时需持续监督。
