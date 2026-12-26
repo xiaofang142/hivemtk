@@ -239,10 +239,10 @@ for ep in "/api/knowledge-bases" "/api/knowledge/documents" "/api/knowledge/impo
 done
 
 echo ""
-echo "${CYAN}[10] 渠道管理 (15 项)${NC}"
+echo "${CYAN}[10] 渠道管理 (14 项)${NC}"
 for ep in "/api/channel-groups" "/api/channel-groups/options" "/api/channel-accounts" \
           "/api/channel-accounts/options" "/api/channel-accounts/managed" "/api/identify-codes" \
-          "/api/channels/catalog" "/api/channels/overview" "/api/whatsapp-cloud/accounts" \
+          "/api/channel-groups/catalog" "/api/whatsapp-cloud/accounts" \
           "/api/telegram/accounts" "/api/feishu/accounts" "/api/wecom/accounts" \
           "/api/wechat/accounts" "/api/dingtalk-app/accounts" "/api/qq/accounts"; do
     test_endpoint "GET" "$ep" "true"
