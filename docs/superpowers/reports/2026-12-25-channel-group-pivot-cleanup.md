@@ -74,3 +74,11 @@
 - 前端：`npm test -- --run` 3199 通过 + 唯一 flaky `xcrm_search.test.js` 单文件复测 12/12 通过；`npm run i18n:check` PASS；`npm run build` PASS。
 - 后端 `internal/service` 全量回归 PASS（696.998s）；失败用例修复为离线回扫 canonical `isBridgeChannel` 匹配、分组创建拒绝协议别名、通知通道 canonical 归一，并将相关夹具更新为 canonical 期待（不再测试旧别名兜底）。
 - 最终代码 HEAD：`82bc07071`；`go build ./...`、`go vet ./...`、`go test -run '^$' ./...` 全部 PASS。
+
+## 生产迁移与发布最终结果（2026-12-26）
+
+- 生产已迁移完成并上线：`8779ec065 fix(db): 兼容迁移前六列 message_hub 唯一索引启动升级`，线上二进制 sha256 `2814a2a7e7f254d26affffc3c462e42d0d6ce6fd7f33dfddb5d8346c08d891dd`，`go version -m` revision `8779ec0656774228c3dc39f966ba2e2559313176`、modified=false。
+- 生产 `migration_records` 共 247 行全部 completed，其中渠道分组迁移 `v3.196.0–v3.220.0`（实际 18 个版本：v3.196.0、v3.197.0、v3.198.0、v3.199.0、v3.200.0、v3.204.0–v3.215.0、v3.220.0）全部完成。
+- `channel_accounts` 35 行 canonical 分组分布：sagex 19、web 6、wecom 3、feishu 2、wecomcs 2、whatsapp 2、telegram 1；`adapter_accounts` 8、`adapter_account_health` 2、`group_gate_policies` 1、`bridge_selector_health` 4、`lead_mining_notify_routes` 11；旧 `channels`、旧品牌卡片/通道表已不存在；`message_hub` 134,798 行已迁至 `group_code` 且 `platform` 列已删除。
+- 发布故障闭环：启动期 `postMigrateMessageHubUniqueIndex` 不识别生产旧六列 platform 索引导致 panic，已补兼容形状并加回归测试；第四轮发布健康检查因遗留远端 pg_dump 访问锁在 60 秒内未完成迁移而停机，终止 dump 后容器启动完成全部迁移，容器与公网 `/api/health` 均 ok，默认口令探针 GREEN（公开 seed 口令 401）。
+- 台账：`docs/operations/PROD_TOPOLOGY_CHANGES.md` 已登记发布与迁移记录；`deploy/.api-deploy-state.json` 已更新至 `8779ec0656774228c3dc39f966ba2e2559313176`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261226-001309`，当前 message_hub schema 指纹 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`。

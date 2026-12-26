@@ -2950,3 +2950,19 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 验证：`go vet`（受影响包）通过；`go build ./...`（user-server）通过；capregistry/channelcaps golden 测试 `UPDATE_GOLDEN=1` 后通过；受影响前端单测通过（record_channel_filters/channel_semantics）。`deploy-api.sh` 预检 `make test-go` 因本机缺少 `POSTGRES_TEST_PASSWORD` 触发 DB 环境门禁（脚本标记未验），非代码断言失败。
 - 发布（链 A，`./deploy/deploy-api.sh`）：deployed_at `2026-12-24T13:23:06+08:00`（容器启动 `2026-12-24T05:23:06.703878346Z`），code `73334a723`（1 个 user-server 提交），线上二进制 sha256 前缀 `31ed2c3a042d4dd3…`，镜像 `sha256:753cab1ae2973a03182ef5b1c7e7d4ec71ff799ccaa4fc0918eef5a340cfee1f`，回滚点二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261224-131933`，schema 指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`（failure_action=rollback，自动回滚要求 schema 精确匹配）。容器内/公网健康检查通过，默认口令探针 GREEN。
 - 边界：未改 `user-web/bridge/**` 与管理端 SPA `user-web/src/**`，故未走链 B/C/D；user-server Swagger 文档仍有历史 edition 字段/接口描述残留，后续需随 swag 重生成清理。
+
+## 2026-12-25/26 渠道分组 `channel_code → group_code` 生产迁移与发布
+
+- 发布代码 `8779ec065 fix(db): 兼容迁移前六列 message_hub 唯一索引启动升级`（含前置修复 `aa5d029c1`、`c2c3f161e`、`6b4af0e52` 及渠道分组架构整改批次），已推送 `upstream/master` 与 `gitee-upstream/master`。
+- 发布过程与故障恢复：
+  - 首轮/二轮发布前 `make test-go` 先后暴露并修复 `internal/app` 卡片测试夹具分组、`internal/ops` 报表 `platform → group_code` 列、`internal/pkg/tracing` 认领分组归一问题，相关全量包与克隆快照复测通过。
+  - 第三轮发布完成门禁并上线新二进制，但容器启动在 `AutoMigrate → postMigrateMessageHubUniqueIndex` 因生产旧唯一索引六列 `tenant_id,platform,account_id,msg_id,conversation_id,direction` 不在兼容形状列表中而 panic，`--fail-stop` 保持停机；在本地用生产快照恢复 `prod_fix_clone_20261226` 复现并修复：`internal/pkg/db/message_hub_identity.go` 补充该历史索引形状，新增 `TestMessageHubAccountIndex_UpgradePreMigrationPlatformScope`；`internal/pkg/db` 全量测试 PASS（88.299s），克隆整链 `AutoMigrate + v3.196.0–v3.220.0` 迁移复演 PASS。
+  - 第四轮发布编译上传 `8779ec065`（线上二进制 sha256 `2814a2a7e7f254d26affffc3c462e42d0d6ce6fd7f33dfddb5d8346c08d891dd`，镜像 `sha256:d9e76cb256db21d9d6e38b09391f02682cfcd204acdc22b725ab55afc1307c4c`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261226-001309`）；健康检查 60 秒超时因子进程迁移被遗留远端 `pg_dump` 持有的表访问锁阻塞，`--fail-stop` 停机；终止该 dump 后手工启动已上传容器，迁移完成并健康恢复。容器启动 `2026-12-25T20:06:34.264058203Z`，当前运行镜像 `sha256:d9e76cb256db21d9d6e38b09391f02682cfcd204acdc22b725ab55afc1307c4c`，`go version -m` revision=`8779ec0656774228c3dc39f966ba2e2559313176`、modified=false。
+- 生产迁移结果：
+  - `migration_records` 247 行全部 `completed`，其中 `v3.196.0`、`v3.197.0`、`v3.198.0`、`v3.199.0`、`v3.200.0`、`v3.204.0`–`v3.215.0`、`v3.220.0` 共 18 个版本已完成。
+  - `channel_accounts` 35 行 canonical 分布：`sagex 19 / web 6 / wecom 3 / feishu 2 / wecomcs 2 / whatsapp 2 / telegram 1`；`adapter_accounts` 8、`adapter_account_health` 2、`group_gate_policies` 1、`bridge_selector_health` 4、`lead_mining_notify_routes` 11。
+  - `message_hub` 仅保留 `group_code`（`platform` 已删除），134,798 行完成分组列迁移；旧 `channels`、旧品牌卡片/通道表均不存在。
+  - 生产 `message_hub` schema 身份：`message-hub-v2|user_db|public|uni_message_hub_platform_msg_conv|tenant_id,group_code,account_id,msg_id,conversation_id,direction|true|true|true|true|false|false|false|false|btree|6|6|3653e0e920dcd0a3ffc2d75b57925263|03e22f01b255800daa9db47a15705a7b`，sha256 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`。
+- 线上健康与探针：容器内 `http://127.0.0.1:8204/api/health` 与公网 `https://workapi.xapptool.cn/api/health` 均返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`；默认口令探针 GREEN（公开 seed 口令 401，`default_credential_probe=ok`）。
+- 发布台账：`deploy/.api-deploy-state.json` 已更新到 `8779ec0656774228c3dc39f966ba2e2559313176`，记录 82 个 `user-server` 变更提交与上述 schema 身份/镜像/回滚点；`verify_note` 说明健康等待因残留 dump 超时后人工启动恢复的经过。
+- 非阻塞限制：`user-server/docs/swagger.*` 未随本次接口清理重生成（Go 1.27 下 `swag init` 对标准库 `math/rand/v2` 报 `method must have no type parameters`）；真实 webhook/channelbus/chat-public 回调与协议发送能力按边界保留。
