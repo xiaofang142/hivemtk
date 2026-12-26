@@ -1645,3 +1645,12 @@ func TestSupplyChainExtractionWorker_PersistsActualModelTrace(t *testing.T) {
 		t.Fatalf("persisted extraction result must keep actual model trace: %+v", saved)
 	}
 }
+
+func TestSupplyChainExtractionWorkerConfigFromEnvDefaults(t *testing.T) {
+	t.Setenv("SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS", "")
+	t.Setenv("SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS", "")
+	config := SupplyChainExtractionWorkerConfigFromEnv()
+	if config.LeaseDuration != 300*time.Second || config.ModelTimeout != 120*time.Second {
+		t.Fatalf("默认租约与模型超时应覆盖真实提取耗时，实际 lease=%s timeout=%s", config.LeaseDuration, config.ModelTimeout)
+	}
+}

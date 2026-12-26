@@ -113,10 +113,10 @@ type supplyChainExtractionStructuredResultPayload struct {
 func NewSupplyChainExtractionWorker(dependencies SupplyChainExtractionWorkerDependencies) *SupplyChainExtractionWorker {
 	config := dependencies.Config
 	if config.LeaseDuration <= 0 {
-		config.LeaseDuration = 2 * time.Minute
+		config.LeaseDuration = 5 * time.Minute
 	}
 	if config.ModelTimeout <= 0 {
-		config.ModelTimeout = 30 * time.Second
+		config.ModelTimeout = 120 * time.Second
 	}
 	if config.MaxAttempts == 0 {
 		config.MaxAttempts = 3
@@ -148,8 +148,8 @@ func SupplyChainExtractionWorkerConfigFromEnv() SupplyChainExtractionWorkerConfi
 	return SupplyChainExtractionWorkerConfig{
 		Enabled:                supplyChainExtractionEnvEnabled(os.Getenv("SUPPLY_CHAIN_EXTRACTION_ENABLED")),
 		ModelVersion:           strings.TrimSpace(os.Getenv("SUPPLY_CHAIN_EXTRACTION_MODEL_VERSION")),
-		LeaseDuration:          time.Duration(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS", 120, 1, 3600)) * time.Second,
-		ModelTimeout:           time.Duration(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS", 30000, 100, 600000)) * time.Millisecond,
+		LeaseDuration:          time.Duration(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS", 300, 1, 3600)) * time.Second,
+		ModelTimeout:           time.Duration(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS", 120000, 100, 600000)) * time.Millisecond,
 		MaxAttempts:            uint(supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_MAX_ATTEMPTS", 3, 1, 20)),
 		ContextCharacterBudget: supplyChainExtractionEnvInt("SUPPLY_CHAIN_EXTRACTION_CONTEXT_CHARS", 12000, 256, 1000000),
 	}
