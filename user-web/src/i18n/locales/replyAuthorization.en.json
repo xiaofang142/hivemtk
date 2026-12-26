@@ -1,5 +1,5 @@
 {
-  "agent": "Support agent",
+  "agent": "Current support agent",
   "none": "None",
   "version": "Grant version",
   "scopeHint": "Each grant is bound to a stable group ID, the current support agent, and business topics. Revocation blocks new reply dispatches.",
@@ -21,8 +21,5 @@
   "groupGrants": "Support group grants",
   "loadFailed": "Could not load support group grants. Try again.",
   "saveFailed": "Could not save the support group grant. Try again.",
-  "revokeFailed": "Could not revoke the support group grant. Try again.",
-  "agent": "Current support agent",
-  "version": "Grant version",
-  "none": "None"
+  "revokeFailed": "Could not revoke the support group grant. Try again."
 }

@@ -201,13 +201,12 @@
                 @keyup.enter="onPipeFilterChange"
                 @clear="onPipeFilterChange"
               />
-              <ChannelSelect
-                v-model="pipeFilter.channel"
+              <ChannelSelect v-model="pipeFilter.channel"
+                :options="reachChannelOptions"
                 :placeholder="$t('reachPipeline.channel')"
                 clearable
                 style="width: 140px; margin-left: 8px"
-                @change="onPipeFilterChange"
-              />
+                @change="onPipeFilterChange" />
               <el-select
                 v-model="pipeFilter.status"
                 :placeholder="$t('reachPipeline.status')"
@@ -413,13 +412,12 @@
                   :value="p.id"
                 />
               </el-select>
-              <ChannelSelect
-                v-model="jobFilter.channel"
+              <ChannelSelect v-model="jobFilter.channel"
+                :options="reachChannelOptions"
                 :placeholder="$t('reachPipeline.channel')"
                 clearable
                 style="width: 140px; margin-left: 8px"
-                @change="onJobFilterChange"
-              />
+                @change="onJobFilterChange" />
               <el-select
                 v-model="jobFilter.state"
                 :placeholder="$t('reachPipeline.status')"
@@ -826,11 +824,10 @@
           :label="$t('reachPipeline.channel')"
           prop="channel"
         >
-          <ChannelSelect
-            v-model="pipeForm.channel"
+          <ChannelSelect v-model="pipeForm.channel"
+            :options="reachChannelOptions"
             style="width: 100%"
-            :placeholder="$t('reachPipeline.channelPlaceholder')"
-          />
+            :placeholder="$t('reachPipeline.channelPlaceholder')" />
         </el-form-item>
         <el-form-item
           :label="$t('reachPipeline.steps')"
@@ -1083,12 +1080,11 @@
           </el-select>
         </el-form-item>
         <el-form-item :label="$t('reachPipeline.channel')">
-          <ChannelSelect
-            v-model="jobForm.channel"
+          <ChannelSelect v-model="jobForm.channel"
+            :options="reachChannelOptions"
             :placeholder="$t('reachPipeline.followPipeline')"
             clearable
-            style="width: 100%"
-          />
+            style="width: 100%" />
         </el-form-item>
         <el-form-item
           :label="$t('reachPipeline.targetCustomerId')"
@@ -1296,13 +1292,16 @@ import {
 } from '@element-plus/icons-vue'
 import { reachPipelineApi } from '@/api/reachPipeline.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
+import { REACH_DELIVERY_CHANNELS } from '@/constants/reachChannels.js'
 import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import EntitySelect from '@/components/EntitySelect.vue'
 import EntityLabel from '@/components/EntityLabel.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
+const reachChannelOptions = REACH_DELIVERY_CHANNELS.map((channel) => ({ value: channel, label: channel }))
+
 const catalog = useChannelCatalogStore()
-const channelLabel = (v) => catalog.channelLabel(v)
+const channelLabel = (v) => (v ? (catalog.channelLabel(v) || v) : '')
 
 const { t } = useI18n()
 

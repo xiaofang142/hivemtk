@@ -1,5 +1,4 @@
 {
-  "请输入模板描述": "Enter a template description",
   "保存配置成功": "Configuration saved",
   "提示": "Notice",
   "确认将坐席「{name}」下线？下线后将不再接入新会话": "Take agent “{name}” offline? They will no longer receive new sessions.",

@@ -1,5 +1,5 @@
 {
-  "agent": "客服智能体",
+  "agent": "当前客服智能体",
   "none": "无",
   "version": "授权版本",
   "scopeHint": "每项授权绑定稳定群 ID、当前客服智能体和业务主题。撤销后会阻止新的回复派发。",
@@ -21,8 +21,5 @@
   "groupGrants": "客服群授权",
   "loadFailed": "加载客服群授权失败，请重试。",
   "saveFailed": "保存客服群授权失败，请重试。",
-  "revokeFailed": "撤销客服群授权失败，请重试。",
-  "agent": "当前客服智能体",
-  "version": "授权版本",
-  "none": "无"
+  "revokeFailed": "撤销客服群授权失败，请重试。"
 }

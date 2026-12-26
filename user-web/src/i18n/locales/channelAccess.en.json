@@ -1,7 +1,6 @@
 {
   "separationTitle": "Access configuration and employee notifications are managed separately",
   "separationDescription": "This page displays message access groups and capabilities from the central configuration table. Channel credentials, accounts, and employee notifications are maintained separately; employee notification preferences are configured in People Management and can be edited in Profile.",
-  "summary": "{total} configured, {enabled} enabled",
   "loadFailed": "Failed to load channel groups. Refresh and try again.",
   "openAccounts": "Manage channel accounts",
   "nextStep": "Access configuration and employee notifications are separate scenarios. To configure how employees receive lead notifications, go to People Management (admins) or Profile (employees).",

@@ -14,10 +14,9 @@
         />
       </el-form-item>
       <el-form-item :label="$t('reachPipeline.channel')">
-        <ChannelSelect
-          v-model="pipelineForm.channel"
-          :placeholder="$t('reachPipeline.channelPlaceholder')"
-        />
+        <ChannelSelect v-model="pipelineForm.channel"
+          :options="reachChannelOptions"
+          :placeholder="$t('reachPipeline.channelPlaceholder')" />
       </el-form-item>
       <el-form-item :label="$t('reachPipeline.description')">
         <el-input
@@ -71,10 +70,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import VueFlowCanvas from '@/components/VueFlowCanvas.vue'
 import ChannelSelect from '@/components/ChannelSelect.vue'
+import { REACH_DELIVERY_CHANNELS } from '@/constants/reachChannels.js'
 import { reachPipelineApi } from '@/api/reachPipeline'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { clonePipelineValue, pipelineStepsToGraph, reachPipelineStepKinds, validateReachPipelineGraph } from '@/utils/reachPipelineLinearGraph'
 import { reachPipelineEditorMessages } from '@/utils/reachPipelineEditorMessages'
+
+const reachChannelOptions = REACH_DELIVERY_CHANNELS.map((channel) => ({ value: channel, label: channel }))
 
 const route = useRoute()
 const router = useRouter()

@@ -29,7 +29,8 @@ const props = defineProps({
   disabled: { type: Boolean, default: false },
   size: { type: String, default: 'default' },
   valueKey: { type: String, default: 'group_code' },
-  includeDisabled: { type: Boolean, default: false }
+  includeDisabled: { type: Boolean, default: false },
+  options: { type: Array, default: null }
 })
 const emit = defineEmits(['update:modelValue', 'change'])
 
@@ -44,6 +45,9 @@ watch(() => props.includeDisabled, (includeDisabled) => {
 })
 
 const options = computed(() => {
+  if (props.options) {
+    return props.options.map((opt) => (typeof opt === 'string' ? { value: opt, label: opt } : opt))
+  }
   const source = props.includeDisabled && groups.allGroups.length ? groups.allGroups : groups.groups
   return source.map((group) => ({
     value: props.valueKey === 'id' ? group.id : group.group_code,
