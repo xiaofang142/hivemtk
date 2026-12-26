@@ -29,6 +29,8 @@ type BridgeLeadWorker struct {
 	done       chan struct{}
 }
 
+const bridgeLeadWorkerPassLimit = 100
+
 func NewBridgeLeadWorker(repo *repository.BridgeLeadTaskRepository, process BridgeLeadProcessor, permissions ...BridgeLeadPermission) *BridgeLeadWorker {
 	permission := BridgeLeadPermission(func(ctx context.Context) (bool, error) {
 		return NewModuleGateService().ConfirmEnabledForExecution(ctx, model.ModuleCustomer)
@@ -63,21 +65,40 @@ func (w *BridgeLeadWorker) RunTenant(ctx context.Context) (int64, error) {
 	if _, err := w.repo.Expire(ctx, time.Now()); err != nil {
 		return 0, err
 	}
-	if _, err := w.repo.Reconcile(ctx, 100); err != nil {
+	if _, err := w.repo.Reconcile(ctx, bridgeLeadWorkerPassLimit); err != nil {
 		return 0, err
 	}
-	tasks, err := w.repo.Claim(ctx, time.Now(), time.Minute, 1)
-	if err != nil || len(tasks) == 0 {
-		return 0, err
+	var processed int64
+	for processed < bridgeLeadWorkerPassLimit {
+		if err := ctx.Err(); err != nil {
+			return processed, err
+		}
+		tasks, err := w.repo.Claim(ctx, time.Now(), time.Minute, 1)
+		if err != nil || len(tasks) == 0 {
+			return processed, err
+		}
+		finished, err := w.processClaimed(ctx, &tasks[0])
+		if finished {
+			processed++
+		}
+		if err != nil {
+			return processed, err
+		}
+		if !finished {
+			return processed, nil
+		}
 	}
-	task := &tasks[0]
-	allowed, err = w.permission(ctx)
+	return processed, nil
+}
+
+func (w *BridgeLeadWorker) processClaimed(ctx context.Context, task *model.BridgeLeadTask) (bool, error) {
+	allowed, err := w.permission(ctx)
 	if err != nil || !allowed {
-		return 0, err
+		return false, err
 	}
 	began, err := w.repo.Begin(ctx, task, time.Now())
 	if err != nil || !began {
-		return 0, err
+		return false, err
 	}
 	status, reason := model.BridgeLeadCompleted, ""
 	hub, err := w.repo.LoadHub(ctx, task)
@@ -100,16 +121,16 @@ func (w *BridgeLeadWorker) RunTenant(ctx context.Context) (int64, error) {
 	defer cancel()
 	finished, finishErr := w.repo.Finish(finishCtx, task, status, time.Now(), reason)
 	if finishErr != nil {
-		return 0, finishErr
+		return false, finishErr
 	}
 	if !finished {
-		return 0, errors.New("bridge lead completion lease no longer valid")
+		return false, errors.New("bridge lead completion lease no longer valid")
 	}
 	if status == model.BridgeLeadUnknown {
 		logger.Ctx(ctx).Warn().Uint("task_id", task.ID).Str("reason", reason).Msg("bridge lead outcome unknown; automatic replay disabled")
-		return 1, errors.New("bridge lead execution outcome unknown")
+		return true, errors.New("bridge lead execution outcome unknown")
 	}
-	return 1, nil
+	return true, nil
 }
 
 func (w *BridgeLeadWorker) execute(ctx context.Context, hub *model.MessageHub) (err error, panicked bool) {

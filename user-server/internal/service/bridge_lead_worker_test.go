@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -65,6 +66,33 @@ func TestBridgeLeadWorker_PersistsTerminalOutcomes(t *testing.T) {
 				t.Fatal("终态任务不能自动重放")
 			}
 		})
+	}
+}
+
+func TestBridgeLeadWorker_DrainsBoundBatchPerPass(t *testing.T) {
+	database := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.BridgeLeadTask{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	for i := 0; i < 12; i++ {
+		hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, GroupCode: "douyin", AccountID: "worker-account", ConversationID: "worker-conversation", MsgID: fmt.Sprintf("worker-batch-%d", i), Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: time.Now()}
+		if err := database.WithContext(ctx).Create(hub).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	processed := 0
+	worker := NewBridgeLeadWorker(repository.NewBridgeLeadTaskRepository(database), func(context.Context, *model.MessageHub) error {
+		processed++
+		return nil
+	}, bridgeLeadFixturePermission)
+	count, err := worker.RunTenant(ctx)
+	if err != nil || count != 12 || processed != 12 {
+		t.Fatalf("单次租户调度必须批量消化任务: count=%d processed=%d err=%v", count, processed, err)
+	}
+	var pending int64
+	if err := database.WithContext(ctx).Model(&model.BridgeLeadTask{}).Where("status = ?", model.BridgeLeadPending).Count(&pending).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pending != 0 {
+		t.Fatalf("批量执行后不应残留待处理任务: %d", pending)
 	}
 }
 
