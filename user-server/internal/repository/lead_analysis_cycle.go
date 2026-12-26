@@ -1008,6 +1008,13 @@ func (r *leadAnalysisCycleRepo) IsolateCycleByID(ctx context.Context, tenantID u
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var cycle model.LeadAnalysisCycle
 		if err := tx.Where("tenant_id = ? AND cycle_id = ?", tenantID, cycleID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&cycle).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return tx.Model(&model.AgentWorkFailure{}).
+					Where("tenant_id = ? AND work_type = ? AND work_id = ? AND status = ?",
+						tenantID, model.AgentWorkTypeLeadAnalysisCycle, cycleID, model.AgentWorkFailureStatusActive).
+					Updates(map[string]any{"status": model.AgentWorkFailureStatusResolved, "parse_failures": 0,
+						"tool_failures": 0, "next_attempt_at": nil, "updated_at": now}).Error
+			}
 			return err
 		}
 		if cycle.Status == "isolated" {

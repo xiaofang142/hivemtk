@@ -116,6 +116,33 @@ func TestAgentWorkFailure_RepositoryParseFailuresIsolateAndReleaseSuccessor(t *t
 	require.Equal(t, 1, successor.Generation)
 }
 
+func TestAgentWorkFailure_IsolateMissingCycleResolvesActiveFailure(t *testing.T) {
+	database, ctx, _, cycles, failures, _ := agentWorkRepositoryFixture(t)
+	t0 := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	failure, err := failures.Record(ctx, AgentWorkFailureEvent{TenantID: 7, WorkType: model.AgentWorkTypeLeadAnalysisCycle,
+		WorkID: "missing-cycle", Stage: model.AgentWorkStageAnalyse, FailureClass: model.AgentFailureClassToolUnavailable,
+		ReasonCode: "tool_unavailable", Reason: "tool unavailable", SettlementID: "settlement-missing", BlockBudget: 14 * time.Minute, Now: t0})
+	require.NoError(t, err)
+	require.Equal(t, model.AgentWorkFailureStatusActive, failure.Status)
+	systemCtx := tenant.WithSystemScope(context.Background())
+	isolatedAt := t0.Add(15 * time.Minute)
+	review, err := cycles.IsolateCycleByID(systemCtx, 7, "missing-cycle", "", "", "block_budget_exceeded",
+		model.AgentWorkStageAnalyse, "{}", nil, isolatedAt)
+	require.NoError(t, err)
+	require.Nil(t, review)
+	stored, err := failures.Get(ctx, model.AgentWorkTypeLeadAnalysisCycle, "missing-cycle", "", model.AgentWorkStageAnalyse)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	require.Equal(t, model.AgentWorkFailureStatusResolved, stored.Status)
+	require.Zero(t, stored.ParseFailures)
+	require.Zero(t, stored.ToolFailures)
+	require.Nil(t, stored.NextAttemptAt)
+	require.True(t, stored.UpdatedAt.Equal(isolatedAt))
+	var reviewCount int64
+	require.NoError(t, database.WithContext(systemCtx).Model(&model.AgentQualityReview{}).Where("tenant_id = ?", 7).Count(&reviewCount).Error)
+	require.Zero(t, reviewCount)
+}
+
 func TestAgentWorkFailure_RepositoryProfileReviewReleasesSameSessionSuccessor(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.CustomerProfileTask{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}, &model.ProfileTagReceipt{},
 		&model.ProfileSubjectProgress{}, &model.ProfileBatch{}, &model.ProfileBatchMember{})
