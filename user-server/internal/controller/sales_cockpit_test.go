@@ -22,7 +22,7 @@ func TestSalesCockpit_CanceledQueryDoesNotReturnSuccessfulStatistics(t *testing.
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	testutil.NewTestDB(t, &model.LLMRoutingLog{}, &model.SOPExecution{}, &model.RagQueryLog{},
-		&model.ReachJob{}, &model.PlatformAccount{}, &model.IntentRecord{}, &model.MessageTrace{})
+		&model.ReachJob{}, &model.AdapterAccount{}, &model.IntentRecord{}, &model.MessageTrace{})
 	tenantContext := tenant.WithTenantID(context.Background(), 861)
 	baselineRecorder := httptest.NewRecorder()
 	baselineContext, _ := gin.CreateTestContext(baselineRecorder)
@@ -79,7 +79,7 @@ func TestSalesCockpit_ValidEmptyDatabaseReturnsSuccessfulZeroStatistics(t *testi
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	testutil.NewTestDB(t, &model.LLMRoutingLog{}, &model.SOPExecution{}, &model.RagQueryLog{},
-		&model.ReachJob{}, &model.PlatformAccount{}, &model.IntentRecord{}, &model.MessageTrace{})
+		&model.ReachJob{}, &model.AdapterAccount{}, &model.IntentRecord{}, &model.MessageTrace{})
 	recorder := httptest.NewRecorder()
 	requestContext, _ := gin.CreateTestContext(recorder)
 	requestContext.Request = httptest.NewRequest(http.MethodGet, "/api/ai/sales-cockpit", nil).

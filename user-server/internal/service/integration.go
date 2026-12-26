@@ -1386,7 +1386,7 @@ func (s *IntegrationService) recordOrderWebhookEvent(ctx context.Context, platfo
 //
 // created 为假时直接 Save（整行覆盖：这一行本来就是我们从它出发改的）。
 // 为真时撞唯一键不是失败而是**并发**：两条同号首次投递同时读到"没有这一行"，
-// 后写的那条被 uq_external_orders_platform_order_id 挡下。判据是回读一次：
+// 后写的那条被 uq_external_orders_group_code_order_id 挡下。判据是回读一次：
 // 读得回来 ⇒ 那一行确实存在了，改走更新；读不回来（或读又出错）⇒ 不是并发，把 Create 的错误回出去。
 func (s *IntegrationService) saveOrderMirror(ctx context.Context, o *model.ExternalOrder, created bool) error {
 	if !created {

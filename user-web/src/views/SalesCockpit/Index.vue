@@ -364,9 +364,9 @@ function adaptCockpit(src) {
     callsToday: Number(r.calls || 0).toLocaleString()
   }))
 
-  // cnt 是同一 platform/status 下的账号数量，保留真实状态，不解释为吞吐负载。
+  // cnt 是同一 group_code/status 下的账号数量，保留真实状态，不解释为吞吐负载。
   const channelHealth = (s.channelHealth || []).map(r => ({
-    channel: r.platform || '—',
+    channel: r.group_code || '—',
     accountCount: Number(r.cnt || 0).toLocaleString(),
     status: r.status
   }))

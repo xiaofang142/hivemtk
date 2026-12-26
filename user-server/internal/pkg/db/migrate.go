@@ -220,7 +220,6 @@ func allModels() []any {
 		&contentmodel.ScriptCategory{},
 		&contentmodel.AIGenerationRecord{},
 		&contentmodel.PromptTemplate{},
-		&model.PlatformAccount{},
 		&model.UpgradeTask{},
 		&model.MigrationRecord{},
 		&model.MigrationCheckpoint{},

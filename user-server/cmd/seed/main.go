@@ -92,7 +92,7 @@ type SeedContext struct {
 	LiveCodeIDs    []string
 	AssetBundleIDs []string
 
-	PlatformAccountIDs []uint
+	AdapterAccountIDs map[string]uint
 
 	LLMRoutingLogIDs []int64
 

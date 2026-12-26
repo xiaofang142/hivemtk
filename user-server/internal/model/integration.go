@@ -55,8 +55,8 @@ type ExternalCustomer struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	GroupCode     string     `gorm:"type:varchar(64);not null;default:'';index:idx_extcust_platform_external,priority:1" json:"group_code"`
-	ExternalID    string     `gorm:"type:varchar(100);index:idx_extcust_platform_external,priority:2" json:"external_id"`
+	GroupCode     string     `gorm:"type:varchar(64);not null;default:'';index:idx_external_customers_group_code_external_id,priority:1" json:"group_code"`
+	ExternalID    string     `gorm:"type:varchar(100);index:idx_external_customers_group_code_external_id,priority:2" json:"external_id"`
 	Name          string     `gorm:"type:varchar(100)" json:"name"`
 	Phone         string     `gorm:"type:varchar(50);index" json:"phone"`
 	Email         string     `gorm:"type:varchar(100)" json:"email"`
@@ -85,7 +85,7 @@ func (ExternalCustomer) TableName() string {
 // 三处读到 —— 模型标签、启动时删旧索引的 postMigrate、以及真库形状用例。
 // 三处各写一遍字面量，删旧索引那一步就会去删一个不存在的名字而**静默成功**
 // （DROP INDEX IF EXISTS 对拼错的名字也是"执行成功"），旧约束继续拦着跨平台订单号。
-const ExternalOrderScopedUniqueIndex = "uq_external_orders_platform_order_id"
+const ExternalOrderScopedUniqueIndex = "uq_external_orders_group_code_order_id"
 
 // ExternalOrderLegacyOrderIDIndex 是**改键之前**那把单列唯一索引的名字（G15 的成因）。
 //
@@ -106,9 +106,9 @@ type ExternalOrder struct {
 
 	ID uint `gorm:"primaryKey;autoIncrement" json:"id"`
 	// priority:1 显式写：复合键哪一列打头决定的是"按平台捞列表"能不能用上这把索引。
-	GroupCode string `gorm:"type:varchar(64);not null;default:'';index;uniqueIndex:uq_external_orders_platform_order_id,priority:1" json:"group_code"`
+	GroupCode string `gorm:"type:varchar(64);not null;default:'';index;uniqueIndex:uq_external_orders_group_code_order_id,priority:1" json:"group_code"`
 	// OrderID 上**不再带** unique（见上面那段），只保留 not null 与复合键的第二列。
-	OrderID         string `gorm:"type:varchar(100);uniqueIndex:uq_external_orders_platform_order_id,priority:2;not null" json:"order_id"`
+	OrderID         string `gorm:"type:varchar(100);uniqueIndex:uq_external_orders_group_code_order_id,priority:2;not null" json:"order_id"`
 	OrderNo         string `gorm:"type:varchar(100);index" json:"order_no"`
 	UserID          string `gorm:"type:varchar(100);index" json:"user_id"`
 	SourceAccountID string `gorm:"type:varchar(128);not null;default:'';index" json:"source_account_id"`

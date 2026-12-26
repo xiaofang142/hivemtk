@@ -69,7 +69,7 @@ func TestHubSummaryAgg_IncrementalCorrectness(t *testing.T) {
 	}
 
 	var summaries []model.MsgHourlySummary
-	if err := database.Order("hour_bucket, platform").Find(&summaries).Error; err != nil {
+	if err := database.Order("hour_bucket, group_code").Find(&summaries).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(summaries) != 2 {
@@ -78,8 +78,8 @@ func TestHubSummaryAgg_IncrementalCorrectness(t *testing.T) {
 
 	wa := summaries[0]
 	tg := summaries[1]
-	if wa.Platform != "whatsapp" || tg.Platform != "telegram" {
-		t.Fatalf("platform order wrong: %s / %s", wa.Platform, tg.Platform)
+	if wa.GroupCode != "whatsapp" || tg.GroupCode != "telegram" {
+		t.Fatalf("platform order wrong: %s / %s", wa.GroupCode, tg.GroupCode)
 	}
 	if wa.SessionCount != 2 || wa.AICount != 1 || wa.HumanCount != 1 || wa.MessageCount != 3 {
 		t.Errorf("whatsapp bucket wrong: %+v", wa)
@@ -206,7 +206,7 @@ func TestDashboardDoubleRead_FreshSummaryWins(t *testing.T) {
 	freshBucket := now.Truncate(time.Hour)
 
 	if err := database.Create(&model.MsgHourlySummary{
-		HourBucket: freshBucket, Platform: "whatsapp",
+		HourBucket: freshBucket, GroupCode: "whatsapp",
 		SessionCount: 100, AICount: 60, HumanCount: 40, MessageCount: 500,
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -237,7 +237,7 @@ func TestDashboardDoubleRead_StaleSummaryFallsBackToRaw(t *testing.T) {
 
 	staleTime := time.Now().Add(-30 * time.Minute)
 	summaryRow := &model.MsgHourlySummary{
-		HourBucket: staleTime.Truncate(time.Hour), Platform: "whatsapp",
+		HourBucket: staleTime.Truncate(time.Hour), GroupCode: "whatsapp",
 		SessionCount: 1, AICount: 0, HumanCount: 0, MessageCount: 1,
 	}
 	if err := database.Create(summaryRow).Error; err != nil {
@@ -245,7 +245,7 @@ func TestDashboardDoubleRead_StaleSummaryFallsBackToRaw(t *testing.T) {
 	}
 
 	if err := database.Model(&model.MsgHourlySummary{}).
-		Where("platform = ?", "whatsapp").
+		Where("group_code = ?", "whatsapp").
 		UpdateColumn("updated_at", staleTime).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestDashboardDoubleRead_StaleSummaryFallsBackToRaw(t *testing.T) {
 	}
 	foundTG := false
 	for _, p := range points {
-		if p.Platform == "telegram" && p.MessageCount == 2 && p.SessionCount == 2 && p.AICount == 1 {
+		if p.GroupCode == "telegram" && p.MessageCount == 2 && p.SessionCount == 2 && p.AICount == 1 {
 			foundTG = true
 		}
 	}

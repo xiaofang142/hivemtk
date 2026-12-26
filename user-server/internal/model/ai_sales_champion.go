@@ -562,7 +562,7 @@ type InboxAssignment struct {
 
 	ID             uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	ConversationID uint      `gorm:"index;not null" json:"conversation_id"`
-	Platform       string    `gorm:"type:varchar(30);json" json:"platform"`
+	GroupCode      string    `gorm:"type:varchar(30);json" json:"group_code"`
 	AccountID      string    `gorm:"type:varchar(100)" json:"account_id"`
 	CustomerID     string    `gorm:"type:varchar(128)" json:"customer_id"`
 	Action         string    `gorm:"type:varchar(20);not null" json:"action"`

@@ -438,7 +438,7 @@ func (s *reachSeeder) buildInboxAssignments(convs []model.InboxConversation, ctx
 		}
 		a := model.InboxAssignment{
 			ConversationID: conv.ID,
-			Platform:       conv.GroupCode,
+			GroupCode:      conv.GroupCode,
 			AccountID:      conv.AccountID,
 			CustomerID:     conv.CustomerID,
 			Action:         actions[i%len(actions)],

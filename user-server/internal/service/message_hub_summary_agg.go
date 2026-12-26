@@ -63,7 +63,7 @@ func (s *MessageHubSummaryAggregationService) RunOnce(ctx context.Context) (int6
 type summaryKey struct {
 	bucket     time.Time
 	merchantID uint
-	platform   string
+	groupCode  string
 }
 
 func aggregateHubRows(rows []model.MessageHub) ([]repository.MsgHourlyDelta, int64) {
@@ -80,14 +80,14 @@ func aggregateHubRows(rows []model.MessageHub) ([]repository.MsgHourlyDelta, int
 		k := summaryKey{
 			bucket:     h.CreatedAt.Truncate(time.Hour),
 			merchantID: 0,
-			platform:   h.GroupCode,
+			groupCode:  h.GroupCode,
 		}
 		a := accs[k]
 		if a == nil {
 			a = &acc{delta: repository.MsgHourlyDelta{
 				HourBucket: k.bucket,
 				MerchantID: k.merchantID,
-				Platform:   k.platform,
+				GroupCode:  k.groupCode,
 			}, sess: make(map[string]struct{})}
 			accs[k] = a
 		}

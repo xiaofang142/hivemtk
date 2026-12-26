@@ -305,13 +305,6 @@ func (u *LLMUsageDaily) BeforeSave(db *gorm.DB) error {
 	return nil
 }
 
-func (p *PlatformAccount) BeforeSave(db *gorm.DB) error {
-	if p != nil {
-		p.GroupCode = normalizedChannelGroupCode(db, p.GroupCode)
-	}
-	return nil
-}
-
 func (a *AfterSale) BeforeSave(db *gorm.DB) error {
 	if a != nil {
 		a.GroupCode = normalizedChannelGroupCode(db, a.GroupCode)

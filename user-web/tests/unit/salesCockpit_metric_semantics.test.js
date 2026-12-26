@@ -23,10 +23,10 @@ beforeEach(() => {
   api.cockpit.mockResolvedValue({
     llmRoutes: [{ scenario: 'reply', provider: 'test-provider', calls: 120 }],
     channelHealth: [
-      { platform: 'test-channel', status: 'offline', cnt: 3 },
-      { platform: 'test-channel', status: 'online', cnt: 120 },
-      { platform: 'test-channel', status: 2, cnt: 4 },
-      { platform: 'other', status: 'new-status', cnt: 1 }
+      { group_code: 'test-channel', status: 'offline', cnt: 3 },
+      { group_code: 'test-channel', status: 'online', cnt: 120 },
+      { group_code: 'test-channel', status: 2, cnt: 4 },
+      { group_code: 'other', status: 'new-status', cnt: 1 }
     ]
   })
   api.rates.mockResolvedValue({

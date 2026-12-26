@@ -167,7 +167,7 @@ func TestAutoMigrateWiresExternalOrderLegacyKeyDrop(t *testing.T) {
 		j := strings.Index(body[i:], "\nfunc ")
 		if j > 0 {
 			hook := body[i : i+j]
-			for _, lit := range []string{`"uni_external_orders_order_id"`, `"uq_external_orders_platform_order_id"`} {
+			for _, lit := range []string{`"uni_external_orders_order_id"`, `"uq_external_orders_group_code_order_id"`} {
 				if strings.Contains(hook, lit) {
 					t.Errorf("钩子里出现了索引名字面量 %s：改常量而没改这里，DROP 会打在空名字上并静默成功", lit)
 				}

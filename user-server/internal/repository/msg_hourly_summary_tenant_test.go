@@ -86,7 +86,7 @@ func TestAggregationWatermarkRepository_SummaryDeltaTenantScoped(t *testing.T) {
 	delta := func(n int64) []MsgHourlyDelta {
 		return []MsgHourlyDelta{{
 			HourBucket:   bucket,
-			Platform:     "whatsapp",
+			GroupCode:    "whatsapp",
 			SessionCount: n,
 			MessageCount: n * 10,
 		}}

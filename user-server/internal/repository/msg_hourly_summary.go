@@ -11,12 +11,12 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// MsgHourlyDelta 一个 (bucket, merchant, platform) 维度上的增量计数。
+// MsgHourlyDelta 一个 (bucket, merchant, group_code) 维度上的增量计数。
 // 由 service 层从 message_hub 原始行内存聚合而来，repo 负责原子 upsert。
 type MsgHourlyDelta struct {
 	HourBucket   time.Time
 	MerchantID   uint
-	Platform     string
+	GroupCode    string
 	SessionCount int64
 	AICount      int64
 	HumanCount   int64
@@ -28,7 +28,7 @@ type MessageHubSummaryRepository interface {
 	// LoadWatermark 读取水位线；不存在时返回 0（无错误）。
 	LoadWatermark(ctx context.Context, source string) (int64, error)
 	// UpsertIncrementBatch 在单事务内完成：
-	//  1. 按 PK (bucket+merchant+platform) 增量 upsert（计数累加）；
+	//  1. 按 PK (bucket+merchant+group_code) 增量 upsert（计数累加）；
 	//  2. 推进 watermark 至 newWatermark。
 	// 同事务推进保证「不丢不重」：进程崩溃/重跑均幂等。
 	UpsertIncrementBatch(ctx context.Context, source string, newWatermark int64, deltas []MsgHourlyDelta) error
@@ -84,7 +84,7 @@ func (r *msgHourlySummaryRepo) UpsertIncrementBatch(ctx context.Context, source 
 			if err := tx.Table("msg_hourly_summary").
 				Clauses(clause.OnConflict{
 					Columns: []clause.Column{
-						{Name: "tenant_id"}, {Name: "hour_bucket"}, {Name: "merchant_id"}, {Name: "platform"},
+						{Name: "tenant_id"}, {Name: "hour_bucket"}, {Name: "merchant_id"}, {Name: "group_code"},
 					},
 					DoUpdates: clause.Assignments(map[string]any{
 						"session_count": gorm.Expr("msg_hourly_summary.session_count + EXCLUDED.session_count"),
@@ -97,7 +97,7 @@ func (r *msgHourlySummaryRepo) UpsertIncrementBatch(ctx context.Context, source 
 				Create(map[string]any{
 					"hour_bucket":   d.HourBucket,
 					"merchant_id":   d.MerchantID,
-					"platform":      d.Platform,
+					"group_code":    d.GroupCode,
 					"session_count": d.SessionCount,
 					"ai_count":      d.AICount,
 					"human_count":   d.HumanCount,

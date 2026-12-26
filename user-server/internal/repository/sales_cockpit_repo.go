@@ -70,8 +70,8 @@ func (r *SalesCockpitRepository) ChannelHealth(ctx context.Context) ([]map[strin
 		return nil, gorm.ErrInvalidDB
 	}
 	out := []map[string]any{}
-	if err := r.db.WithContext(ctx).Table("platform_accounts").
-		Select("group_code AS platform, status, COUNT(*) AS cnt").
+	if err := r.db.WithContext(ctx).Table("adapter_accounts").
+		Select("group_code, status, COUNT(*) AS cnt").
 		Group("group_code, status").
 		Order("cnt DESC").Limit(30).
 		Scan(&out).Error; err != nil {

@@ -28,7 +28,7 @@ func newSalesCockpitTestDB(t *testing.T) *gorm.DB {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	return testutil.NewTestDB(t, &model.LLMRoutingLog{}, &model.SOPExecution{}, &model.RagQueryLog{},
-		&model.ReachJob{}, &model.PlatformAccount{}, &model.IntentRecord{}, &model.MessageTrace{})
+		&model.ReachJob{}, &model.AdapterAccount{}, &model.IntentRecord{}, &model.MessageTrace{})
 }
 
 func TestSalesCockpit_QueryFailureDoesNotReturnPartialStatistics(t *testing.T) {
@@ -104,7 +104,7 @@ func TestSalesCockpit_SuccessPreservesTenantAndSOPFilters(t *testing.T) {
 			&model.SOPExecution{SOPID: 1, CustomerID: "test", Status: "running", CreatedAt: now},
 			&model.RagQueryLog{Query: "test", CreatedAt: now},
 			&model.ReachJob{PipelineID: 1, Payload: model.JSONMap{}, State: "pending", CreatedAt: now},
-			&model.PlatformAccount{GroupCode: "test", Status: 1},
+			&model.AdapterAccount{GroupCode: "test", ID: tenantID, Status: 1},
 			&model.IntentRecord{SessionID: "test", RawText: "test", IntentType: "buy", Source: "fine_grained", CreatedAt: now},
 			&model.MessageTrace{Node: "test_tool", CreatedAt: now},
 		} {

@@ -209,10 +209,8 @@ func (s *statsSeeder) buildWecomHealth(ctx *SeedContext) []model.AdapterAccountH
 	}
 	healths := make([]model.AdapterAccountHealth, 0, len(riskSpecs))
 	for i, sp := range riskSpecs {
-		var accountID uint
-		if len(ctx.PlatformAccountIDs) > i {
-			accountID = ctx.PlatformAccountIDs[i]
-		} else {
+		accountID := ctx.AdapterAccountIDs["wecom"]
+		if accountID == 0 {
 			accountID = uint(i + 1)
 		}
 		var lastError string

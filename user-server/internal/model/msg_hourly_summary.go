@@ -6,7 +6,7 @@ type MsgHourlySummary struct {
 	TenantID     uint      `gorm:"not null;default:1;index" json:"tenant_id"`
 	HourBucket   time.Time `gorm:"type:timestamptz;not null;uniqueIndex:uni_mhs_bucket_dim,priority:1" json:"hour_bucket"`
 	MerchantID   uint      `gorm:"not null;default:0;uniqueIndex:uni_mhs_bucket_dim,priority:2" json:"merchant_id"`
-	Platform     string    `gorm:"type:varchar(30);not null;default:'';uniqueIndex:uni_mhs_bucket_dim,priority:3" json:"platform"`
+	GroupCode    string    `gorm:"type:varchar(30);not null;default:'';uniqueIndex:uni_mhs_bucket_dim,priority:3" json:"group_code"`
 	SessionCount int64     `gorm:"not null;default:0" json:"session_count"`
 	AICount      int64     `gorm:"not null;default:0" json:"ai_count"`
 	HumanCount   int64     `gorm:"not null;default:0" json:"human_count"`

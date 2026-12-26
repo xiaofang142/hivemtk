@@ -67,10 +67,10 @@ type LLMRealTimeMetrics struct {
 	FailureRate     float64 `json:"failure_rate"`
 }
 
-// MessageVolumePoint 消息量小时聚合点（D-3/X-8 双读输出，维度=platform）
+// MessageVolumePoint 消息量小时聚合点（D-3/X-8 双读输出，维度=group_code）
 type MessageVolumePoint struct {
 	HourBucket   time.Time `json:"hour_bucket"`
-	Platform     string    `json:"platform"`
+	GroupCode    string    `json:"group_code"`
 	SessionCount int64     `json:"session_count"`
 	AICount      int64     `json:"ai_count"`
 	HumanCount   int64     `json:"human_count"`
@@ -323,7 +323,7 @@ func (s *dashboardStatsService) CollectMessageVolume(ctx context.Context, window
 			for _, r := range rows {
 				points = append(points, MessageVolumePoint{
 					HourBucket:   r.HourBucket,
-					Platform:     r.Platform,
+					GroupCode:    r.GroupCode,
 					SessionCount: r.SessionCount,
 					AICount:      r.AICount,
 					HumanCount:   r.HumanCount,
@@ -347,7 +347,7 @@ func (s *dashboardStatsService) CollectMessageVolume(ctx context.Context, window
 	for _, r := range rawRows {
 		points = append(points, MessageVolumePoint{
 			HourBucket:   r.HourBucket,
-			Platform:     r.Platform,
+			GroupCode:    r.GroupCode,
 			SessionCount: r.SessionCount,
 			AICount:      r.AICount,
 			HumanCount:   r.HumanCount,
