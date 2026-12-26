@@ -3059,3 +3059,29 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 生产迁移：`migration_records` 251/251 completed，`v3.223.0`、`v3.224.0` 于 `2026-12-26 20:38:26+08` 完成；`channel_groups` 16 行能力矩阵已补齐业务能力键；`reach_pipelines`/`reach_jobs` 已存在 `channel` 列。
 - 前端链 D：本地重新构建（buildId `b4b4c48a7-1798288838312`，PWA precache 639 entries）并 rsync 至 `mtk-prod:/www/wwwroot/hivemtk/user-web/`，保留 `.user.ini`；公网 `/version.json` 与远端一致。
 - 生产路由探针：`/api/health` 200；`/api/channel-groups/options`、`/api/channel-accounts/options`、`/api/adapter-accounts` 401（路由存在需认证）；旧 `/api/channels/catalog` 404（已下线）。
+
+## 2026-12-26 线上全链路遗留清零：依赖切换、画像/缓存/供应链/AgentLoop/config 修复与发布
+
+- 背景：接续同日线上全链路巡检，对平台垫资 DashScope 欠费、外部 embedding/rerank 530、画像空标签覆盖、embedding_cache 冲突键、供应链提取超时、AgentLoop 轮次耗尽兜底回复、配置参数并发加载竞态逐项根因修复并线上验收。
+- 依赖切换（生产配置通过 SQL 直接变更并重启 `mtk-user-server` 生效；原值已备份，所有改动均为 tenant18/平台全局）：
+  - `config_params` `embedding.global_override`（id120）：`enabled=true`、`model=bge-large-zh-v1.5`、`protocol=openai`、`base_url=http://172.21.0.1:8208/v1`；`rerank.global_override`（id254）：`enabled=true`、`model=bge-reranker-v2-m3`、`protocol=openai`、`base_url=http://172.21.0.1:8209/v1`，账号池同步指向本机服务。
+  - `tenant_config_params` tenant18 的 embedding/rerank `tenant_override`（id3/id4）`enabled=false`，避免租户覆盖继续把请求指向已返回 HTTP 530 的 `embed.websitetool.cn` / `rerank.websitetool.cn`。
+  - `llm_providers`：id874 `platform-dashscope-t18` 禁用，id877 `platform-sensenova-t18` 启用（`sensenova-6.8-flash-lite`）；`ai_agents` id82 `llm_model` 改为 `sensenova-6.8-flash-lite`；`llm_routing_rules` 8 条 `route_json` 的 fallback 由 `platform-dashscope-t18` 改为 `platform-sensenova-t18`。线上运行日志确认回复调度首选 `merchant-sensenova-t18`，无 DashScope HTTP 400/`Arrearage`。
+  - 外部阿里云 DashScope 账号欠费无法通过代码修复，已由既有可用 SenseNova provider（平台与商户密钥均实测可用）解除依赖；tenant158 无智能体绑定，未改动其 provider 行。
+- 代码修复（隔离 worktree `/Users/xiaofang/worktrees/hivemtk-embed-query-wt`，分支 `fix/hybrid-embed-query-deadline`，已 rebase 到 master `8b021474a` 并推送 `upstream`）：
+  - `cdf03ed73` / `af264b6f0` / `43763ee47`：embedding 查询 10s 硬截止与单次尝试，覆盖混合检索、`EmbedOne` 与缓存装饰器路径。
+  - `12a59dc6c`：画像 run 持久化修复——合法空标签/失败重试不清空已有 `tags` 与 `summary`，无历史标签的合法空结果仍保持 `no_signal`；新增/更新画像处理回归测试。
+  - `4676e5a6d`：`embedding_cache` ON CONFLICT 与生产唯一键 `(tenant_id, text_hash, model)` 对齐并显式写入 tenant_id，同步迁移 DDL 与 upsert/迁移测试，消除 42P10 缓存写入失败。
+  - `d07b9057c`：供应链提取默认超时 30s→120s、租约 120s→300s（`SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS` / `SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS` 默认值同步），解决大上下文 SenseNova 提取偶发 `model_timeout`。
+  - `39a69f70f`：AgentLoop 达到 `max_iterations_exhausted` 后追加一次无工具最终合成（`reply_finalize`）返回真实中文回答；最终合成失败时返回错误而非把兜底抱歉文案当作正常 AI 回复；新增 httptest 回归测试。
+  - `e6575c4ed`：`ConfigParamService.getString` 修复加载中竞态——加载完成填充缓存后才置 `loaded[loadKey]=true`，避免并发检索偶发读到空 `embedding.global_override` 而回落平台下发空 baseURL；新增并发加载回归测试。
+- 测试与发布：
+  - 定向测试通过：`TestAgentLoopMaxIterations*`、`TestSupplyChainExtractionWorker*`（含新增 env 默认值测试）、`TestCustomerProfile*`、`TestCachedEmbeddingUpsert*`、`TestRagHybridMigration*`、`TestConfigParamGetStringConcurrentLoadReturnsSeedValue` 等，相关包 `go vet` 通过；生产部署均执行 `deploy-api.sh --skip-tests --fail-stop`（`go vet` 预检通过、健康/口令探针 GREEN）。
+  - 发布记录：`12a59dc6c`（容器启动 `2026-12-26T13:06:48Z`，二进制 sha256 前缀 `e253aa4513f2d28c`，回滚点 `user-server.bak-20261226-210513`）；`4676e5a6d`（`13:55:10Z`，`92f823df1be31159`，回滚点 `user-server.bak-20261226-215407`）；`d07b9057c`（`14:10:25Z`，`0e130aefa094f4a1`，回滚点 `user-server.bak-20261226-220911`）；`39a69f70f`（`14:29:59Z`，`0699f63d163e7fdf`，回滚点 `user-server.bak-20261226-222845`）；`e6575c4ed`（`14:57:47Z`，`82ddb32afd8aefd6`，回滚点 `user-server.bak-20261226-225635`）；schema 指纹保持 `a516d2eb…`，部署台账同步更新。
+- 线上验收（合成账号 57 / 会话 `qa26-conv-qa26-1798278283`，无 bridge client 所以外发保持 pending）：
+  - 依赖切换后事件 21/22（21:56）：`retrieval_embedding` 21–237ms ok、`retrieval_vector/keyword/rrf/rerank/parent` ok，无 530、无 timeout、无 `cached_embedding persistDBCache failed`；`ai_dispatch` confidence 0.899、handler ai，outbound `252538` pending 中文正常。
+  - 供应链事件 23/24/25/26/27/28 均 completed attempts 1（事件 23 `8afe86b6…`、24 `dba63293…`、25 `116db13…`、26 `fec5c697…`），日志投影 `processed=14 succeeded=14`，模型 `merchant-sensenova-t18/sensenova-6.8-flash-lite`；此前 30s 超时失败的事件 20/21 已由默认值 120s 修复覆盖并后续任务稳定完成。
+  - 画像 run 39463 在连续空标签/失败/新消息后均保持 `status=completed` 且保留历史 tags（价格敏感 0.9 / 高意向 0.8–0.9 / 复购意愿 0.6）与 summary，游标推进到最新入站。
+  - 线索判定持续产出：event25 `70262` is_clue=t 需求线索（上海美业抖音代运营预算 2 万询价），event24 `70211` is_clue=t score=90；event26/28 非线索判定正常落库。
+  - 事件 25/26 验证 AgentLoop 最终合成：第 2 路径工具调用 5 轮 `max_iterations_exhausted total_tool_calls=9` 后触发 `final synthesis ... content_len=1305`、`stop_reason=completed`，输出完整中文架构/RAG/合作说明；因 confidence 0.6875<0.70 转人工属阈值正常行为，未再产生兜底抱歉文案。
+  - 事件 27/28（22:58，部署 `e6575c4ed` 后）最终回归：event28 trace `retrieval_embedding ok 222ms`、`retrieval_vector ok 6ms`、`retrieval_rerank ok 2ms`、tool_call 召回 chunk 7770 等，`ai_dispatch ok confidence=0.8175 handler_type=ai ai_replied=true`、`ai_result ok answer_accepted enqueued=true send_accepted=true`；outbound `254393` status=pending 中文正常回答 L1 入口层/L2 路由层；画像 run completed tags 保留；供应链事件 27/28 completed attempts 1；日志无 `使用平台下发 embedding 配置`、无 530、无 DashScope 400、无缓存持久化错误。会话状态 `handler_type=ai status=ai_handling ai_reply_count=1`。
