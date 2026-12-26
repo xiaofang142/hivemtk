@@ -266,17 +266,7 @@ func (s *Customer360Service) tagCustomer(ctx context.Context, key string) (*mode
 	if key == "" || s.customerRepo == nil {
 		return nil, nil
 	}
-	customer, err := s.customerRecordByKey(ctx, key)
-	if customer == nil && err == nil {
-		customer, err = s.customerRepo.GetByUnifiedID(ctx, key)
-	}
-	if customer == nil && err == nil && s.sessionRepo != nil {
-		sessions, readErr := s.sessionRepo.GetByUserID(ctx, key)
-		if readErr != nil {
-			return nil, readErr
-		}
-		customer = s.resolveCustomerForSessions(ctx, sessions)
-	}
+	customer, err := s.resolveCustomerByKey(ctx, key)
 	if err != nil {
 		return nil, err
 	}

@@ -3070,10 +3070,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 外部阿里云 DashScope 账号欠费无法通过代码修复，已由既有可用 SenseNova provider（平台与商户密钥均实测可用）解除依赖；tenant158 无智能体绑定，未改动其 provider 行。
 - 代码修复（隔离 worktree `/Users/xiaofang/worktrees/hivemtk-embed-query-wt`，分支 `fix/hybrid-embed-query-deadline`，已 rebase 到 master `8b021474a` 并推送 `upstream`）：
   - `cdf03ed73` / `af264b6f0` / `43763ee47`：embedding 查询 10s 硬截止与单次尝试，覆盖混合检索、`EmbedOne` 与缓存装饰器路径。
-  - `12a59dc6c`：画像 run 持久化修复——合法空标签/失败重试不清空已有 `tags` 与 `summary`，无历史标签的合法空结果仍保持 `no_signal`；新增/更新画像处理回归测试。
-  - `4676e5a6d`：`embedding_cache` ON CONFLICT 与生产唯一键 `(tenant_id, text_hash, model)` 对齐并显式写入 tenant_id，同步迁移 DDL 与 upsert/迁移测试，消除 42P10 缓存写入失败。
+  - `12a59dc6c`：画像 run 持久化修复——合法空标签时保留已有 `tags`（新 summary 为空时回退旧 summary），失败重试不覆盖旧 `tags`/`summary`，无历史标签的合法空结果仍保持 `no_signal`；新增/更新画像处理回归测试。
+  - `4676e5a6d`：`embedding_cache` ON CONFLICT 与生产唯一键 `(tenant_id, text_hash, model)` 对齐并显式写入 tenant_id，同步迁移 DDL 与 upsert 测试，消除 42P10 缓存写入失败。
   - `d07b9057c`：供应链提取默认超时 30s→120s、租约 120s→300s（`SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS` / `SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS` 默认值同步），解决大上下文 SenseNova 提取偶发 `model_timeout`。
-  - `39a69f70f`：AgentLoop 达到 `max_iterations_exhausted` 后追加一次无工具最终合成（`reply_finalize`）返回真实中文回答；最终合成失败时返回错误而非把兜底抱歉文案当作正常 AI 回复；新增 httptest 回归测试。
+  - `39a69f70f`：AgentLoop 达到 `max_iterations_exhausted` 后追加一次无工具最终合成（`reply_finalize`）返回真实中文回答；最终合成失败时降级返回兜底抱歉文案（保持调用方可用的卡片与降级语义）；新增 httptest 回归测试。
   - `e6575c4ed`：`ConfigParamService.getString` 修复加载中竞态——加载完成填充缓存后才置 `loaded[loadKey]=true`，避免并发检索偶发读到空 `embedding.global_override` 而回落平台下发空 baseURL；新增并发加载回归测试。
 - 测试与发布：
   - 定向测试通过：`TestAgentLoopMaxIterations*`、`TestSupplyChainExtractionWorker*`（含新增 env 默认值测试）、`TestCustomerProfile*`、`TestCachedEmbeddingUpsert*`、`TestRagHybridMigration*`、`TestConfigParamGetStringConcurrentLoadReturnsSeedValue` 等，相关包 `go vet` 通过；生产部署均执行 `deploy-api.sh --skip-tests --fail-stop`（`go vet` 预检通过、健康/口令探针 GREEN）。

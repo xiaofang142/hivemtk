@@ -118,6 +118,9 @@ func NewSupplyChainExtractionWorker(dependencies SupplyChainExtractionWorkerDepe
 	if config.ModelTimeout <= 0 {
 		config.ModelTimeout = 120 * time.Second
 	}
+	if config.ModelTimeout >= config.LeaseDuration {
+		config.LeaseDuration = config.ModelTimeout + time.Minute
+	}
 	if config.MaxAttempts == 0 {
 		config.MaxAttempts = 3
 	}

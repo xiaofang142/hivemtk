@@ -522,17 +522,20 @@ func isRateLimited(err error) bool {
 
 // EmbedOne 单条向量化
 func (s *EmbeddingService) EmbedOne(ctx context.Context, cfg *EmbeddingConfig, text string) ([]float32, error) {
+	if cfg == nil {
+		cfg = s.DefaultConfig()
+	}
 	if cfg != nil {
 		queryCfg := *cfg
 		if queryCfg.RequestTimeout <= 0 || queryCfg.RequestTimeout > 10 {
 			queryCfg.RequestTimeout = 10
 		}
 		queryCfg.MaxRetries = 1
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
 		cfg = &queryCfg
 	}
+	var cancel context.CancelFunc
+	ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	vectors, err := s.Embed(ctx, cfg, []string{text})
 	if err != nil {
 		return nil, err

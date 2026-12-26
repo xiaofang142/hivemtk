@@ -387,20 +387,11 @@ func (s *Customer360Service) CustomerTagEvidenceByKey(ctx context.Context, idKey
 	if ctx == nil || tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 {
 		return nil, errCustomer360TenantRequired
 	}
-	customer, err := s.customerRepo.GetByID(ctx, key)
+	customer, err := s.resolveCustomerByKey(ctx, key)
 	if err != nil {
 		return nil, err
 	}
-	if customer == nil {
-		customer, err = s.customerRepo.GetByUnifiedID(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if customer == nil {
-		customer = s.findCustomerByUnifiedSuffix(ctx, key)
-	}
-	if customer == nil {
+	if customer == nil || customer.TenantID != tenant.WriteTenantID(ctx) || customer.MergedIntoID != "" {
 		return []CustomerTagEvidenceView{}, nil
 	}
 	assignments, err := s.tagRepo.ListByCustomerID(ctx, customer.ID)
@@ -456,6 +447,38 @@ func (s *Customer360Service) CustomerTagEvidenceByKey(ctx context.Context, idKey
 		result = append(result, view)
 	}
 	return result, nil
+}
+
+func (s *Customer360Service) resolveCustomerByKey(ctx context.Context, key string) (*model.Customer, error) {
+	key = strings.TrimSpace(key)
+	if key == "" || s == nil || s.customerRepo == nil {
+		return nil, nil
+	}
+	customer, err := s.customerRecordByKey(ctx, key)
+	if err != nil || customer != nil {
+		return customer, err
+	}
+	customer, err = s.customerRepo.GetByUnifiedID(ctx, key)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	if customer != nil {
+		return customer, nil
+	}
+	if customer = s.findCustomerByUnifiedSuffix(ctx, key); customer != nil {
+		return customer, nil
+	}
+	if s.sessionRepo == nil {
+		return nil, nil
+	}
+	sessions, err := s.sessionRepo.GetByUserID(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(sessions) == 0 {
+		return nil, nil
+	}
+	return s.resolveCustomerForSessions(ctx, sessions), nil
 }
 
 func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, identifier string) *model.Customer {
@@ -1089,17 +1112,24 @@ func (s *Customer360Service) resolveCustomerForSessions(ctx context.Context, ses
 		}
 		return customer
 	}
-	var phone, email, userID, oneID, platform string
+	var phone, email, userID, oneID, platform, accountID string
 	for _, sess := range sessions {
 		if sess.UserID == sessions[0].UserID {
 			phone, email = sess.UserPhone, sess.UserEmail
-			userID, oneID, platform = sess.UserID, sess.OneID, string(sess.GroupCode)
+			userID, oneID, platform, accountID = sess.UserID, sess.OneID, string(sess.GroupCode), sess.AccountID
 			break
 		}
 	}
 	if phone == "" && email == "" {
-		seen := make(map[string]struct{}, 4)
-		for _, key := range []string{userID, oneID, platform + ":" + userID, platform + ":" + oneID} {
+		seen := make(map[string]struct{}, 6)
+		for _, key := range []string{
+			userID,
+			oneID,
+			platform + ":" + userID,
+			platform + ":" + oneID,
+			"lm:" + platform + ":" + accountID + ":" + userID,
+			"lm:" + platform + ":" + accountID + ":" + oneID,
+		} {
 			key = strings.TrimSpace(key)
 			if key == "" || key == ":" || isPersonalWechatKey(key) {
 				continue

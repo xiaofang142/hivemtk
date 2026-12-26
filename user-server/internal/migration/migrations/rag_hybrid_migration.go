@@ -3,6 +3,7 @@ package migrations
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"hivemtk-user/internal/migration"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -243,7 +244,35 @@ func (m *RagHybridMigration) createEmbeddingCache(ctx context.Context) error {
 		CREATE INDEX IF NOT EXISTS idx_embedding_cache_expires ON embedding_cache(expires_at);
 		CREATE INDEX IF NOT EXISTS idx_embedding_cache_last_used ON embedding_cache(last_used_at);
 	`
-	return m.db.WithContext(ctx).Exec(stmt).Error
+	if err := m.db.WithContext(ctx).Exec(stmt).Error; err != nil {
+		return err
+	}
+	if err := m.db.WithContext(ctx).Exec(`ALTER TABLE embedding_cache ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1`).Error; err != nil {
+		return fmt.Errorf("补齐 embedding_cache.tenant_id 失败: %w", err)
+	}
+	var constraintColumns []string
+	if err := m.db.WithContext(ctx).Raw(`
+		SELECT a.attname
+		FROM pg_constraint c
+		JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+		JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+		WHERE c.conname = 'uk_embedding_cache_hash_model'
+		  AND c.conrelid = 'embedding_cache'::regclass
+		ORDER BY k.ord
+	`).Scan(&constraintColumns).Error; err != nil {
+		return fmt.Errorf("查询 embedding_cache 唯一约束失败: %w", err)
+	}
+	if strings.Join(constraintColumns, ",") != "tenant_id,text_hash,model" {
+		upgrade := `
+			ALTER TABLE embedding_cache DROP CONSTRAINT IF EXISTS uk_embedding_cache_hash_model;
+			DROP INDEX IF EXISTS uk_embedding_cache_hash_model;
+			ALTER TABLE embedding_cache ADD CONSTRAINT uk_embedding_cache_hash_model UNIQUE (tenant_id, text_hash, model);
+		`
+		if err := m.db.WithContext(ctx).Exec(upgrade).Error; err != nil {
+			return fmt.Errorf("升级 embedding_cache 唯一约束失败: %w", err)
+		}
+	}
+	return nil
 }
 
 func (m *RagHybridMigration) enhanceKnowledgeSearchLogs(ctx context.Context) error {

@@ -221,15 +221,15 @@ func TestRagHybridMigration_EmbeddingCacheWritable(t *testing.T) {
 	vec := "[" + strings.Join(vecParts, ",") + "]"
 
 	err := db.Exec(`
-		INSERT INTO embedding_cache (text_hash, text_content, model, dimension, embedding, hit_count, expires_at)
-		VALUES ($1, $2, $3, $4, $5::vector, 0, NOW() + INTERVAL '30 days')
+		INSERT INTO embedding_cache (tenant_id, text_hash, text_content, model, dimension, embedding, hit_count, expires_at)
+		VALUES (2, $1, $2, $3, $4, $5::vector, 0, NOW() + INTERVAL '30 days')
 	`, "hash123", "hello", "bge-m3", 1024, vec).Error
 	if err != nil {
 		t.Fatalf("insert embedding_cache failed: %v", err)
 	}
 
 	var dim int
-	err = db.Raw(`SELECT dimension FROM embedding_cache WHERE text_hash = $1 AND model = $2`, "hash123", "bge-m3").Scan(&dim).Error
+	err = db.Raw(`SELECT dimension FROM embedding_cache WHERE tenant_id = 2 AND text_hash = $1 AND model = $2`, "hash123", "bge-m3").Scan(&dim).Error
 	if err != nil {
 		t.Fatalf("query embedding_cache failed: %v", err)
 	}
@@ -238,11 +238,74 @@ func TestRagHybridMigration_EmbeddingCacheWritable(t *testing.T) {
 	}
 
 	err = db.Exec(`
-		INSERT INTO embedding_cache (text_hash, text_content, model, dimension, embedding)
-		VALUES ($1, $2, $3, $4, $5::vector)
+		INSERT INTO embedding_cache (tenant_id, text_hash, text_content, model, dimension, embedding)
+		VALUES (2, $1, $2, $3, $4, $5::vector)
 	`, "hash123", "dup", "bge-m3", 1024, vec).Error
 	if err == nil {
-		t.Error("should fail on duplicate (text_hash, model) UNIQUE constraint")
+		t.Error("should fail on duplicate (tenant_id, text_hash, model) UNIQUE constraint")
+	}
+
+	if err := db.Exec(`
+		INSERT INTO embedding_cache (tenant_id, text_hash, text_content, model, dimension, embedding)
+		VALUES (3, $1, $2, $3, $4, $5::vector)
+	`, "hash123", "other tenant", "bge-m3", 1024, vec).Error; err != nil {
+		t.Fatalf("不同租户应允许相同 (text_hash, model): %v", err)
+	}
+	var count int64
+	if err := db.Raw(`SELECT COUNT(*) FROM embedding_cache WHERE text_hash = $1 AND model = $2`, "hash123", "bge-m3").Scan(&count).Error; err != nil {
+		t.Fatalf("count embedding_cache failed: %v", err)
+	}
+	if count != 2 {
+		t.Errorf("跨租户同 hash/model 行数=%d want=2", count)
+	}
+}
+
+func TestRagHybridMigration_EmbeddingCacheUpgradesLegacyUniqueKey(t *testing.T) {
+	db := setupMigrationTestDB(t)
+	setupKnowledgeChunksBase(t, db)
+	legacy := []string{
+		`DROP TABLE IF EXISTS embedding_cache CASCADE`,
+		`CREATE TABLE embedding_cache (
+			id BIGSERIAL PRIMARY KEY,
+			text_hash VARCHAR(64) NOT NULL,
+			text_content TEXT NOT NULL,
+			model VARCHAR(100) NOT NULL,
+			dimension INT NOT NULL DEFAULT 1024,
+			embedding vector(1024) NOT NULL,
+			hit_count BIGINT DEFAULT 0,
+			last_used_at TIMESTAMP,
+			expires_at TIMESTAMP,
+			created_at TIMESTAMP DEFAULT NOW(),
+			updated_at TIMESTAMP DEFAULT NOW(),
+			CONSTRAINT uk_embedding_cache_hash_model UNIQUE (text_hash, model)
+		)`,
+	}
+	for _, sql := range legacy {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatalf("准备旧 embedding_cache 表失败: %v", err)
+		}
+	}
+	m := NewRagHybridMigration(db)
+	if err := m.Up(context.Background()); err != nil {
+		t.Fatalf("Up() upgrade failed: %v", err)
+	}
+	if err := m.Up(context.Background()); err != nil {
+		t.Fatalf("Up() second run should be idempotent: %v", err)
+	}
+	var cols []string
+	if err := db.Raw(`
+		SELECT a.attname
+		FROM pg_constraint c
+		JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+		JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+		WHERE c.conname = 'uk_embedding_cache_hash_model'
+		  AND c.conrelid = 'embedding_cache'::regclass
+		ORDER BY k.ord
+	`).Scan(&cols).Error; err != nil {
+		t.Fatalf("查询升级后唯一约束失败: %v", err)
+	}
+	if strings.Join(cols, ",") != "tenant_id,text_hash,model" {
+		t.Fatalf("升级后唯一约束列=%v want=[tenant_id text_hash model]", cols)
 	}
 }
 

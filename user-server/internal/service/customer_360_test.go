@@ -536,6 +536,44 @@ func TestCustomer360Service_orderStatusToString(t *testing.T) {
 // TestCustomer360_ResolveCustomerForSessionsFallsBackToUnifiedID 只有平台 user_id、
 // 没有手机号/邮箱的渠道客户（TikTok/TG/WA 等）也必须能关联到 CDP 客户档案，
 // 否则客户 360 的「来源账号/会话/首次触达」永远空白（2026-11-28 分支审计实测）。
+func TestCustomer360_ResolveCustomerForSessionsMatchesLeadMiningUnifiedID(t *testing.T) {
+	db := setupCustomer360TestDB(t)
+	svc := setupCustomer360Service(t, db)
+	prev := dbUtil.GetDB()
+	dbUtil.SetTestDB(db)
+	defer dbUtil.SetTestDB(prev)
+
+	cust := &model.Customer{
+		ID: "cust-lm-001", UnifiedID: "lm:sagex:57:qa26-customer", Name: "验收客户",
+		SourceChannel: "sagex", SourceAccountID: "57",
+	}
+	if err := db.Create(cust).Error; err != nil {
+		t.Fatalf("创建客户失败: %v", err)
+	}
+	sess := &model.CustomerSession{
+		SessionID: "sess_sagex_57_qa26-customer", GroupCode: "sagex", AccountID: "57",
+		UserID: "qa26-customer", OneID: "qa26-customer", UserName: "验收客户",
+	}
+	if err := db.Create(sess).Error; err != nil {
+		t.Fatalf("创建会话失败: %v", err)
+	}
+	for _, method := range []string{"sessions", "key"} {
+		var got *model.Customer
+		var err error
+		if method == "sessions" {
+			got = svc.resolveCustomerForSessions(context.Background(), []*model.CustomerSession{sess})
+		} else {
+			got, err = svc.resolveCustomerByKey(context.Background(), "qa26-customer")
+		}
+		if err != nil {
+			t.Fatalf("%s 解析客户失败: %v", method, err)
+		}
+		if got == nil || got.ID != cust.ID {
+			t.Fatalf("%s 应解析到线索客户档案 %s，实际 %+v", method, cust.ID, got)
+		}
+	}
+}
+
 func TestCustomer360_ResolveCustomerForSessionsFallsBackToUnifiedID(t *testing.T) {
 	db := setupCustomer360TestDB(t)
 	svc := setupCustomer360Service(t, db)

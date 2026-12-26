@@ -82,7 +82,7 @@ func TestAgentLoopMaxIterationsSynthesizesFinalAnswer(t *testing.T) {
 	}
 }
 
-func TestAgentLoopMaxIterationsFinalSynthesisFailureReturnsError(t *testing.T) {
+func TestAgentLoopMaxIterationsFinalSynthesisFailureReturnsFallbackWithoutError(t *testing.T) {
 	previousIterations := agentLoopMaxIterations
 	SetAgentLoopMaxIterations(1)
 	t.Cleanup(func() { agentLoopMaxIterations = previousIterations })
@@ -131,8 +131,8 @@ func TestAgentLoopMaxIterationsFinalSynthesisFailureReturnsError(t *testing.T) {
 		context.Background(), llm.ScenarioSOPReply, req.UserMessage, req, nil, nil, nil,
 		[]AgentToolDef{{Name: "generation.contract", Parameters: map[string]any{"type": "object"}}}, nil,
 	)
-	if err == nil {
-		t.Fatalf("最终合成空回复应返回错误，实际内容=%q", content)
+	if err != nil {
+		t.Fatalf("最终合成失败应降级为兜底文案而非返回错误，错误=%v", err)
 	}
 	if content != engine.emptyReplyFallback() {
 		t.Fatalf("最终合成失败应保留兜底文案，实际=%q", content)

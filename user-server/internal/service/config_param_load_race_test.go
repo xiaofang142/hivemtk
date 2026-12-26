@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +20,7 @@ func TestConfigParamGetStringConcurrentLoadReturnsSeedValue(t *testing.T) {
 	if gdb == nil {
 		t.Skip("no DB")
 	}
-	const group, key, want = "embedding", "global_override", `{"enabled":true,"base_url":"http://172.21.0.1:8208/v1"}`
+	const group, key, want = "test_config_param_race", "race_key", `{"enabled":true,"base_url":"http://172.21.0.1:8208/v1"}`
 	if err := gdb.Where("param_group = ? AND key = ?", group, key).Delete(&model.ConfigParam{}).Error; err != nil {
 		t.Fatalf("清理旧参数失败: %v", err)
 	}
@@ -33,16 +32,19 @@ func TestConfigParamGetStringConcurrentLoadReturnsSeedValue(t *testing.T) {
 		_ = gdb.Where("param_group = ? AND key = ?", group, key).Delete(&model.ConfigParam{}).Error
 	})
 	const cbName = "test:slow_config_param_load_race"
-	var delayed atomic.Int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var enterOnce sync.Once
 	if err := gdb.Callback().Query().Before("gorm:query").Register(cbName, func(tx *gorm.DB) {
 		if tx.Statement == nil || tx.Statement.Context == nil {
 			return
 		}
-		if tx.Statement.Context.Value(configParamLoadRaceCtxKey{}) == true && delayed.CompareAndSwap(0, 1) {
-			time.Sleep(150 * time.Millisecond)
+		if tx.Statement.Context.Value(configParamLoadRaceCtxKey{}) == true {
+			enterOnce.Do(func() { close(entered) })
+			<-release
 		}
 	}); err != nil {
-		t.Fatalf("注册延时回调失败: %v", err)
+		t.Fatalf("注册同步回调失败: %v", err)
 	}
 	t.Cleanup(func() { _ = gdb.Callback().Query().Remove(cbName) })
 	svc := &ConfigParamService{
@@ -59,11 +61,15 @@ func TestConfigParamGetStringConcurrentLoadReturnsSeedValue(t *testing.T) {
 		firstCtx := context.WithValue(context.Background(), configParamLoadRaceCtxKey{}, true)
 		firstResult <- svc.GetString(firstCtx, group, key, "fallback")
 	}()
-	deadline := time.Now().Add(100 * time.Millisecond)
-	for delayed.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(2 * time.Millisecond)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		wg.Wait()
+		t.Fatal("首次加载未进入数据库查询回调")
 	}
 	secondResult := svc.GetString(context.Background(), group, key, "fallback")
+	close(release)
 	wg.Wait()
 	first := <-firstResult
 	if first != want || secondResult != want {

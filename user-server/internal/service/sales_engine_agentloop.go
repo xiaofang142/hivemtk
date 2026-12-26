@@ -433,7 +433,7 @@ func (e *SalesEngine) runAgentLoop(
 		}
 		logger.Warnf("[AgentLoop] final synthesis failed after max_iterations_exhausted: %v", finalErr)
 		writeLoopSpan(e.emptyReplyFallback(), finalErr)
-		return e.emptyReplyFallback(), lastResult, collectedCards, finalErr
+		return e.emptyReplyFallback(), lastResult, collectedCards, nil
 	}
 	if lastResult != nil {
 		content := strings.TrimSpace(lastResult.Content)
@@ -471,7 +471,7 @@ func (e *SalesEngine) synthesizeAgentLoopFinalAnswer(
 		Content: "工具调用轮次已达上限。请立即基于系统预检索知识和以上工具返回结果，直接给出面向客户的最终回复；不要再调用任何工具。信息不足时如实说明并给出下一步建议。",
 	})
 	finalMaxTokens := curMaxTokens
-	if finalMaxTokens < 1024 {
+	if finalMaxTokens <= 0 {
 		finalMaxTokens = 1024
 	}
 	sessionRef, idem := salesGenerateDispatchCallContext(req, "agentloop-final")

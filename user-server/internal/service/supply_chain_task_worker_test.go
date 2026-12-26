@@ -1646,6 +1646,15 @@ func TestSupplyChainExtractionWorker_PersistsActualModelTrace(t *testing.T) {
 	}
 }
 
+func TestSupplyChainExtractionWorkerLeaseCoversModelTimeout(t *testing.T) {
+	worker := NewSupplyChainExtractionWorker(SupplyChainExtractionWorkerDependencies{
+		Config: SupplyChainExtractionWorkerConfig{ModelTimeout: 10 * time.Minute, LeaseDuration: 5 * time.Minute},
+	})
+	if worker.leaseDuration <= worker.modelTimeout {
+		t.Fatalf("租约必须覆盖模型超时，实际 lease=%s timeout=%s", worker.leaseDuration, worker.modelTimeout)
+	}
+}
+
 func TestSupplyChainExtractionWorkerConfigFromEnvDefaults(t *testing.T) {
 	t.Setenv("SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS", "")
 	t.Setenv("SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS", "")

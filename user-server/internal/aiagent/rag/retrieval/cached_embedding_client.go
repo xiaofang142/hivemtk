@@ -99,7 +99,7 @@ func (c *CachedEmbeddingClient) Embed(ctx context.Context, cfg *llm.EmbeddingCon
 	for i, text := range texts {
 		hit := false
 		if c.redis != nil {
-			key := c.cacheKey(model, text)
+			key := c.redisKey(ctx, model, text)
 			if cached, err := c.redis.Get(ctx, key); err == nil && cached != "" {
 				if vec, err := decodeVec(cached); err == nil && len(vec) == expectDim {
 					results[i] = vec
@@ -122,7 +122,7 @@ func (c *CachedEmbeddingClient) Embed(ctx context.Context, cfg *llm.EmbeddingCon
 			if hit {
 				results[idx] = vec
 				if c.redis != nil {
-					_ = c.redis.Set(ctx, c.cacheKey(model, text), encodeVec(vec), c.ttlRedis)
+					_ = c.redis.Set(ctx, c.redisKey(ctx, model, text), encodeVec(vec), c.ttlRedis)
 				}
 			} else {
 				newMissIndices = append(newMissIndices, idx)
@@ -144,12 +144,10 @@ func (c *CachedEmbeddingClient) Embed(ctx context.Context, cfg *llm.EmbeddingCon
 			}
 			results[idx] = vectors[i]
 			text, vec := missTexts[i], vectors[i]
-			// 后台写入脱离请求生命周期但必须保留租户：Redis L1 键按租户分域，
-			// PG L2 的 embedding_cache 是租户表（on 模式无租户会被 callback 拒绝）。
 			ctxBg := tenant.BackgroundWithTenant(ctx)
 			c.submit(func() {
 				if c.redis != nil {
-					_ = c.redis.Set(ctxBg, c.cacheKey(model, text), encodeVec(vec), c.ttlRedis)
+					_ = c.redis.Set(ctxBg, c.redisKey(ctxBg, model, text), encodeVec(vec), c.ttlRedis)
 				}
 				if c.db != nil {
 					c.persistDBCache(ctxBg, model, text, vec)
@@ -233,6 +231,10 @@ func (c *CachedEmbeddingClient) cacheKey(model, text string) string {
 	return fmt.Sprintf("rag:emb:%s:%s", model, sha256Hex(normalizeQuery(text)))
 }
 
+func (c *CachedEmbeddingClient) redisKey(ctx context.Context, model, text string) string {
+	return tenant.RedisKey(ctx, c.cacheKey(model, text))
+}
+
 // embeddingCacheTableExists 检查 embedding_cache 表是否存在（缺表时缓存层静默降级）。
 func (c *CachedEmbeddingClient) embeddingCacheTableExists(ctx context.Context) bool {
 	if c.db == nil {
@@ -253,12 +255,20 @@ func (c *CachedEmbeddingClient) queryDBCache(ctx context.Context, model, text st
 		return nil, false
 	}
 	hash := sha256Hex(normalizeQuery(text))
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 {
+		return nil, false
+	}
 	var vecStr string
 	err := c.db.WithContext(ctx).Table("embedding_cache").
 		Select("embedding::text").
-		Where("text_hash = ? AND model = ? AND (expires_at IS NULL OR expires_at > NOW())", hash, model).
+		Where("tenant_id = ? AND text_hash = ? AND model = ? AND (expires_at IS NULL OR expires_at > NOW())", tenantID, hash, model).
 		Scan(&vecStr).Error
-	if err != nil || vecStr == "" {
+	if err != nil {
+		logger.Warnf("cached_embedding: queryDBCache failed, tenant=%d hash=%s: %v", tenantID, hash, err)
+		return nil, false
+	}
+	if vecStr == "" {
 		return nil, false
 	}
 	vec, err := parsePGVector(vecStr)
@@ -268,7 +278,7 @@ func (c *CachedEmbeddingClient) queryDBCache(ctx context.Context, model, text st
 	hitCtx := tenant.BackgroundWithTenant(ctx)
 	c.submit(func() {
 		_ = c.db.WithContext(hitCtx).Table("embedding_cache").
-			Where("text_hash = ? AND model = ?", hash, model).
+			Where("tenant_id = ? AND text_hash = ? AND model = ?", tenantID, hash, model).
 			Updates(map[string]any{
 				"hit_count":    gorm.Expr("hit_count + 1"),
 				"last_used_at": time.Now(),
@@ -285,6 +295,7 @@ func (c *CachedEmbeddingClient) persistDBCache(ctx context.Context, model, text 
 	vecLiteral := vecToPGString(vec)
 	tenantID := tenant.WriteTenantID(ctx)
 	if tenantID == 0 {
+		logger.Warnf("cached_embedding: persistDBCache skipped without tenant, hash=%s", hash)
 		return
 	}
 	now := time.Now()

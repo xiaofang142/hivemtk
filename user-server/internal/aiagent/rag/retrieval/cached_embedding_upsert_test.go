@@ -174,6 +174,26 @@ func TestCachedEmbeddingUpsert_CapturedSQL(t *testing.T) {
 	}
 }
 
+func TestCachedEmbeddingRedisKeyUsesTenantPrefixInOnMode(t *testing.T) {
+	previous := tenant.CurrentMode()
+	defer tenant.SetMode(previous)
+	tenant.SetMode(tenant.ModeOn)
+	c := &CachedEmbeddingClient{}
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	key := c.redisKey(ctx, "bge-m3", "same text")
+	if !strings.HasPrefix(key, "t7:rag:emb:bge-m3:") {
+		t.Fatalf("on 模式 L1 键应带租户前缀，实际 %q", key)
+	}
+	other := c.redisKey(tenant.WithTenantID(context.Background(), 8), "bge-m3", "same text")
+	if other == key {
+		t.Fatalf("不同租户 L1 键必须隔离，实际相同 %q", key)
+	}
+	tenant.SetMode(tenant.ModeOff)
+	if plain := c.redisKey(ctx, "bge-m3", "same text"); strings.HasPrefix(plain, "t7:") {
+		t.Fatalf("off 模式键形应保持兼容，实际 %q", plain)
+	}
+}
+
 func TestCachedEmbeddingUpsert_Integration(t *testing.T) {
 	// 缺口令直接 SKIP（不触发 testutil 配置的 Fatal）；有口令但库不可达由 helper SKIP。
 	if os.Getenv("POSTGRES_TEST_DSN") == "" &&
@@ -226,5 +246,44 @@ func TestCachedEmbeddingUpsert_Integration(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("重复写入后行数=%d want=1（ON CONFLICT 应更新而非新增）", count)
+	}
+
+	ctxTenant2 := tenant.WithTenantID(context.Background(), 2)
+	c.persistDBCache(ctxTenant2, model, text, makeFixedVector(1024, 0.5))
+	if err := db.WithContext(ctx).Table("embedding_cache").
+		Where("text_hash = ? AND model = ?", hash, model).Count(&count).Error; err != nil {
+		t.Fatalf("查询跨租户缓存行失败: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("不同租户同 hash/model 应共存 2 行，实际 %d", count)
+	}
+	c.persistDBCache(ctxTenant2, model, text, makeFixedVector(1024, 0.25))
+	var knownTenantCount int64
+	if err := db.WithContext(ctx).Table("embedding_cache").
+		Where("tenant_id = 1 AND text_hash = ? AND model = ?", hash, model).Count(&knownTenantCount).Error; err != nil {
+		t.Fatalf("复核租户 1 缓存行失败: %v", err)
+	}
+	if knownTenantCount != 1 {
+		t.Fatalf("同租户更新后租户 1 仍应只有 1 行，实际 %d", knownTenantCount)
+	}
+	if err := db.WithContext(ctx).Table("embedding_cache").
+		Where("text_hash = ? AND model = ?", hash, model).Count(&count).Error; err != nil {
+		t.Fatalf("复核总行数失败: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("同租户重复写入不应新增行，实际总行数 %d", count)
+	}
+
+	previousMode := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	defer tenant.SetMode(previousMode)
+	c.persistDBCache(context.Background(), model, text+"-no-tenant", makeFixedVector(1024, 0.1))
+	var orphanCount int64
+	if err := db.WithContext(ctx).Table("embedding_cache").
+		Where("text_hash = ? AND model = ?", sha256Hex(normalizeQuery(text+"-no-tenant")), model).Count(&orphanCount).Error; err != nil {
+		t.Fatalf("查询无租户写入失败: %v", err)
+	}
+	if orphanCount != 0 {
+		t.Fatalf("on 模式无租户上下文不应写入 L2 缓存，实际 %d 行", orphanCount)
 	}
 }
