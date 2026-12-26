@@ -7,8 +7,8 @@
 | 状态 | ✅ Accepted（约束登记即生效；Redis 化改造为**待触发项，未实施**） |
 | 决策者 | @maintainer-team（触发条件与优先级为架构口径；fail 口径留待实施时评审） |
 | 日期 | 2026-11-11 |
-| 适用范围 | `user-server/internal/middleware/{brute_force,rate_quota,visitor_rate_limit,mfa,ratelimit}.go`、`user-server/internal/router/{router,chat_routes,admin_routes,self_service_routes}.go`、`deploy/helm/hivemtk/` |
-| **关联文档** | [MIDDLEWARE_ORDER.md](../../../user-server/docs/architecture/MIDDLEWARE_ORDER.md)（中间件装配顺序）、[HA_DEPLOYMENT.md](../../operations/HA_DEPLOYMENT.md)（现行单机部署形态）、[helm chart README](../../../deploy/helm/hivemtk/README.md)（HPA 骨架现状）、[ADR-008](ADR-008-reach-rate-limit.md)（触达限流，本文范围外）、[DEPLOYMENT_GUIDE.md](../../DEPLOYMENT_GUIDE.md) |
+| 适用范围 | `user-server/internal/middleware/{brute_force,rate_quota,visitor_rate_limit,mfa,ratelimit}.go`、`user-server/internal/router/{router,chat_routes,admin_routes,self_service_routes}.go`、`charts/hivemtk/` |
+| **关联文档** | [MIDDLEWARE_ORDER.md](../../../user-server/docs/architecture/MIDDLEWARE_ORDER.md)（中间件装配顺序）、[HA_DEPLOYMENT.md](../../operations/HA_DEPLOYMENT.md)（现行单机部署形态）、[helm chart README](../../../charts/hivemtk/README.md)（HPA 骨架现状）、[ADR-008](ADR-008-reach-rate-limit.md)（触达限流，本文范围外）、[DEPLOYMENT_GUIDE.md](../../DEPLOYMENT_GUIDE.md) |
 
 ## 1. 背景
 
@@ -18,9 +18,9 @@
 
 「存在水平扩缩意图」的证据链（如实陈述，不夸大现状）：
 
-- `deploy/helm/hivemtk/values.yaml:185-191` 有 `autoscaling` 骨架（`enabled: false`，minReplicas 2 / maxReplicas 10）；
-- `deploy/helm/hivemtk/Chart.yaml:10` 把 HPA 列入未实现注释；
-- `deploy/helm/hivemtk/README.md:129` 自证「**未实现** HPA (autoscaling.enabled 骨架默认 false)」；
+- `charts/hivemtk/values.yaml:185-191` 有 `autoscaling` 骨架（`enabled: false`，minReplicas 2 / maxReplicas 10）；
+- `charts/hivemtk/Chart.yaml:10` 把 HPA 列入未实现注释；
+- `charts/hivemtk/README.md:129` 自证「**未实现** HPA (autoscaling.enabled 骨架默认 false)」；
 - `templates/` 下只有 deployment / ingress / service，**没有 hpa.yaml**（挂起项 OPS-1 登记）。
 
 即：**意图存在（骨架 + OPS-1），当前无生效 HPA**。现行唯一生产形态是单机单实例

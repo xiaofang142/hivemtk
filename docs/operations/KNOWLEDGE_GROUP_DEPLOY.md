@@ -6,7 +6,7 @@
 >
 > ⚠️ 本文件 1.0 版（`34840307`「企业级文档」那一批写入）里有一批"照着做一定失败"的内容：
 > 不存在的迁移文件名、不存在的表名、不存在的指标名、一个从未存在过的 `config-center` 服务，
-> 以及一段和 `deploy/helm/hivemtk` 相互矛盾的 K8s YAML。
+> 以及一段和 `charts/hivemtk` 相互矛盾的 K8s YAML。
 > 2026-09-22 逐条按当日产码 + 本机活库重测后订正，每处都留了"原先是什么、为什么错"的账
 > （清剿同类问题的第二遍可跳过取证，但请不要跳过核对：结论会随产码漂移）。
 
@@ -19,7 +19,7 @@
 | 组件 | 最低版本 | 推荐版本 | 备注 |
 |------|----------|----------|------|
 | PostgreSQL | 13.x | 15.x | 含 pgvector 扩展（根 `docker-compose.yml` 用的镜像就是 `pgvector/pgvector:pg15`） |
-| user-server | 迁移注册表 ≥ `v3.15.0` | 当前主干 | 仓内没有"产品版本号"这一面：`v0.9.x` 这种写法找不到出处。今天复算的命中面（命令要把本文档自己排掉，否则会被本文档那几条"这个 tag 不存在"的订正行污染）：`grep -rn "v0\.9" docs/ *.md | grep -v KNOWLEDGE_GROUP_DEPLOY` 只命中 `THIRD_PARTY_LICENSES.md:86` 那个第三方依赖 `github.com/pkg/errors`；产码、`deploy/helm/`、compose 与 Dockerfile 面（仓内无 Dockerfile）对 `v0\.9` 零命中 ⇒ 对得上的版本面只有迁移号与 `deploy/helm/hivemtk/Chart.yaml:19` 的 `appVersion: "0.1.0"` |
+| user-server | 迁移注册表 ≥ `v3.15.0` | 当前主干 | 仓内没有"产品版本号"这一面：`v0.9.x` 这种写法找不到出处。今天复算的命中面（命令要把本文档自己排掉，否则会被本文档那几条"这个 tag 不存在"的订正行污染）：`grep -rn "v0\.9" docs/ *.md | grep -v KNOWLEDGE_GROUP_DEPLOY` 只命中 `THIRD_PARTY_LICENSES.md:86` 那个第三方依赖 `github.com/pkg/errors`；产码、`charts/`、compose 与 Dockerfile 面（仓内无 Dockerfile）对 `v0\.9` 零命中 ⇒ 对得上的版本面只有迁移号与 `charts/hivemtk/Chart.yaml:19` 的 `appVersion: "0.1.0"` |
 | Redis | 6.x | 7.x | **能不起，但不等于"可选"**：Redis 挂掉时各处缓存/限流按各自策略降级进程内（如 `internal/service/reach_gcra_limiter.go:81`），进程照跑；可 `/readyz` 会因 `50304` 恒返 503（`internal/router/health.go:156` 起）⇒ 上编排器时别把它当"没有也行" |
 | Docker | 20.x | 24.x | 只有仓内数据层用到：根 compose 只起 PG + Redis，应用侧部署形态见 §4 |
 
@@ -378,7 +378,7 @@ ssh mtk-prod 'curl -fsS -m 5 http://127.0.0.1:8204/api/health'
 ### 5.1 用仓内 chart，别再抄一份 Deployment
 
 本节 1.0 版手写了一整段 `kind: Deployment` YAML。它在仓里是**第二份**K8s 定义 ——
-`deploy/helm/hivemtk/`（`Chart.yaml` + `values.yaml` + `templates/{deployment,service,ingress}.yaml`）
+`charts/hivemtk/`（`Chart.yaml` + `values.yaml` + `templates/{deployment,service,ingress}.yaml`）
 才是本仓登记的那份（OPT-MISC-01），而两份恰好互相矛盾，抄文档的人拿到的是错的那份：
 
 | 那段 YAML 写的 | 产码 / chart 实际 |
@@ -391,9 +391,9 @@ ssh mtk-prod 'curl -fsS -m 5 http://127.0.0.1:8204/api/health'
 ⇒ 现在这一节只给指向，数值以 chart 为准：
 
 ```bash
-helm template hivemtk ./deploy/helm/hivemtk            # 渲染预览
-helm lint ./deploy/helm/hivemtk                        # 结构检查
-helm install hivemtk ./deploy/helm/hivemtk -n hivemtk --create-namespace
+helm template hivemtk ./charts/hivemtk            # 渲染预览
+helm lint ./charts/hivemtk                        # 结构检查
+helm install hivemtk ./charts/hivemtk -n hivemtk --create-namespace
 ```
 
 端口（`service.targetPort` 与两个探针的 `port` 都等于 `DefaultListenPort=8204`）、
@@ -406,7 +406,7 @@ helm install hivemtk ./deploy/helm/hivemtk -n hivemtk --create-namespace
 其中 README 那一格第一遍是**无效变异**：只把行尾换成占位、判据子串还在 ⇒ 门当然不红，
 第二遍整行删掉才拿到红因 —— 改值式变异必须断言"判据串的命中数变 0"，否则测的是注码本身。
 chart 自身的状态与限制（**它是骨架、从没在真集群上跑过，本机也没有 helm 可 lint**）写在
-`deploy/helm/hivemtk/README.md`，装之前先读那一页的"2026-09-22 修掉的四处"。
+`charts/hivemtk/README.md`，装之前先读那一页的"2026-09-22 修掉的四处"。
 
 ### 5.2 滚动更新（本机形态，不是 compose）
 

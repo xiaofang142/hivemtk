@@ -846,7 +846,7 @@ class QuickstartContractTests(unittest.TestCase):
         shell_text = "\n".join(re.findall(r"```bash\n(.*?)\n```", text, re.DOTALL))
         required_setup = (
             "set +x",
-            "test -f deploy/deploy-api.sh || exit 1",
+            "test -f user-server/go.mod || exit 1",
             "test -f scripts/api_verify_full.py || exit 1",
             ': "${POSTGRES_TEST_USER:?',
             ': "${POSTGRES_TEST_DBNAME:?',

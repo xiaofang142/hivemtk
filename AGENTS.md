@@ -27,10 +27,9 @@
 ## 0. 先定位产品根目录（工作区根不是 git 仓，勿猜层级）
 
 工作区根 `~/Documents/www/go/hivemtk` 是**普通目录、没有 `.git`**；用户端主产品仓是与其平级的
-`~/Documents/www/go/hivemtk/hivemtk-user`（**独立 git 仓，非 submodule**）。真实代码
-（`deploy/`、`user-server/`、`user-web/`、`skills/`）都在 `hivemtk-user/`。
-工作区根也有一个 `deploy/`——那是平台侧另一套发布入口（`deploy.sh` + `deploy.conf`），
-**不含判据文件 `deploy-api.sh`**（判据文件只在 `hivemtk-user/deploy/` 存在，2026-11-25 实测）。
+`~/Documents/www/go/hivemtk/hivemtk-user`（**独立 git 仓，非 submodule**）。真实代码（`user-server/`、`user-web/`、`skills/`）都在 `hivemtk-user/`；
+本机发布执行器位于 `hivemtk-user/deploy/`，该目录不纳入版本控制（见 `.gitignore`）。
+工作区根也有一个 `deploy/`——那是平台侧另一套发布入口（`deploy.sh` + `deploy.conf`）。
 `git rev-parse --show-toplevel` 从产品仓子目录跑会返回 `hivemtk-user` 本身，
 `--show-superproject-working-tree` 为空；不要按 submodule 或旧的内层 `hivemtk/` 处理。
 
@@ -40,8 +39,8 @@
 ```bash
 # 在产品仓任意目录（含 user-server/、docs/）启动时运行：
 APP=$PWD
-while [ "$APP" != "/" ] && [ ! -f "$APP/deploy/deploy-api.sh" ]; do APP=$(dirname "$APP"); done
-[ -f "$APP/deploy/deploy-api.sh" ] || { echo "未找到主代码目录（含 deploy/deploy-api.sh）；若从工作区根启动，请先 cd hivemtk-user"; exit 1; }
+while [ "$APP" != "/" ] && [ ! -f "$APP/user-server/go.mod" ]; do APP=$(dirname "$APP"); done
+[ -f "$APP/user-server/go.mod" ] || { echo "未找到主代码目录（含 user-server/go.mod）；若从工作区根启动，请先 cd hivemtk-user"; exit 1; }
 # APP = <workspace>/hivemtk-user
 
 # 从工作区根启动时，先进入平级产品仓再执行上面同一段：

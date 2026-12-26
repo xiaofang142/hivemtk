@@ -29,10 +29,10 @@ hivemtk/
 
 ```bash
 # 1) 渲染预览
-helm template hivemtk ./deploy/helm/hivemtk
+helm template hivemtk ./charts/hivemtk
 
 # 2) 静态检查
-helm lint ./deploy/helm/hivemtk
+helm lint ./charts/hivemtk
 
 # 3) 安装到 k8s (需先准备 secrets)
 #    这五个 key 一个都不能少：values.yaml 的 env 段按这五个名字做 secretKeyRef，
@@ -46,14 +46,14 @@ kubectl create secret generic hivemtk-secrets \
   --from-literal=master-key=$(openssl rand -hex 32) \
   --from-literal=field-encryption-key=$(openssl rand -hex 32)
 
-helm install hivemtk ./deploy/helm/hivemtk \
+helm install hivemtk ./charts/hivemtk \
   --namespace hivemtk --create-namespace
 ```
 
 ## 自定义 values
 
 ```bash
-helm install hivemtk ./deploy/helm/hivemtk \
+helm install hivemtk ./charts/hivemtk \
   -f my-prod-values.yaml \
   --set replicaCount=3 \
   --set image.tag=v0.2.0

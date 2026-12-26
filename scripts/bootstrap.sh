@@ -39,7 +39,7 @@
 #                      本地 development 缺它降级明文仅 warn。与 FIELD_ENCRYPTION_KEY 分工：
 #                      后者只覆盖 geo 平台凭据与 SMTP 密码（internal/pkg/crypto，缺它不挡启动只降级）。
 #                      两把都要求 ≥32 字节（openssl rand -hex 32）；K8s 注入对照见
-#                      deploy/helm/hivemtk/values.yaml env 段注释。
+#                      charts/hivemtk/values.yaml env 段注释。
 #   MERCHANT_API_SECRET
 #                      仅 PLATFORM_ENABLED=true 时必须：它只被 config/platform.yaml 的
 #                      出站 HMAC 签名消费，平台端关态（离线部署默认）下整条链路不装配，

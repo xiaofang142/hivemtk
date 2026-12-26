@@ -204,7 +204,7 @@ func TestMessageHubAccountIndex_AutoMigrateRejectsIncompatibleIndex(t *testing.T
 }
 
 func TestMessageHubAccountIndex_DeploymentSchemaSnapshot(t *testing.T) {
-	query, err := os.ReadFile("../../../../deploy/message_hub_schema.sql")
+	query, err := os.ReadFile("testdata/message_hub_schema.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

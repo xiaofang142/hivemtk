@@ -23,8 +23,8 @@ log_pass() { echo -e "${GREEN}✅ $1${NC}"; }
 log_fail() { echo -e "${RED}❌ $1${NC}"; ERRORS=$((ERRORS+1)); }
 log_warn() { echo -e "${YELLOW}⚠️  $1${NC}"; WARNINGS=$((WARNINGS+1)); }
 
-if [ ! -f "$REPO_ROOT/deploy/deploy-api.sh" ]; then
-  echo -e "${RED}❌ 未找到 $REPO_ROOT/deploy/deploy-api.sh，请从用户端仓库运行检查${NC}" >&2
+if [ ! -f "$REPO_ROOT/user-server/go.mod" ]; then
+  echo -e "${RED}❌ 未找到 $REPO_ROOT/user-server/go.mod，请从用户端仓库运行检查${NC}" >&2
   exit 2
 fi
 

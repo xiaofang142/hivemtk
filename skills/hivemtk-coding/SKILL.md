@@ -10,7 +10,7 @@ description: Use when coding, fixing bugs, changing tests, or updating coding ru
 
 ## 1. 开工三步（写第一行代码之前）
 
-1. **定位应用根目录**：按 `AGENTS.md` §0 向上查找 `deploy/deploy-api.sh`（外层仓启动走兜底）。
+1. **定位应用根目录**：按 `AGENTS.md` §0 向上查找 `user-server/go.mod`（外层仓启动走兜底）。
 2. **读对应标准**（按本轮触碰面，至少一项，逐个 Read）：
    | 触碰面 | 必读 |
    |---|---|

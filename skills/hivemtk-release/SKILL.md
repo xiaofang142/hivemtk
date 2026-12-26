@@ -10,14 +10,14 @@ description: "Publishes HiveMtk changes: chain A deploys the Go API to productio
 ## 0. 先定位主代码目录（不要在命令里写死个人路径）
 
 **本仓是独立的 `hivemtk-user` 产品仓**；工作区根 `.../go/hivemtk` 是普通目录、没有 `.git`，
-`hivemtk-platform/`、`assetdpo/`、`sagex/` 都与本仓平级。真实代码（`deploy/`、`user-server/`、
-`user-web/`）在本仓。不要用 `git rev-parse --show-toplevel` 拼接旧 `/hivemtk` 后缀猜层级。
-正确做法是**从当前目录向上找含 `deploy/deploy-api.sh` 的产品仓根**：
+`hivemtk-platform/`、`assetdpo/`、`sagex/` 都与本仓平级。真实代码（`user-server/`、
+`user-web/`）在本仓；链 A 执行器位于本机未入库的 `deploy/`。不要用 `git rev-parse --show-toplevel` 拼接旧 `/hivemtk` 后缀猜层级。
+正确做法是**从当前目录向上找含 `user-server/go.mod` 的产品仓根**：
 
 ```bash
 APP=$PWD
-while [ "$APP" != "/" ] && [ ! -f "$APP/deploy/deploy-api.sh" ]; do APP=$(dirname "$APP"); done
-[ -f "$APP/deploy/deploy-api.sh" ] || { echo "未找到主代码目录（含 deploy/deploy-api.sh）；若从工作区根启动，请先 cd hivemtk-user"; exit 1; }
+while [ "$APP" != "/" ] && [ ! -f "$APP/user-server/go.mod" ]; do APP=$(dirname "$APP"); done
+[ -f "$APP/user-server/go.mod" ] || { echo "未找到主代码目录（含 user-server/go.mod）；若从工作区根启动，请先 cd hivemtk-user"; exit 1; }
 echo "主代码目录: $APP"
 ```
 

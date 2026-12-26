@@ -1,9 +1,9 @@
 # =============================================================================
 # hivemtk Helm Chart 默认配置 (OPT-MISC-01)
 # 用法:
-#   helm install hivemtk ./deploy/helm/hivemtk -f my-values.yaml
-#   helm template hivemtk ./deploy/helm/hivemtk > rendered.yaml
-#   helm lint ./deploy/helm/hivemtk
+#   helm install hivemtk ./charts/hivemtk -f my-values.yaml
+#   helm template hivemtk ./charts/hivemtk > rendered.yaml
+#   helm lint ./charts/hivemtk
 # =============================================================================
 
 # 副本数 (生产 3+, 测试 1)

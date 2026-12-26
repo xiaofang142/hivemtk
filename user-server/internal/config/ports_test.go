@@ -222,7 +222,7 @@ func TestUserServerSelfBaseURL(t *testing.T) {
 	})
 }
 
-// TestHelmChartAlignsWithCodePorts 把 deploy/helm/hivemtk 那份 chart 拉进端口对账，
+// TestHelmChartAlignsWithCodePorts 把 charts/hivemtk 那份 chart 拉进端口对账，
 // 并检查 chart 自己的两个文件之间映射闭合。
 //
 // 为什么要读文件而不是比常量：2026-09-22 实测旧 chart 有两条"装上去就起不来"的错，
@@ -236,7 +236,7 @@ func TestUserServerSelfBaseURL(t *testing.T) {
 // 路径用 ../../../ 相对包目录（go test 的工作目录就是包目录），仓内先例见
 // internal/app/email_runtime_wiring_test.go 一族。
 func TestHelmChartAlignsWithCodePorts(t *testing.T) {
-	chartDir := filepath.Join("..", "..", "..", "deploy", "helm", "hivemtk")
+	chartDir := filepath.Join("..", "..", "..", "charts", "hivemtk")
 	readFile := func(name string) string {
 		t.Helper()
 		b, err := os.ReadFile(filepath.Join(chartDir, name))

@@ -368,7 +368,7 @@ stringData:
     FIELD_ENCRYPTION_KEY=<fek>
 ```
 
-Helm chart 已内建该挂载（`deploy/helm/hivemtk`，`secrets.enabled=true` 时把
+Helm chart 已内建该挂载（`charts/hivemtk`，`secrets.enabled=true` 时把
 `secrets.name` 指向的 Secret 只读挂载到 `secrets.mountPath`，默认 `/run/secrets`）：
 
 ```bash
@@ -376,7 +376,7 @@ kubectl -n hivemtk create secret generic hivemtk-secrets \
   --from-file=MASTER_KEY.txt=./MASTER_KEY.txt \
   --from-file=hivemtk.env=./hivemtk.env
 
-helm upgrade --install hivemtk ./deploy/helm/hivemtk \
+helm upgrade --install hivemtk ./charts/hivemtk \
   --set secrets.enabled=true \
   --set secrets.name=hivemtk-secrets
 ```

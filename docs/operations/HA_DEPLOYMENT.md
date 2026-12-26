@@ -193,7 +193,7 @@ sudo systemctl enable --now hivemtk-user
 systemctl status hivemtk-user
 ```
 
-> 本仓 `deploy/` 下只有一个 Helm **骨架**（`deploy/helm/hivemtk/Chart.yaml` 自述
+> 本仓 `charts/` 下只有一个 Helm **骨架**（`charts/hivemtk/Chart.yaml` 自述
 > 「状态: 骨架 (skeleton)，仅覆盖 user-server Deployment + Service + Ingress」），
 > **不代表现网形态**；单机高可用请按上面的 systemd 路线，不要按 k8s 写运维口径。
 > 真要按该 chart 起：`templates/deployment.yaml:5` 的名字是 `{{ .Chart.Name }}-user-server`

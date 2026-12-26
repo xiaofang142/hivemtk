@@ -97,7 +97,7 @@ PY
   fi
 }
 
-if [ ! -f "$PROJECT_ROOT/deploy/deploy-api.sh" ] || [ ! -d "$DOCS_DIR" ]; then
+if [ ! -f "$PROJECT_ROOT/user-server/go.mod" ] || [ ! -d "$DOCS_DIR" ]; then
   printf 'FAIL 产品根或功能文档目录不存在: root=%s docs=%s\n' "$PROJECT_ROOT" "$DOCS_DIR"
   exit 1
 fi

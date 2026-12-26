@@ -14,13 +14,13 @@
 - `HIVEMTK_ADMIN_PASS`：专用 `e2e_admin` 管理员登录口令；不要使用人工管理员账号。
 - `HIVEMTK_BRIDGE_TOKEN` 只供 bridge 链路；隔离 API/CRM/SC-001 命令不应为规避检查而配置它。
 
-先进入 `hivemtk-user/` 产品仓根目录或当前任务工作树根目录，以 `deploy/deploy-api.sh` 和 `scripts/api_verify_full.py` 为判据。预先通过已有的秘密注入提供 `POSTGRES_TEST_USER`、`POSTGRES_TEST_DBNAME`、`POSTGRES_TEST_PASSWORD`、`HIVEMTK_ADMIN_PASS`，并导出已经核实同库的本地测试 API 地址 `HIVEMTK_BASE`。不要直接加载业务 `.env` 替代测试连接配置；`POSTGRES_TEST_*` 不由此 Python 脚本自动读取，以下显式映射到 `HIVEMTK_DB_*`。
+先进入 `hivemtk-user/` 产品仓根目录或当前任务工作树根目录，以 `user-server/go.mod` 和 `scripts/api_verify_full.py` 为判据。预先通过已有的秘密注入提供 `POSTGRES_TEST_USER`、`POSTGRES_TEST_DBNAME`、`POSTGRES_TEST_PASSWORD`、`HIVEMTK_ADMIN_PASS`，并导出已经核实同库的本地测试 API 地址 `HIVEMTK_BASE`。不要直接加载业务 `.env` 替代测试连接配置；`POSTGRES_TEST_*` 不由此 Python 脚本自动读取，以下显式映射到 `HIVEMTK_DB_*`。
 
 以下准备命令不连接数据库或 API，变量缺失即停止且不打印其值：
 
 ```bash
 set +x
-test -f deploy/deploy-api.sh || exit 1
+test -f user-server/go.mod || exit 1
 test -f scripts/api_verify_full.py || exit 1
 : "${POSTGRES_TEST_USER:?缺少测试库用户名}"
 : "${POSTGRES_TEST_DBNAME:?缺少测试库名}"
