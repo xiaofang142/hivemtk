@@ -606,6 +606,7 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 		if task == nil && run != nil && run.Status == "failed" && run.LastRunAt != nil && time.Since(*run.LastRunAt) < customerProfileRetryBackoff {
 			return false, run.LastRunAt.Add(customerProfileRetryBackoff), nil
 		}
+		existingRun = run
 		if run != nil {
 			afterID = run.LastMessageID
 			cursorOnFailure = afterID
@@ -704,6 +705,13 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 			status = "no_signal"
 		}
 	}
+	if status == "no_signal" && existingRun != nil && profileRunHasTags(existingRun.Tags) {
+		tagsJSON = existingRun.Tags
+		status = "completed"
+		if summary == "" {
+			summary = existingRun.Summary
+		}
+	}
 	runRecord := &model.CustomerProfileRun{
 		ChannelAccountID: decision.Account.ID,
 		ConversationID:   conversationID,
@@ -728,6 +736,11 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 	return true, time.Time{}, nil
 }
 
+func profileRunHasTags(raw string) bool {
+	var tags []json.RawMessage
+	return json.Unmarshal([]byte(strings.TrimSpace(raw)), &tags) == nil && len(tags) > 0
+}
+
 func (s *CustomerProfileService) recordRunFailure(ctx context.Context, accountID uint, conversationID string, hub *model.MessageHub, customer *model.Customer, agent *model.AIAgent, lastMessageID uint, count int, cause error) {
 	if s.runRepo == nil || hub == nil {
 		return
@@ -744,6 +757,11 @@ func (s *CustomerProfileService) recordRunFailure(ctx context.Context, accountID
 		Status:           "failed",
 		Error:            cause.Error(),
 		LastRunAt:        &now,
+	}
+	if existing, err := s.runRepo.GetByConversation(ctx, accountID, conversationID); err == nil && existing != nil {
+		run.Tags = existing.Tags
+		run.Summary = existing.Summary
+		run.CustomerID = existing.CustomerID
 	}
 	if customer != nil {
 		run.CustomerID = customer.ID

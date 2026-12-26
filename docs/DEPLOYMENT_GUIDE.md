@@ -323,8 +323,8 @@ curl http://127.0.0.1:8208/v1/models    # Embedding 服务模型清单
 | `SUPPLY_CHAIN_EXTRACTION_ENABLED` | 布尔开关，默认关闭；提取 worker 接受去首尾空白、忽略大小写后的 `true`、`1`、`on`、`yes`、`enabled` | 请求启用供应链事实提取；仍需非空模型版本及可用依赖/模型路由，否则 worker 不会启动。 |
 | `SUPPLY_CHAIN_EXTRACTION_MODEL_VERSION` | 字符串，默认空 | 冻结提取任务使用的模型版本标识；空值会阻止生产提取 worker 启用。 |
 | `SUPPLY_CHAIN_EXTRACTION_MODEL` | 字符串，默认空 | 可选的提取模型请求覆盖；空值不提供该覆盖。模型提供方与路由仍由既有 LLM dispatcher 配置决定。 |
-| `SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS` | 十进制整数，默认 `120` 秒；有效范围 `1`–`3600`，空值、非整数或越界时回退默认值 | 提取任务租约时长。 |
-| `SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS` | 十进制整数，默认 `30000` 毫秒；有效范围 `100`–`600000`，空值、非整数或越界时回退默认值 | 单次提取模型调用超时预算。 |
+| `SUPPLY_CHAIN_EXTRACTION_LEASE_SECONDS` | 十进制整数，默认 `300` 秒；有效范围 `1`–`3600`，空值、非整数或越界时回退默认值 | 提取任务租约时长。 |
+| `SUPPLY_CHAIN_EXTRACTION_TIMEOUT_MS` | 十进制整数，默认 `120000` 毫秒；有效范围 `100`–`600000`，空值、非整数或越界时回退默认值 | 单次提取模型调用超时预算。 |
 | `SUPPLY_CHAIN_EXTRACTION_MAX_ATTEMPTS` | 十进制整数，默认 `3`；有效范围 `1`–`20`，空值、非整数或越界时回退默认值 | 提取任务最大尝试次数。 |
 | `SUPPLY_CHAIN_EXTRACTION_CONTEXT_CHARS` | 十进制整数，默认 `12000`；有效范围 `256`–`1000000`，空值、非整数或越界时回退默认值 | 提取上下文字符预算。 |
 | `SUPPLY_CHAIN_MATCH_ENABLED` | 布尔开关，默认关闭；接受去空白并忽略大小写后的 `true`、`1`、`yes`、`on` | 请求启动匹配 worker。 |

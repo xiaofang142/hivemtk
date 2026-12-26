@@ -327,7 +327,10 @@ func (h *HybridSearcher) embedQuery(ctx context.Context, query string) ([]float3
 	if cfg.RequestTimeout <= 0 || cfg.RequestTimeout > retrievalEmbeddingTimeoutSeconds {
 		cfg.RequestTimeout = retrievalEmbeddingTimeoutSeconds
 	}
-	vec, err := h.embeddingClient.EmbedOne(ctx, &cfg, query)
+	cfg.MaxRetries = 1
+	queryCtx, cancel := context.WithTimeout(ctx, retrievalEmbeddingTimeoutSeconds*time.Second)
+	defer cancel()
+	vec, err := h.embeddingClient.EmbedOne(queryCtx, &cfg, query)
 	if err != nil {
 		return nil, err
 	}

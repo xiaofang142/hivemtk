@@ -161,6 +161,20 @@ func (c *CachedEmbeddingClient) Embed(ctx context.Context, cfg *llm.EmbeddingCon
 }
 
 func (c *CachedEmbeddingClient) EmbedOne(ctx context.Context, cfg *llm.EmbeddingConfig, text string) ([]float32, error) {
+	if cfg == nil {
+		cfg = c.inner.DefaultConfig()
+	}
+	if cfg != nil {
+		queryCfg := *cfg
+		if queryCfg.RequestTimeout <= 0 || queryCfg.RequestTimeout > retrievalEmbeddingTimeoutSeconds {
+			queryCfg.RequestTimeout = retrievalEmbeddingTimeoutSeconds
+		}
+		queryCfg.MaxRetries = 1
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, retrievalEmbeddingTimeoutSeconds*time.Second)
+		defer cancel()
+		cfg = &queryCfg
+	}
 	vectors, err := c.Embed(ctx, cfg, []string{text})
 	if err != nil {
 		return nil, err
@@ -269,13 +283,15 @@ func (c *CachedEmbeddingClient) persistDBCache(ctx context.Context, model, text 
 	}
 	hash := sha256Hex(normalizeQuery(text))
 	vecLiteral := vecToPGString(vec)
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 {
+		return
+	}
 	now := time.Now()
 	expiresAt := now.Add(c.ttlDB)
 	err := c.db.WithContext(ctx).Table("embedding_cache").
 		Clauses(clause.OnConflict{
-			// 唯一键是 (text_hash, model)，表中没有 tenant_id 列；此前多写一列导致
-			// ON CONFLICT 永远匹配不上（42P10），L2 缓存写入恒失败。
-			Columns: []clause.Column{{Name: "text_hash"}, {Name: "model"}},
+			Columns: []clause.Column{{Name: "tenant_id"}, {Name: "text_hash"}, {Name: "model"}},
 			DoUpdates: clause.Assignments(map[string]any{
 				"embedding":    gorm.Expr("EXCLUDED.embedding"),
 				"dimension":    len(vec),
@@ -285,6 +301,7 @@ func (c *CachedEmbeddingClient) persistDBCache(ctx context.Context, model, text 
 			}),
 		}).
 		Create(map[string]any{
+			"tenant_id":    tenantID,
 			"text_hash":    hash,
 			"text_content": text,
 			"model":        model,

@@ -227,6 +227,7 @@ func (m *RagHybridMigration) createEmbeddingCache(ctx context.Context) error {
 	stmt := `
 		CREATE TABLE IF NOT EXISTS embedding_cache (
 			id              BIGSERIAL PRIMARY KEY,
+			tenant_id       BIGINT       NOT NULL DEFAULT 1,
 			text_hash       VARCHAR(64)  NOT NULL,
 			text_content    TEXT         NOT NULL,
 			model           VARCHAR(100) NOT NULL,
@@ -237,7 +238,7 @@ func (m *RagHybridMigration) createEmbeddingCache(ctx context.Context) error {
 			expires_at      TIMESTAMP,
 			created_at      TIMESTAMP    DEFAULT NOW(),
 			updated_at      TIMESTAMP    DEFAULT NOW(),
-			CONSTRAINT uk_embedding_cache_hash_model UNIQUE (text_hash, model)
+			CONSTRAINT uk_embedding_cache_hash_model UNIQUE (tenant_id, text_hash, model)
 		);
 		CREATE INDEX IF NOT EXISTS idx_embedding_cache_expires ON embedding_cache(expires_at);
 		CREATE INDEX IF NOT EXISTS idx_embedding_cache_last_used ON embedding_cache(last_used_at);

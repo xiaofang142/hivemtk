@@ -24,10 +24,6 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// 本文件钉住 embedding_cache 的 ON CONFLICT 目标必须与真实表结构一致：
-// 表只有 UNIQUE (text_hash, model)，没有 tenant_id。此前多写一列会恒报 42P10，
-// L2 缓存写入只记日志、实际从没成功过。
-
 func sourcePathFromTest(t *testing.T, rel string) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
@@ -46,7 +42,6 @@ func readSource(t *testing.T, rel string) string {
 	return string(buf)
 }
 
-// onConflictColumns 从源码的 clause.OnConflict{...} 中抽出 Columns 里的列名。
 func onConflictColumns(t *testing.T, src string) []string {
 	t.Helper()
 	start := strings.Index(src, "clause.OnConflict{")
@@ -80,29 +75,21 @@ func TestCachedEmbeddingUpsert_ConflictColumnsMatchSchema(t *testing.T) {
 	for _, c := range cols {
 		got[c] = true
 	}
-	if got["tenant_id"] {
-		t.Errorf("ON CONFLICT 列含 tenant_id，但 embedding_cache 表没有该列（42P10 恒失败）: %v", cols)
+	if !got["tenant_id"] || !got["text_hash"] || !got["model"] {
+		t.Errorf("ON CONFLICT 列必须包含 tenant_id、text_hash 与 model，实际 %v", cols)
 	}
-	if !got["text_hash"] || !got["model"] {
-		t.Errorf("ON CONFLICT 列必须同时含 text_hash 与 model，实际 %v", cols)
-	}
-	if len(got) != 2 {
-		t.Errorf("ON CONFLICT 列应恰为 (text_hash, model)，实际 %v", cols)
+	if len(got) != 3 {
+		t.Errorf("ON CONFLICT 列应恰为 (tenant_id, text_hash, model)，实际 %v", cols)
 	}
 }
 
 func TestEmbeddingCacheConflictSchemaFact(t *testing.T) {
 	src := readSource(t, "../../../migration/migrations/rag_hybrid_migration.go")
-	if !strings.Contains(src, "UNIQUE (text_hash, model)") {
-		t.Fatal("迁移事实源中未找到 UNIQUE (text_hash, model)：表结构判据已失效")
-	}
-	if strings.Contains(src, "CONSTRAINT uk_embedding_cache_hash_model UNIQUE (tenant_id") {
-		t.Fatal("表结构已加入 tenant_id 唯一键，本测试的前提不再成立")
+	if !strings.Contains(src, "UNIQUE (tenant_id, text_hash, model)") {
+		t.Fatal("迁移事实源中未找到 UNIQUE (tenant_id, text_hash, model)：表结构判据已失效")
 	}
 }
 
-// fakeUpsertDriver 是一个只返回「表存在」与「执行成功」的内存 driver：
-// 让 persistDBCache 走完表存在性探测 + 写入路径，但完全不碰真实数据库。
 type fakeUpsertDriver struct{}
 
 func (fakeUpsertDriver) Open(string) (driver.Conn, error) { return &fakeUpsertConn{}, nil }
@@ -136,7 +123,6 @@ func (r *fakeUpsertRows) Next(dest []driver.Value) error {
 
 var registerFakeUpsertDriver sync.Once
 
-// newUpsertCaptureDB 用 fake 连接池 + GORM Create 回调捕获真实生成的 SQL，不连库。
 func newUpsertCaptureDB(t *testing.T) (*gorm.DB, *[]string) {
 	t.Helper()
 	registerFakeUpsertDriver.Do(func() {
@@ -180,11 +166,11 @@ func TestCachedEmbeddingUpsert_CapturedSQL(t *testing.T) {
 			"若为 0，说明表存在性探测回调未生效或写入路径被短路", len(*captured))
 	}
 	sql := (*captured)[0]
-	if !strings.Contains(sql, `ON CONFLICT ("text_hash","model")`) {
-		t.Errorf("SQL 的冲突目标不是 (text_hash, model): %s", sql)
+	if !strings.Contains(sql, `ON CONFLICT ("tenant_id","text_hash","model")`) {
+		t.Errorf("SQL 的冲突目标不是 (tenant_id, text_hash, model): %s", sql)
 	}
-	if strings.Contains(sql, "tenant_id") {
-		t.Errorf("SQL 中不应出现 tenant_id: %s", sql)
+	if !strings.Contains(sql, "tenant_id") {
+		t.Errorf("SQL 中应包含 tenant_id: %s", sql)
 	}
 }
 

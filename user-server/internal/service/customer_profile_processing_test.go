@@ -303,3 +303,78 @@ func TestCustomerProfileEnqueue_RejectsBlankText(t *testing.T) {
 		t.Fatal("空白文本应被过滤，仅有效文本可以入队")
 	}
 }
+
+type profileErrorMessageJudge struct {
+	err error
+}
+
+func (judge profileErrorMessageJudge) Judge(_ context.Context, _ customerProfileJudgeRequest) (*customerProfileJudgement, error) {
+	return nil, judge.err
+}
+
+func TestCustomerProfileProcess_ExplicitEmptyTagsPreservesPriorRunTags(t *testing.T) {
+	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{
+		{Tags: []customerProfileTag{{Tag: "关注价格"}}, Summary: "识别到价格关注"},
+		{Tags: []customerProfileTag{}, ValidEmptyTags: true, Summary: "本轮未发现新信号"},
+	}}
+	fixture := newProfileProcessingFixture(t, false, judge)
+	fixture.account.PrivateProfileMessageThreshold = 1
+	first := fixture.inbound(t, 1)
+	if complete, _, err := fixture.service.processProfileHub(fixture.ctx, &first[0], nil, true); err != nil || !complete {
+		t.Fatalf("首次画像处理失败，完成=%t，错误=%v", complete, err)
+	}
+	initial := fixture.latestRun(t)
+	if initial.Status != "completed" || !profileRunHasTags(initial.Tags) {
+		t.Fatalf("首次画像应保存标签，实际记录 %+v", initial)
+	}
+	second := fixture.inbound(t, 1)
+	if complete, _, err := fixture.service.processProfileHub(fixture.ctx, &second[0], nil, true); err != nil || !complete {
+		t.Fatalf("空信号画像处理失败，完成=%t，错误=%v", complete, err)
+	}
+	latest := fixture.latestRun(t)
+	if latest.Status != "completed" || latest.Tags != initial.Tags || latest.LastMessageID != second[0].ID || latest.Summary != "本轮未发现新信号" {
+		t.Fatalf("合法空标签不应清空已有运行标签，实际记录 %+v，初始标签 %s", latest, initial.Tags)
+	}
+	assignments, err := fixture.service.assignmentRepo.ListByCustomerID(fixture.ctx, latest.CustomerID)
+	if err != nil || len(assignments) != 1 || assignments[0].Tag != "关注价格" {
+		t.Fatalf("已有客户标签应保留，实际 %v，错误 %v", assignments, err)
+	}
+}
+
+func TestCustomerProfileProcess_ExplicitEmptyTagsWithoutHistoryStaysNoSignal(t *testing.T) {
+	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{
+		{Tags: []customerProfileTag{}, ValidEmptyTags: true, Summary: "暂无可提取信号"},
+	}}
+	fixture := newProfileProcessingFixture(t, false, judge)
+	fixture.account.PrivateProfileMessageThreshold = 1
+	messages := fixture.inbound(t, 1)
+	if complete, _, err := fixture.service.processProfileHub(fixture.ctx, &messages[0], nil, true); err != nil || !complete {
+		t.Fatalf("首次空信号画像处理失败，完成=%t，错误=%v", complete, err)
+	}
+	run := fixture.latestRun(t)
+	if run.Status != "no_signal" || profileRunHasTags(run.Tags) || run.LastMessageID != messages[0].ID {
+		t.Fatalf("无历史标签的合法空结果应保持 no_signal，实际记录 %+v", run)
+	}
+}
+
+func TestCustomerProfileProcess_FailurePreservesPriorRunTagsAndSummary(t *testing.T) {
+	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{
+		{Tags: []customerProfileTag{{Tag: "关注价格"}}, Summary: "识别到价格关注"},
+	}}
+	fixture := newProfileProcessingFixture(t, false, judge)
+	fixture.account.PrivateProfileMessageThreshold = 1
+	first := fixture.inbound(t, 1)
+	if complete, _, err := fixture.service.processProfileHub(fixture.ctx, &first[0], nil, true); err != nil || !complete {
+		t.Fatalf("首次画像处理失败，完成=%t，错误=%v", complete, err)
+	}
+	initial := fixture.latestRun(t)
+	fixture.service.judge = profileErrorMessageJudge{err: errors.New("画像模型超时")}
+	second := fixture.inbound(t, 1)
+	if complete, _, err := fixture.service.processProfileHub(fixture.ctx, &second[0], nil, true); err == nil || complete {
+		t.Fatalf("模型失败应返回错误，完成=%t，错误=%v", complete, err)
+	}
+	failed := fixture.latestRun(t)
+	if failed.Status != "failed" || failed.Tags != initial.Tags || failed.Summary != initial.Summary || failed.LastMessageID != initial.LastMessageID || failed.CustomerID != initial.CustomerID {
+		t.Fatalf("失败记录应保留已有标签、摘要、客户与游标，实际 %+v，初始 %+v", failed, initial)
+	}
+}

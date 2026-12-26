@@ -136,3 +136,39 @@ func TestEmbeddingTimeoutFailsFast(t *testing.T) {
 		t.Fatalf("超时快速失败失效：耗时 %.1fs", elapsed.Seconds())
 	}
 }
+
+func TestEmbeddingOneServerErrorFailsFast(t *testing.T) {
+	clearEmbeddingEnv(t)
+	var mu sync.Mutex
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":{"code":"1033","message":"embedding unavailable"}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	svc := NewEmbeddingService()
+	cfg := embeddingErrConfig(svc, srv.URL+"/v1")
+	cfg.MaxRetries = 5
+	cfg.RequestTimeout = 60
+
+	start := time.Now()
+	_, err := svc.EmbedOne(context.Background(), cfg, "hello")
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("对端持续 5xx 时单条查询向量化应返回错误")
+	}
+	mu.Lock()
+	got := hits
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("单条查询向量化应快速失败，期望 1 次请求，实际 %d 次", got)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("单条查询向量化 5xx 应快速失败，实际耗时 %s", elapsed)
+	}
+}
