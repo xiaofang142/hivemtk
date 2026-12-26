@@ -3,8 +3,9 @@ import { http } from '@/utils/request'
 const base = '/api/manage/crm'
 
 export const crmApi = {
-  businessDictionary(parent) {
-    return http.get(`${base}/dictionaries/${encodeURIComponent(parent)}`)
+  async businessDictionary(parent) {
+    const data = await http.get(`/api/config/dictionaries/${encodeURIComponent(parent)}`)
+    return { list: Array.isArray(data?.items) ? data.items : [], transitions: Array.isArray(data?.transitions) ? data.transitions : [] }
   },
   listCustomers(params = {}) {
     return http.get(`${base}/customers`, params)
