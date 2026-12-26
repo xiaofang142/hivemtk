@@ -82,3 +82,9 @@
 - `channel_accounts` 35 行 canonical 分组分布：sagex 19、web 6、wecom 3、feishu 2、wecomcs 2、whatsapp 2、telegram 1；`adapter_accounts` 8、`adapter_account_health` 2、`group_gate_policies` 1、`bridge_selector_health` 4、`lead_mining_notify_routes` 11；旧 `channels`、旧品牌卡片/通道表已不存在；`message_hub` 134,798 行已迁至 `group_code` 且 `platform` 列已删除。
 - 发布故障闭环：启动期 `postMigrateMessageHubUniqueIndex` 不识别生产旧六列 platform 索引导致 panic，已补兼容形状并加回归测试；第四轮发布健康检查因遗留远端 pg_dump 访问锁在 60 秒内未完成迁移而停机，终止 dump 后容器启动完成全部迁移，容器与公网 `/api/health` 均 ok，默认口令探针 GREEN（公开 seed 口令 401）。
 - 台账：`docs/operations/PROD_TOPOLOGY_CHANGES.md` 已登记发布与迁移记录；`deploy/.api-deploy-state.json` 已更新至 `8779ec0656774228c3dc39f966ba2e2559313176`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261226-001309`，当前 message_hub schema 指纹 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`。
+
+## 深度审计收口（2026-12-26）
+
+- 检查并清理了上一轮遗漏：`msg_hourly_summary` 旧 `platform` 列与别名值、`inbox_assignments.platform`、`platform_accounts` 运行时/种子/驾驶舱依赖、遗留备份/废弃表、14 个旧命名索引、过期 e2e 脚本 `deep_platform_account.sh`。
+- 新增并注册迁移 `v3.221.0`，本地从生产快照（迁移前 2026-12-25 dump 与迁移后 live dump）分别复演完整 AutoMigrate + versioned migrations 均通过；完整记录与生产核验见 `docs/operations/PROD_TOPOLOGY_CHANGES.md` 的 2026-12-26 章节。
+- 生产已发布 `1f81a12e9`，v3.221.0 已完成，248 条迁移记录全部 completed，健康检查与默认口令探针 GREEN。

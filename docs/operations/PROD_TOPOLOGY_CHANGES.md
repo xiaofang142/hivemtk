@@ -2966,3 +2966,30 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 线上健康与探针：容器内 `http://127.0.0.1:8204/api/health` 与公网 `https://workapi.xapptool.cn/api/health` 均返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`；默认口令探针 GREEN（公开 seed 口令 401，`default_credential_probe=ok`）。
 - 发布台账：`deploy/.api-deploy-state.json` 已更新到 `8779ec0656774228c3dc39f966ba2e2559313176`，记录 82 个 `user-server` 变更提交与上述 schema 身份/镜像/回滚点；`verify_note` 说明健康等待因残留 dump 超时后人工启动恢复的经过。
 - 非阻塞限制：`user-server/docs/swagger.*` 未随本次接口清理重生成（Go 1.27 下 `swag init` 对标准库 `math/rand/v2` 报 `method must have no type parameters`）；真实 webhook/channelbus/chat-public 回调与协议发送能力按边界保留。
+
+## 2026-12-26 渠道分组深度审计收口：v3.221.0 遗留清理与发布
+
+- 发布代码 `1f81a12e9 chore(channel-group): finish legacy platform cleanup and summary migration`，已推送 `upstream/master` 与 `gitee-upstream/master`。部署链 A `deploy/deploy-api.sh --force --fail-stop` 全流程（go vet、`make test-go` 全包真实 DB 串行回归、镜像构建、迁移、健康检查）通过。
+- 代码清理范围：
+  - `msg_hourly_summary` 全链路字段由 `platform` 改为 canonical `group_code`（模型、仓储 upsert/冲突列、聚合服务、Dashboard 查询与 `MessageVolumePoint`、相关测试）。
+  - 删除退役 `platform_accounts` 运行时链路：`PlatformAccount` 模型与 BeforeSave、无调用方仓储 `internal/repository/platform_account.go`、AutoMigrate 注册、`coreOwnedTables` 登记、过期 e2e 脚本；`SalesCockpitRepository.ChannelHealth` 改读统一 `adapter_accounts`，前端 `SalesCockpit` 与单测改用 `group_code`；`cmd/seed` 改为写入 canonical `AdapterAccount`（保留原 seed 账号消息 ID 与健康关联）。
+  - `inbox_assignments.platform` 改为 `group_code`（模型、仓储写入、seed、测试）；`external_customers` 与 `external_orders` 的旧命名索引常量改为 canonical 名称并同步启动测试；清理历史注释中的旧索引名。
+- 新增迁移 `v3.221.0`（已注册 `initial_schema.go`，支持幂等重跑）：
+  - 将 `msg_hourly_summary.platform` 归一为 canonical group_code（复用历史别名映射，旧值 `douyin/personal_wx/qq/xiaohongshu/web_embed/bilibili/weibo` 等落 `sagex`），按 `(tenant_id,hour_bucket,merchant_id,group_code)` 合并计数并取最大 updated_at，重建 `uni_mhs_bucket_dim(tenant_id,hour_bucket,merchant_id,group_code)` 并删除 `platform` 列。
+  - 将 `inbox_assignments.platform` 归一后改为 `group_code` 并删除旧列。
+  - 删除 `message_hub_account_fix_bak`、`tenant_edition_settings`、`tenant_modules_bak_20261030`、`_zombie_backup_1207`、`unified_messages`、`unified_replies`、`platform_accounts`，清理对应 `channel_migration_audits`。
+  - 将 14 个旧名索引重建为 canonical group_code 命名并删除旧索引；`module_tables`/部署门禁依赖的 `message_hub` 唯一索引名 `uni_message_hub_platform_msg_conv` 与外部 `platform_msg_id` 相关索引保留。
+- 验证：
+  - 新增 `TestChannelGroupLegacyCleanupMigration` 覆盖别名合并、列删除、唯一索引列、遗留表/索引清理、idempotent 重跑与 external_orders 唯一索引按 group_code 生效；`go build ./...`、`go vet ./...`、`go test -run '^$' ./...` 通过。
+  - 全包回归（部署前 `make test-go` 真实 DB `-p 1`）：通过。此前定向/分拆回归：`migration/migrations` 40.6s、`pkg/db` 103.9s、`model` 1.1s、`repository` 103.0s、`controller` 74.4s、`service` 698.0s、`cmd/seed` 3.4s 全部通过。
+  - 静态门禁：`scripts/check-architecture.sh`、`check-error-leak.py`、`check-gorm-only.sh`、`check-md-links-offline.py`、`check_model_migration.py`、`check-doc-consistency.sh`、`check-enum-consistency.sh check_retired_unified_messages` 均通过。
+  - 前端：`vitest run tests/unit/salesCockpit_metric_semantics.test.js` 4/4 通过；`npm run build` 通过（PWA 生成）。
+  - 本地生产数据复演：先用 2026-12-25 生产迁移前快照 `/tmp/prod_user_db_20261225.dump` 恢复本地库 `prod_v3221_chain_20261226` 跑完整 AutoMigrate + 迁移链（含 v3.221.0），再用本次只读导出的生产迁移后快照 `/tmp/prod_user_db_live_20261226.dump` 恢复全新本地库 `prod_v3221_live_20261226` 重演，`AUTOMIGRATE_OK`、`MIGRATION_OK`。结果：`migration_records` 248 行全部 completed（含 v3.221.0）；租户 130、tenant_config_params 6、config_params 302、system_config 123、tenant_modules 2884、channel_groups 16、channel_accounts 35（sagex19/web6/wecom3/feishu2/wecomcs2/whatsapp2/telegram1）、adapter_accounts 8、adapter_account_health 2、group_gate_policies 1、bridge_selector_health 4、lead_mining_notify_routes 11；`msg_hourly_summary` 130 条旧行合并为 78 条 canonical 行（custom/feishu/sagex/web/wecom/wecomcs），合计 session 3621 / ai 112 / human 10 / message 20699；`platform` 列不存在，唯一索引列为 `tenant_id,hour_bucket,merchant_id,group_code`；`inbox_assignments` 旧列不存在且值为 `custom`；7 张遗留表 0、14 个旧索引 0、14 个 canonical 索引齐全；`message_hub` 137076 行。
+- 生产发布与验证：
+  - 线上代码 `1f81a12e9cc29f4c63c1e2cabf40f119a39bcb6d`，二进制 sha256 `d432cffab0d6da291d692ad0da4f6e10f8896e2446bbfe18498f0bf0d7a978ea`，镜像 `sha256:03473da0d3034475a2d7e2d91e3ced483f0710be7020146d5c2c86a8ceb2dec5`，容器启动 `2026-12-26T02:55:33.239117416Z`，回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261226-102337`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，失败策略 stop。
+  - 发布后核验：`migration_records` 248 行全部 completed（含 `v3.221.0`）；`channel_groups` 16、`channel_accounts` 35（7 组分布不变）、`adapter_accounts` 8、`adapter_account_health` 2、`group_gate_policies` 1、`bridge_selector_health` 4、`lead_mining_notify_routes` 11；`tenants` 131、`tenant_config_params` 6、`config_params` 302、`system_config` 124、`tenant_modules` 2907（线上持续写入更新）；`msg_hourly_summary` 80 条 canonical 行（custom/feishu/sagex/web/wecom/wecomcs），合计 session 3746 / ai 114 / human 10 / message 21252，`platform` 列 0、唯一索引列为 `tenant_id,hour_bucket,merchant_id,group_code`；`inbox_assignments` 旧列 0、值 `custom`；7 张遗留表 0、14 个旧索引 0、14 个 canonical 索引齐全；`message_hub` 137624 行。
+  - 容器内 `http://127.0.0.1:8204/api/health` 与公网 `https://workapi.xapptool.cn/api/health` 均 ok；默认口令探针 GREEN（公开 seed 口令 401）。发布台账 `deploy/.api-deploy-state.json` 已更新到 `1f81a12e9cc29f4c63c1e2cabf40f119a39bcb6d`。
+- 保留边界与后续项：
+  - `humanize_scores.platform`、`low_quality_samples.platform` 与 humanize polisher 的 `PolishContext.Platform`/`HumanizeEvalInput.Platform` 属于 AI 拟人风格平台域（生产 0 行；样式映射覆盖 wechat/douyin/xiaohongshu/xianyu/tiktok/email 等），不是渠道分组 `channel_code` 债务，本轮保留并记录。
+  - `cards.platform`、`card_activities.platform`、`payments.platform`、`rag_sessions.platform` 等独立通用业务域字段保留；`platform_accounts` 已删除。
+  - `user-server/docs/docs.go` Swagger 因 Go 1.27 下 `swag init` 对 `math/rand/v2` 报错仍未重生成（旧 `/api/channels*` 文档残留），属已知工具链阻塞。
