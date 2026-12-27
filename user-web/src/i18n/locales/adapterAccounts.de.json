@@ -6,7 +6,7 @@
   "create": "Add platform app",
   "layerTitle": "Platform credentials and channel accounts are separate layers",
   "layerDescription": "This page stores platform adapter credentials and automatically links a channel account and access code. Routing, agent bindings and chat policies stay in Channel accounts.",
-  "group": "Platform group",
+  "group": "Kanalgruppe",
   "allGroups": "All groups",
   "keyword": "Keyword",
   "keywordPlaceholder": "Name / AppID / CorpID / access code",

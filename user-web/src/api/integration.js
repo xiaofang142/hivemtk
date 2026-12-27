@@ -56,7 +56,7 @@ export function testIntegration(id) {
   return http.post(`/api/integrations/${id}/test`)
 }
 export function getIntegrationLogs(params) {
-  // 后端 /api/integration/sync-logs 只按分页返回全平台日志，没有按账号过滤的参数，
-  // 所以按账号取最近一页再由调用方按 platform 收窄。
+  // 后端 /api/integration/sync-logs 只按分页返回全部日志，没有按账号过滤的参数，
+  // 所以按账号取最近一页再由调用方按 group_code 收窄。
   return getSyncLogs(params)
 }

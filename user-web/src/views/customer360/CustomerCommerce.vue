@@ -50,11 +50,11 @@
               min-width="165"
             />
             <el-table-column
-              :label="t('platform')"
+              :label="t('group_code')"
               min-width="110"
             >
               <template #default="{ row }">
-                {{ catalog.channelLabel(row.platform) || row.platform }}
+                {{ catalog.channelLabel(row.group_code) || row.group_code }}
               </template>
             </el-table-column>
           </template>

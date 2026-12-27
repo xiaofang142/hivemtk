@@ -6,7 +6,7 @@
   "create": "新增平台应用",
   "layerTitle": "平台应用凭据与业务账号分两层",
   "layerDescription": "本页维护平台应用（适配器）凭据并自动关联渠道账号与识别码；路由、智能体绑定、群聊/单聊策略等业务属性在「渠道账号」中维护。",
-  "group": "平台分组",
+  "group": "渠道分组",
   "allGroups": "全部分组",
   "keyword": "关键字",
   "keywordPlaceholder": "账号名 / AppID / CorpID / 识别码",

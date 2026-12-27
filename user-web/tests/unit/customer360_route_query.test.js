@@ -148,7 +148,7 @@ describe('客户 360 路由 query.id 同步', () => {
       sources: [{ source_key: 'a', source_account_id: 'acc-1', source_channel: 'qq', verified: true }],
       source_key: 'a',
       located_message_id: 'hub:77',
-      message_history: [{ id: 'hub:77', is_target: true, platform: 'qq', sender_type: 'customer', content: '供应链证据目标消息' }],
+      message_history: [{ id: 'hub:77', is_target: true, group_code: 'qq', sender_type: 'customer', content: '供应链证据目标消息' }],
       next_cursor: '',
       total: 1
     })

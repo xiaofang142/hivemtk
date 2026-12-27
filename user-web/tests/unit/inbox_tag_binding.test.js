@@ -11,7 +11,7 @@ const boundary = vi.hoisted(() => ({ tags: [], delete: vi.fn() }))
 vi.mock('@/utils/request', () => ({
   http: {
     get: vi.fn(url => {
-      const conversation = { id: 'tag-conversation', customer_name: '标签测试客户', platform: 'web', status: 'open', unread_count: 0, tags: boundary.tags }
+      const conversation = { id: 'tag-conversation', customer_name: '标签测试客户', group_code: 'web', status: 'open', unread_count: 0, tags: boundary.tags }
       if (url === '/api/inbox/conversations') return Promise.resolve({ list: [conversation], total: 1 })
       if (url === '/api/inbox/conversations/tag-conversation') return Promise.resolve(conversation)
       if (url === '/api/inbox/stats') return Promise.resolve({ total: 1, open: 1 })

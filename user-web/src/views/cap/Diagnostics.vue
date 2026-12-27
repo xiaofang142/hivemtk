@@ -90,13 +90,13 @@
 
       <div class="toolbar">
         <el-select
-          v-model="filters.platform"
-          placeholder="平台"
+          v-model="filters.group_code"
+          placeholder="渠道分组"
           clearable
           style="width: 160px"
         >
           <el-option
-            v-for="p in platformOptions"
+            v-for="p in groupCodeOptions"
             :key="p"
             :label="p"
             :value="p"
@@ -138,8 +138,8 @@
         :row-class-name="rowClassName"
       >
         <el-table-column
-          prop="platform"
-          label="平台"
+          prop="group_code"
+          label="渠道分组"
           width="140"
         />
         <el-table-column
@@ -252,7 +252,7 @@ const loading = ref(false)
 const error = ref('')
 
 const filters = reactive({
-  platform: '',
+  group_code: '',
   reasonCode: '',
   onlyNotReady: false
 })
@@ -279,8 +279,8 @@ const load = async () => {
   }
 }
 
-const platformOptions = computed(() => {
-  const set = new Set(rows.value.map((r) => r.platform).filter(Boolean))
+const groupCodeOptions = computed(() => {
+  const set = new Set(rows.value.map((r) => r.group_code).filter(Boolean))
   return [...set].sort()
 })
 
@@ -296,7 +296,7 @@ const readyPercent = computed(() => {
 
 const filteredRows = computed(() =>
   rows.value.filter((row) => {
-    if (filters.platform && row.platform !== filters.platform) return false
+    if (filters.group_code && row.group_code !== filters.group_code) return false
     if (filters.onlyNotReady && row.ready) return false
     if (filters.reasonCode && row.reason_code !== filters.reasonCode) return false
     return true
@@ -304,7 +304,7 @@ const filteredRows = computed(() =>
 )
 
 const resetFilters = () => {
-  filters.platform = ''
+  filters.group_code = ''
   filters.reasonCode = ''
   filters.onlyNotReady = false
 }

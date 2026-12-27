@@ -37,8 +37,8 @@
         size="small"
       >
         <el-table-column
-          prop="platform"
-          label="平台"
+          prop="group_code"
+          label="渠道分组"
           width="140"
         />
         <el-table-column
@@ -84,7 +84,7 @@ const load = async () => {
     const res = await capabilitiesApi.get()
     const data = res?.data ?? res ?? {}
     // D01 起 GET /api/capabilities 返回运行视图（capabilities/total/ready_count），
-    // 旧字段 entries/markdown 仅作兼容兜底；两者字段重叠部分是 platform/capability/via/note。
+    // 旧字段 entries/markdown 仅作兼容兜底；两者字段重叠部分是 group_code/capability/via/note。
     entries.value = data.capabilities ?? data.entries ?? []
     markdown.value = data.markdown ?? ''
   } finally {

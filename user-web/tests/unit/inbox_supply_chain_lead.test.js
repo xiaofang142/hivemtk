@@ -17,7 +17,7 @@ vi.mock('@/stores/channelCatalog', () => ({
   })
 }))
 
-const conversation = { id: 'conv-1', customer_name: '客户甲', status: 'open', platform: 'web' }
+const conversation = { id: 'conv-1', customer_name: '客户甲', status: 'open', group_code: 'web' }
 let wrapper
 let previousLocale
 let userStore

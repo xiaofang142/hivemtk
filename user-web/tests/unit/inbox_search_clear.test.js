@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn((url, params) => Promise.resolve(url === '/api/inbox/conversations'
     ? {
         list: params.nickname || params.keyword ? [] : [
-          { id: 'conv-search', customer_name: '搜索回归客户', platform: 'web', status: 'open', unread_count: 0 }
+          { id: 'conv-search', customer_name: '搜索回归客户', group_code: 'web', status: 'open', unread_count: 0 }
         ],
         total: params.nickname || params.keyword ? 0 : 40
       }
@@ -110,7 +110,7 @@ describe('收件箱搜索清除', () => {
     expect(listRequests()).toHaveLength(1)
     const params = listRequests()[0][1]
     expect(params).toMatchObject({ page: 1, conversation_type: 'group' })
-    expect(params.platform).toBe(clearing ? undefined : 'relay_a')
+    expect(params.group_code).toBe(clearing ? undefined : 'relay_a')
     expect(params).not.toHaveProperty('account_id')
   })
 
@@ -123,7 +123,7 @@ describe('收件箱搜索清除', () => {
     expect(listRequests().at(-1)[1].account_id).toBe(4)
     await platform.findComponent(ElOption).trigger('click')
     await settle(wrapper)
-    expect(listRequests().at(-1)[1].platform).toBe('relay_a')
+    expect(listRequests().at(-1)[1].group_code).toBe('relay_a')
     resolvePreviousAccount({ list: [], total: 0 })
     await settle(wrapper)
     expect(wrapper.findAll('.conv-item')).toHaveLength(1)

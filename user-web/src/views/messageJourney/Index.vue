@@ -172,11 +172,11 @@
               </template>
             </el-table-column>
             <el-table-column
-              label="平台"
+              label="渠道分组"
               width="130"
             >
               <template #default="{ row }">
-                {{ catalog.channelLabel(row.platform) || row.platform }}
+                {{ catalog.channelLabel(row.group_code) || row.group_code }}
               </template>
             </el-table-column>
             <el-table-column

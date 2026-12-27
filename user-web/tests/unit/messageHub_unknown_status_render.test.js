@@ -13,7 +13,7 @@ import { settle } from './settle-helper'
 // 判据读的是渲染出来的标签文本与 class（warning 型），不是源码。
 
 const api = vi.hoisted(() => ({
-  getPlatforms: vi.fn(),
+  getGroupCodes: vi.fn(),
   getStats: vi.fn(),
   getMessages: vi.fn(),
   getMessageById: vi.fn(),
@@ -34,7 +34,7 @@ import List from '@/views/messageHub/List.vue'
 
 const row = (over = {}) => ({
   id: over.id ?? 1,
-  platform: 'relay_a',
+  group_code: 'relay_a',
   account_id: 'acc-1',
   msg_id: 'm-' + (over.id ?? 1),
   msg_type: 'text',
@@ -52,7 +52,7 @@ const row = (over = {}) => ({
 let current = null
 
 async function mountList(rows) {
-  api.getPlatforms.mockResolvedValue({ platforms: ['relay_a'], msg_types: ['text'] })
+  api.getGroupCodes.mockResolvedValue({ group_codes: ['relay_a'], msg_types: ['text'] })
   api.getStats.mockResolvedValue({ total: rows.length, outbound_unknown: 1 })
   api.getMessages.mockResolvedValue({ list: rows, total: rows.length })
   csApi.getMyAgent.mockRejectedValue(new Error('no agent'))

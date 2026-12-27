@@ -18,9 +18,9 @@ const sources = [
 const response = (key, message, cursor = '', locatedMessageId = '') => ({
   sources, source_key: key, message_history: [message], located_message_id: locatedMessageId, next_cursor: cursor, total: 118
 })
-const recent = { id: 'hub:118', platform: 'qq', sender_type: 'customer', content: '最近发言' }
-const origin = { id: 'hub:2', is_origin: true, message_id: 'origin', platform: 'qq', sender_type: 'customer', is_group: true, sender_id: 'person-a', sender_name: '同名', quote_author_name: '同名', quote_author_id: 'person-c', content: '最初询价' }
-const target = { id: 'hub:77', is_target: true, message_id: 'target-msg', platform: 'qq', sender_type: 'customer', sender_id: 'person-a', content: '供应链证据目标消息' }
+const recent = { id: 'hub:118', group_code: 'qq', sender_type: 'customer', content: '最近发言' }
+const origin = { id: 'hub:2', is_origin: true, message_id: 'origin', group_code: 'qq', sender_type: 'customer', is_group: true, sender_id: 'person-a', sender_name: '同名', quote_author_name: '同名', quote_author_id: 'person-c', content: '最初询价' }
+const target = { id: 'hub:77', is_target: true, message_id: 'target-msg', group_code: 'qq', sender_type: 'customer', sender_id: 'person-a', content: '供应链证据目标消息' }
 const initialLocale = i18n.global.locale.value
 let wrapper
 

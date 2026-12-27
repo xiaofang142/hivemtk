@@ -46,7 +46,7 @@ const STATS = {
   inbound: 4,
   outbound: 2,
   unread: 1,
-  by_platform: { sagex: 4, relay_web: 2 },
+  by_group_code: { sagex: 4, relay_web: 2 },
   by_direction: { inbound: 4, outbound: 2 },
   by_msg_type: { text: 5, image: 1 },
   recent_24h: 42
@@ -56,7 +56,7 @@ const DLQ = {
   list: [
     {
       id: 11,
-      platform: 'sagex',
+      group_code: 'sagex',
       msg_id: 'm_11',
       direction: 'outbound',
       content: '在的呢',
@@ -66,7 +66,7 @@ const DLQ = {
     },
     {
       id: 12,
-      platform: 'relay_inbound',
+      group_code: 'relay_inbound',
       msg_id: 'm_12',
       direction: 'inbound',
       content: 'hello',
@@ -164,7 +164,7 @@ describe('图表：柱子高度是 stats 里的计数，不是随机数', () => 
   it('窗口内一条都没有时说的是"画不出"，不是留一张空白画布', async () => {
     http.get.mockImplementation((url) => {
       if (url === '/api/message-hub/stats') {
-        return Promise.resolve({ ...STATS, total: 0, inbound: 0, outbound: 0, by_platform: {}, by_direction: {}, by_msg_type: {} })
+        return Promise.resolve({ ...STATS, total: 0, inbound: 0, outbound: 0, by_group_code: {}, by_direction: {}, by_msg_type: {} })
       }
       return Promise.resolve(DLQ)
     })
@@ -179,7 +179,7 @@ describe('分组显示：表驱动标签，不合并未知分组，不虚构别�
   it('接口返回的分组编码显示分组名称，未知编码原样露出', async () => {
     http.get.mockImplementation((url) => {
       if (url === '/api/message-hub/stats') {
-        return Promise.resolve({ ...STATS, by_platform: { relay_direct: 2, pigeon_post: 1 } })
+        return Promise.resolve({ ...STATS, by_group_code: { relay_direct: 2, pigeon_post: 1 } })
       }
       return Promise.resolve(DLQ)
     })
@@ -194,7 +194,7 @@ describe('分组显示：表驱动标签，不合并未知分组，不虚构别�
     const mixedStats = {
       ...STATS,
       total: 10,
-      by_platform: { relay_direct: 4, relay_web: 3, relay_api: 2, sagex: 1 }
+      by_group_code: { relay_direct: 4, relay_web: 3, relay_api: 2, sagex: 1 }
     }
     http.get.mockImplementation((url) => {
       if (url === '/api/message-hub/stats') return Promise.resolve(mixedStats)
@@ -219,7 +219,7 @@ describe('分组显示：表驱动标签，不合并未知分组，不虚构别�
   it('认不出的分组在图表上原样露出，不许替它编一个相近的分组名', async () => {
     http.get.mockImplementation((url) => {
       if (url === '/api/message-hub/stats') {
-        return Promise.resolve({ ...STATS, by_platform: { pigeon_post: 2 } })
+        return Promise.resolve({ ...STATS, by_group_code: { pigeon_post: 2 } })
       }
       return Promise.resolve(DLQ)
     })

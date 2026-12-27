@@ -58,7 +58,7 @@
   "pages": {
     "inboxList": {
       "filtersTitle": "Filter conversations across channels",
-      "filters": "Choose a platform, account and group or direct messages, then narrow by nickname, status or keyword to focus on conversations that need follow-up.",
+      "filters": "Choose a channel group, account and group or direct messages, then narrow by nickname, status or keyword to focus on conversations that need follow-up.",
       "conversationsTitle": "Choose a group or direct conversation",
       "conversations": "The list separates direct and group conversations. Check the customer or group name, unread messages and handling status before selecting one. Group conversations combine messages from different members of the same group.",
       "threadTitle": "Handle messages and review summaries",
@@ -88,7 +88,7 @@
       "overviewTitle": "Platform app credentials",
       "overview": "Use the @:{'adapterAccounts.tab'} entry on the Channels page to manage Feishu, WeCom, WeCom Customer Service and Telegram app credentials. Channel accounts and agent policies remain under @:{'channels.accounts'}.",
       "credentialsTitle": "Configure credentials and switches",
-      "credentials": "Choose a platform group, then fill in its fields. Credentials are never shown in plain text after saving; leave a field blank when editing to keep it unchanged. Enable webhooks or the AI agent as needed.",
+      "credentials": "Choose a channel group, then fill in its fields. Credentials are never shown in plain text after saving; leave a field blank when editing to keep it unchanged. Enable webhooks or the AI agent as needed.",
       "listTitle": "Linked account and callback",
       "list": "After saving, the list shows the linked channel account ID, access code and callback details with a copy action. Use the row actions to enable or disable, test send, refresh tokens, or register a Telegram webhook."
     },

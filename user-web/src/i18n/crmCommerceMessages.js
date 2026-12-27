@@ -1,7 +1,7 @@
 export const crmCommerceMessages = {
   orders: ['订单记录', 'Orders'],
   opportunities: ['商机记录', 'Opportunities'],
-  ordersHelp: ['仅统计平台、原账号和买家身份都已核实的订单。可翻页查看更早的订单。', 'Only orders with a verified platform, account and buyer are counted. Use the page controls to review older orders.'],
+  ordersHelp: ['仅统计渠道分组、原账号和买家身份都已核实的订单。可翻页查看更早的订单。', 'Only orders with a verified channel group, account and buyer are counted. Use the page controls to review older orders.'],
   opportunitiesHelp: ['按客户编号、线索和 OneID 核对。点击线索编号可查看来源。', 'Matches use customer ID, lead and OneID. Select a lead ID to see its source.'],
   ordersError: ['订单查询失败', 'Could not load orders'],
   opportunitiesError: ['商机查询失败', 'Could not load opportunities'],
@@ -18,7 +18,7 @@ export const crmCommerceMessages = {
   opportunity: ['商机编号', 'Opportunity ID'],
   customer: ['客户编号', 'Customer ID'],
   clue: ['线索编号', 'Lead ID'],
-  platform: ['平台', 'Platform'],
+  group_code: ['渠道分组', 'Channel group'],
   account: ['原账号', 'Source account'],
   basis: ['匹配依据', 'Match basis'],
   status: ['状态', 'Status'],

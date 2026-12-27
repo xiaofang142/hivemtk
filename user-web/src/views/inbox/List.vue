@@ -85,11 +85,11 @@
       >
         <div class="conv-filters">
           <ChannelSelect
-            v-model="searchForm.platform"
-            :placeholder="$t('全部平台')"
+            v-model="searchForm.group_code"
+            :placeholder="$t('全部渠道分组')"
             size="default"
             style="width: 130px"
-            @change="handlePlatformChange"
+            @change="handleGroupCodeChange"
           />
           <el-select
             v-model="searchForm.account_id"
@@ -257,9 +257,9 @@
             <div class="conv-item-bottom">
               <el-tag
                 size="small"
-                :type="channelTagType(conv.platform)"
+                :type="channelTagType(conv.group_code)"
               >
-                {{ catalog.channelLabel(conv.platform) || conv.platform }}
+                {{ catalog.channelLabel(conv.group_code) || conv.group_code }}
               </el-tag>
               <el-tag
                 size="small"
@@ -372,9 +372,9 @@
               </el-tag>
               <el-tag
                 size="small"
-                :type="channelTagType(card.platform)"
+                :type="channelTagType(card.group_code)"
               >
-                {{ catalog.channelLabel(card.platform) || card.platform }}
+                {{ catalog.channelLabel(card.group_code) || card.group_code }}
               </el-tag>
               <el-tag
                 v-if="card.account_id"
@@ -437,9 +437,9 @@
               </el-tag>
               <el-tag
                 size="small"
-                :type="channelTagType(currentConv.platform)"
+                :type="channelTagType(currentConv.group_code)"
               >
-                {{ catalog.channelLabel(currentConv.platform) || currentConv.platform }}
+                {{ catalog.channelLabel(currentConv.group_code) || currentConv.group_code }}
               </el-tag>
               <el-tag
                 v-if="currentConv.account_id"
@@ -583,7 +583,7 @@
             <span
               v-if="currentConv.account_id"
               class="banner-account"
-            >{{ $t('inboxT10.channelAccount') }}：{{ catalog.channelLabel(currentConv.platform) || currentConv.platform }} / {{ catalog.accountLabel(currentConv.account_id) }}</span>
+            >{{ $t('inboxT10.channelAccount') }}：{{ catalog.channelLabel(currentConv.group_code) || currentConv.group_code }} / {{ catalog.accountLabel(currentConv.account_id) }}</span>
           </div>
           <el-alert
             v-if="leadMarksError"
@@ -1136,7 +1136,7 @@ const threadBodyRef = ref(null)
 const stats = ref(null)
 
 const searchForm = reactive({
-  platform: '',
+  group_code: '',
   account_id: '',
   conversation_type: '',
   status: '',
@@ -1266,7 +1266,7 @@ const catalog = useChannelCatalogStore()
 const channelTagType = (value) => catalog.tagType?.(value) || 'info'
 let refreshTimer = null
 
-const accountOptions = computed(() => catalog.accountOptions(searchForm.platform))
+const accountOptions = computed(() => catalog.accountOptions(searchForm.group_code))
 const singleConversations = computed(() => conversations.value.filter((c) => !isGroupConversation(c)))
 const groupConversations = computed(() => groupCards.value)
 const activeHighlight = computed(() => {
@@ -1275,7 +1275,7 @@ const activeHighlight = computed(() => {
   const member = groupMembers.value.find((m) => String(m.sender_id || '') === id)
   return member ? { sender_id: member.sender_id, sender_name: member.sender_name } : { sender_id: id, sender_name: '' }
 })
-watch(() => searchForm.platform, () => { searchForm.account_id = '' }, { flush: 'sync' })
+watch(() => searchForm.group_code, () => { searchForm.account_id = '' }, { flush: 'sync' })
 
 const STATUS_MAP = {
   unread: { label: '未读', type: 'danger' },
@@ -1417,7 +1417,7 @@ const fetchThread = async () => {
     const params = { page: threadPagination.page, page_size: threadPagination.pageSize }
     const response = group
       ? await inboxApi.getGroupThread({
-        platform: group.platform, account_id: group.account_id, group_key: group.group_key,
+        group_code: group.group_code, account_id: group.account_id, group_key: group.group_key,
         group_name: group.group_name, ...params
       })
       : await inboxApi.getMessages(currentConv.value.id, params)
@@ -1482,7 +1482,7 @@ const refreshAll = () => {
 
 const handleSearch = () => handlePageChange(1)
 
-const handlePlatformChange = () => {
+const handleGroupCodeChange = () => {
   searchForm.account_id = ''
   handleSearch()
 }

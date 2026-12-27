@@ -43,7 +43,7 @@ export const messageHubApi = {
     return http.get('/api/message-hub/stats', params)
   },
 
-  getPlatforms() {
-    return http.get('/api/message-hub/platforms')
+  getGroupCodes() {
+    return http.get('/api/message-hub/group-codes')
   }
 };

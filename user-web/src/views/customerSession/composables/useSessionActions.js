@@ -94,7 +94,7 @@ export function useSessionActions({ currentSession, inputMsg, myAgentId, replySe
       const { value } = await ElMessageBox.prompt('请输入客户ID', '新建会话')
       if (value) {
         await createSession({
-          platform: 'web',
+          group_code: 'web',
           account_id: 'default',
           user_id: value,
           user_name: value
@@ -222,14 +222,14 @@ export function useSessionActions({ currentSession, inputMsg, myAgentId, replySe
 
   const handleUnblacklist = async (item) => {
     const userId = item.user_id ?? item.UserID ?? item.userId
-    const platform = item.platform ?? item.Platform ?? 'web'
+    const groupCode = item.group_code ?? item.GroupCode ?? 'web'
     if (!userId) {
       ElMessage.warning('缺少 user_id，无法解除')
       return
     }
     try {
       await ElMessageBox.confirm(`确定解除 ${userId} 的黑名单？`, '解除拉黑', { type: 'warning' })
-      await unblacklistUser(userId, platform)
+      await unblacklistUser(userId, groupCode)
       ElMessage.success('已解除拉黑')
       await loadBlacklist()
     } catch (e) {

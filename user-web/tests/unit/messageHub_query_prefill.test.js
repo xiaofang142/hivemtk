@@ -8,7 +8,7 @@ import i18n from '@/i18n'
 
 const routeMock = vi.hoisted(() => ({ query: {} }))
 const api = vi.hoisted(() => ({
-  getPlatforms: vi.fn(),
+  getGroupCodes: vi.fn(),
   getStats: vi.fn(),
   getMessages: vi.fn(),
   getMessageById: vi.fn(),
@@ -29,7 +29,7 @@ let wrapper
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   routeMock.query = reactive({})
-  api.getPlatforms.mockResolvedValue({ platforms: ['relay_a'], msg_types: ['text'] })
+  api.getGroupCodes.mockResolvedValue({ group_codes: ['relay_a'], msg_types: ['text'] })
   api.getStats.mockResolvedValue({ total: 0 })
   api.getMessages.mockResolvedValue({ list: [], total: 0 })
 })

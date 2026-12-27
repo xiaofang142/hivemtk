@@ -472,7 +472,7 @@ function senderOptionsFromResponse(response) {
     .map(option => ({
       id: String(option.id),
       name: option.name,
-      platform: option.platform || '',
+      group_code: option.group_code || '',
       platform_account_id: Number(option.platform_account_id || option.id),
       channel_account_id: Number(option.channel_account_id || 0),
       ready: option.ready !== false

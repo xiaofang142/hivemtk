@@ -185,9 +185,9 @@
   },
   "capabilityDiagnostics": {
     "configuredLabel": "Account configured",
-    "configuredMeaning": "This platform has an account or connector configuration.",
+    "configuredMeaning": "This channel group has an account or connector configuration.",
     "readyLabel": "Action readiness",
-    "readyMeaning": "Bridge sending requires current authorization for the shop and action. The platform summary shows the action as not ready and gives a reason code when it lacks this evidence.",
+    "readyMeaning": "Bridge sending requires current authorization for the shop and action. The channel group summary shows the action as not ready and gives a reason code when it lacks this evidence.",
     "ready": "Ready",
     "notReady": "Not ready",
     "noRuntimePath": "No runtime execution path",
@@ -1078,8 +1078,6 @@
   "消息总数": "Total Messages",
   "接收消息": "Receive Messages",
   "未读消息": "Unread",
-  "活跃平台数": "Number of active platforms",
-  "平台消息分布": "Distribution of Platform Messages",
   "请输入账号 ID": "Please enter an account ID",
   "请选择方向": "Please select a direction",
   "请选择消息类型": "Please select a message type",
@@ -1608,7 +1606,6 @@
   "近 7 天": "Last 7 days",
   "仅置顶": "Pinned only",
   "会话补建": "Session backfill",
-  "全部平台": "All platforms",
   "关闭会话": "Close session",
   "分配": "Assign",
   "分配会话给坐席": "Assign session to agent",
@@ -1753,9 +1750,9 @@
     "dimension": {
       "date": "Date",
       "source": "Source",
-      "platform": "Platform",
       "region": "Region",
-      "userType": "User type"
+      "userType": "User type",
+      "group_code": "Channel group"
     },
     "metric": {
       "count": "Count",
@@ -2738,7 +2735,7 @@
       "recalledAt": "Recalled ({time})",
       "lastFailed": "Last recall failed",
       "notRecalled": "Not recalled",
-      "confirm": "Recall message #{id} ({platform})? The message will be deleted on the platform; this cannot be undone.",
+      "confirm": "Recall message #{id} ({group_code})? The message will be deleted on the platform; this cannot be undone.",
       "confirmTitle": "Recall message",
       "already": "This message was already recalled (idempotent: no platform call this time)",
       "success": "Recalled successfully",
@@ -3026,5 +3023,10 @@
     "notReady": "Not ready",
     "retry": "Retry"
   },
-  "提示": "Notice"
+  "提示": "Notice",
+  "活跃渠道分组数": "Number of active channel groups",
+  "渠道分组消息分布": "Distribution of Channel Group Messages",
+  "全部渠道分组": "All channel groups",
+  "请选择渠道分组": "Please select a channel group",
+  "渠道分组": "Channel group"
 }

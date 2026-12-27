@@ -97,10 +97,10 @@
             inline
             @submit.prevent
           >
-            <el-form-item label="平台">
+            <el-form-item label="渠道分组">
               <ChannelSelect
-                v-model="messageFilters.platform"
-                placeholder="渠道平台"
+                v-model="messageFilters.group_code"
+                placeholder="渠道分组"
                 clearable
                 style="width: 160px"
               />
@@ -158,11 +158,11 @@
               </template>
             </el-table-column>
             <el-table-column
-              label="平台"
+              label="渠道分组"
               min-width="120"
             >
               <template #default="{ row }">
-                {{ catalog.channelLabel(row.platform) }}
+                {{ catalog.channelLabel(row.group_code) }}
               </template>
             </el-table-column>
             <el-table-column
@@ -248,7 +248,7 @@ const customerFilters = reactive({ keyword: '' })
 const messages = ref([])
 const messageTotal = ref(0)
 const messagePage = ref(1)
-const messageFilters = reactive({ platform: '', lead_role: '', matched: '' })
+const messageFilters = reactive({ group_code: '', lead_role: '', matched: '' })
 
 async function fetchCustomers() {
   loading.value = true
@@ -271,7 +271,7 @@ async function fetchMessages() {
   loading.value = true
   try {
     const res = await leadsApi.listScopedMessages({
-      platform: messageFilters.platform || undefined,
+      group_code: messageFilters.group_code || undefined,
       lead_role: messageFilters.lead_role || undefined,
       matched: messageFilters.matched || undefined,
       page: messagePage.value,

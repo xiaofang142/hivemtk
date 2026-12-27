@@ -786,7 +786,7 @@ const loadCustomers = async () => {
             name: b.user_name || uid,
             phone: b.user_phone || '',
             email: b.user_email || '',
-            source: b.source_channel || b.source_platform || ''
+            source: b.source_channel || b.source_group_code || ''
           }
         })
       : toList(res);
@@ -840,9 +840,9 @@ const toCustomerModel = (raw, fallbackId) => {
     phone: b.user_phone || '',
     email: b.user_email || '',
     wechat: '',
-    source: b.source_platform || b.source_channel || '',
+    source: b.source_group_code || b.source_channel || '',
     sourceAccountId: b.source_account_id || '',
-    sourceChannel: b.source_channel || b.source_platform || '',
+    sourceChannel: b.source_channel || b.source_group_code || '',
     sourceConversationId: b.source_conversation_id || '',
     sourceMessageId: b.source_message_id || '',
     firstTouchAt: b.first_touch_at || '',
@@ -1021,7 +1021,7 @@ const submitContact = async () => {
   submittingContact.value = true
   try {
     const res = await createSession({
-      platform: 'web',
+      group_code: 'web',
       account_id: 'default',
       user_id: String(customer.id),
       user_name: customer.name || '',

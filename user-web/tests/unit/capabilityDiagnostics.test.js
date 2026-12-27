@@ -24,8 +24,8 @@ it.each([
 ])('在 %s 分开显示账号配置、动作阻塞原因和就绪计数', async (locale, configured, reason) => {
   api.get.mockResolvedValue({
     capabilities: [
-      { platform: 'douyin_shop', capability: 'dm.send', via: 'bridge', implemented: true, configured: true, ready: false, reason_code: 'capability_mapping_missing' },
-      { platform: 'douyin_shop', capability: 'dm.receive', via: 'bridge', implemented: true, configured: true, ready: true }
+      { group_code: 'douyin_shop', capability: 'dm.send', via: 'bridge', implemented: true, configured: true, ready: false, reason_code: 'capability_mapping_missing' },
+      { group_code: 'douyin_shop', capability: 'dm.receive', via: 'bridge', implemented: true, configured: true, ready: true }
     ],
     total: 2,
     ready_count: 1

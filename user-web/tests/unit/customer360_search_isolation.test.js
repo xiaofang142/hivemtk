@@ -312,8 +312,8 @@ describe('客户 360 服务端搜索分页和切换', () => {
     i18n.global.locale.value = 'zh'
     onTestFinished(() => { i18n.global.locale.value = initialLocale })
     api.messages.mockResolvedValueOnce({ message_history: [
-      { sender_type: 'customer', platform: 'qq', content: '客户发言' },
-      { sender_type: 'agent', platform: 'qq', content: '客服回复' }
+      { sender_type: 'customer', group_code: 'qq', content: '客户发言' },
+      { sender_type: 'agent', group_code: 'qq', content: '客服回复' }
     ] })
     await page()
     await wrapper.vm.selectCustomer({ id: '1' })

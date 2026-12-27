@@ -371,11 +371,11 @@
           min-width="120"
         />
         <el-table-column
-          :label="$t('渠道')"
+          :label="$t('渠道分组')"
           width="100"
         >
           <template #default="{ row }">
-            {{ catalog.channelLabel(row.platform) }}
+            {{ catalog.channelLabel(row.group_code) }}
           </template>
         </el-table-column>
         <el-table-column

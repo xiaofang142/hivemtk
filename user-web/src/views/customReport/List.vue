@@ -445,14 +445,14 @@ const { t: reportText } = useI18n({ useScope: 'local', messages: {
 
 const reportFields = {
   clues: { dimensions: ['type', 'is_verify', 'level', 'is_group'], metrics: ['count'], filters: ['type', 'is_verify', 'level', 'is_group'] },
-  sessions: { dimensions: ['date', 'agent_name', 'platform', 'status'], metrics: ['session_count', 'message_count'], filters: ['status', 'agent_name', 'platform', 'handler_type'] },
-  messages: { dimensions: ['date', 'platform', 'msg_type'], metrics: ['message_count'], filters: ['platform', 'status'] },
+  sessions: { dimensions: ['date', 'agent_name', 'group_code', 'status'], metrics: ['session_count', 'message_count'], filters: ['status', 'agent_name', 'group_code', 'handler_type'] },
+  messages: { dimensions: ['date', 'group_code', 'msg_type'], metrics: ['message_count'], filters: ['group_code', 'status'] },
   users: { dimensions: ['date', 'churn_risk'], metrics: ['count'], filters: ['churn_risk'] },
   rfm: { dimensions: ['layer'], metrics: ['user_count'], filters: [] },
   agents: { dimensions: ['agent_name'], metrics: ['session_count', 'avg_response_time'], filters: [] }
 }
 const fieldLabels = {
-  date: 'customReport.dimension.date', source: 'customReport.dimension.source', platform: 'customReport.dimension.platform',
+  date: 'customReport.dimension.date', source: 'customReport.dimension.source', group_code: 'customReport.dimension.group_code',
   region: 'customReport.dimension.region', user_type: 'customReport.dimension.userType', count: 'customReport.metric.count',
   amount: 'customReport.metric.amount', conversion: 'customReport.metric.conversion', click_rate: 'customReport.metric.clickRate',
   open_rate: 'customReport.metric.openRate', agent_name: '客服', type: '线索类型', status: '状态', is_verify: 'knowledge.crawlerSource.verified',

@@ -78,12 +78,12 @@
             </div>
           </template>
           <div
-            v-show="hasPlatformRows"
+            v-show="hasGroupRows"
             ref="chartRef"
             class="chart"
           />
           <el-empty
-            v-if="!hasPlatformRows"
+            v-if="!hasGroupRows"
             :description="emptyChartHint"
             :image-size="60"
           />
@@ -145,11 +145,11 @@
           width="80"
         />
         <el-table-column
-          label="渠道"
+          label="渠道分组"
           width="120"
         >
           <template #default="{ row }">
-            {{ catalog.channelLabel(row.platform) }}
+            {{ catalog.channelLabel(row.group_code) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -229,7 +229,7 @@ const stats = ref({
   inbound: 0,
   outbound: 0,
   unread: 0,
-  by_platform: {},
+  by_group_code: {},
   by_direction: {},
   by_msg_type: {},
   recent_24h: 0
@@ -274,8 +274,8 @@ function toRows(map) {
     .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
 }
 
-const platformRows = computed(() => toRows(stats.value.by_platform))
-const hasPlatformRows = computed(() => platformRows.value.length > 0)
+const groupRows = computed(() => toRows(stats.value.by_group_code))
+const hasGroupRows = computed(() => groupRows.value.length > 0)
 
 const distributionRows = computed(() => [
   ...toRows(stats.value.by_direction).map((r) => ({
@@ -293,10 +293,10 @@ const distributionRows = computed(() => [
 ])
 
 function renderChart() {
-  if (!hasPlatformRows.value || !chartRef.value) return
+  if (!hasGroupRows.value || !chartRef.value) return
   chart = safeInit(chartRef.value)
   if (!chart) return
-  const rows = platformRows.value
+  const rows = groupRows.value
   // notMerge=true：渠道少一档时上一轮的柱子必须跟着消失，合并配置会把它留在图上。
   chart.setOption(
     {
@@ -386,7 +386,7 @@ async function batchRetry() {
 async function retryOne(row) {
   try {
     await ElMessageBox.confirm(
-      `确认重试死信 #${row.id}（${catalog.channelLabel(row.platform)} · ${directionLabel(row.direction)}）？将重新入队投递。`,
+      `确认重试死信 #${row.id}（${catalog.channelLabel(row.group_code)} · ${directionLabel(row.direction)}）？将重新入队投递。`,
       '重试死信',
       { type: 'warning', confirmButtonText: '重试', cancelButtonText: '取消' }
     )
@@ -406,7 +406,7 @@ async function dropOne(row) {
   // 丢弃是不可逆删除（DELETE），单击即毁：必须二次确认（2026-11-16 UI 全量回归发现）。
   try {
     await ElMessageBox.confirm(
-      `确认丢弃死信 #${row.id}（${catalog.channelLabel(row.platform)} · ${directionLabel(row.direction)}）？该记录将被永久删除，不再重试。`,
+      `确认丢弃死信 #${row.id}（${catalog.channelLabel(row.group_code)} · ${directionLabel(row.direction)}）？该记录将被永久删除，不再重试。`,
       '丢弃死信',
       { type: 'warning', confirmButtonText: '丢弃', cancelButtonText: '取消' }
     )

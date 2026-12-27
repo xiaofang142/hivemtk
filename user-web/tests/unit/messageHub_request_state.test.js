@@ -4,16 +4,16 @@ import ElementPlus from 'element-plus'
 import { createPinia } from 'pinia'
 import { settle, settleBody } from './settle-helper'
 import i18n from '@/i18n'
-const api = vi.hoisted(() => ({ getPlatforms: vi.fn(), getStats: vi.fn(), getMessages: vi.fn(), getMessageById: vi.fn(), markRead: vi.fn(), recallMessage: vi.fn(), pushMessage: vi.fn() }))
+const api = vi.hoisted(() => ({ getGroupCodes: vi.fn(), getStats: vi.fn(), getMessages: vi.fn(), getMessageById: vi.fn(), markRead: vi.fn(), recallMessage: vi.fn(), pushMessage: vi.fn() }))
 vi.mock('@/api/messageHub', () => ({ messageHubApi: api }))
 vi.mock('@/api/customerService', () => ({ getMyAgent: async () => ({}) }))
 vi.mock('@/utils/agentSocket', () => ({ default: class { connect() {} close() {} } }))
 import List from '@/views/messageHub/List.vue'
 let wrapper
-const row = (id, content) => ({ id, content, msg_id: `m-${id}`, platform: 'relay_a', msg_type: 'text', direction: 'inbound', is_read: false })
+const row = (id, content) => ({ id, content, msg_id: `m-${id}`, group_code: 'relay_a', msg_type: 'text', direction: 'inbound', is_read: false })
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
-  api.getPlatforms.mockResolvedValue({ platforms: ['relay_a'], msg_types: ['text'] })
+  api.getGroupCodes.mockResolvedValue({ group_codes: ['relay_a'], msg_types: ['text'] })
   api.getStats.mockResolvedValue({ total: 1 })
   api.getMessages.mockResolvedValue({ list: [row(1, '初始消息')], total: 1 })
 })
@@ -78,7 +78,7 @@ describe('消息中台请求和详情状态', () => {
     await page()
     wrapper.vm.openPushDialog()
     await settleBody()
-    wrapper.vm.pushForm.platform = 'web_embed'
+    wrapper.vm.pushForm.group_code = 'web_embed'
     wrapper.vm.pushForm.account_id = 31
     wrapper.vm.pushForm.direction = 'inbound'
     wrapper.vm.pushForm.msg_type = 'text'

@@ -59,7 +59,7 @@
               {{ $t('对接平台数') }}
             </div>
             <div class="stat-value">
-              {{ stats.platforms }}
+              {{ stats.groupCodes }}
             </div>
           </div>
         </el-card>
@@ -93,12 +93,12 @@
           </template>
         </el-table-column>
         <el-table-column
-          prop="platform"
+          prop="group_code"
           :label="$t('平台')"
           width="150"
         >
           <template #default="{ row }">
-            <el-tag>{{ platformLabel(row.platform) }}</el-tag>
+            <el-tag>{{ groupCodeLabel(row.group_code) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column
@@ -190,15 +190,15 @@
       >
         <el-form-item
           :label="$t('对接平台')"
-          prop="platform"
+          prop="group_code"
         >
           <el-select
-            v-model="form.platform"
+            v-model="form.group_code"
             :disabled="isEdit"
             style="width: 100%"
           >
             <el-option
-              v-for="option in platformOptions"
+              v-for="option in groupCodeOptions"
               :key="option.value"
               :label="option.label"
               :value="option.value"
@@ -364,7 +364,7 @@
         border
       >
         <el-descriptions-item :label="$t('平台')">
-          {{ currentLogDetail?.platform }}
+          {{ currentLogDetail?.group_code }}
         </el-descriptions-item>
         <el-descriptions-item :label="$t('同步类型')">
           {{ currentLogDetail?.sync_type }}
@@ -422,7 +422,7 @@ const LOG_PAGE_SIZE = 100
 const loading = ref(false)
 const submitting = ref(false)
 const integrations = ref([])
-const stats = ref({ enabled: 0, disabled: 0, platforms: 0, total: 0 })
+const stats = ref({ enabled: 0, disabled: 0, groupCodes: 0, total: 0 })
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
 const isEdit = ref(false)
@@ -437,7 +437,7 @@ const currentLogDetail = ref(null)
 
 const emptyForm = () => ({
   id: 0,
-  platform: DEFAULT_INTEGRATION_PLATFORM,
+  group_code: DEFAULT_INTEGRATION_PLATFORM,
   account_name: '',
   api_key: '',
   api_secret: '',
@@ -462,7 +462,7 @@ const validateConfig = (rule, value, callback) => {
 }
 
 const formRules = {
-  platform: [{ required: true, message: i18n.global.t('请选择对接平台'), trigger: 'change' }],
+  group_code: [{ required: true, message: i18n.global.t('请选择对接平台'), trigger: 'change' }],
   account_name: [
     { required: true, message: i18n.global.t('请输入账号名称'), trigger: 'blur' },
     { whitespace: true, message: i18n.global.t('请输入账号名称'), trigger: 'blur' }
@@ -474,21 +474,21 @@ const formRules = {
   config: [{ validator: validateConfig, trigger: 'blur' }]
 }
 
-const platformOptions = computed(() => {
+const groupCodeOptions = computed(() => {
   const known = Object.entries(INTEGRATION_PLATFORM_LABELS).map(([value, label]) => ({ value, label }))
   const seen = new Set(known.map(o => o.value))
   integrations.value.forEach(row => {
-    if (row.platform && !seen.has(row.platform)) {
-      seen.add(row.platform)
-      known.push({ value: row.platform, label: row.platform })
+    if (row.group_code && !seen.has(row.group_code)) {
+      seen.add(row.group_code)
+      known.push({ value: row.group_code, label: row.group_code })
     }
   })
   return known
 })
 
-const displayName = (row) => row.account_name || row.platform || `#${row.id}`
+const displayName = (row) => row.account_name || row.group_code || `#${row.id}`
 
-const platformLabel = (platform) => INTEGRATION_PLATFORM_LABELS[platform] || platform || '-'
+const groupCodeLabel = (groupCode) => INTEGRATION_PLATFORM_LABELS[groupCode] || groupCode || '-'
 
 const formatTime = (value) => {
   const text = value ? formatDate(value, undefined, { dateStyle: 'short', timeStyle: 'short' }) : ''
@@ -517,7 +517,7 @@ const refreshData = async () => {
     stats.value = {
       enabled: enabledCount,
       disabled: accounts.length - enabledCount,
-      platforms: new Set(accounts.map(a => a.platform).filter(Boolean)).size,
+      groupCodes: new Set(accounts.map(a => a.group_code).filter(Boolean)).size,
       total: accounts.length
     }
   } catch  {
@@ -537,7 +537,7 @@ const showCreateDialog = () => {
 const editIntegration = (row) => {
   form.value = {
     id: row.id,
-    platform: row.platform,
+    group_code: row.group_code,
     account_name: row.account_name || '',
     api_key: row.api_key || '',
     api_secret: '',
@@ -564,8 +564,8 @@ const buildPayload = () => {
     api_key: form.value.api_key,
     webhook_url: form.value.webhook_url
   }
-  // 平台的归属在创建时定死，更新接口不接受 platform
-  if (!isEdit.value) payload.platform = form.value.platform
+  // 渠道分组的归属在创建时定死，更新接口不接受 group_code
+  if (!isEdit.value) payload.group_code = form.value.group_code
   if (form.value.api_secret) payload.api_secret = form.value.api_secret
   if (form.value.config.trim()) payload.config = JSON.parse(form.value.config)
   return payload
@@ -599,7 +599,7 @@ const syncStats = () => {
   stats.value = {
     enabled: enabledCount,
     disabled: accounts.length - enabledCount,
-    platforms: new Set(accounts.map(a => a.platform).filter(Boolean)).size,
+    groupCodes: new Set(accounts.map(a => a.group_code).filter(Boolean)).size,
     total: accounts.length
   }
 }
@@ -641,7 +641,7 @@ const viewLogs = async (row) => {
   logsLoading.value = true
   try {
     const data = await getIntegrationLogs({ page: 1, page_size: LOG_PAGE_SIZE })
-    logs.value = toList(data).filter(log => log.platform === row.platform)
+    logs.value = toList(data).filter(log => log.group_code === row.group_code)
   } catch (error) {
     if (!isUserReportedError(error)) ElMessage.error(error?.message || i18n.global.t('获取日志失败'))
   } finally {

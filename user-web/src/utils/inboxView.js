@@ -56,7 +56,7 @@ export function groupKeyFor(conv) {
   if (explicit) return explicit
   const name = groupNameFor(conv)
   if (!name) return ''
-  return `${conv.platform || ''}|${conv.account_id || ''}|${name}`
+  return `${conv.group_code || ''}|${conv.account_id || ''}|${name}`
 }
 
 const convTime = (conv) => {
@@ -159,7 +159,7 @@ export function buildInboxListParams(form, page, pageSize) {
   } else if (f.filter !== 'awaiting_first_reply') {
     params.order_by = 'seq_desc'
   }
-  if (f.platform) params.platform = f.platform
+  if (f.group_code) params.group_code = f.group_code
   if (f.account_id) params.account_id = f.account_id
   if (f.conversation_type) params.conversation_type = f.conversation_type
   if (f.status) params.status = f.status

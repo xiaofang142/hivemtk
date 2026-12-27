@@ -94,10 +94,10 @@
           class="stat-card stat-platform"
         >
           <div class="stat-value">
-            {{ platformCount }}
+            {{ groupCount }}
           </div>
           <div class="stat-label">
-            {{ $t('活跃平台数') }}
+            {{ $t('活跃渠道分组数') }}
           </div>
         </el-card>
       </el-col>
@@ -105,20 +105,20 @@
 
     
     <el-card
-      v-if="stats.by_platform && Object.keys(stats.by_platform).length"
+      v-if="stats.by_group_code && Object.keys(stats.by_group_code).length"
       class="platform-card"
       shadow="never"
     >
       <template #header>
-        <span>{{ $t('平台消息分布') }}</span>
+        <span>{{ $t('渠道分组消息分布') }}</span>
       </template>
       <div class="platform-bars">
         <div
-          v-for="(count, platform) in mergedByPlatform"
-          :key="platform"
+          v-for="(count, groupCode) in mergedByGroupCode"
+          :key="groupCode"
           class="platform-bar-item"
         >
-          <span class="platform-name">{{ catalog.channelLabel(platform) || '-' }}</span>
+          <span class="platform-name">{{ catalog.channelLabel(groupCode) || '-' }}</span>
           <div class="bar-track">
             <div
               class="bar-fill"
@@ -137,17 +137,17 @@
         :model="searchForm"
         class="search-form-content"
       >
-        <el-form-item label="平台">
+        <el-form-item label="渠道分组">
           <ChannelSelect
-            v-model="searchForm.platform"
-            placeholder="全部平台"
+            v-model="searchForm.group_code"
+            placeholder="全部渠道分组"
             style="width: 140px"
           />
         </el-form-item>
         <el-form-item label="账号 ID">
           <ChannelAccountSelect
             v-model="searchForm.account_id"
-            :channel="searchForm.platform"
+            :channel="searchForm.group_code"
             placeholder="账号 ID"
             style="width: 160px"
           />
@@ -296,15 +296,15 @@
         width="80"
       />
       <el-table-column
-        label="平台"
+        label="渠道分组"
         width="110"
       >
         <template #default="{ row }">
           <el-tag
-            :type="platformTagType(row.platform)"
+            :type="groupTagType(row.group_code)"
             size="small"
           >
-            {{ catalog.channelLabel(row.platform) || '-' }}
+            {{ catalog.channelLabel(row.group_code) || '-' }}
           </el-tag>
         </template>
       </el-table-column>
@@ -531,12 +531,12 @@
         label-width="120px"
       >
         <el-form-item
-          label="平台"
-          prop="platform"
+          label="渠道分组"
+          prop="group_code"
         >
           <ChannelSelect
-            v-model="pushForm.platform"
-            placeholder="选择平台"
+            v-model="pushForm.group_code"
+            placeholder="选择渠道分组"
             style="width: 100%"
           />
         </el-form-item>
@@ -546,7 +546,7 @@
         >
           <ChannelAccountSelect
             v-model="pushForm.account_id"
-            :channel="pushForm.platform"
+            :channel="pushForm.group_code"
             placeholder="渠道账号 ID"
           />
         </el-form-item>
@@ -701,8 +701,8 @@
             <el-descriptions-item label="消息 ID">
               {{ currentMessage.msg_id }}
             </el-descriptions-item>
-            <el-descriptions-item label="平台">
-              {{ catalog.channelLabel(currentMessage.platform) || '-' }}
+            <el-descriptions-item label="渠道分组">
+              {{ catalog.channelLabel(currentMessage.group_code) || '-' }}
             </el-descriptions-item>
             <el-descriptions-item label="账号">
               {{ catalog.accountLabel(currentMessage.account_id) || '-' }}
@@ -863,7 +863,7 @@ const stats = ref({})
 const msgTypeOptions = ref([])
 
 const searchForm = reactive({
-  platform: '',
+  group_code: '',
   account_id: '',
   conversation_id: '',
   sender_id: '',
@@ -905,27 +905,27 @@ applyRouteQueryFilters()
 
 const pagination = reactive({ page: 1, pageSize: 20, total: 0 })
 
-const mergedByPlatform = computed(() => {
-  const src = stats.value.by_platform
+const mergedByGroupCode = computed(() => {
+  const src = stats.value.by_group_code
   if (!src) return {}
   return { ...src }
 });
 
-const platformCount = computed(() => {
-  return Object.keys(mergedByPlatform.value).length
+const groupCount = computed(() => {
+  return Object.keys(mergedByGroupCode.value).length
 })
 
-const maxPlatformCount = computed(() => {
-  const vals = Object.values(mergedByPlatform.value)
+const maxGroupCount = computed(() => {
+  const vals = Object.values(mergedByGroupCode.value)
   return vals.length ? Math.max(...vals) : 1
 })
 
 const barWidth = (count) => {
-  if (!maxPlatformCount.value) return 0
-  return Math.round((count / maxPlatformCount.value) * 100)
+  if (!maxGroupCount.value) return 0
+  return Math.round((count / maxGroupCount.value) * 100)
 }
 
-const platformTagType = (p) => catalog.tagType?.(p) || 'info'
+const groupTagType = (groupCode) => catalog.tagType?.(groupCode) || 'info'
 
 const formatTime = (t) => {
   if (!t) return '-'
@@ -941,7 +941,7 @@ const formatTime = (t) => {
 const pushDialogVisible = ref(false);
 const pushFormRef = ref(null)
 const pushForm = reactive({
-  platform: '',
+  group_code: '',
   account_id: '',
   msg_id: '',
   direction: 'inbound',
@@ -960,7 +960,7 @@ const pushForm = reactive({
 })
 
 const pushRules = {
-  platform: [{ required: true, message: i18n.global.t('请选择平台'), trigger: 'change' }],
+  group_code: [{ required: true, message: i18n.global.t('请选择渠道分组'), trigger: 'change' }],
   account_id: [{ required: true, message: i18n.global.t('请输入账号 ID'), trigger: 'blur' }],
   direction: [{ required: true, message: i18n.global.t('请选择方向'), trigger: 'change' }],
   msg_type: [{ required: true, message: i18n.global.t('请选择消息类型'), trigger: 'change' }],
@@ -1000,8 +1000,8 @@ const setupRealtime = async () => {
 
 onMounted(async () => {
   catalog.ensure()
-  // /api/message-hub/platforms 仍为本页业务数据（msg_types）来源；渠道下拉/显示已统一到 catalog。
-  await loadPlatforms()
+  // /api/message-hub/group-codes 仍为本页业务数据（msg_types）来源；渠道下拉/显示已统一到 catalog。
+  await loadMessageTypes()
   await Promise.all([fetchMessageList(), loadStats()])
   setupRealtime()
 })
@@ -1015,17 +1015,17 @@ onUnmounted(() => {
   if (agentSocketInst) { agentSocketInst.close(); agentSocketInst = null }
 })
 
-const loadPlatforms = async () => {
+const loadMessageTypes = async () => {
   try {
-    const res = await messageHubApi.getPlatforms()
+    const res = await messageHubApi.getGroupCodes()
     // res?. 防同型误报：API 200 但 data 为 null 时 res=null，
-    // 直接 res.msg_types 会 TypeError 进 catch 误报「平台选项加载失败」
+    // 直接 res.msg_types 会 TypeError 进 catch 误报「消息类型加载失败」
     // （与 shortLink/List.vue 空数据误报同型，2026-11-13 二次审核补）
     // 这里只取本页业务所需的 msg_types；渠道候选项统一由 catalog 提供。
     msgTypeOptions.value = res?.msg_types || []
   } catch (e) {
-    console.error('加载平台列表失败', e)
-    ElMessage.error('平台选项加载失败')
+    console.error('加载消息类型失败', e)
+    ElMessage.error('消息类型加载失败')
   }
 }
 
@@ -1049,7 +1049,7 @@ const buildParams = () => {
     page: pagination.page,
     page_size: pagination.pageSize
   }
-  if (searchForm.platform) params.platform = searchForm.platform
+  if (searchForm.group_code) params.group_code = searchForm.group_code
   if (searchForm.account_id) params.account_id = searchForm.account_id
   if (searchForm.conversation_id) params.conversation_id = searchForm.conversation_id
   if (searchForm.sender_id) params.sender_id = searchForm.sender_id
@@ -1172,7 +1172,7 @@ const recallingId = ref(null)
 const handleRecall = async (row) => {
   try {
     await ElMessageBox.confirm(
-      i18n.global.t('messageHubPage.recall.confirm', { id: row.id, platform: catalog.channelLabel(row.platform) || '-' }),
+      i18n.global.t('messageHubPage.recall.confirm', { id: row.id, group_code: catalog.channelLabel(row.group_code) || '-' }),
       i18n.global.t('messageHubPage.recall.confirmTitle'),
       { type: 'warning', confirmButtonText: i18n.global.t('messageHubPage.recall.action'), cancelButtonText: '取消' }
     )
@@ -1208,7 +1208,7 @@ const handleRecall = async (row) => {
 
 const openPushDialog = () => {
   Object.assign(pushForm, {
-    platform: '',
+    group_code: '',
     account_id: '',
     msg_id: '',
     direction: 'inbound',

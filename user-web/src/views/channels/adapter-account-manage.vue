@@ -535,7 +535,7 @@ function fallbackAccountName(row) {
     case 'wecom': return [row.corp_id, row.agent_id].filter(Boolean).join(' / ') || `wecom ${row.id}`
     case 'wecomcs': return [row.corp_id, row.open_kfid].filter(Boolean).join(' / ') || `wecomcs ${row.id}`
     case 'telegram': return row.bot_username || `telegram ${row.id}`
-    default: return `${row.group_code || 'platform'} ${row.id}`
+    default: return `${row.group_code || 'unknown'} ${row.id}`
   }
 }
 

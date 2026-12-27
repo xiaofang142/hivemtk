@@ -501,13 +501,13 @@
           <span class="hint">{{ $t('channels.replyThresholdHint') }}</span>
         </el-form-item>
         <el-form-item
-          v-if="userStore.isAdmin && editingId && savedGroupReplyEnabled && form.group_reply_enabled && form.autoReplyOn && form.auto_reply_agent_id && replyGrantPlatform"
+          v-if="userStore.isAdmin && editingId && savedGroupReplyEnabled && form.group_reply_enabled && form.autoReplyOn && form.auto_reply_agent_id && replyGrantGroupCode"
           class="reply-group-grants-field"
           :label="$t('replyAuthorization.groupGrants')"
         >
           <ReplyGroupGrants
             :account-id="editingId"
-            :platform="replyGrantPlatform"
+            :group-code="replyGrantGroupCode"
             :agent-id="form.auto_reply_agent_id"
           />
         </el-form-item>
@@ -808,7 +808,7 @@ const defaultMessagePolicy = {
   private_profile_enabled: false
 }
 const messagePolicyHint = computed(() => t('channels.messagePolicyHint', defaultMessagePolicy))
-const replyGrantPlatform = computed(() => form.group_code || '')
+const replyGrantGroupCode = computed(() => form.group_code || '')
 const form = reactive({
   ...defaultMessagePolicy,
   group_code: '',

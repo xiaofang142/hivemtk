@@ -41,7 +41,7 @@ const NOW = new Date('2026-10-08T09:00:00+08:00').toISOString()
 const row = (id, sessionId, userName, extra = {}) => ({
   id,
   session_id: sessionId,
-  platform: 'web',
+  group_code: 'web',
   user_id: `u_${id}`,
   user_name: userName,
   status: 'human_handling',

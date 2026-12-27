@@ -90,10 +90,10 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="平台">
+            <el-form-item label="渠道分组">
               <ChannelSelect
-                v-model="testForm.platform"
-                placeholder="可选，消息来源渠道"
+                v-model="testForm.group_code"
+                placeholder="可选，消息来源渠道分组"
                 style="width: 100%"
               />
             </el-form-item>
@@ -182,10 +182,10 @@
             </el-tag>
           </el-descriptions-item>
           <el-descriptions-item
-            v-if="recognizeResult.platform"
-            label="平台"
+            v-if="recognizeResult.group_code"
+            label="渠道分组"
           >
-            {{ recognizeResult.platform }}
+            {{ recognizeResult.group_code }}
           </el-descriptions-item>
           <el-descriptions-item
             v-if="recognizeResult.latency_ms"
@@ -473,16 +473,16 @@
               </template>
             </el-table-column>
             <el-table-column
-              label="平台"
+              label="渠道分组"
               width="90"
             >
               <template #default="{ row }">
                 <el-tag
-                  v-if="row.platform"
+                  v-if="row.group_code"
                   size="small"
                   effect="plain"
                 >
-                  {{ catalog.channelLabel(row.platform) }}
+                  {{ catalog.channelLabel(row.group_code) }}
                 </el-tag>
                 <span v-else>-</span>
               </template>
@@ -1078,7 +1078,7 @@ const intentDict = ref([]);
 const dictKeyword = ref('')
 
 const recognizing = ref(false);
-const testForm = ref({ customer_id: '', platform: '', context: '', message: '' })
+const testForm = ref({ customer_id: '', group_code: '', context: '', message: '' })
 const recognizeResult = ref(null)
 
 const batchLoading = ref(false);
@@ -1393,7 +1393,7 @@ const runRecognize = async () => {
     }
     if (testForm.value.context) data.context = testForm.value.context
     if (testForm.value.customer_id) data.customer_id = testForm.value.customer_id
-    if (testForm.value.platform) data.platform = testForm.value.platform
+    if (testForm.value.group_code) data.group_code = testForm.value.group_code
     const res = await intentApi.recognize(data)
     recognizeResult.value = res
     ElMessage.success(i18n.global.t('识别完成'))

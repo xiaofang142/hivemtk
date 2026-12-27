@@ -185,9 +185,9 @@
   },
   "capabilityDiagnostics": {
     "configuredLabel": "Konto eingerichtet",
-    "configuredMeaning": "Für diese Plattform ist ein Konto oder Konnektor eingerichtet.",
+    "configuredMeaning": "Für diese Kanalgruppe ist ein Konto oder Konnektor eingerichtet.",
     "readyLabel": "Aktionsbereitschaft",
-    "readyMeaning": "Der Versand per Bridge erfordert eine gültige Berechtigung für den Shop und die Aktion. Fehlt dieser Nachweis, zeigt die Plattformübersicht die Aktion als nicht bereit und gibt einen Ursachencode an.",
+    "readyMeaning": "Der Versand per Bridge erfordert eine gültige Berechtigung für den Shop und die Aktion. Fehlt dieser Nachweis, zeigt die Kanalgruppenübersicht die Aktion als nicht bereit und gibt einen Ursachencode an.",
     "ready": "Bereit",
     "notReady": "Nicht bereit",
     "noRuntimePath": "Kein Ausführungspfad vorhanden",
@@ -1078,8 +1078,6 @@
   "消息总数": "Total Messages",
   "接收消息": "Receive Messages",
   "未读消息": "Unread",
-  "活跃平台数": "Number of active platforms",
-  "平台消息分布": "Distribution of Platform Messages",
   "请输入账号 ID": "Please enter an account ID",
   "请选择方向": "Please select a direction",
   "请选择消息类型": "Please select a message type",
@@ -1608,7 +1606,6 @@
   "近 7 天": "Letzte 7 Tage",
   "仅置顶": "Nur angeheftet",
   "会话补建": "Sitzungsnachführung",
-  "全部平台": "Alle Plattformen",
   "关闭会话": "Sitzung schließen",
   "分配": "Zuweisen",
   "分配会话给坐席": "Sitzung einem Agenten zuweisen",
@@ -1753,9 +1750,9 @@
     "dimension": {
       "date": "Datum",
       "source": "Quelle",
-      "platform": "Plattform",
       "region": "Region",
-      "userType": "Benutzertyp"
+      "userType": "Benutzertyp",
+      "group_code": "Kanalgruppe"
     },
     "metric": {
       "count": "Anzahl",
@@ -2738,7 +2735,7 @@
       "recalledAt": "Zurückgezogen ({time})",
       "lastFailed": "Letztes Zurückziehen fehlgeschlagen",
       "notRecalled": "Nicht zurückgezogen",
-      "confirm": "Nachricht #{id} ({platform}) zurückziehen? Die Nachricht wird auf der Plattform gelöscht; dies kann nicht rückgängig gemacht werden.",
+      "confirm": "Nachricht #{id} ({group_code}) zurückziehen? Die Nachricht wird auf der Plattform gelöscht; dies kann nicht rückgängig gemacht werden.",
       "confirmTitle": "Nachricht zurückziehen",
       "already": "Diese Nachricht wurde bereits zurückgezogen (idempotent: diesmal kein Plattformaufruf)",
       "success": "Erfolgreich zurückgezogen",
@@ -3026,5 +3023,10 @@
     "notReady": "Nicht bereit",
     "retry": "Wiederholen"
   },
-  "提示": "Hinweis"
+  "提示": "Hinweis",
+  "活跃渠道分组数": "Anzahl aktiver Kanalgruppen",
+  "渠道分组消息分布": "Verteilung der Kanalgruppen-Nachrichten",
+  "全部渠道分组": "Alle Kanalgruppen",
+  "请选择渠道分组": "Bitte Kanalgruppe auswählen",
+  "渠道分组": "Kanalgruppe"
 }

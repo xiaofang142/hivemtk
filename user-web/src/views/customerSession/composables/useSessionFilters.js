@@ -18,7 +18,7 @@ export const mapSession = (s) => {
     sessionId: s.SessionID ?? s.session_id,
     customerId: s.UserID ?? s.user_id,
     customerName: s.UserName || s.user_name || i18n.global.t('roleName.guest'),
-    channel: s.Platform || s.platform || 'web',
+    channel: s.group_code ?? s.GroupCode ?? 'web',
     status: s.Status ?? s.status,
     handlerType: s.HandlerType || s.handler_type || 'ai',
     priority: s.Priority ?? s.priority ?? 0,

@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => {
   const respond = (url) => {
     if (url === '/api/inbox/conversations') {
       return {
-        list: [{ id: 'conv-1', customer_name: '客户甲', platform: 'web', status: 'open', unread_count: 0 }],
+        list: [{ id: 'conv-1', customer_name: '客户甲', group_code: 'web', status: 'open', unread_count: 0 }],
         total: 1
       }
     }

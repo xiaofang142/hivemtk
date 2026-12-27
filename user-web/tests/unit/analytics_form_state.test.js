@@ -234,6 +234,6 @@ describe('自定义报表编辑', () => {
     selects[0].vm.$emit('change', 'messages')
     await wrapper.get('.filters button').trigger('click')
     await settleBody()
-    expect(options(wrapper.get('.filter-row').getComponent({ name: 'ElSelect' }))).toEqual(['platform', 'status'])
+    expect(options(wrapper.get('.filter-row').getComponent({ name: 'ElSelect' }))).toEqual(['group_code', 'status'])
   })
 })

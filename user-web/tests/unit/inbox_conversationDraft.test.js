@@ -18,9 +18,9 @@ vi.mock('@/stores/channelCatalog', () => ({
 }))
 
 const listUrl = '/api/inbox/conversations'
-const first = { id: 1, customer_name: '客户甲', status: 'open', platform: 'web' }
-const second = { id: 2, customer_name: '客户乙', status: 'open', platform: 'web' }
-const group = { id: 3, group_key: 'web|acc|group', group_name: '客服群', account_id: 'acc', status: 'open', platform: 'web' }
+const first = { id: 1, customer_name: '客户甲', status: 'open', group_code: 'web' }
+const second = { id: 2, customer_name: '客户乙', status: 'open', group_code: 'web' }
+const group = { id: 3, group_key: 'web|acc|group', group_name: '客服群', account_id: 'acc', status: 'open', group_code: 'web' }
 const delivered = (status = 'delivered') => ({
   conversation_id: 1, delivery: { delivery_status: status },
   message: { id: 20, session_id: 's1', sender_type: 'agent', content: '甲的回复' }
@@ -206,7 +206,7 @@ describe('收件箱回复归属', () => {
     channel.vm.$emit('update:modelValue', 'new')
     channel.vm.$emit('change', 'new')
     await settle(wrapper)
-    expect(http.get.mock.calls.at(-1)[1]).toEqual({ platform: 'new', grouped: 'true', page: 1, page_size: 20, order_by: 'seq_desc' })
+    expect(http.get.mock.calls.at(-1)[1]).toEqual({ group_code: 'new', grouped: 'true', page: 1, page_size: 20, order_by: 'seq_desc' })
     oldPage.resolve(initialList)
     await settle(wrapper)
     expect(wrapper.findAll('.conv-item')).toHaveLength(1)

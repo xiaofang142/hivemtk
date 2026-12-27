@@ -22,7 +22,7 @@ const agents = [
 ]
 const session = {
   id: 712, session_id: 'chat-18', agent_id: 18, user_name: '当前客户', status: 'human_handling',
-  created_at: '2026-12-14T06:32:09+08:00', platform: 'web'
+  created_at: '2026-12-14T06:32:09+08:00', group_code: 'web'
 }
 let wrapper
 

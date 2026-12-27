@@ -274,7 +274,7 @@ describe('渠道账号分组隔离', () => {
   it('渠道账号管理不再展示平台关联列', async () => {
     channelCatalogApi.catalog.mockResolvedValue({
       channels: [{ id: 2, code: 'legacy_a', name: '历史接入 A', label: '历史接入 A', enabled: true }],
-      accounts: [{ id: 1, group_code: 'relay_api', name: '接入账号', platform: 'relay_api', platform_account_id: 9, identify_code: 'cid_legacy' }]
+      accounts: [{ id: 1, group_code: 'relay_api', name: '接入账号', platform_account_id: 9, identify_code: 'cid_legacy' }]
     })
     const wrapper = mountPage()
     try {

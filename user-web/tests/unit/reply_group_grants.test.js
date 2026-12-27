@@ -20,7 +20,7 @@ describe('ReplyGroupGrants', () => {
     replyAuthorizationApi.listReplyGroupGrants.mockResolvedValue({ list: [] })
     replyAuthorizationApi.createReplyGroupGrant.mockResolvedValue({ id: 9, version: 1 })
     const wrapper = mount(ReplyGroupGrants, {
-      props: { accountId: 12, platform: 'douyin', agentId: 45 },
+      props: { accountId: 12, groupCode: 'douyin', agentId: 45 },
       global: { plugins: [createPinia(), ElementPlus, i18n] }
     })
     await wrapper.get('[data-testid="reply-grant-group-id"]').setValue('group-stable-1')
@@ -29,7 +29,7 @@ describe('ReplyGroupGrants', () => {
     await wrapper.get('[data-testid="reply-grant-exclusions"]').setValue('早安\n闲聊')
     await wrapper.get('[data-testid="reply-grant-save"]').trigger('click')
     expect(replyAuthorizationApi.createReplyGroupGrant).toHaveBeenCalledWith(12, {
-      platform: 'douyin',
+      group_code: 'douyin',
       group_id: 'group-stable-1',
       agent_id: 45,
       topics: ['部署', '服务'],
@@ -44,7 +44,7 @@ describe('ReplyGroupGrants', () => {
     ] })
     replyAuthorizationApi.revokeReplyGroupGrant.mockResolvedValue({})
     const wrapper = mount(ReplyGroupGrants, {
-      props: { accountId: 12, platform: 'douyin', agentId: 45 },
+      props: { accountId: 12, groupCode: 'douyin', agentId: 45 },
       global: { plugins: [createPinia(), ElementPlus, i18n] }
     })
     await settle(wrapper)

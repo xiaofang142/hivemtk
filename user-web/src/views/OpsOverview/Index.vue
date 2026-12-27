@@ -225,7 +225,7 @@ function mapModules(nodeHealth) {
       status = rate >= 0.2 ? 'error' : 'warn'
     }
     return {
-      name: n.node_label || n.node || n.channel || n.node_id || n.platform || '-',
+      name: n.node_label || n.node || n.channel || n.node_id || '-',
       status,
       latency: n.avg_duration_ms ?? n.latency_ms ?? n.avg_latency_ms ?? '-',
       observationCount: n.total ?? '-',

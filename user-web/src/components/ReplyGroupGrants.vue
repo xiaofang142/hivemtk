@@ -161,7 +161,7 @@ import { createReplyGroupGrant, listReplyGroupGrants, revokeReplyGroupGrant } fr
 
 const props = defineProps({
   accountId: { type: Number, required: true },
-  platform: { type: String, required: true },
+  groupCode: { type: String, required: true },
   agentId: { type: Number, required: true }
 })
 const { t } = useI18n()
@@ -181,7 +181,7 @@ function expressions(value) {
 }
 
 async function loadGrants() {
-  if (!props.accountId || !props.platform || !props.agentId) return
+  if (!props.accountId || !props.groupCode || !props.agentId) return
   loading.value = true
   try {
     const response = await listReplyGroupGrants(props.accountId)
@@ -195,11 +195,11 @@ async function loadGrants() {
 }
 
 async function saveGrant() {
-  if (saving.value || !props.accountId || !props.platform || !props.agentId) return
+  if (saving.value || !props.accountId || !props.groupCode || !props.agentId) return
   saving.value = true
   try {
     const grant = {
-      platform: props.platform,
+      group_code: props.groupCode,
       group_id: groupId.value.trim(),
       agent_id: props.agentId,
       topics: expressions(topicsText.value),
@@ -234,7 +234,7 @@ async function revokeGrant(grant) {
   }
 }
 
-watch(() => [props.accountId, props.platform, props.agentId], loadGrants, { immediate: true })
+watch(() => [props.accountId, props.groupCode, props.agentId], loadGrants, { immediate: true })
 </script>
 
 <style scoped>

@@ -50,11 +50,11 @@ describe('T10 群聊检测与归并键', () => {
   })
 
   it('归并键含渠道与账号，跨渠道/账号不合并；空群名返回空串', () => {
-    expect(groupKeyFor({ platform: 'relay_a', account_id: 'acc-1', group_name: '群A' })).toBe('relay_a|acc-1|群A')
-    expect(groupKeyFor({ platform: 'relay_a', account_id: 'acc-2', group_name: '群A' })).toBe('relay_a|acc-2|群A')
-    expect(groupKeyFor({ platform: 'relay_a', account_id: 'acc-1', conversation_id: '   ' })).toBe('')
+    expect(groupKeyFor({ group_code: 'relay_a', account_id: 'acc-1', group_name: '群A' })).toBe('relay_a|acc-1|群A')
+    expect(groupKeyFor({ group_code: 'relay_a', account_id: 'acc-2', group_name: '群A' })).toBe('relay_a|acc-2|群A')
+    expect(groupKeyFor({ group_code: 'relay_a', account_id: 'acc-1', conversation_id: '   ' })).toBe('')
     // 服务端 group_key 由客户端冻结的 conversation_key 派生，通知标题变化不得拆卡
-    expect(groupKeyFor({ platform: 'relay_b', account_id: '11', group_name: '旧标题', group_key: 'relay_b|11|0|relay_b|g:ranker_group' }))
+    expect(groupKeyFor({ group_code: 'relay_b', account_id: '11', group_name: '旧标题', group_key: 'relay_b|11|0|relay_b|g:ranker_group' }))
       .toBe('relay_b|11|0|relay_b|g:ranker_group')
   })
 })
@@ -62,7 +62,7 @@ describe('T10 群聊检测与归并键', () => {
 describe('T10 partitionInboxConversations 单聊/群聊分区', () => {
   const base = (id, convID, customer, isGroup, at) => ({
     id,
-    platform: 'relay_a',
+    group_code: 'relay_a',
     account_id: 'acc-1',
     conversation_id: convID,
     conversation_type: isGroup ? 'group' : 'single',
@@ -128,14 +128,14 @@ describe('T10 当前成员高亮', () => {
 describe('T10 筛选参数映射', () => {
   it('渠道/账号/类型/昵称全部下推服务端，空值不下推', () => {
     expect(buildInboxListParams({
-      platform: 'relay_a', account_id: 'acc-1', conversation_type: 'group',
+      group_code: 'relay_a', account_id: 'acc-1', conversation_type: 'group',
       nickname: '张三', status: 'open', filter: '', pinned: '', keyword: ''
     }, 2, 20)).toEqual({
       page: 2,
       page_size: 20,
       grouped: 'true',
       order_by: 'seq_desc',
-      platform: 'relay_a',
+      group_code: 'relay_a',
       account_id: 'acc-1',
       conversation_type: 'group',
       nickname: '张三',

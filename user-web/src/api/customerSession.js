@@ -38,12 +38,12 @@ export function blacklistSession(id, reason = '', ttlHours = 0) {
   return http.post(`/api/customer-sessions/${id}/blacklist`, { reason, ttl_hours: ttlHours })
 }
 
-export function unblacklistUser(userId, platform = 'web') {
-  return http.post('/api/customer-sessions/blacklist/remove', { user_id: userId, platform })
+export function unblacklistUser(userId, groupCode = 'web') {
+  return http.post('/api/customer-sessions/blacklist/remove', { user_id: userId, group_code: groupCode })
 }
 
-export function checkBlacklist(userId, platform = 'web') {
-  return http.get('/api/customer-sessions/blacklist/check', { params: { user_id: userId, platform } })
+export function checkBlacklist(userId, groupCode = 'web') {
+  return http.get('/api/customer-sessions/blacklist/check', { params: { user_id: userId, group_code: groupCode } })
 }
 
 export function listBlacklist(params = {}) {

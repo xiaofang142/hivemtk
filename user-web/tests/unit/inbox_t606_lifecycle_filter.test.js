@@ -34,10 +34,10 @@ beforeEach(() => {
   previousLocale = i18n.global.locale.value
   i18n.global.locale.value = 'zh'
   conversations.list = [
-    { id: 'conv-snoozed', customer_name: '稍后处理客户', platform: 'web', status: 'snoozed', unread_count: 0, tags: [] },
-    { id: 'conv-waiting', customer_name: '待首响客户', platform: 'web', status: 'open', unread_count: 1, tags: [],
+    { id: 'conv-snoozed', customer_name: '稍后处理客户', group_code: 'web', status: 'snoozed', unread_count: 0, tags: [] },
+    { id: 'conv-waiting', customer_name: '待首响客户', group_code: 'web', status: 'open', unread_count: 1, tags: [],
       waiting_since: '2026-11-18T07:00:00Z', first_reply_at: null },
-    { id: 'conv-replied', customer_name: '已首响客户', platform: 'web', status: 'open', unread_count: 0, tags: [],
+    { id: 'conv-replied', customer_name: '已首响客户', group_code: 'web', status: 'open', unread_count: 0, tags: [],
       waiting_since: '2026-11-18T07:00:00Z', first_reply_at: '2026-11-18T07:01:00Z' },
   ]
 })

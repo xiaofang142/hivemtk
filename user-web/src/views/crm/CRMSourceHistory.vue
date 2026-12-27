@@ -107,7 +107,7 @@
           :data-target-message="isTarget(item) ? 'true' : undefined"
         >
           <div class="crm-history-speaker">
-            <strong>{{ channelName(item.platform) }} - {{ speakerLabel(item) }}</strong>
+            <strong>{{ channelName(item.group_code) }} - {{ speakerLabel(item) }}</strong>
             <span v-if="identityLabel(item.sender_name, item.sender_id)">{{ identityLabel(item.sender_name, item.sender_id) }}</span>
             <el-tag
               v-if="item.is_origin"
