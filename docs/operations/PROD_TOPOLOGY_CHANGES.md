@@ -3198,3 +3198,16 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `supply_chain_account_bindings` tenant18 共 12 行均 agent_id=3：enabled=t 仅 45/47/48/49/53/54；enabled=f 为 4/23/50/51/52/57；active 匹配范围授权仅 agent3 家教撮合组与 agent0 通用组。
   - active `ai_agents` 4 条与规则无测试/验收/埋点/e2e/synthetic/journey/临时字样；历史已撤销供应链智能体 1/2/4/5/12 属不可变审计记录，管理端无编辑入口，保留 revoked 状态。
 - 本次仅修改线上配置与文档，无代码变更、无重新部署，线上版本仍为 `fe3a0601b`。
+
+## 2026-12-27 租户 18 59 智能体配置修正与旧知识文档清理
+
+- 审核范围：租户 18（`tz3rmdj`）`HiveMtk 咨询智能体`（id=59）运行时配置，以及其绑定的两个 RAG 产品 `ad7b78b5-5ff4-4ea0-b689-328edfaf91a9`（HiveMTK 产品知识库）/`hivemtk-platform-cs`（HiveMTK平台知识库）下的旧知识文档。
+- 修复内容（通过 ego-browser 管理端逐项操作，保存/删除均有 UI 反馈；生产库已核验）：
+  - 59 智能体：清空资产包绑定 `bundle-hivemtk-v1`（旧 system prompt 含内部端口/过时口径，会覆盖 agent persona/system_prompt）；清空 8 条旧 `tg-hivemtk` 话术模板绑定（script_library_ids 11-18）；更新 persona/system_prompt 为与仓库 README 一致的公开产品事实口径（AGPL-3.0、自托管/官方云端版、渠道/部署/安全边界、禁止编造与内部信息泄露），保存 toast `更新成功`。
+  - 旧知识文档：逐篇删除 15 篇过期/损坏文档（含 SaaS/定价/渠道/端口/未渲染占位符等冲突内容，且 recallRAG 无命中会回退全局检索）。已删文档：ad7b 产品下 id1 `HiveMTK 产品介绍`、id2 `HiveMTK 渠道支持`、id3 `HiveMTK 价格与计费`、id4 `HiveMTK 部署方式`、id5 `HiveMTK AI 智能体能力`、id6 `联系 HiveMTK 官方`、id7 `HiveMTK 技术架构与分层`、id8 `HiveMTK 部署与运维手册`、id9 `HiveMTK 渠道接入指南`、id10 `HiveMTK FAQ、SOP 与 RAG 使用指南`；hivemtk-platform-cs 产品下 id538 `产品架构说明`、id539 `部署操作手册`、id540 `API接口规范`、id541 `渠道接入指南`、id542 `FAQ/SOP/RAG使用`。
+- 核验证据：
+  - DB：`ai_agents` id=59 `asset_bundle_id=''`、`script_library_ids={}`、`version=7`、`status=1`；persona/system_prompt 已更新为新口径。
+  - DB：`knowledge_documents` 中 tenant18 上述两产品剩余文档数为 `0`（`SELECT count(*) ... WHERE tenant_id=18 AND product_id IN ('ad7b78b5-5ff4-4ea0-b689-328edfaf91a9','hivemtk-platform-cs')` = 0）。
+  - UI：每篇文档删除均出现确认弹窗并点击“确定”，页面出现 `删除成功` toast 且对应行消失。
+- 风险/后续：两个 RAG 产品当前无文档，59 仍绑定这两个产品；后续需补充经审核的准确知识文档（按 README/产品事实）再上线使用，避免回答缺乏知识支撑。未导入新文档、未改代码、未重新部署。
+- 本次仅修改线上配置与文档，无代码变更、无重新部署，线上版本仍为 `fe3a0601b`。
