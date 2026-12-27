@@ -3227,3 +3227,23 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `deploy/deploy-api.sh --skip-tests` 成功，`DEPLOY_RC:0`，线上代码 `f769af8ef9282b214ce89fd7d4ceb7dcbb96d406`，部署时间 `2026-12-27T19:42:38+08:00`，本地/远端二进制 sha256 `20f1a12323a9ae01ba442c03479168dcdbd7bc7214407ae36004df4126793b14`，镜像 `sha256:9c130187a0b7254a324892eae693e1bdcb8e027fe67307cf5bd1b535d419f71f`，容器启动 `2026-12-27T11:42:24.381380376Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261227-194138`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，默认口令探针 GREEN（401）；`deploy/.api-deploy-state.json` 已同步。
   - 发布后核验：`migration_records` 253 条 completed，`v3.226.0` 为 `completed`；本次迁移将 185 条历史 pending 标记为 `outbound_historical_pending_expired`（其中 `sagex-out-%` 28 条：账号 11 1 条、13 12 条、57 15 条；另有 157 条更早的其它形态历史 pending，均缺失有效 `source_channel`），剩余命中条件 pending 为 0；容器/公网 `/api/health` ok，部署后容器日志无 panic/fatal。
   - 本次仅发布 Go API，无 bridge 扩展改动，未执行链 B/C；历史 pending 只做状态过期，未回填或重放真实客户消息。
+
+## 2026-12-27 渠道分组 canonical group_code 全链路整改发布
+
+- 代码范围：`415af76a3 refactor(channel-group): unify canonical group_code across services`、`10fe3f213 refactor(channel-group): migrate user-web views and locales to group_code`、`1e47a3d72 docs(message-hub): align generated API docs and e2e routes with group_code`，已推送 `upstream/master` 与 `gitee-upstream/master`；线上代码 `1e47a3d7204c3487c9cb83c11bc085266acebb13`。
+- 修复内容：
+  - 后端 canonical 迁移：消息中台/收件箱/能力目录/分组授权/线索挖掘/客户 360/自定义报表/桥接离线回放/出站认领/企微健康/WebSocket 广播/Webhook AI 溯源/消息读取 metadata/工具参数/会话链自动化条件/集成管理 API 与 DTO/测试全部统一为 `group_code`、`by_group_code`、`group_codes` 和 `/api/message-hub/group-codes`；移除表示 canonical 分组的旧 `platform` 字段、别名、查询参数与 fallback；外部协议/桥接投递/推理/Geo/RAG/支付等真实平台域按契约保留。
+  - 前端迁移：消息中台、收件箱、客户 360、能力诊断、回复分组授权、渠道账号管理、消息旅程、线索、意向、自定义报表、CRM、客服会话与集成管理页面及 API/store/utils 统一 `group_code`；9 套 locale（zh 基线 4156，其余 8 套各 4179）与单测同步，仅外部 RAG/Geo 文案保留“平台”；修正 OpsOverview 旧字段 fallback。
+  - 文档与脚本：Swagger 生成文档、`service/message_hub.go` 旧端点说明、`tests/e2e/routes_user.tsv` 与 `tests/e2e/deep_message_hub.sh` 同步 `group-codes`/`group_code`。
+- 验证：
+  - 后端 `gofmt`、`go vet ./...`、`go build ./...`、`git diff --check` 通过；定向测试通过：controller/ops/router（含路由面清点）、service 相关域（Integration/MessageHub/Inbox/Customer360/OutboundDelivery/Bridge/WeCom/WebhookAI/ReportHealth/MessageJourney/CustomerService 等）、repository 相关域（排除共享测试库偶发无关 flake `TestSupplyChainEmployeeActionRepositoryAcceptsCanonicalCustomerForRawItemCustomer`，该用例 standalone 通过）、`internal/aiagent/agent/tooluse` 全包。
+  - 前端 `npm run lint:check`（0 errors，既有 warnings 无新增）、`npm run i18n:check`（缺失 0，未扩大既有 `locale_orphans 45` 基线）、`npm run build`、`npm run test -- --reporter=dot`（303 files / 3200 tests）全部通过。
+  - 本轮未重跑 `make audit`/全量 `go test ./...`；发布使用 `deploy/deploy-api.sh --skip-tests`（基于上述定向验证，脚本仍执行 `go vet` 与二进制一致性校验）。
+- 生产发布：
+  - 链 A API：`DEPLOY_RC:0`，部署时间 `2026-12-27T23:24:16+08:00`，本地/远端二进制 sha256 `46df70d6f16c14f29946e3b842a7180c9b743adee5b6f45d60bcae5dce109051`，镜像 `sha256:0993ab6fb626c451a77434d32d70b1cb20b677864805ff90230bbe1e6bb80c67`，容器启动 `2026-12-27T15:24:02.480796606Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261227-232133`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，默认口令探针 GREEN（401）；`deploy/.api-deploy-state.json` 已同步。
+  - 链 D 前端：基于提交重新构建，buildId `1e47a3d72-1798385111255`，buildTime `2026-12-27T15:25:15.265Z`，入口 `assets/index-BR0i8gz8.js`，precache 639 entries；远端快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261227-232516.tgz`；`rsync -a --delete --exclude=.user.ini` 发布并核验远端 `version.json`/index 与本地一致（index sha256 `10a0e045943a1cd053682e06624fdfc8a2262e2e80be5eb7252c9406e38efc74`），`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`；公网入口 JS 200。
+  - 本次仅发布 Go API 与前端 SPA，无 bridge 扩展改动，未执行链 B/C。
+- 发布后监测（部署后窗口，数据库只读核验）：
+  - 容器与公网 `/api/health` ok，容器日志无 panic/fatal；仅有既有可容忍提示（AutoMigrate 幂等索引已存在、RAG eval 租户上下文清理告警、Telegram webhook 超时、bridge_lead_task 慢查询、空登录探针 400），无新增 group_code 相关错误。
+  - `migration_records` 253 completed / 0 failed（本轮无新迁移）；`automation_rules` 0；`integration_accounts` 3 行、3 个不同 `group_code`。
+  - 业务窗口（`created_at >= 2026-12-27 15:24:00` 应用时间戳）：`message_hub` 新增 136 条，全部 `group_code=sagex`、inbound、received，`outbound` 0；`bridge_lead_tasks` 136 completed；`lead_mining_judgements` 46；`customer_profile_tasks` 1 completed；`reply_message_receipts` 1；最新 `message_hub` id 259135..259139 均为 `sagex` inbound received。窗口内为新入站群聊流量，暂无新的 SageX 私信出站样本，待后续自然流量继续观察。
