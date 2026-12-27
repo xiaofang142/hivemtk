@@ -3151,3 +3151,23 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - `10 蜜语-微信` 备注去除“四旅程线上验收 2026-12-12”，改为品牌微信渠道业务说明；`11 蜜语-QQ`、`12 HiveMtk-抖音`、`13 HiveMtk-小红书`、`21 hivemtk`、`22 hivemtk飞书` 补充真实业务备注；`27 青白江胖小胖礼品店客服` 补全自他识别名与门店客服备注。
   - `45 线上验收供应链账号1221121757`→`成都家教-业务咨询`（自他名 `成都家教`）；`47 sc-e2e-20261222-家教-家长-林`→`成都家教-家长林女士`；`48 sc-e2e-20261222-家教-老师-陈`→`成都家教-陈老师`；`49 sc-e2e-20261222-家教-机构-吴`→`成都家教-启航教育吴老师`；`50 sc-e2e-20261222-广告-客户-甲`→`营销服务-客户张先生`；`51 sc-e2e-20261222-广告-服务商-乙`→`营销服务-星禾传媒`；`52 sc-e2e-20261222-广告-反例-丙`→`营销服务-王女士`；`53 sc_cycle23-journey-buyer`→`成都家教-家长周女士`；`54 sc_cycle23-journey-seller`→`成都家教-李老师`；`57 线上验收渠道账号26`→`HiveMtk-私域咨询`（自他名 `HiveMtk咨询`）。
 - 核验证据：管理端渠道账号列表展示上述新名称；DB 核验 `ai_agents` active 配置无测试/验收/QA/e2e/synthetic/journey/临时/埋点/missing_info 字样，`lead_mining_rules`/`customer_profile_rules` 无同类字样；渠道账号 21 行名称、自他识别名与备注均为业务化描述。已撤销的供应链智能体 1/2/4/5/12 作为不可变审计历史保留 `revoked` 状态（管理端无编辑入口、不再生效），软删 AI 智能体不展示。
+
+## 2026-12-27 二次审核修复与 SageX 私信出站恢复发布
+
+- 代码范围：`fe3a0601b fix(channel-group): repair review findings and SageX private reply delivery`（39 files，+261/-324），已推送 `upstream/master` 与 `gitee-upstream/master`；父提交 `9c2d9a134`。
+- 修复内容：
+  - P0 合并门禁：`scripts/check-enum-consistency.sh` 第 1 步改为 `platform_type_enum` 退役契约检查，校验 047 历史定义、`v3.204.0` 清理迁移与 `v3.205.0` 丢弃迁移保留，生产模型不再出现 `ChannelType`/`platform_type_enum`/`channel_type_enum`；`scripts/test_check_enum_consistency.py` 同步夹具并新增 4 项反向用例（11 tests OK）。
+  - 客户 360 回归：`findCustomerByUnifiedSuffix` 移除 `personal_wx` 裸键合成匹配，保留 `lm:` 与带账号会话解析，修复 `TestPersonalWechatSessionsAndTagsRequireMatchingAccount`。
+  - SageX 私信出站：`resolveBridgeIdentity` 对 SageX 组保留合法同组原始请求渠道（空/`sagex-` 拒绝、跨组 mismatch）；出站 outbox `platform` 优先取 `extra.source_channel` 原始渠道并经 `NormalizeChannel` 归一，否则回退 `group_code`，兼容 extension 的 `claim.platform === scope.channel` 与 ack 校验；补 gateway SageX raw 渠道、outbox platform 与 service 私有 AI 出口回归测试。
+  - 审核 P1/P2：恢复历史报告/计划/运维文档中精确迁移名与符号并标注现行 `group_code` 契约；修正 catalog/PROD Swagger 历史残留矛盾；删除零引用导出函数/事件与冗余分支（`IsKnown`、`SeedsWithCapability`、`CapabilityString`、`RefreshChannelGroupCapabilities`、`PublishCustomerMessageWithType`、`TopicDialogueStarted/Ended` 等）；`sourcechannel` 补 9 个别名用例；绑定 service/repository 写路径统一 `sourcechannel.GroupCode` 归一并补测试；删除 `logistics.track` 种子无效 `channel_type` 参数。
+- 验证：
+  - 最终树全量 `go test ./... -timeout 30m -count=1` RC 0（`/tmp/go_full_final.log`，`internal/service 600.595s`、repository/controller 等全部通过）；`go vet ./...`、`gofmt -l ./internal`、`git diff --check` 均通过。
+  - `bash scripts/check-enum-consistency.sh` 通过（仅既有 `intent_major_enum` 缺口 warning），`python3 scripts/test_check_enum_consistency.py` 11 tests OK。
+  - 前端 `npx vitest run` 302/303 文件通过；唯一失败 `tests/unit/xcrm_search.test.js` 为网络超时 mock 波动，单独重跑 12 tests PASS；`npm run build` RC 0。
+  - `make audit` 仅外部 worktree `hivemtk-channel-group-wt` 的 8204 dev server 默认口令探针 RED（PID 24593，未触碰），其余静态门禁通过（UNMATCHED 0/1214）。
+- 生产发布：
+  - `deploy/deploy-api.sh --skip-tests`（基于最终树全量验证证据）成功，默认 rollback 策略；`DEPLOY_RC:0`，线上代码 `fe3a0601b2d9a542c0f4153f4bc027cae0a2a6aa`，部署时间 `2026-12-27T10:37:42+08:00`，本地/远端二进制 sha256 `79147358224310c1cacf1e8dc622abcf78b9964e9c1f9888e28cbda6833cdbc0`，镜像 `sha256:2a1bcd5e582390bec9ee63a1d5777cf8029a3de01e67a6c5472427370c02eb39`，容器启动 `2026-12-27T02:37:28.370111737Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261227-103633`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，默认口令探针 GREEN（401）。
+  - 发布后核验：`migration_records` 252/252 completed；容器内与公网 `/api/health` ok；容器镜像、启动时间、二进制 sha256 与台账一致；`deploy/.api-deploy-state.json` 已同步。
+  - 线上入站（部署后至 10:43 +08）：`message_hub` 新增 26 条，全部 `group_code=sagex`：账号 11 为 `extra.source_channel=qq` 23 条、账号 13 为 `extra.source_channel=xiaohongshu` 3 条，SageX 原始渠道保留生效；该批均为群聊 `is_group=t`，尚未产生新的私信 AI 出站（部署后 outbound 0 行），需后续私信流量继续核验投递。
+  - 历史待处理出站（`sagex-out-%` 无 `source_channel`、无 `delivery_route=channelbus`）：账号 11 1 条（id 249799）、账号 13 12 条（246514..256679）、账号 57 15 条（250604..256055），合计 28 条保持 pending，未对历史真实客户消息做回填或重放；账号 57 为无 bridge 客户端的 QA 账号。其余 pending 分布与部署前一致，等待自然过期/合法客户端认领。
+  - 部署后 10:37–10:43 +08 业务指标：`bridge_lead_tasks` completed 9、`lead_mining_judgements` 4（matched 0/is_clue 0/degraded 0，最新 10:38:44）、`customer_profile_tasks` completed 1、`clues` 新增 0；`ai_reply_recovery`/`supply_chain_tasks`/`supply_chain_outbox_deliveries`/`lead_notify_outbox`/`reply_message_receipts` 此窗口暂无新行（入站均为群聊），待后续业务流量持续观察。
