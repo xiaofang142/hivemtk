@@ -88,10 +88,6 @@ func refreshChannelGroupCapabilities(ctx context.Context, groups repository.Chan
 	return loadChannelGroupCapabilitySnapshot(ctx, groups)
 }
 
-func RefreshChannelGroupCapabilities(ctx context.Context) error {
-	return refreshChannelGroupCapabilities(ctx, repository.NewChannelGroupRepository())
-}
-
 func resetChannelGroupCapabilityCacheForTest() {
 	channelGroupCapabilityCache.snapshot.Store(nil)
 	channelGroupCapabilityCache.lastLoaded.Store(0)

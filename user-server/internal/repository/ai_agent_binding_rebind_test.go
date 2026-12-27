@@ -169,3 +169,31 @@ func TestChannelAgentBindingCreatePrimaryDuplicateKeepsOldPrimary(t *testing.T) 
 		t.Errorf("活行数 = %d, want 1", len(live))
 	}
 }
+
+func TestChannelAgentBindingWriteNormalizesGroupCode(t *testing.T) {
+	db := cabDB(t)
+	ctxA := tenant.WithTenantID(context.Background(), cabTenantA)
+	repo := NewChannelAgentBindingRepositoryWithDB(db)
+
+	binding := &model.ChannelAgentBinding{
+		GroupCode: "douyin", AccountID: "acct-normalized-create", AgentID: 9601,
+	}
+	if err := repo.Create(ctxA, binding); err != nil {
+		t.Fatalf("create binding: %v", err)
+	}
+	if binding.GroupCode != "sagex" {
+		t.Fatalf("created group_code = %q, want sagex", binding.GroupCode)
+	}
+	var stored model.ChannelAgentBinding
+	if err := db.WithContext(ctxA).Where("account_id = ? AND group_code = ?", binding.AccountID, "sagex").First(&stored).Error; err != nil {
+		t.Fatalf("read stored binding: %v", err)
+	}
+
+	replaced, err := repo.ReplacePrimaryBinding(ctxA, "xhs", "acct-normalized-replace", 9602)
+	if err != nil {
+		t.Fatalf("replace binding: %v", err)
+	}
+	if replaced == nil || replaced.GroupCode != "sagex" {
+		t.Fatalf("replaced group_code = %+v, want sagex", replaced)
+	}
+}

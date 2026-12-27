@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 )
 
 // TestChannelVocabularyAlignedWithRegistry 词表对齐总闸（2026-11-19 二次审核新增）。
 //
-// 背景：渠道注册一次要在多处留声——ai_tagger channel 词表、NormalizeChannelType 别名
+// 背景：渠道注册一次要在多处留声——ai_tagger channel 词表、sourcechannel.Normalize 别名
 // 映射、markdownDMChannels 纯文本白名单、extractSessionSkills 技能分组、
 // capability_runtime bridge 分组。pdd（2026-11-09 二次审核补齐）与本轮五渠道
 // （2026-11-19 二次审核补齐）两轮都在同一批面上漏登记，症状各异（标签落不了/绑定漂移/
@@ -40,14 +41,10 @@ func TestChannelVocabularyAlignedWithRegistry(t *testing.T) {
 		}
 	}
 
-	// ② NormalizeChannelType：注册渠道名归一后必须自辨识（不得漂移成别的渠道）。
+	// ② sourcechannel.Normalize：注册渠道名归一后必须自辨识（不得漂移成别的渠道）。
 	for _, n := range names {
-		switch n {
-		case "web", "web_embed":
-			continue // web 族不在 Default 注册表，防御性跳过
-		}
-		if got := NormalizeChannelType(n); got != n {
-			t.Errorf("② NormalizeChannelType(%q) = %q：注册渠道名经映射后漂移", n, got)
+		if got := sourcechannel.Normalize(n); got != n {
+			t.Errorf("② sourcechannel.Normalize(%q) = %q：注册渠道名经映射后漂移", n, got)
 		}
 	}
 

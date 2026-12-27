@@ -127,43 +127,6 @@ func SanitizeAIAgentsForResponse(list []*AIAgent) []*AIAgent {
 	return out
 }
 
-// ChannelType 渠道类型枚举
-type ChannelType string
-
-const (
-	ChannelTypeTelegram    ChannelType = "telegram"
-	ChannelTypeQQ          ChannelType = "qq"
-	ChannelTypeWeCom       ChannelType = "wecom"
-	ChannelTypeFeishu      ChannelType = "feishu"
-	ChannelTypeWhatsApp    ChannelType = "whatsapp"
-	ChannelTypeDingTalk    ChannelType = "dingtalk"
-	ChannelTypeDouyin      ChannelType = "douyin"
-	ChannelTypeXiaohongshu ChannelType = "xiaohongshu"
-	ChannelTypeKuaishou    ChannelType = "kuaishou"
-	ChannelTypeXianyu      ChannelType = "xianyu"
-	ChannelTypeTikTok      ChannelType = "tiktok"
-	ChannelTypeJD          ChannelType = "jd"
-	ChannelTypeBilibili    ChannelType = "bilibili"
-	ChannelTypeWeibo       ChannelType = "weibo"
-	ChannelTypePersonalWX  ChannelType = "personal_wx"
-	// CH-16 首切片（2026-11-09）：拼多多商家网页渠道，与 model.ChannelPDD 同名。
-	ChannelTypePDD ChannelType = "pdd"
-	// 2026-11-18 电商店铺五渠道（CH-15/18/19/28/35，二次审核补齐）：与
-	// 渠道分组编码同名；ENUM 值由 v3.98.0 迁移补入 channel_type_enum。
-	ChannelTypeTaobao       ChannelType = "taobao"
-	ChannelTypeDouyinShop   ChannelType = "douyin_shop"
-	ChannelTypeKuaishouShop ChannelType = "kuaishou_shop"
-	ChannelTypeShopee       ChannelType = "shopee"
-	ChannelTypeWalmartUS    ChannelType = "walmart_us"
-	ChannelTypeWeb          ChannelType = "web"
-	ChannelTypeWebEmbed     ChannelType = "web_embed"
-	// 2026-11 specs/025 新平台（与 渠道分组编码同名）。
-	ChannelTypeWeComCS   ChannelType = "wecomcs"
-	ChannelTypeOneBot    ChannelType = "onebot"
-	ChannelTypeSlack     ChannelType = "slack"
-	ChannelTypeWeCombBot ChannelType = "wecombot"
-)
-
 // CustomerServiceAgent 客服座席 ↔ 智能体挂载
 //
 // 同一座席可挂载多个智能体，但只有一个 is_primary=true

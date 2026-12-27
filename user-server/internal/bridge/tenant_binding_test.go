@@ -182,8 +182,8 @@ func TestBindBridgeTenant_ChannelHintDoesNotOverrideIdentifyCode(t *testing.T) {
 		t.Fatalf("合法识别码不应被客户端 channel hint 覆盖: %v", err)
 	}
 	identity, ok := BridgeIdentityFromContext(c)
-	if !ok || identity.TenantID != 11 || identity.Channel != "sagex" || identity.AccountID != fixture.AccountID {
-		t.Fatalf("统一身份必须采用识别码的 canonical 渠道与账号: %+v ok=%v", identity, ok)
+	if !ok || identity.TenantID != 11 || identity.Channel != "weibo" || identity.GroupCode != "sagex" || identity.AccountID != fixture.AccountID {
+		t.Fatalf("同组平台提示应保留原始渠道，租户与账号仍由识别码决定: %+v ok=%v", identity, ok)
 	}
 	if tid, bound := tenant.FromContext(ctx); !bound || tid != 11 {
 		t.Fatalf("on 模式必须绑定识别码租户: tid=%d bound=%v", tid, bound)
@@ -200,7 +200,8 @@ func TestBindBridgeTenant_SageXServiceBindingUsesMessagePlatform(t *testing.T) {
 	}{
 		{platform: "qq", wantChannel: "qq"},
 		{platform: "personal_wx", wantChannel: "personal_wx"},
-		{platform: "douyin", wantChannel: "sagex"},
+		{platform: "douyin", wantChannel: "douyin"},
+		{platform: "xiaohongshu", wantChannel: "xiaohongshu"},
 	} {
 		c := bindingCtxWithIdentifyCode(t, "channel="+tc.platform+"&account_id="+fixture.AccountID, fixture.Code)
 		ctx, err := bindBridgeTenant(c, tc.platform, fixture.AccountID)

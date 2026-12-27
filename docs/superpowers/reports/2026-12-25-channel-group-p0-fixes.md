@@ -19,7 +19,7 @@
 
 ### P0-2 线索通知路由 canonical `group_code` 选路
 
-- `service/lead_notify.go` 新增 `canonicalLeadNotifyGroupCode`（先经 `repository.LeadNotifySourceChannelCode` 处理别名，再用 `channelgroup.LegacyChannelGroupCode` 归一），`selectLeadNotifyRoutes` 对来源渠道与路由 `group_code` 两侧统一按 canonical group 比较，并保持返回路由原始 `group_code` 不被改写。
+- `service/lead_notify.go` 新增 `canonicalLeadNotifyGroupCode`（先经 `repository.LeadNotifySourceChannelCode` 处理别名，再用 `channelgroup.LegacyChannelGroupCode` 归一（两者为历史符号，现已随旧渠道码下线）），`selectLeadNotifyRoutes` 对来源渠道与路由 `group_code` 两侧统一按 canonical group 比较，并保持返回路由原始 `group_code` 不被改写。
 - `resolveLeadNotifyAccountID` 的会话历史快捷路径也改为比较 canonical group，避免 `douyin` 与 `sagex` 失配。
 - `repository/message_hub_group_scope.go` 的 `resolvedGroupCode` 复用来源别名归一，使 `抖音` 等中文别名查询也能命中规范分组行。
 - 修复 `recordAudit` 未写入 `LeadNotifyDelivery.GroupCode` 的问题：审计记录同时写入 `Channel` 与 `GroupCode`，与 outbox/投递历史的 `group_code` 查询口径一致。

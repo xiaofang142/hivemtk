@@ -682,7 +682,7 @@ func (c *WebhookController) SetSmartOrchestrator(o *service.SmartCSOrchestrator)
 }
 
 // SetAgentBindingService 注入渠道智能体绑定服务（在 router 中调用）
-// 注入后 triggerSalesEngine/triggerSmartOrchestrator 会先按 (channel_type, account_id)
+// 注入后 triggerSalesEngine/triggerSmartOrchestrator 会先按 (group_code, account_id)
 // 加载绑定的智能体上下文，再调用 SalesEngine.HandleWithAgent 按智能体配置执行
 func (c *WebhookController) SetAgentBindingService(svc *service.ChannelAgentBindingService) {
 	if c.svc != nil {

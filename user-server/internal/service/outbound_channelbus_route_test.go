@@ -27,8 +27,9 @@ func TestChannelBusReplyRoute_OnlyServerSelectsPrivateAIExit(t *testing.T) {
 		{"missing-name", ChannelDouyin, OutboundOriginAI, false, false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			groupCode := normalizeServiceGroupCode(string(scenario.channel))
 			source := &model.MessageHub{
-				TenantID: 71, GroupCode: string(scenario.channel), AccountID: "1", MsgID: "source",
+				TenantID: 71, GroupCode: groupCode, AccountID: "1", MsgID: "source",
 				ConversationID: "chat", SenderID: "customer", SenderName: "测试客户", Direction: "inbound",
 				IsGroup: scenario.group, Extra: model.JSONMap{
 					"account_namespace": "channel", "reply_message_batch_id": "batch", "delivery_route": "forged",
@@ -41,7 +42,7 @@ func TestChannelBusReplyRoute_OnlyServerSelectsPrivateAIExit(t *testing.T) {
 			ctx := context.Background()
 			claim := &replyMessageBatchClaim{
 				identity: repository.ReplyMessageBatchIdentity{
-					CanonicalAccountID: 1, GroupCode: source.GroupCode, Namespace: "channel", AccountID: "1", ConversationID: "chat",
+					CanonicalAccountID: 1, GroupCode: groupCode, Namespace: "channel", AccountID: "1", ConversationID: "chat",
 				},
 				batch: &model.ReplyMessageBatch{BatchID: "batch", TenantID: source.TenantID},
 			}
@@ -68,6 +69,12 @@ func TestChannelBusReplyRoute_OnlyServerSelectsPrivateAIExit(t *testing.T) {
 			}
 			if row.Extra["delivery_route"] != "channelbus" || row.Extra["sagex"] != nil || row.Extra["ctx.sagex"] != nil {
 				t.Fatal("新私信的投递出口应由服务端指定，不能继承上报端身份")
+			}
+			if row.GroupCode != groupCode || row.Extra["source_channel"] != string(scenario.channel) {
+				t.Fatalf("投递渠道与分组归属错误: group=%q source=%v", row.GroupCode, row.Extra["source_channel"])
+			}
+			if row.MsgID[:len(string(scenario.channel))+len("-out-")] != string(scenario.channel)+"-out-" {
+				t.Fatalf("msg_id 应使用原始投递渠道: %q", row.MsgID)
 			}
 		})
 	}

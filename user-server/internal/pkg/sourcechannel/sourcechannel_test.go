@@ -19,6 +19,15 @@ func TestNormalizeSourceChannel(t *testing.T) {
 		"wecomcs":              "wecomcs",
 		"wecom_listener":       "wecom_listener",
 		"web_embed":            "web_embed",
+		"TG":                   "telegram",
+		"WeCom":                "wecom",
+		"lark":                 "feishu",
+		"wa":                   "whatsapp",
+		"ks":                   "kuaishou",
+		"pdd_web":              "pdd",
+		"pinduoduo":            "pdd",
+		"webembed":             "web_embed",
+		"XHS_WEB":              "xiaohongshu",
 		"抖音":                   "douyin",
 		"小红书":                  "xiaohongshu",
 		"企业微信客服":               "wecomcs",
@@ -88,16 +97,6 @@ func TestSourceChannelEqualAndGroupMatches(t *testing.T) {
 	}
 	if GroupMatches("douyin", "wechat") || GroupMatches("custom", "sagex") || GroupMatches("", "custom") || GroupMatches("", "") || Equal("", "") {
 		t.Fatal("distinct groups or empty values must not match")
-	}
-	for _, value := range []string{"douyin", "xhs", "personal_wx", "qq", "wechat", "weixin", "wecom_cs", "wecomcs", "custom", "web_embed"} {
-		if !IsKnown(value) {
-			t.Errorf("IsKnown(%q)=false want true", value)
-		}
-	}
-	for _, value := range []string{"", "line_channel_unknown"} {
-		if IsKnown(value) {
-			t.Errorf("IsKnown(%q)=true want false", value)
-		}
 	}
 	if !IsPersonalWechat("wx_personal") || IsPersonalWechat("wechat") {
 		t.Fatal("personal wechat classification mismatch")

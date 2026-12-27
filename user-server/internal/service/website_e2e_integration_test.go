@@ -12,6 +12,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/sourcechannel"
 )
 
 // 端到端：官网网页客服问「介绍下项目」必须答出标准答案，且**不转人工**。
@@ -73,14 +74,14 @@ func TestWebsiteE2E_ProductQuestionAnsweredByFAQ(t *testing.T) {
 		_ = db.Exec(`DELETE FROM channel_agent_bindings WHERE account_id = 'e2e_faq_website'`).Error
 		_ = db.Exec(`DELETE FROM ai_agents WHERE id = ?`, agentID).Error
 	})
-	if err := db.Exec(`INSERT INTO channel_agent_bindings (tenant_id, channel_type, account_id, agent_id, is_primary, enabled, priority, created_at, updated_at)
+	if err := db.Exec(`INSERT INTO channel_agent_bindings (tenant_id, group_code, account_id, agent_id, is_primary, enabled, priority, created_at, updated_at)
 		VALUES (1, 'web_embed', 'e2e_faq_website', ?, TRUE, TRUE, 0, NOW(), NOW())`, agentID).Error; err != nil {
 		t.Fatalf("插入渠道绑定失败: %v", err)
 	}
 
 	// 2) 按官网那条链路解析智能体：web_embed 渠道 → 智能体上下文。
 	bindingSvc := NewChannelAgentBindingService()
-	agentCtx, err := bindingSvc.LoadAgentForChannel(ctx, string(model.ChannelTypeWebEmbed), "e2e_faq_website")
+	agentCtx, err := bindingSvc.LoadAgentForChannel(ctx, sourcechannel.Normalize("web_embed"), "e2e_faq_website")
 	if err != nil {
 		t.Fatalf("解析渠道智能体失败: %v", err)
 	}

@@ -517,6 +517,7 @@ func NewChannelAgentBindingServiceWithRepos(
 // Create 创建绑定
 // 业务约束：agentID 必须存在且启用；若 is_primary=true，需先清除同账号其他主绑定
 func (s *ChannelAgentBindingService) Create(ctx context.Context, b *model.ChannelAgentBinding) error {
+	b.GroupCode = sourcechannel.GroupCode(b.GroupCode)
 	if b.GroupCode == "" {
 		return errors.New("group_code 不能为空")
 	}
@@ -543,7 +544,7 @@ func (s *ChannelAgentBindingService) Create(ctx context.Context, b *model.Channe
 		return nil
 	}
 	if err := s.repo.Create(ctx, b); err != nil {
-		// idx_channel_binding_unique(tenant_id, channel_type, account_id, COALESCE(chat_id,''))
+		// idx_channel_binding_unique(tenant_id, group_code, account_id, COALESCE(chat_id,''))
 		// 撞键说明该账号（会话）已绑过智能体；把 PG 原文换成「去改已有绑定」的指引。
 		if repository.IsDuplicateKeyErr(err) {
 			return bizerr.New(bizerr.CodeConflict, fmt.Sprintf(
@@ -625,10 +626,10 @@ func (s *ChannelAgentBindingService) Delete(ctx context.Context, id uint) error 
 
 // ReplaceBinding 强 1对1 替换主绑定 (Task 21)
 //
-// 业务语义: "把渠道账号 (channel_type, account_id) 当前的主绑定智能体换成 agentID"
+// 业务语义: "把渠道账号 (group_code, account_id) 当前的主绑定智能体换成 agentID"
 //
 // 行为:
-//   - 同一事务内: 清除该 (channel_type, account_id) 下所有 is_primary=true 记录
+//   - 同一事务内: 清除该 (group_code, account_id) 下所有 is_primary=true 记录
 //   - 创建新主绑定 (is_primary=true, enabled=true, agent_id=agentID)
 //   - 任一步骤失败: 整体回滚, 数据库状态保持不变
 //
@@ -636,8 +637,9 @@ func (s *ChannelAgentBindingService) Delete(ctx context.Context, id uint) error 
 //   - 渠道账号第一次绑定智能体
 //   - 渠道账号切换绑定的智能体
 //   - 与 channel_agent_bindings 表的 idx_channel_binding_unique 唯一键配合
-//     (tenant_id, channel_type, account_id, COALESCE(chat_id,”)), 即使并发也只有一条主绑定能落地
+//     (tenant_id, group_code, account_id, COALESCE(chat_id,”)), 即使并发也只有一条主绑定能落地
 func (s *ChannelAgentBindingService) ReplaceBinding(ctx context.Context, channelType, accountID string, agentID uint) (*model.ChannelAgentBinding, error) {
+	channelType = sourcechannel.GroupCode(channelType)
 	if channelType == "" {
 		return nil, errors.New("group_code 不能为空")
 	}
@@ -730,14 +732,6 @@ func (s *ChannelAgentBindingService) loadAccountAutoReplyAgent(ctx context.Conte
 		return nil
 	}
 	return agentCtx
-}
-
-func NormalizeChannelType(ch string) string {
-	normalized := sourcechannel.Normalize(ch)
-	if normalized == "web_embed" || normalized == "webembed" {
-		return string(model.ChannelTypeWebEmbed)
-	}
-	return normalized
 }
 
 // 客服挂载域哨兵：控制器据此翻 404/400，避免把仓储原文与 gorm 文案透给前端。

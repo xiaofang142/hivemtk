@@ -509,7 +509,7 @@ func defaultIntentChainSeeds() []ChainUpsertInput {
 			IntentCode: IntentAskService,
 			Steps: []model.IntentChainStepConfig{
 				{ToolName: "order.lookup", Args: map[string]any{"customer_id": "{{customer_id}}"}, Priority: 1, Enabled: true},
-				{ToolName: "logistics.track", Args: map[string]any{"channel_type": "{{channel_type}}"}, Priority: 2, Enabled: true},
+				{ToolName: "logistics.track", Priority: 2, Enabled: true},
 			},
 			ReplyHint: "客户询问快递/物流。优先调 order.lookup 关联客户订单，再调 logistics.track 查询轨迹；查不到运单号时礼貌引导客户提供，不要编造轨迹。",
 			Enabled:   &enabled,

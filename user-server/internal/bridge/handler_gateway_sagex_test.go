@@ -27,6 +27,8 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 		{"ordinary_qq", "qq", "qq", ``, true},
 		{"other_platform_declaration", "douyin", "douyin", `,"client_source":"sagex","source_package":"com.tencent.mobileqq"`, false},
 		{"installation_is_not_source", "douyin", "douyin", `,"extra":{"sagex":true,"installation_id":"device"}`, false},
+		{"sagex_xiaohongshu", "sagex", "xiaohongshu", ``, false},
+		{"sagex_douyin", "sagex", "douyin", ``, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{})
@@ -60,6 +62,9 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 			if got.GroupCode != wantGroupCode || got.Extra["account_id"] != fixture.AccountID || got.Extra["tenant_id"] != "18" {
 				t.Fatalf("source changed authenticated identity: group_code=%q want=%q extra=%v", got.GroupCode, wantGroupCode, got.Extra)
 			}
+			if got.Extra["source_channel"] != NormalizeBridgeChannel(tc.platform) {
+				t.Fatalf("source channel lost: %q want=%q extra=%v", got.Extra["source_channel"], NormalizeBridgeChannel(tc.platform), got.Extra)
+			}
 			if tc.name == "qq_notification" && got.Extra["ctx.source_package"] != "com.tencent.mobileqq" {
 				t.Errorf("source package lost: %v", got.Extra)
 			}
@@ -70,6 +75,25 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 				if _, present := got.Extra["installation_id"]; present {
 					t.Errorf("unauthenticated source installation_id must not be propagated: %v", got.Extra["installation_id"])
 				}
+			}
+		})
+	}
+}
+
+func TestBridgeOutboxPlatformUsesRawSourceChannel(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hub  *model.MessageHub
+		want string
+	}{
+		{"source-channel", &model.MessageHub{GroupCode: "sagex", Extra: model.JSONMap{"source_channel": "xiaohongshu"}}, "xiaohongshu"},
+		{"source-channel-alias", &model.MessageHub{GroupCode: "sagex", Extra: model.JSONMap{"source_channel": "xhs"}}, "xiaohongshu"},
+		{"fallback-group", &model.MessageHub{GroupCode: "sagex", Extra: model.JSONMap{}}, "sagex"},
+		{"nil", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := bridgeOutboxPlatform(tc.hub); got != tc.want {
+				t.Fatalf("bridgeOutboxPlatform() = %q, want %q", got, tc.want)
 			}
 		})
 	}

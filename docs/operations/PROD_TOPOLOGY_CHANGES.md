@@ -1599,7 +1599,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 
 ## 2026-11-26 23:1x–23:2x 链 A + 链 D + 平台种子 — T04 平台账号收口到渠道账号（HEAD `2e0d867b7`）
 
-**变更**：删除菜单树/模块绑定中的重复半成品「平台账号」(`platformAccount` → `/platformAccount/list`)，统一到「系统管理 → 渠道 → 渠道账号」(`channelAccount` → `/channels/accounts`)，后端 `/api/platform-accounts*` 兼容端点保留但授权键改挂 `channelAccount`；tg/qq/whatsapp/飞书/企微等机器人统一归渠道下拉源（`PresetChannelCodes` + `GET /api/channels/catalog`），`/telegram`、`/qq`、`/whatsapp`、`/feishu` 四个同页别名路由改为重定向。平台端两份 module_catalog_seed 同步 259→258（commit `0b766cc`，已推 origin）。
+**变更**：删除菜单树/模块绑定中的重复半成品「平台账号」(`platformAccount` → `/platformAccount/list`)，统一到「系统管理 → 渠道 → 渠道账号」(`channelAccount` → `/channels/accounts`)，后端 `/api/platform-accounts*` 兼容端点保留但授权键改挂 `channelAccount`；tg/qq/whatsapp/飞书/企微等机器人统一归渠道下拉源（`PresetChannelCodes` 历史渠道码清单 + `GET /api/channels/catalog`），`/telegram`、`/qq`、`/whatsapp`、`/feishu` 四个同页别名路由改为重定向。平台端两份 module_catalog_seed 同步 259→258（commit `0b766cc`，已推 origin）。
 
 **验证**：user-server `go test ./internal/model ./internal/router` 定向门（菜单导航/模块种子/能力键存在/路由清单）ok、`go test ./internal/service` 全量 ok 277.238s、T04 机器人渠道码契约 PASS；user-web vitest 149 files/1346 tests 全绿、`npm run build` ok、eslint 0 error/5 warning（既有）。链 A 发布门仍被存量 `TestFullMigrationChainUpThenRollback`（v3.116.0 xhs_web enum，T01 前基线同样失败）阻断，按脚本文档 `--skip-tests` 显式跳过，不宣称发布门 go test 全绿。
 
@@ -2701,7 +2701,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 ### 生产发布与验证
 - 链 A：从 clean detached worktree `/Users/xiaofang/worktrees/hivemtk-supplychain-fix-20261222` 执行 `HIVE_DEPLOY_STATE_FILE=/Users/xiaofang/Documents/www/go/hivemtk/hivemtk-user/deploy/.api-deploy-state.json ./deploy/deploy-api.sh --skip-tests`；HEAD `ebd845005`，二进制 sha256 `aef32a5a309604f8…`，镜像 `sha256:d2021baadeb423a70b3277fd5d5520f190f848c58ad0797deb6ea1a9a6b33e32`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261222-135348`，容器启动 `2026-12-22T05:55:30.862423246Z`，schema 指纹保持 `f587c2eebcb56fc6…`；容器内/公网健康检查通过，默认口令探针 GREEN，deploy state JSON 校验通过。
 - 迁移应用：`migration_records` id 227 `v3.193.0` completed、id 228 `v3.194.0` completed；`supply_chain_extraction_results` 4 个追踪列存在（44 行历史结果默认空值待新任务填充）；`supply_chain_notification_template_states` 新增 `in_app active_version=1`，revision 为 `full_lead`/`multipart`/active，模板预览 POST 返回 HTTP 200 单页渲染成功。
-- 线上接口复测：`/api/supply-chain/search?keyword=家教`、`/items?status=active`、`/items`、`/chat?keyword=家教` 均恢复 HTTP 200；`/api/supply-chain/config/bindings` 中账号 23/4/51/52 的 `channel_code` 分别为 `feishu`/`wecom`/`kuaishou`/`xianyu`。
+- 线上接口复测：`/api/supply-chain/search?keyword=家教`、`/items?status=active`、`/items`、`/chat?keyword=家教` 均恢复 HTTP 200；`/api/supply-chain/config/bindings` 中账号 23/4/51/52 的旧字段 `channel_code` 分别为 `feishu`/`wecom`/`kuaishou`/`xianyu`。
 
 ## 2026-12-22 租户旅程补链：客户身份、匹配可见性、员工状态、客户 360 与助手入口
 
@@ -2949,7 +2949,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 变更（用户端 `73334a723 refactor: remove channel edition control`，已推送 `gitee-upstream/master` 与 `upstream/master`）：移除渠道版本控制（`pkg/edition`、`/api/channels/edition`、tenant edition 设置/存储/路由）、移除仓储/服务/桥接/能力矩阵/心跳中的版本门控与 `version_type` 上报/应用；国内渠道不再按版本类型拦截，按普通渠道开放。平台端同步移除商户 `version_type` 管理/心跳漂移告警与前端入口（`hivemtk-platform` `21fb3e0`，已推送 `origin/master`），新增迁移 `migrations/044_drop_merchant_version_type.sql`（`DROP COLUMN IF EXISTS merchants.version_type`）。
 - 验证：`go vet`（受影响包）通过；`go build ./...`（user-server）通过；capregistry/channelcaps golden 测试 `UPDATE_GOLDEN=1` 后通过；受影响前端单测通过（record_channel_filters/channel_semantics）。`deploy-api.sh` 预检 `make test-go` 因本机缺少 `POSTGRES_TEST_PASSWORD` 触发 DB 环境门禁（脚本标记未验），非代码断言失败。
 - 发布（链 A，`./deploy/deploy-api.sh`）：deployed_at `2026-12-24T13:23:06+08:00`（容器启动 `2026-12-24T05:23:06.703878346Z`），code `73334a723`（1 个 user-server 提交），线上二进制 sha256 前缀 `31ed2c3a042d4dd3…`，镜像 `sha256:753cab1ae2973a03182ef5b1c7e7d4ec71ff799ccaa4fc0918eef5a340cfee1f`，回滚点二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261224-131933`，schema 指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`（failure_action=rollback，自动回滚要求 schema 精确匹配）。容器内/公网健康检查通过，默认口令探针 GREEN。
-- 边界：未改 `user-web/bridge/**` 与管理端 SPA `user-web/src/**`，故未走链 B/C/D；user-server Swagger 文档仍有历史 edition 字段/接口描述残留，后续需随 swag 重生成清理。
+- 边界：未改 `user-web/bridge/**` 与管理端 SPA `user-web/src/**`，故未走链 B/C/D；user-server Swagger 文档仍有历史 edition 字段/接口描述残留，后续需随 swag 重生成清理（历史状态；2026-12-26 已重生成清除，见下文）。
 
 ## 2026-12-25/26 渠道分组 `channel_code → group_code` 生产迁移与发布
 
@@ -2965,7 +2965,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 生产 `message_hub` schema 身份：`message-hub-v2|user_db|public|uni_message_hub_platform_msg_conv|tenant_id,group_code,account_id,msg_id,conversation_id,direction|true|true|true|true|false|false|false|false|btree|6|6|3653e0e920dcd0a3ffc2d75b57925263|03e22f01b255800daa9db47a15705a7b`，sha256 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`。
 - 线上健康与探针：容器内 `http://127.0.0.1:8204/api/health` 与公网 `https://workapi.xapptool.cn/api/health` 均返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`；默认口令探针 GREEN（公开 seed 口令 401，`default_credential_probe=ok`）。
 - 发布台账：`deploy/.api-deploy-state.json` 已更新到 `8779ec0656774228c3dc39f966ba2e2559313176`，记录 82 个 `user-server` 变更提交与上述 schema 身份/镜像/回滚点；`verify_note` 说明健康等待因残留 dump 超时后人工启动恢复的经过。
-- 非阻塞限制：`user-server/docs/swagger.*` 未随本次接口清理重生成（Go 1.27 下 `swag init` 对标准库 `math/rand/v2` 报 `method must have no type parameters`）；真实 webhook/channelbus/chat-public 回调与协议发送能力按边界保留。
+- 非阻塞限制：`user-server/docs/swagger.*` 未随本次接口清理重生成（Go 1.27 下 `swag init` 对标准库 `math/rand/v2` 报 `method must have no type parameters`，历史状态；2026-12-26 已重生成）；真实 webhook/channelbus/chat-public 回调与协议发送能力按边界保留。
 
 ## 2026-12-26 渠道分组深度审计收口：v3.221.0 遗留清理与发布
 
@@ -2992,7 +2992,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 保留边界与后续项：
   - `humanize_scores.platform`、`low_quality_samples.platform` 与 humanize polisher 的 `PolishContext.Platform`/`HumanizeEvalInput.Platform` 属于 AI 拟人风格平台域（生产 0 行；样式映射覆盖 wechat/douyin/xiaohongshu/xianyu/tiktok/email 等），不是渠道分组 `channel_code` 债务，本轮保留并记录。
   - `cards.platform`、`card_activities.platform`、`payments.platform`、`rag_sessions.platform` 等独立通用业务域字段保留；`platform_accounts` 已删除。
-  - `user-server/docs/docs.go` Swagger 因 Go 1.27 下 `swag init` 对 `math/rand/v2` 报错仍未重生成（旧 `/api/channels*` 文档残留），属已知工具链阻塞。
+  - `user-server/docs/docs.go` Swagger 因 Go 1.27 下 `swag init` 对 `math/rand/v2` 报错仍未重生成（旧 `/api/channels*` 文档残留），属已知工具链阻塞（历史状态；2026-12-26 已重生成清除旧文档，见下文）。
 
 ## 2026-12-26 渠道分组二轮深度审计：v3.222.0 scope 重键、线索隔离与 bridge 修复发布
 
@@ -3014,7 +3014,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 收据与 bridge：`lead_analysis_receipts` 状态 `consumed=129728 / pending=263 / review=299`（pending 持续从 314 收敛）；`bridge_lead_tasks` 从 `pending=92786` 持续下降，12-26 13:56 快照为 `completed=18198 / pending=83407 / running=1 / skipped=28009`。
   - 新消息资格：部署后新入站 27 条全部 `bridge_lead_eligible=true`，其中 25 条 `analysis_eligible=true`（另 2 条为账号策略未开启线索分析的正常消息）；新产生的 bridge 任务正常进入队列。
   - 日志与探针：部署后日志中 `lead analysis identity is invalid`、`持久分析周期未完成`、`失败隔离扫描失败` 均为 0 次；容器内与公网 `/api/health` 均 ok；默认口令探针 GREEN（公开 seed 口令 401）。
-- 边界：`user-server/docs/docs.go` Swagger 旧 `/api/channels*` 文档残留仍受 Go 1.27 下 `swag init` 工具链阻塞，未重生成；发布台账 `deploy/.api-deploy-state.json` 已由部署脚本更新至 `c5db40ac500df8fa4acc70fa045872f7b054a70b`。
+- 边界：`user-server/docs/docs.go` Swagger 旧 `/api/channels*` 文档残留仍受 Go 1.27 下 `swag init` 工具链阻塞，未重生成（历史状态；2026-12-26 已重生成清除，见下文）；发布台账 `deploy/.api-deploy-state.json` 已由部署脚本更新至 `c5db40ac500df8fa4acc70fa045872f7b054a70b`。
 
 ## 2026-12-26 线上全链路巡检：前端一致性部署与 embedding 查询快速失败修复
 

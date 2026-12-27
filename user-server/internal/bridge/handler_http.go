@@ -911,12 +911,24 @@ type BridgeOutboxAckRequest struct {
 	Fence  map[string]string     `json:"fence,omitempty"`
 }
 
+func bridgeOutboxPlatform(hub *model.MessageHub) string {
+	if hub == nil {
+		return ""
+	}
+	if raw, ok := hub.Extra["source_channel"].(string); ok {
+		if platform := channelgw.NormalizeChannel(raw); platform != "" {
+			return platform
+		}
+	}
+	return hub.GroupCode
+}
+
 func writeOutboxJSON(c *gin.Context, hubs []*model.MessageHub, resolvedAccountID string) {
 	msgs := make([]BridgeOutboxMessage, 0, len(hubs))
 	for _, hub := range hubs {
 		msgs = append(msgs, BridgeOutboxMessage{
 			TenantID:       hub.TenantID,
-			Platform:       hub.GroupCode,
+			Platform:       bridgeOutboxPlatform(hub),
 			AccountID:      hub.AccountID,
 			MsgID:          hub.MsgID,
 			ConversationID: hub.ConversationID,

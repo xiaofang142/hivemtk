@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -26,7 +27,7 @@ func NewBridgeAccountOutboundAuthorizerWithRepositories(accounts bridgeAccountLo
 
 func newBridgeAccountOutboundAuthorizer(accounts bridgeAccountLookup) BridgeCapabilityAuthorizer {
 	return func(ctx context.Context, channel, accountID, msgType string, _ time.Time) error {
-		normalized := NormalizeChannelType(channel)
+		normalized := sourcechannel.Normalize(channel)
 		if normalized == "" || !isBridgeChannel(normalized) {
 			return bridgeAuthDenied("unknown_capability")
 		}

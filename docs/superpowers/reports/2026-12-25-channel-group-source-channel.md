@@ -80,7 +80,7 @@
 
 ## 与并行子任务合并注意点
 
-- P0 通知选路子任务文件（`service/lead_notify.go`、`repository/lead_mining_notify_route.go`）本分支未修改。本分支线索分析归档开始把 `clue.SourceChannel` 写为归一后的原始平台（如 `douyin`/`xiaohongshu`/`wechat`/`weixin`/`wecom_cs`）；合并后需确认 P0 的 `LeadNotifySourceChannelCode`/通知路由按 `sourcechannel.GroupCode` 把原始平台归一到通知路由分组，避免路由仍按原始平台字面量匹配（可直接复用 `internal/pkg/sourcechannel`）。
+- P0 通知选路子任务文件（`service/lead_notify.go`、`repository/lead_mining_notify_route.go`）本分支未修改。本分支线索分析归档开始把 `clue.SourceChannel` 写为归一后的原始平台（如 `douyin`/`xiaohongshu`/`wechat`/`weixin`/`wecom_cs`）；合并后需确认 P0 的 `LeadNotifySourceChannelCode`（历史符号，现已随旧渠道码下线）/通知路由按 `sourcechannel.GroupCode` 把原始平台归一到通知路由分组，避免路由仍按原始平台字面量匹配（可直接复用 `internal/pkg/sourcechannel`）。
 - 分组治理子任务文件（`model/channel_group_code.go`、`pkg/channelgroup/channelgroup.go`、`service/channel_group*.go`、`repository/channel_group.go`、`controller/channel_group.go`）本分支未修改。本分支新增独立文件 `model/source_channel.go` 提供 `Customer`/`Clue` 的 `BeforeSave`；若分组治理分支也在 `model/channel_group_code.go` 为同类型新增 `BeforeSave`，合并时需去重并保留 `sourcechannel.Normalize` 行为。`internal/pkg/sourcechannel` 依赖 `channelgroup` 现有映射（`wecom_cs`→`wecom`、`wecomcs`→`wecomcs`、`wechat`/`weixin`→`wechat_official`）；若其调整旧码映射需同步 `sourcechannel` 与新测试。
 - 前端禁止文件（`channels/*.vue`、`ChannelAccess.vue` 等）未修改；仅改 `stores/channelCatalog.js`、`views/clue/Statistics.vue` 与对应测试。
 - 兼容边界：`source_channel` 历史已存的规范分组码（如 `sagex`）无法还原原始品牌，保留并按分组显示；未知来源值在 `source_channel` 中保留（不强制归 `custom`），但回查 `message_hub.group_code` 时沿用 `channelgroup` 默认 `custom` 兜底。

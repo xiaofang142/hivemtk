@@ -151,13 +151,11 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 		if requestedChannel == "" || strings.HasPrefix(requestedChannel, "sagex-") {
 			return rctx, false, nil, ErrBridgeTenantUnresolved
 		}
-		if bridgeGroupCode(requestedChannel) == resolvedGroup {
-			switch requestedChannel {
-			case "qq", "personal_wx", "wecom_listener":
-				resolvedChannel = requestedChannel
-			}
-			clientSource = "sagex"
+		if bridgeGroupCode(requestedChannel) != resolvedGroup {
+			return rctx, false, nil, ErrBridgeIdentityMismatch
 		}
+		resolvedChannel = requestedChannel
+		clientSource = "sagex"
 	}
 	if resolvedChannel == "" {
 		return rctx, false, nil, ErrBridgeTenantUnresolved

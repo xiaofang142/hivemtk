@@ -201,7 +201,7 @@ func (s *WebhookService) loadAgentForChannel(ctx context.Context, channel Webhoo
 	if s.agentBindingSvc == nil {
 		return nil, nil
 	}
-	channelType := NormalizeChannelType(string(channel))
+	channelType := sourcechannel.Normalize(string(channel))
 	if len(chatID) > 0 && chatID[0] != "" {
 		return s.agentBindingSvc.LoadAgentForChannel(ctx, channelType, accountID, chatID[0])
 	}

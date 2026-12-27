@@ -15,15 +15,15 @@ import (
 // 本阶段不动该表语义。
 //
 // 强 1对1 改造 (Task 21):
-//   - 同一 (channel_type, account_id) 只能有 1 条 is_primary=true 记录
+//   - 同一 (group_code, account_id) 只能有 1 条 is_primary=true 记录
 //   - 数据库层通过唯一索引保证: idx_channel_binding_unique
-//     (tenant_id, channel_type, account_id, COALESCE(chat_id, ”))
+//     (tenant_id, group_code, account_id, COALESCE(chat_id, ”))
 //   - 历史 is_primary=false 的辅助记录不再被业务使用, 保留为审计/回滚用途
 //   - 业务层在 Replace / Bind 时, 必须先 ClearPrimaryByChannelAccount 再 Create
 //
 // 表: channel_agent_bindings
 // 索引:
-//   - INDEX(channel_type, account_id)       按渠道账号查询
+//   - INDEX(group_code, account_id)       按渠道账号查询
 //   - INDEX(agent_id)                       反查智能体被哪些渠道使用
 //   - idx_channel_binding_unique (v3.70.0) 唯一键，带 chat_id 维度
 //
@@ -37,7 +37,7 @@ import (
 // COALESCE 表达式索引。该索引由 v3.70.0 迁移建（见
 // internal/migration/migrations/v3_70_0_channel_binding_chat_id_unique_key_migration.go），
 // 而 v3.15 迁移建的那个不含 chat_id 的旧索引由同一迁移替换掉。
-// 注：更早的注释说唯一键是 `uq_channel_account_primary (channel_type, account_id)
+// 注：更早的注释说唯一键是 `uq_channel_account_primary (group_code, account_id)
 // WHERE is_primary = true`（迁移 035 的形状）——该索引在开发库里并不存在，
 // 且那个形状也不含 tenant_id，多租户下会让一条渠道账号只能属于一个租户。
 type ChannelAgentBinding struct {

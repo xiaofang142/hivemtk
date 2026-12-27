@@ -117,6 +117,35 @@ check_retired_unified_messages() {
   fi
 }
 
+check_retired_platform_type_enum() {
+  local err_before="$ERRORS"
+  local cleanup="$USER_SERVER/internal/migration/migrations/v3_204_0_channel_brand_cleanup_migration.go"
+  local drop_migration="$USER_SERVER/internal/migration/migrations/v3_205_0_legacy_brand_schema_drop_migration.go"
+  if ! grep -Eq '^[[:space:]]*CREATE TYPE platform_type_enum AS ENUM' "$MIGRATION"; then
+    log_fail "[retired_platform_type_enum] 047 历史迁移缺少 platform_type_enum 定义"
+  fi
+  if [[ ! -f "$cleanup" ]] || ! grep -q '"channel_type_enum"' "$cleanup" || ! grep -q '"platform_type_enum"' "$cleanup"; then
+    log_fail "[retired_platform_type_enum] v3.204.0 清理迁移缺少 channel_type_enum/platform_type_enum 声明"
+  fi
+  if [[ ! -f "$drop_migration" ]] || ! grep -q 'channelLegacyEnumTypes' "$drop_migration" || ! grep -q 'DROP TYPE IF EXISTS' "$drop_migration"; then
+    log_fail "[retired_platform_type_enum] v3.205.0 丢弃迁移缺少遗留枚举 DROP TYPE 声明"
+  fi
+
+  local model_refs
+  model_refs="$(
+    find "$USER_SERVER/internal/model" -type f -name '*.go' ! -name '*_test.go' \
+      -exec grep -nEH '(^|[^[:alnum:]_])(ChannelType|platform_type_enum|channel_type_enum)([^[:alnum:]_]|$)' {} + || true
+  )"
+  if [[ -n "$model_refs" ]]; then
+    log_fail "[retired_platform_type_enum] 已退役的 ChannelType 或旧平台枚举重新出现在生产模型中"
+    printf '%s\n' "$model_refs" | sed 's/^/      /'
+  fi
+
+  if [[ "$ERRORS" -eq "$err_before" ]]; then
+    log_pass "[retired_platform_type_enum] 历史枚举退役迁移保留，生产模型无 ChannelType 或旧平台枚举绑定"
+  fi
+}
+
 INTENT_SRC="$USER_SERVER/internal/service/intent_recognition.go"
 
 INTENT_NON_LEXICON="IntentClarify IntentUnknown"
@@ -255,8 +284,8 @@ echo "迁移文件 : ${MIGRATION#"$(cd "$SCRIPT_DIR/.." && pwd)"/}"
 echo "Go 源码  : ${USER_SERVER#"$(cd "$SCRIPT_DIR/.." && pwd)"/}"
 echo ""
 
-echo "[1/6] platform_type_enum ↔ ChannelTypeXxx"
-check_pair "platform_type_enum" "$USER_SERVER/internal/model" "ChannelType"
+echo "[1/6] platform_type_enum 退役契约"
+check_retired_platform_type_enum
 
 echo ""
 echo "[2/6] intent_major_enum ↔ IntentMajorXxx"

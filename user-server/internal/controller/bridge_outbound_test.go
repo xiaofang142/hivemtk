@@ -43,7 +43,7 @@ func TestBridgeOutboundCommit_HTTPContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	accountID := strconv.FormatUint(uint64(account.ID), 10)
-	claim := dto.BridgeOutboundClaim{TenantID: 1, Platform: "sagex", AccountID: accountID, MsgID: "commit", ConversationID: "conversation", ClaimedAt: time.Now().UTC(), PushAttempts: 1}
+	claim := dto.BridgeOutboundClaim{TenantID: 1, Platform: "douyin", AccountID: accountID, MsgID: "commit", ConversationID: "conversation", ClaimedAt: time.Now().UTC(), PushAttempts: 1}
 	recorder := &outboundCommitRecorder{}
 	ctrl := NewBridgeOutboundController(recorder)
 	for _, test := range []struct {

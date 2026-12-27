@@ -75,15 +75,15 @@ func TestEnumOptimizeMigration_UpCoversModelEnumValues(t *testing.T) {
 		string(model.AgentTypeCustomerProfile),
 	}
 	wantChannel := []string{
-		string(model.ChannelTypeTelegram), string(model.ChannelTypeWeCom),
-		string(model.ChannelTypeFeishu), string(model.ChannelTypeWhatsApp),
-		string(model.ChannelTypeDingTalk), string(model.ChannelTypeDouyin),
-		string(model.ChannelTypeXiaohongshu), string(model.ChannelTypeKuaishou),
-		string(model.ChannelTypeXianyu), string(model.ChannelTypeTikTok),
-		string(model.ChannelTypeWeb), string(model.ChannelTypeWebEmbed),
-		string(model.ChannelTypeQQ), string(model.ChannelTypeWeComCS),
-		string(model.ChannelTypeOneBot), string(model.ChannelTypeSlack),
-		string(model.ChannelTypeWeCombBot), "custom",
+		"telegram", "wecom",
+		"feishu", "whatsapp",
+		"dingtalk", "douyin",
+		"xiaohongshu", "kuaishou",
+		"xianyu", "tiktok",
+		"web", "web_embed",
+		"qq", "wecomcs",
+		"onebot", "slack",
+		"wecombot", "custom",
 	}
 	assertEnumCovers(t, database, "agent_type_enum", wantAgent)
 	assertEnumCovers(t, database, "channel_type_enum", wantChannel)

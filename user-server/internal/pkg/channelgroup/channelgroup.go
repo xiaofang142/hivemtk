@@ -227,38 +227,3 @@ func GroupName(code string) string {
 	}
 	return ""
 }
-
-func SeedsWithCapability(capability string) []Seed {
-	result := make([]Seed, 0)
-	for _, seed := range InitialSeeds() {
-		enabled, ok := seed.Capabilities[capability]
-		if !ok {
-			continue
-		}
-		switch value := enabled.(type) {
-		case bool:
-			if value {
-				result = append(result, seed)
-			}
-		case string:
-			if strings.EqualFold(strings.TrimSpace(value), "true") {
-				result = append(result, seed)
-			}
-		}
-	}
-	return result
-}
-
-func CapabilityString(seed Seed, capability string) string {
-	if seed.Capabilities == nil {
-		return ""
-	}
-	raw, ok := seed.Capabilities[capability]
-	if !ok {
-		return ""
-	}
-	if value, ok := raw.(string); ok {
-		return strings.TrimSpace(value)
-	}
-	return ""
-}

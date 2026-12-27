@@ -9,30 +9,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// TestNormalizeChannelType_BridgeWebChannels 验证 *_web 渠道正确归一化
-func TestNormalizeChannelType_BridgeWebChannels(t *testing.T) {
-	cases := []struct {
-		input    string
-		expected string
-	}{
-		{"xiaohongshu", "xiaohongshu"},
-		{"douyin", "douyin"},
-		{"kuaishou", "kuaishou"},
-		{"xianyu", "xianyu"},
-		{"tiktok", "tiktok"},
-		{"xiaohongshu", "xiaohongshu"},
-		{"xhs", "xiaohongshu"},
-		{"XHS_WEB", "xiaohongshu"},
-		{"  xhs_web  ", "xiaohongshu"},
-	}
-	for _, tc := range cases {
-		got := NormalizeChannelType(tc.input)
-		if got != tc.expected {
-			t.Errorf("NormalizeChannelType(%q) = %q, 期望 %q", tc.input, got, tc.expected)
-		}
-	}
-}
-
 // TestTriggerInboundAI_NoPanicOnNilOrchestrator 验证 aiTrigger 入口不会 panic
 //
 // 历史 bug：WebhookService 智能体编排器（smartOrchestrator）未注入时，

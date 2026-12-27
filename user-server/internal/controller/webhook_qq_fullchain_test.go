@@ -30,6 +30,7 @@ import (
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/featureflag"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/repository"
@@ -772,8 +773,8 @@ func TestQQFullchain_PlatformWhitelist(t *testing.T) {
 	if !service.ValidPlatform("qq") {
 		t.Fatal("qq should be a valid platform in messageHubPlatforms")
 	}
-	if service.NormalizeChannelType("qq") != string(model.ChannelTypeQQ) {
-		t.Errorf("NormalizeChannelType(qq) = %q", service.NormalizeChannelType("qq"))
+	if sourcechannel.Normalize("qq") != "qq" {
+		t.Errorf("sourcechannel.Normalize(qq) = %q", sourcechannel.Normalize("qq"))
 	}
 	_ = featureflag.Get("layer1") // 引用防 import 裁剪
 }

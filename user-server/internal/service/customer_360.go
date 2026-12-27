@@ -490,7 +490,7 @@ func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, id
 	if err == nil && cust != nil {
 		return cust
 	}
-	for _, platform := range []string{"personal_wx", "wecom", "feishu", "douyin", "xiaohongshu", "xiaohongshu_dm"} {
+	for _, platform := range []string{"wecom", "feishu", "douyin", "xiaohongshu", "xiaohongshu_dm"} {
 		if found, ferr := s.customerRepo.GetByUnifiedID(ctx, platform+":"+suffix); ferr == nil && found != nil {
 			return found
 		}

@@ -18,6 +18,7 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/security"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/websocket"
@@ -623,7 +624,7 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 
 	var agentCtxFromChannel *AgentContext
 	if s.agentBindingSvc != nil {
-		agentCtxFromChannel, _ = s.agentBindingSvc.LoadAgentForChannel(ctx, NormalizeChannelType(string(model.PlatformWebEmbed)), channel.ChannelID)
+		agentCtxFromChannel, _ = s.agentBindingSvc.LoadAgentForChannel(ctx, sourcechannel.Normalize(string(model.PlatformWebEmbed)), channel.ChannelID)
 	}
 
 	aiCtx, aiCancel := context.WithTimeout(ctx, webChatReplyTimeout())

@@ -619,41 +619,6 @@ func TestCSAgentMount_CreateByUserID(t *testing.T) {
 	}
 }
 
-func TestNormalizeChannelType(t *testing.T) {
-	cases := []struct {
-		input, expected string
-	}{
-		{"telegram", "telegram"},
-		{"TG", "telegram"},
-		{"tg", "telegram"},
-		{"wecom", "wecom"},
-		{"wechat_work", "wecom"},
-		{"WeCom", "wecom"},
-		{"feishu", "feishu"},
-		{"lark", "feishu"},
-		{"whatsapp", "whatsapp"},
-		{"wa", "whatsapp"},
-		{"douyin", "douyin"},
-		{"xiaohongshu", "xiaohongshu"},
-		{"xhs", "xiaohongshu"},
-		{"kuaishou", "kuaishou"},
-		{"ks", "kuaishou"},
-		{"xianyu", "xianyu"},
-		{"tiktok", "tiktok"},
-		{"  Telegram  ", "telegram"},
-		// CH-16 首切片（2026-11-09）：拼多多三写法归一到 canonical pdd。
-		{"pdd", "pdd"},
-		{"pdd_web", "pdd"},
-		{"pinduoduo", "pdd"},
-	}
-	for _, c := range cases {
-		got := NormalizeChannelType(c.input)
-		if got != c.expected {
-			t.Errorf("NormalizeChannelType(%q) = %q, 期望 %q", c.input, got, c.expected)
-		}
-	}
-}
-
 func TestAgentContext_ToSalesEngineConfig(t *testing.T) {
 	ctx := (*AgentContext)(nil)
 	cfg := dto.AgentContextToSalesEngineConfig(ctx)
@@ -802,5 +767,39 @@ func TestChannelBinding_LoadAgentForChannel_AccountAutoReplyAgentFallback(t *tes
 	}
 	if got.AgentID != agent.ID {
 		t.Fatalf("应加载账号配置的智能体 %d，实际 %d", agent.ID, got.AgentID)
+	}
+}
+
+func TestChannelBindingWriteNormalizesGroupCode(t *testing.T) {
+	setupAgentTestDB(t)
+	agentSvc := NewAIAgentService()
+	bindSvc := NewChannelAgentBindingService()
+
+	agent := makeAgent("norm_01", "归一测试", "sales")
+	if err := agentSvc.Create(context.Background(), agent); err != nil {
+		t.Fatalf("创建智能体失败: %v", err)
+	}
+
+	b := &model.ChannelAgentBinding{
+		GroupCode: "douyin", AccountID: "acc_norm",
+		AgentID: agent.ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true),
+	}
+	if err := bindSvc.Create(context.Background(), b); err != nil {
+		t.Fatalf("创建绑定失败: %v", err)
+	}
+	if b.GroupCode != "sagex" {
+		t.Fatalf("创建绑定 group_code = %q, want sagex", b.GroupCode)
+	}
+	list, err := bindSvc.ListByChannelAccount(context.Background(), "sagex", "acc_norm")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("按归一渠道查询绑定失败: len=%d err=%v", len(list), err)
+	}
+
+	replaced, err := bindSvc.ReplaceBinding(context.Background(), "xhs", "acc_norm_replace", agent.ID)
+	if err != nil {
+		t.Fatalf("替换绑定失败: %v", err)
+	}
+	if replaced == nil || replaced.GroupCode != "sagex" {
+		t.Fatalf("替换绑定 group_code = %+v, want sagex", replaced)
 	}
 }

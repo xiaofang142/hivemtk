@@ -11,10 +11,6 @@ const (
 
 	TopicKnowledgeDocumentChanged = "knowledge.document.changed"
 
-	TopicDialogueStarted = "dialogue.started"
-
-	TopicDialogueEnded = "dialogue.ended"
-
 	TopicAssetDegraded = "asset.degraded"
 
 	TopicAssetDegradeWarning = "asset.degrade.warning"
@@ -84,51 +80,6 @@ type KnowledgeDocumentChangePayload struct {
 	ContentHash string `json:"content_hash"`
 	OperatorID  uint   `json:"operator_id"`
 	TraceID     string `json:"trace_id"`
-}
-
-// DialogueStartedPayload 对话开始事件载荷
-//
-// 关联主题:TopicDialogueStarted
-// 触发时机:
-//   - VisitorChatService.OpenSession 成功后（WS 连接建立）
-//   - WebhookService 首条访客消息到达时
-//
-// 订阅者:SelfLearningOrchestrator.onDialogueStarted → RAGSelfCorrector.Warmup
-type DialogueStartedPayload struct {
-	SessionID    string    `json:"session_id"`
-	VisitorID    string    `json:"visitor_id"`
-	CustomerID   string    `json:"customer_id"`
-	ChannelType  string    `json:"channel_type"`
-	Scenario     string    `json:"scenario"`
-	FirstMessage string    `json:"first_message"`
-	StartedAt    time.Time `json:"started_at"`
-	TraceID      string    `json:"trace_id"`
-}
-
-// DialogueEndedPayload 对话结束事件载荷
-//
-// 关联主题:TopicDialogueEnded
-// 触发时机:CustomerSessionService.UpdateSessionStatus(status=closed/resolved) 成功后
-//
-// 订阅者:
-//   - Orchestrator.onDialogueEnded
-//   - → RAGSelfCorrector.Reflect（基于 reward 矫正语料质量）
-//   - → AssetBundleLearner.GenerateCandidate（基于销冠对话生成资产包候选）
-//   - → RAGSelfSupervisor.CollectMetrics / AssetBundleSelfSupervisor.CollectMetrics
-type DialogueEndedPayload struct {
-	SessionID        string         `json:"session_id"`
-	VisitorID        string         `json:"visitor_id"`
-	CustomerID       string         `json:"customer_id"`
-	DurationSec      int64          `json:"duration_sec"`
-	Outcome          string         `json:"outcome"`
-	AggregatedReward float64        `json:"aggregated_reward"`
-	SignalBreakdown  map[string]any `json:"signal_breakdown,omitempty"`
-	UsedCorpusIDs    []string       `json:"used_corpus_ids,omitempty"`
-	UsedAssetIDs     []string       `json:"used_asset_ids,omitempty"`
-	LastCustomerMsg  string         `json:"last_customer_msg,omitempty"`
-	LastAIReply      string         `json:"last_ai_reply,omitempty"`
-	TraceID          string         `json:"trace_id"`
-	EndedAt          time.Time      `json:"ended_at"`
 }
 
 // AssetDegradedPayload 资产包降级事件载荷

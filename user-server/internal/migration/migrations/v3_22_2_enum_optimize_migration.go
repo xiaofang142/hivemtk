@@ -108,9 +108,8 @@ func (m *EnumOptimizeMigration) Up(ctx context.Context) error {
 	enums := map[string][]string{
 		"agent_type_enum": {"sales", "customer_service", "hybrid", "lead_mining", "customer_profile"},
 		"agent_mode_enum": {"passive", "active"},
-		// qq/wecomcs/onebot/slack/wecombot/custom 与 model.ChannelType* 常量
-		// （internal/model/ai_agent.go）及 capability_runtime 的平台批一致；
-		// v3.92/v3.98 只补桥接/店铺渠道，漏的正是这批模型常量。
+		// qq/wecomcs/onebot/slack/wecombot/custom 与 capability_runtime 的平台批一致；
+		// v3.92/v3.98 只补桥接/店铺渠道，漏的正是这批平台码。
 		"channel_type_enum": {"telegram", "wecom", "feishu", "whatsapp", "dingtalk",
 			"douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "web", "web_embed",
 			"qq", "wecomcs", "onebot", "slack", "wecombot", "custom"},

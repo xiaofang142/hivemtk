@@ -45,29 +45,3 @@ func PublishCustomerMessage(ctx context.Context, channelType, accountID, custome
 	event.PublishCtx(ctx, event.TopicCustomerMessageReceived, payload)
 	return traceID
 }
-
-// PublishCustomerMessageWithType 发布客户消息事件(支持自定义消息类型)
-//
-// 用于图片/语音/事件 等非文本消息
-func PublishCustomerMessageWithType(ctx context.Context, channelType, accountID, customerID, sessionID, content, messageType, traceID string) string {
-	if traceID == "" {
-		traceID = "agent_runtime_" + time.Now().Format("20060102150405.000000")
-	}
-	if sessionID == "" {
-		sessionID = channelType + ":" + customerID
-	}
-
-	payload := event.CustomerMessagePayload{
-		ChannelType: channelType,
-		AccountID:   accountID,
-		CustomerID:  customerID,
-		SessionID:   sessionID,
-		Content:     content,
-		MessageType: messageType,
-		Timestamp:   time.Now(),
-		TraceID:     traceID,
-	}
-
-	event.PublishCtx(ctx, event.TopicCustomerMessageReceived, payload)
-	return traceID
-}

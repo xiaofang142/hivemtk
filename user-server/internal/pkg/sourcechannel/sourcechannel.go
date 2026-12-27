@@ -161,22 +161,7 @@ func GroupCode(raw string) string {
 	if mapped, ok := sourceChannelGroupCodes[normalized]; ok {
 		return mapped
 	}
-	if channelgroup.KnownGroupCode(normalized) {
-		return normalized
-	}
 	return normalized
-}
-
-func IsKnown(raw string) bool {
-	normalized := Normalize(raw)
-	if normalized == "" {
-		return false
-	}
-	_, ok := sourceChannelGroupCodes[normalized]
-	if ok {
-		return true
-	}
-	return channelgroup.KnownGroupCode(normalized)
 }
 
 func Equal(left, right string) bool {

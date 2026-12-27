@@ -288,7 +288,7 @@ func NewChannelAgentBindingRepositoryWithDB(db *gorm.DB) *ChannelAgentBindingRep
 // 非 nil 指针不做零值替换）。
 //
 // idx_channel_binding_unique 是普通唯一索引（不含 `deleted_at IS NULL`），软删行仍
-// 占着 (tenant_id, channel_type, account_id, COALESCE(chat_id,”))。因此「解绑后
+// 占着 (tenant_id, group_code, account_id, COALESCE(chat_id,”))。因此「解绑后
 // 重新绑定同一渠道账号」不能直接 INSERT：先在事务里找同键软删行并就地复活，找不到
 // 才新建。同键仍有活行时保持原语义（INSERT 撞键 → 调用方提示改已有绑定）。
 func (r *ChannelAgentBindingRepository) Create(ctx context.Context, b *model.ChannelAgentBinding) error {
@@ -303,6 +303,7 @@ func (r *ChannelAgentBindingRepository) Create(ctx context.Context, b *model.Cha
 // 整个事务回滚，旧的主绑定保持 is_primary=true —— 不会出现清完插入失败、渠道账号
 // 从此没有主智能体的状态。
 func (r *ChannelAgentBindingRepository) CreatePrimaryBinding(ctx context.Context, b *model.ChannelAgentBinding) error {
+	b.GroupCode = sourcechannel.GroupCode(b.GroupCode)
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&model.ChannelAgentBinding{}).
 			Scopes(groupCodeScope(b.GroupCode)).Where("account_id = ?", b.AccountID).
@@ -315,6 +316,7 @@ func (r *ChannelAgentBindingRepository) CreatePrimaryBinding(ctx context.Context
 
 // createOrRestoreChannelBinding 同键软删行复活，否则插入。
 func createOrRestoreChannelBinding(tx *gorm.DB, b *model.ChannelAgentBinding) error {
+	b.GroupCode = sourcechannel.GroupCode(b.GroupCode)
 	var existing model.ChannelAgentBinding
 	err := tx.Unscoped().
 		Scopes(groupCodeScope(b.GroupCode)).Where("account_id = ? AND COALESCE(chat_id, '') = ? AND deleted_at IS NOT NULL", b.AccountID, b.ChatID).
@@ -349,10 +351,11 @@ func createOrRestoreChannelBinding(tx *gorm.DB, b *model.ChannelAgentBinding) er
 // ReplacePrimaryBinding 事务替换渠道账号主绑定: 清除旧主绑定 + 更新/创建新主绑定
 //
 // 旧主绑定行不能只把 is_primary 置 false 后再 INSERT 同键：该行仍占用
-// idx_channel_binding_unique (tenant_id, channel_type, account_id, COALESCE(chat_id,”))，
+// idx_channel_binding_unique (tenant_id, group_code, account_id, COALESCE(chat_id,”))，
 // 第二次切换必然 23505。这里在清除后按同键就地更新（软删行一并复活），只有确实
 // 不存在同键行时才 INSERT。任一步骤失败整体回滚。
 func (r *ChannelAgentBindingRepository) ReplacePrimaryBinding(ctx context.Context, channelType, accountID string, agentID uint) (*model.ChannelAgentBinding, error) {
+	channelType = sourcechannel.GroupCode(channelType)
 	var created *model.ChannelAgentBinding
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&model.ChannelAgentBinding{}).

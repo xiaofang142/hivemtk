@@ -18,7 +18,7 @@
    - 修复：`user-server/internal/service/webhook_outbound_b5_bridge_test.go` 的测试夹具同步切换/还原分组集合。
 
 3. `TestWebhookRoute_IdentifyCodeIdentity/off|on` wrong_channel 等
-   - 原因：`ResolvedAccountMatchesWebhookChannel` 在账号已有 `ChannelCode` 时，精确渠道失配后仍回落分组匹配，`tiktok` 账号被 `douyin` 入口接受。
+   - 原因：`ResolvedAccountMatchesWebhookChannel` 在账号已有 `ChannelCode` 字段（历史字段，现已更名为 `GroupCode`）时，精确渠道失配后仍回落分组匹配，`tiktok` 账号被 `douyin` 入口接受。
    - 修复：`user-server/internal/service/channel_resolver.go` 中账号存在 `ChannelCode` 时仅按精确渠道匹配；仅分组账号才按分组匹配。补充回归表项 `legacy channel rejects same-group mismatch`。
 
 4. `repository` 四项 `agent_quality_receipts.group_code` 不存在（SQLSTATE 42703）

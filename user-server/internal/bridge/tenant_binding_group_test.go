@@ -43,15 +43,21 @@ func TestIsBridgeOutboundChannelSupportsGroupCodesAndLegacyBrands(t *testing.T) 
 func TestBridgeRequestIdentitySupportsGroupOnlySagexAccount(t *testing.T) {
 	account := seedBridgeGroupOnlyFixture(t)
 	accountID := strconv.FormatUint(uint64(account.ID), 10)
-	for _, channel := range []string{"sagex", "douyin", "xiaohongshu"} {
-		request := httptest.NewRequest(http.MethodGet, "/api/channelbus/outbox?channel="+channel+"&account_id="+accountID, nil)
+	for _, tc := range []struct {
+		channel string
+	}{
+		{channel: "sagex"},
+		{channel: "douyin"},
+		{channel: "xiaohongshu"},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/api/channelbus/outbox?channel="+tc.channel+"&account_id="+accountID, nil)
 		request.Header.Set("X-Channel-Identify-Code", account.IdentifyCode)
-		_, bound, err := BridgeRequestIdentity(request, channel, accountID)
+		_, bound, err := BridgeRequestIdentity(request, tc.channel, accountID)
 		if err != nil || bound == nil {
-			t.Fatalf("channel=%s identity err=%v bound=%+v", channel, err, bound)
+			t.Fatalf("channel=%s identity err=%v bound=%+v", tc.channel, err, bound)
 		}
-		if bound.TenantID != 1 || bound.Channel != "sagex" || bound.GroupCode != "sagex" || bound.AccountID != accountID {
-			t.Fatalf("channel=%s unexpected bound=%+v", channel, bound)
+		if bound.TenantID != 1 || bound.Channel != tc.channel || bound.GroupCode != "sagex" || bound.AccountID != accountID {
+			t.Fatalf("channel=%s unexpected bound=%+v", tc.channel, bound)
 		}
 	}
 	request := httptest.NewRequest(http.MethodGet, "/api/channelbus/outbox?channel=telegram&account_id="+accountID, nil)
@@ -75,7 +81,7 @@ func TestBindBridgeRequestIdentityCarriesGroupCode(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/channelbus/outbox?channel=douyin&account_id="+strconv.FormatUint(uint64(account.ID), 10), nil)
 	request.Header.Set("X-Channel-Identify-Code", account.IdentifyCode)
 	_, bound, err := BridgeTenantForRequest(request, "douyin", strconv.FormatUint(uint64(account.ID), 10))
-	if err != nil || bound == nil || bound.GroupCode != "sagex" || bound.Channel != "sagex" {
+	if err != nil || bound == nil || bound.GroupCode != "sagex" || bound.Channel != "douyin" {
 		t.Fatalf("tenant request bound=%+v err=%v", bound, err)
 	}
 }
@@ -94,7 +100,7 @@ func TestBridgeRequestIdentityKeepsLegacyChannelGroupCode(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/channelbus/outbox?channel=douyin&account_id="+accountID, nil)
 	request.Header.Set("X-Channel-Identify-Code", account.IdentifyCode)
 	_, bound, err := BridgeRequestIdentity(request, "douyin", accountID)
-	if err != nil || bound == nil || bound.Channel != "sagex" || bound.GroupCode != "sagex" || bound.TenantID != 1 {
+	if err != nil || bound == nil || bound.Channel != "douyin" || bound.GroupCode != "sagex" || bound.TenantID != 1 {
 		t.Fatalf("legacy bound=%+v err=%v", bound, err)
 	}
 	if !strings.EqualFold(bound.AccountID, accountID) {

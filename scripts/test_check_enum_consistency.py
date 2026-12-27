@@ -13,6 +13,8 @@ FIXTURE_FILES = (
     GATE,
     "migrations/047_pg_enums.sql",
     "migrations/111_drop_unified_messages.sql",
+    "user-server/internal/migration/migrations/v3_204_0_channel_brand_cleanup_migration.go",
+    "user-server/internal/migration/migrations/v3_205_0_legacy_brand_schema_drop_migration.go",
     "user-server/internal/model/ai_agent.go",
     "user-server/internal/model/kb_workspace.go",
     "user-server/internal/service/intent_recognition.go",
@@ -43,6 +45,7 @@ class EnumConsistencyGateTest(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("[retired_unified_messages]", result.stdout)
+        self.assertIn("[retired_platform_type_enum]", result.stdout)
 
     def test_missing_retirement_migration_is_rejected(self):
         result = self.run_gate({"migrations/111_drop_unified_messages.sql": None})
@@ -74,13 +77,37 @@ class EnumConsistencyGateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("[retired_unified_messages]", result.stdout)
 
-    def test_active_channel_missing_from_sql_still_fails(self):
-        migration = (ROOT / "migrations/047_pg_enums.sql").read_text(encoding="utf-8")
+    def test_missing_platform_enum_retirement_migration_is_rejected(self):
         result = self.run_gate({
-            "migrations/047_pg_enums.sql": migration.replace("'telegram', 'qq',", "'telegram',"),
+            "user-server/internal/migration/migrations/v3_204_0_channel_brand_cleanup_migration.go": None,
         })
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("[platform_type_enum] Go 常量存在但 ENUM 值域缺失", result.stdout)
+        self.assertIn("[retired_platform_type_enum]", result.stdout)
+
+    def test_retirement_must_keep_both_legacy_enum_names(self):
+        source = (ROOT / "user-server/internal/migration/migrations/v3_204_0_channel_brand_cleanup_migration.go").read_text(encoding="utf-8")
+        result = self.run_gate({
+            "user-server/internal/migration/migrations/v3_204_0_channel_brand_cleanup_migration.go":
+                source.replace('"channel_type_enum", ', ""),
+        })
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("[retired_platform_type_enum]", result.stdout)
+
+    def test_restored_channel_type_constant_is_rejected(self):
+        result = self.run_gate({
+            "user-server/internal/model/restored_channel.go":
+                'package model\ntype ChannelType string\nconst ChannelTypeDouyin ChannelType = "douyin"\n',
+        })
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("[retired_platform_type_enum]", result.stdout)
+
+    def test_restored_platform_enum_table_binding_is_rejected(self):
+        result = self.run_gate({
+            "user-server/internal/model/restored_channel.go":
+                'package model\nfunc (LegacyChannel) TableName() string { return "platform_type_enum" }\n',
+        })
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("[retired_platform_type_enum]", result.stdout)
 
     def test_unparseable_active_enum_still_fails(self):
         migration = (ROOT / "migrations/047_pg_enums.sql").read_text(encoding="utf-8")
