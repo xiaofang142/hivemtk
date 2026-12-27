@@ -1066,7 +1066,7 @@ definitions:
         type: string
       source_message_id:
         type: string
-      source_platform:
+      source_group_code:
         type: string
       tags:
         items:
@@ -1731,7 +1731,7 @@ definitions:
         items:
           type: string
         type: array
-      preferred_platform:
+      preferred_group_code:
         type: string
       preferred_time:
         type: string
@@ -8425,10 +8425,10 @@ paths:
       summary: 列表
       tags:
       - message-hub
-  /api/message-hub/platforms:
+  /api/message-hub/group-codes:
     get:
       responses: {}
-      summary: 列出消息中心支持的平台
+      summary: 列出消息中心支持的渠道分组
       tags:
       - message-hub
   /api/message-hub/push:

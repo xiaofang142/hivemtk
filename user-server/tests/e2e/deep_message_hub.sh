@@ -13,7 +13,7 @@ MSGID="mh_msg_$U"
 
 # ---------- 1. Push ----------
 info "POST /api/message-hub/push"
-api POST "/api/message-hub/push" "{\"platform\":\"douyin\",\"account_id\":\"acc_$U\",\"msg_id\":\"$MSGID\",\"direction\":\"inbound\",\"msg_type\":\"text\",\"sender_id\":\"u1\",\"sender_name\":\"User1\",\"content\":\"hello mh\",\"conversation_id\":\"$CONV\"}"
+api POST "/api/message-hub/push" "{\"group_code\":\"douyin\",\"account_id\":\"acc_$U\",\"msg_id\":\"$MSGID\",\"direction\":\"inbound\",\"msg_type\":\"text\",\"sender_id\":\"u1\",\"sender_name\":\"User1\",\"content\":\"hello mh\",\"conversation_id\":\"$CONV\"}"
 MID="$(jdata id)"
 [ "$API_HTTP" = "200" ] && [ -n "$MID" ] && pass "push 200 带 id=$MID" || fail "push 失败 http=$API_HTTP"
 [ "$(dbqv "SELECT content FROM message_hub WHERE id=$MID")" = "hello mh" ] && pass "DB message_hub.content 落库" || fail "DB content 异常"
@@ -21,7 +21,7 @@ MID="$(jdata id)"
 
 # ---------- 2. 幂等（重推同 msg_id 不新增行） ----------
 info "幂等 push 同 msg_id（body 与首次一致）"
-api POST "/api/message-hub/push" "{\"platform\":\"douyin\",\"account_id\":\"acc_$U\",\"msg_id\":\"$MSGID\",\"direction\":\"inbound\",\"msg_type\":\"text\",\"sender_id\":\"u1\",\"sender_name\":\"User1\",\"content\":\"hello mh\",\"conversation_id\":\"$CONV\"}"
+api POST "/api/message-hub/push" "{\"group_code\":\"douyin\",\"account_id\":\"acc_$U\",\"msg_id\":\"$MSGID\",\"direction\":\"inbound\",\"msg_type\":\"text\",\"sender_id\":\"u1\",\"sender_name\":\"User1\",\"content\":\"hello mh\",\"conversation_id\":\"$CONV\"}"
 info "重推 http=$API_HTTP"
 [ "$API_HTTP" = "200" ] && pass "重推返回 200（幂等，不报错）" || fail "重推 http=$API_HTTP body=$API_BODY"
 [ "$(dbqv "SELECT count(*) FROM message_hub WHERE conversation_id='$CONV'")" = "1" ] && pass "DB 仍仅 1 行（无重复落库，幂等生效）" || fail "DB 行数异常"
@@ -41,17 +41,17 @@ info "POST /api/message-hub/$MID/read"
 api POST "/api/message-hub/$MID/read" '{"ids":['"$MID"']}'
 [ "$(dbqv "SELECT is_read::text FROM message_hub WHERE id=$MID")" = "true" ] && pass "DB is_read=true" || fail "DB is_read=$(dbqv "SELECT is_read::text FROM message_hub WHERE id=$MID")"
 
-# ---------- 6. Stats / Platforms ----------
-info "GET /api/message-hub/stats & /platforms"
+# ---------- 6. Stats / GroupCodes ----------
+info "GET /api/message-hub/stats & /group-codes"
 api GET "/api/message-hub/stats"
 [ "$API_HTTP" = "200" ] && pass "stats 200" || fail "stats http=$API_HTTP"
-api GET "/api/message-hub/platforms"
-[ "$API_HTTP" = "200" ] && pass "platforms 200" || fail "platforms http=$API_HTTP"
+api GET "/api/message-hub/group-codes"
+[ "$API_HTTP" = "200" ] && pass "group-codes 200" || fail "group-codes http=$API_HTTP"
 
 # ---------- 7. PushBatch ----------
 info "POST /api/message-hub/push-batch"
 CONV2="mh_conv2_$U"
-api POST "/api/message-hub/push-batch" "[{\"platform\":\"douyin\",\"account_id\":\"acc_$U\",\"msg_id\":\"${MSGID}_b2\",\"direction\":\"inbound\",\"msg_type\":\"text\",\"sender_id\":\"u1\",\"sender_name\":\"User1\",\"content\":\"batch2\",\"conversation_id\":\"$CONV2\"}]"
+api POST "/api/message-hub/push-batch" "[{\"group_code\":\"douyin\",\"account_id\":\"acc_$U\",\"msg_id\":\"${MSGID}_b2\",\"direction\":\"inbound\",\"msg_type\":\"text\",\"sender_id\":\"u1\",\"sender_name\":\"User1\",\"content\":\"batch2\",\"conversation_id\":\"$CONV2\"}]"
 echo "  batch resp: $API_BODY"
 [ "$(dbqv "SELECT count(*) FROM message_hub WHERE msg_id='${MSGID}_b2'")" = "1" ] && pass "DB push-batch 落库 1 行" || fail "batch 未落库 resp=$API_BODY"
 

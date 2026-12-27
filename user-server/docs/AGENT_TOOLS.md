@@ -260,7 +260,7 @@ for iter := 0; iter < agentLoopMaxIterations; iter++ {
 
 #### pm.session.open — 开启私信会话
 - **功能**：在指定渠道(抖音/小红书/微信等)开通/复用私信会话。
-- **参数**：`platform`(必填) `account_id`(必填) `user_id`(必填) `user_name` `user_phone` `user_email`。
+- **参数**：`group_code`(必填) `account_id`(必填) `user_id`(必填) `user_name` `user_phone` `user_email`。
 - **响应**：`{session_id, ...}`。
 
 #### pm.session.read — 读取私信会话

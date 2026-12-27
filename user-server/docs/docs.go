@@ -9741,12 +9741,12 @@ const docTemplate = `{
                 "responses": {}
             }
         },
-        "/api/message-hub/platforms": {
+        "/api/message-hub/group-codes": {
             "get": {
                 "tags": [
                     "message-hub"
                 ],
-                "summary": "列出消息中心支持的平台",
+                "summary": "列出消息中心支持的渠道分组",
                 "responses": {}
             }
         },
@@ -17562,7 +17562,7 @@ const docTemplate = `{
                 "source_message_id": {
                     "type": "string"
                 },
-                "source_platform": {
+                "source_group_code": {
                     "type": "string"
                 },
                 "tags": {
@@ -18551,7 +18551,7 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
-                "preferred_platform": {
+                "preferred_group_code": {
                     "type": "string"
                 },
                 "preferred_time": {

@@ -256,7 +256,7 @@ user	POST	/api/message-hub/push-batch
 user	POST	/api/message-hub/push-from-channel
 user	GET	/api/message-hub/list
 user	GET	/api/message-hub/stats
-user	GET	/api/message-hub/platforms
+user	GET	/api/message-hub/group-codes
 user	GET	/api/message-hub/:id
 user	POST	/api/message-hub/:id/read
 user	GET	/api/inbox/conversations
