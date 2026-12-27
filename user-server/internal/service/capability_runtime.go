@@ -155,7 +155,7 @@ func (s *CapabilityRuntimeService) Describe(ctx context.Context) dto.CapabilityR
 	}
 	for _, e := range entries {
 		view := dto.CapabilityRuntimeView{
-			Platform:    e.Platform,
+			GroupCode:   e.Platform,
 			Capability:  string(e.Cap),
 			Via:         e.Via,
 			Note:        e.Note,

@@ -164,7 +164,7 @@ func CRMPlatformOrderPage(ctx context.Context, buyers []TelegramBuyer, offset, s
 }
 
 type CRMOrderSource struct {
-	Platform  string
+	GroupCode string
 	AccountID string
 	UserID    string
 	Name      string
@@ -178,7 +178,7 @@ func CRMExternalOrderPage(ctx context.Context, sources []CRMOrderSource, offset,
 	}
 	conditions := make([]clause.Expression, 0, len(sources))
 	for _, source := range sources {
-		scopeSQL, scopeArgs := integrationGroupCodeScopeSQLWithAlias("", source.Platform)
+		scopeSQL, scopeArgs := integrationGroupCodeScopeSQLWithAlias("", source.GroupCode)
 		vars := append([]any{}, scopeArgs...)
 		vars = append(vars, source.AccountID, source.UserID)
 		conditions = append(conditions, clause.Expr{
@@ -192,7 +192,7 @@ func CRMExternalOrderPage(ctx context.Context, sources []CRMOrderSource, offset,
 		return nil, total, err
 	}
 	var rows []model.ExternalOrder
-	err = query.Select("order_id", "group_code AS platform", "source_account_id", "status", "total_amount", "pay_amount", "order_time", "pay_time", "created_at", "items").
+	err = query.Select("order_id", "group_code", "source_account_id", "status", "total_amount", "pay_amount", "order_time", "pay_time", "created_at", "items").
 		Order("COALESCE(order_time, created_at) DESC, id DESC").Offset(offset).Limit(size).Find(&rows).Error
 	return rows, total, err
 }
@@ -204,9 +204,9 @@ func CRMUnverifiedOrderCount(ctx context.Context, sources []CRMOrderSource) (int
 	}
 	conditions := make([]clause.Expression, 0, len(sources))
 	for _, source := range sources {
-		scopeSQL, scopeArgs := integrationGroupCodeScopeSQLWithAlias("", source.Platform)
+		scopeSQL, scopeArgs := integrationGroupCodeScopeSQLWithAlias("", source.GroupCode)
 		vars := append([]any{}, scopeArgs...)
-		vars = append(vars, source.AccountID, source.Phone, source.Phone, source.Name, source.Name, sourcechannel.GroupCode(source.Platform))
+		vars = append(vars, source.AccountID, source.Phone, source.Phone, source.Name, source.Name, sourcechannel.GroupCode(source.GroupCode))
 		conditions = append(conditions, clause.Expr{
 			SQL: "(" + scopeSQL + " AND source_account_id = ? AND ((CAST(? AS text) <> '' AND user_phone = ?) OR (CAST(? AS text) <> '' AND user_name = ?)) AND " +
 				"(source_account_id = '' OR COALESCE(user_id, '') = '' OR NOT EXISTS (" +

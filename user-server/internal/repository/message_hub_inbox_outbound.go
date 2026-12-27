@@ -604,7 +604,7 @@ func (r *MessageHubRepository) CountOutboundUnknown(ctx context.Context, channel
 // 不整行返回——content 等大字段与客户侧消息体对管理动作无用且可能含 PII。
 type OutboundUnknownRow struct {
 	ID             uint       `json:"id"`
-	Platform       string     `json:"platform"`
+	GroupCode      string     `json:"group_code"`
 	AccountID      string     `json:"account_id"`
 	ConversationID string     `json:"conversation_id"`
 	MsgID          string     `json:"msg_id"`
@@ -635,7 +635,7 @@ func (r *MessageHubRepository) ListOutboundUnknown(ctx context.Context, channel,
 	}
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("direction = 'outbound' AND status = ?", model.BridgeAckStatusUnknown).
-		Select("id, group_code AS platform, account_id, conversation_id, msg_id, status, push_error, push_attempts, created_at, sent_at").
+		Select("id, group_code, account_id, conversation_id, msg_id, status, push_error, push_attempts, created_at, sent_at").
 		Order("id ASC").
 		Limit(limit).Offset(offset)
 	if channel != "" {

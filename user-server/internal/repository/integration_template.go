@@ -16,7 +16,7 @@ type IntegrationTemplateRepository interface {
 	Delete(ctx context.Context, id uint64) error
 	GetByID(ctx context.Context, id uint64) (*model.IntegrationTemplate, error)
 	GetByCode(ctx context.Context, code string) (*model.IntegrationTemplate, error)
-	List(ctx context.Context, platform, category string, enabled *bool, page, pageSize int) ([]*model.IntegrationTemplate, int64, error)
+	List(ctx context.Context, groupCode, category string, enabled *bool, page, pageSize int) ([]*model.IntegrationTemplate, int64, error)
 	ListBuiltIn(ctx context.Context) ([]*model.IntegrationTemplate, error)
 	UpsertBuiltIn(ctx context.Context, t *model.IntegrationTemplate) error
 }
@@ -83,7 +83,7 @@ func (r *integrationTemplateRepo) GetByCode(ctx context.Context, code string) (*
 	return &t, nil
 }
 
-func (r *integrationTemplateRepo) List(ctx context.Context, platform, category string, enabled *bool, page, pageSize int) ([]*model.IntegrationTemplate, int64, error) {
+func (r *integrationTemplateRepo) List(ctx context.Context, groupCode, category string, enabled *bool, page, pageSize int) ([]*model.IntegrationTemplate, int64, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -93,8 +93,8 @@ func (r *integrationTemplateRepo) List(ctx context.Context, platform, category s
 	var items []*model.IntegrationTemplate
 	var total int64
 	q := r.db.WithContext(ctx).Model(&model.IntegrationTemplate{})
-	if platform != "" {
-		q = q.Scopes(integrationGroupCodeScope(platform))
+	if groupCode != "" {
+		q = q.Scopes(integrationGroupCodeScope(groupCode))
 	}
 	if category != "" {
 		q = q.Where("category = ?", category)

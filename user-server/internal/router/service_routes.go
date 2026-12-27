@@ -174,7 +174,7 @@ func setupMessageRoutes(auth *gin.RouterGroup, db *gorm.DB, ingressSvc *service.
 	hub.POST("/push-from-channel", messageHubCtrl.PushFromChannel)
 	hub.GET("/list", messageHubCtrl.List)
 	hub.GET("/stats", messageHubCtrl.Stats)
-	hub.GET("/platforms", messageHubCtrl.Platforms)
+	hub.GET("/group-codes", messageHubCtrl.GroupCodes)
 	hub.GET("/:id", messageHubCtrl.GetByID)
 	hub.POST("/:id/read", messageHubCtrl.MarkRead)
 	// 撤回挂在 :id/recall（与 :id/read 同形）：撤回对象是**一行**消息，

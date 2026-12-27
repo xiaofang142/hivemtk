@@ -67,7 +67,7 @@ func TestAggregateByDim_UnknownDimensionRejected(t *testing.T) {
 			_, err := repo.AggregateMessagesByDim(ctx, dim, nil, nil)
 			return err
 		}},
-		{"clues", "platform", func(dim string) error {
+		{"clues", "group_code", func(dim string) error {
 			_, err := repo.AggregateCluesByDim(ctx, dim, nil, nil)
 			return err
 		}},

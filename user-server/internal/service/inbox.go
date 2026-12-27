@@ -336,7 +336,7 @@ func (s *InboxService) ResolveCustomerSessionReplyTarget(ctx context.Context, se
 }
 
 type InboxQuery struct {
-	Platform    string
+	GroupCode   string
 	AccountID   string
 	CustomerID  string
 	Keyword     string
@@ -374,19 +374,19 @@ type InboxStats struct {
 	Open         int64            `json:"open"`
 	Assigned     int64            `json:"assigned"`
 	Closed       int64            `json:"closed"`
-	ByPlatform   map[string]int64 `json:"by_platform"`
+	ByGroupCode  map[string]int64 `json:"by_group_code"`
 	ByAssignedTo map[string]int64 `json:"by_assigned_to"`
 	OverdueCount int64            `json:"overdue_count"`
 }
 
 type ConversationKey struct {
-	Platform   string
+	GroupCode  string
 	AccountID  string
 	CustomerID string
 }
 
 func (k ConversationKey) Key(ctx context.Context) string {
-	return k.Platform + "|" + k.AccountID + "|" + k.CustomerID
+	return k.GroupCode + "|" + k.AccountID + "|" + k.CustomerID
 }
 
 func (s *InboxService) UpsertFromMessage(ctx context.Context, msg *model.MessageHub) error {
@@ -647,7 +647,7 @@ func (s *InboxService) List(ctx context.Context, q InboxQuery) ([]*model.InboxCo
 		return []*model.InboxConversation{}, 0, nil
 	}
 	list, total, err := s.inboxRepo.ListByQuery(ctx, repository.InboxConversationQuery{
-		Platform:         q.Platform,
+		GroupCode:        q.GroupCode,
 		AccountID:        q.AccountID,
 		CustomerID:       q.CustomerID,
 		Keyword:          q.Keyword,
@@ -914,7 +914,7 @@ func (s *InboxService) ListAssignments(ctx context.Context, conversationID uint,
 
 func (s *InboxService) GetStats(ctx context.Context) (*InboxStats, error) {
 	if s.inboxRepo == nil {
-		return &InboxStats{ByPlatform: map[string]int64{}, ByAssignedTo: map[string]int64{}}, nil
+		return &InboxStats{ByGroupCode: map[string]int64{}, ByAssignedTo: map[string]int64{}}, nil
 	}
 	validStatuses := []string{InboxStatusUnread, InboxStatusOpen, InboxStatusAssigned, InboxStatusClosed}
 	activeStatuses := []string{InboxStatusAssigned, InboxStatusOpen}
@@ -925,7 +925,7 @@ func (s *InboxService) GetStats(ctx context.Context) (*InboxStats, error) {
 		return nil, err
 	}
 	if res == nil {
-		return &InboxStats{ByPlatform: map[string]int64{}, ByAssignedTo: map[string]int64{}}, nil
+		return &InboxStats{ByGroupCode: map[string]int64{}, ByAssignedTo: map[string]int64{}}, nil
 	}
 	return &InboxStats{
 		Total:        res.Total,
@@ -933,7 +933,7 @@ func (s *InboxService) GetStats(ctx context.Context) (*InboxStats, error) {
 		Open:         res.Open,
 		Assigned:     res.Assigned,
 		Closed:       res.Closed,
-		ByPlatform:   res.ByPlatform,
+		ByGroupCode:  res.ByGroupCode,
 		ByAssignedTo: res.ByAssignedTo,
 		OverdueCount: res.OverdueCount,
 	}, nil
@@ -1099,7 +1099,7 @@ func (s *InboxService) reconcileBackfill(ctx context.Context) (*ReconcileResult,
 		if gc.CustomerID == "" {
 			continue
 		}
-		if err := s.reconcileSyncGapConversation(ctx, gc.Platform, gc.AccountID, gc.ConversationID, gc.CustomerID); err != nil {
+		if err := s.reconcileSyncGapConversation(ctx, gc.GroupCode, gc.AccountID, gc.ConversationID, gc.CustomerID); err != nil {
 			logger.Warnf("reconcile backfill: 会话 %s 修复失败（已跳过）: %v", gc.ConversationID, err)
 			continue
 		}

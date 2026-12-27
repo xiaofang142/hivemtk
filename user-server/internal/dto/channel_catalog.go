@@ -20,7 +20,6 @@ type ChannelAccountCatalogItem struct {
 	// SelfIdentifyName 每个账号的上报发送者名称标记（自他判断弱提示）。
 	SelfIdentifyName  string `json:"self_identify_name"`
 	Type              string `json:"type"`
-	Platform          string `json:"platform,omitempty"`
 	PlatformAccountID uint   `json:"platform_account_id,omitempty"`
 	CredentialReady   bool   `json:"credential_ready"`
 }

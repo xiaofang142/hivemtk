@@ -57,7 +57,7 @@ func writeScopedError(ctx *gin.Context, err error) {
 // List 列表
 func (c *InboxController) List(ctx *gin.Context) {
 	q := service.InboxQuery{
-		Platform:         ctx.Query("platform"),
+		GroupCode:        ctx.Query("group_code"),
 		AccountID:        ctx.Query("account_id"),
 		CustomerID:       ctx.Query("customer_id"),
 		Keyword:          ctx.Query("keyword"),
@@ -431,7 +431,7 @@ func (c *InboxController) GetGroupThread(ctx *gin.Context) {
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(ctx.DefaultQuery("page_size", "50"))
 	list, total, members, err := c.svc.GetGroupThread(ctx.Request.Context(), service.InboxGroupThreadQuery{
-		Platform:  ctx.Query("platform"),
+		GroupCode: ctx.Query("group_code"),
 		AccountID: ctx.Query("account_id"),
 		GroupKey:  ctx.Query("group_key"),
 		GroupName: ctx.Query("group_name"),
@@ -783,7 +783,7 @@ func (c *InboxController) FirstReplyMetrics(ctx *gin.Context) {
 	if !ok {
 		return
 	}
-	m, err := c.svc.FirstReplyMetrics(ctx.Request.Context(), ctx.Query("platform"), from, to)
+	m, err := c.svc.FirstReplyMetrics(ctx.Request.Context(), ctx.Query("group_code"), from, to)
 	if err != nil {
 		writeScopedError(ctx, err)
 		return

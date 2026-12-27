@@ -128,8 +128,8 @@ func (c *Customer360Controller) GetCustomerList(ctx *gin.Context) {
 	}
 
 	filters := crmCustomerFilters(ctx)
-	if platform := ctx.Query("platform"); platform != "" {
-		filters["platform"] = platform
+	if groupCode := ctx.Query("group_code"); groupCode != "" {
+		filters["group_code"] = groupCode
 	}
 	if activityLevel := ctx.Query("activity_level"); activityLevel != "" {
 		filters["activity_level"] = activityLevel

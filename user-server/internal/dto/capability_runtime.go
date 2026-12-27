@@ -10,7 +10,7 @@ import "time"
 //   - ready：桥接发送需要当前精确店铺动作授权，其他现有能力沿用 implemented && configured；
 //   - reason_code：非 ready 时的机器可读原因，包括已配置但缺店铺映射的 capability_mapping_missing。
 type CapabilityRuntimeView struct {
-	Platform    string `json:"platform"`
+	GroupCode   string `json:"group_code"`
 	Capability  string `json:"capability"`
 	Via         string `json:"via"`
 	Note        string `json:"note,omitempty"`

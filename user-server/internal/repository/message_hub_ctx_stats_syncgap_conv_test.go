@@ -489,8 +489,8 @@ func TestMessageHubRepository_GetHubStats(t *testing.T) {
 	if stats.Unread != 3 {
 		t.Errorf("期望 unread=3, 得 %d", stats.Unread)
 	}
-	if stats.ByPlatform["wechat_official"] != 5 {
-		t.Errorf("ByPlatform.wechat_official 期望 5, 得 %d", stats.ByPlatform["wechat_official"])
+	if stats.ByGroupCode["wechat_official"] != 5 {
+		t.Errorf("ByPlatform.wechat_official 期望 5, 得 %d", stats.ByGroupCode["wechat_official"])
 	}
 	if stats.Recent24h != 5 {
 		t.Errorf("Recent24h 期望 5 (全部在 24h 内), 得 %d", stats.Recent24h)
@@ -552,8 +552,8 @@ func TestMessageHubRepository_GetHubStatsWindowAppliesToEveryField(t *testing.T)
 		t.Errorf("不带窗口期望 total=6 inbound=4 outbound=2 unread=3, 得 total=%d inbound=%d outbound=%d unread=%d",
 			all.Total, all.Inbound, all.Outbound, all.Unread)
 	}
-	if all.ByPlatform["wechat_official"] != 4 || all.ByPlatform["sagex"] != 2 {
-		t.Errorf("不带窗口期望 by_platform wechat_official=4 sagex=2, 得 %+v", all.ByPlatform)
+	if all.ByGroupCode["wechat_official"] != 4 || all.ByGroupCode["sagex"] != 2 {
+		t.Errorf("不带窗口期望 by_platform wechat_official=4 sagex=2, 得 %+v", all.ByGroupCode)
 	}
 
 	start := now.Add(-5 * time.Minute)
@@ -578,8 +578,8 @@ func TestMessageHubRepository_GetHubStatsWindowAppliesToEveryField(t *testing.T)
 		t.Errorf("各方向之和必须等于同窗口的总数，实得 inbound=%d outbound=%d total=%d",
 			win.Inbound, win.Outbound, win.Total)
 	}
-	if win.ByPlatform["wechat_official"] != 1 || win.ByPlatform["sagex"] != 2 {
-		t.Errorf("窗口内期望 by_platform wechat_official=1 sagex=2, 得 %+v", win.ByPlatform)
+	if win.ByGroupCode["wechat_official"] != 1 || win.ByGroupCode["sagex"] != 2 {
+		t.Errorf("窗口内期望 by_platform wechat_official=1 sagex=2, 得 %+v", win.ByGroupCode)
 	}
 	if win.ByAccount["acc_win"] != 3 {
 		t.Errorf("窗口内期望 by_account acc_win=3, 得 %+v", win.ByAccount)

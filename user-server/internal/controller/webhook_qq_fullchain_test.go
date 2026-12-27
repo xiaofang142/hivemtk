@@ -770,7 +770,7 @@ func TestQQFullchain_AIDisabled_NoOutbound(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestQQFullchain_PlatformWhitelist(t *testing.T) {
-	if !service.ValidPlatform("qq") {
+	if !service.ValidGroupCode("qq") {
 		t.Fatal("qq should be a valid platform in messageHubPlatforms")
 	}
 	if sourcechannel.Normalize("qq") != "qq" {

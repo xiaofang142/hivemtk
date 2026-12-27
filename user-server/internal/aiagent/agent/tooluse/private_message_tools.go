@@ -52,22 +52,22 @@ func (t *openPrivateSessionTool) Parameters() ToolParameters {
 	return ToolParameters{
 		Type: "object",
 		Properties: map[string]ToolParam{
-			"platform":   {Type: "string", Description: "渠道（web/tg/wecom/feishu 等）"},
+			"group_code": {Type: "string", Description: "渠道分组（web/tg/wecom/feishu 等）"},
 			"account_id": {Type: "string", Description: "渠道账号 ID"},
 			"user_id":    {Type: "string", Description: "客户 OneID / 渠道用户 ID"},
 			"user_name":  {Type: "string", Description: "客户昵称（可选）"},
 			"user_phone": {Type: "string", Description: "客户手机号（可选）"},
 			"user_email": {Type: "string", Description: "客户邮箱（可选）"},
 		},
-		Required: []string{"platform", "account_id", "user_id"},
+		Required: []string{"group_code", "account_id", "user_id"},
 	}
 }
 func (t *openPrivateSessionTool) Execute(ctx context.Context, args map[string]any) (ToolResult, error) {
 	start := time.Now()
-	platform, _ := args["platform"].(string)
+	groupCode, _ := args["group_code"].(string)
 	accountID, _ := args["account_id"].(string)
 	userID, _ := args["user_id"].(string)
-	if err := ValidateRequired(args, []string{"platform", "account_id", "user_id"}); err != nil {
+	if err := ValidateRequired(args, []string{"group_code", "account_id", "user_id"}); err != nil {
 		return ErrorResult(t.Name(), err), nil
 	}
 	userName, _ := args["user_name"].(string)
@@ -77,7 +77,7 @@ func (t *openPrivateSessionTool) Execute(ctx context.Context, args map[string]an
 		return ErrorResult(t.Name(), errStr("SessionPort not injected")), nil
 	}
 	session, err := t.sessionPort.CreateSession(ctx, &portcontract.CreateSessionInput{
-		GroupCode: platform,
+		GroupCode: groupCode,
 		AccountID: accountID,
 		UserID:    userID,
 		UserName:  userName,

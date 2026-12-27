@@ -151,7 +151,7 @@ func TestInboxPolicyBridgeHTTPAcceptance(t *testing.T) {
 		}
 		expectedContent[row.Content] = true
 	}
-	response, _, _ := f.request(t, http.MethodGet, "/api/inbox/conversations?platform=douyin&account_id="+config["accountId"].(string)+"&page_size=200", 1, nil, "", http.StatusOK, "0")
+	response, _, _ := f.request(t, http.MethodGet, "/api/inbox/conversations?group_code=douyin&account_id="+config["accountId"].(string)+"&page_size=200", 1, nil, "", http.StatusOK, "0")
 	conversations := decodeRouterAcceptance[routerAcceptancePage[model.InboxConversation]](t, response.Data)
 	var conversationID uint
 	for _, conversation := range conversations.List {

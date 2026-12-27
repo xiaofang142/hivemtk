@@ -40,10 +40,10 @@ const (
 // JourneyChannelSource 一条接入来源（SageX / Bridge）的分渠道读数。
 type JourneyChannelSource struct {
 	// Bus 是上报消息的链路名：sagex / bridge / webhook / web_embed 等。
-	Bus      string `json:"bus"`
-	Platform string `json:"platform"`
-	Inbound  int64  `json:"inbound"`
-	Outbound int64  `json:"outbound"`
+	Bus       string `json:"bus"`
+	GroupCode string `json:"group_code"`
+	Inbound   int64  `json:"inbound"`
+	Outbound  int64  `json:"outbound"`
 	// Eligible 是被链路标记为「可进线索分析」的条数（analysis_eligible / bridge_lead_eligible）。
 	Eligible int64 `json:"eligible"`
 	// LastSeenAt 是该来源最近一条消息时间（unix 秒），用于判断链路是否还活着。

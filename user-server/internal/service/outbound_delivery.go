@@ -222,7 +222,7 @@ func (s *OutboundDeliveryService) ClaimPendingOutbound(ctx context.Context, chan
 	if limit <= 0 || channel == "" || accountID == "" {
 		return nil, nil
 	}
-	page := repository.OutboundDeliveryPage{Platform: channel, AccountID: accountID, DueBefore: time.Now().Add(-timeout)}
+	page := repository.OutboundDeliveryPage{GroupCode: channel, AccountID: accountID, DueBefore: time.Now().Add(-timeout)}
 	var rows []model.MessageHub
 	err := s.walkPages(ctx, page, false, func(repo *repository.MessageHubRepository, _ []model.MessageHub) (func(), error) {
 		claims, err := repo.ClaimPendingOutbound(ctx, channel, accountID, limit-len(rows), timeout)
@@ -241,7 +241,7 @@ func (s *OutboundDeliveryService) FetchOutboundUndelivered(ctx context.Context, 
 	if limit <= 0 || limit > 200 {
 		limit = 200
 	}
-	page := repository.OutboundDeliveryPage{Platform: channel, AccountID: accountID, DueBefore: time.Now().Add(-timeout)}
+	page := repository.OutboundDeliveryPage{GroupCode: channel, AccountID: accountID, DueBefore: time.Now().Add(-timeout)}
 	var rows []model.MessageHub
 	err := s.walkPages(ctx, page, false, func(repo *repository.MessageHubRepository, _ []model.MessageHub) (func(), error) {
 		owed, err := repo.FetchOutboundUndelivered(ctx, channel, accountID, timeout, limit-len(rows))
@@ -260,7 +260,7 @@ func (s *OutboundDeliveryService) FetchOutboundSince(ctx context.Context, channe
 	if limit <= 0 {
 		limit = 200
 	}
-	page := repository.OutboundDeliveryPage{Platform: channel, AccountID: accountID, AfterID: sinceID}
+	page := repository.OutboundDeliveryPage{GroupCode: channel, AccountID: accountID, AfterID: sinceID}
 	var rows []model.MessageHub
 	err := s.walkPages(ctx, page, true, func(_ *repository.MessageHubRepository, approved []model.MessageHub) (func(), error) {
 		return func() { rows = append(rows, approved[:min(len(approved), limit-len(rows))]...) }, nil

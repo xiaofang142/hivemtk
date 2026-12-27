@@ -73,7 +73,7 @@ func TestSettleOrphanOutboundDoesNotFlipDeliveredRow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListOrphanOutboundGroups: %v", err)
 	}
-	if len(groups) != 1 || groups[0].Platform != "telegram" || groups[0].AccountID != account || groups[0].Rows != 2 {
+	if len(groups) != 1 || groups[0].GroupCode != "telegram" || groups[0].AccountID != account || groups[0].Rows != 2 {
 		t.Fatalf("孤儿分组=%+v，want telegram/%s 共 2 行", groups, account)
 	}
 

@@ -560,8 +560,8 @@ func TestBF6_ChannelVocabularyCoversEveryOutboundChannel(t *testing.T) {
 		t.Fatalf("源码扫描只取到 %d 个渠道常量，扫描口径本身已失效", len(consts))
 	}
 	for name, value := range consts {
-		if !messageHubPlatforms[value] {
-			t.Errorf("%s(%q) 不在 messageHubPlatforms 里：该渠道的投递失败轨迹永远落不了库", name, value)
+		if !messageHubGroupCodes[value] {
+			t.Errorf("%s(%q) 不在 messageHubGroupCodes 里：该渠道的投递失败轨迹永远落不了库", name, value)
 		}
 	}
 

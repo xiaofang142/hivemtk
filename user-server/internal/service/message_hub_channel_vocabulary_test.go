@@ -39,14 +39,14 @@ func TestMessageHubPlatformsCoverAllChannelConstants(t *testing.T) {
 		model.ChannelWalmartUS,
 	}
 	for _, ch := range channels {
-		if !messageHubPlatforms[ch] {
+		if !messageHubGroupCodes[ch] {
 			t.Errorf("message_hub 平台词表缺少渠道常量 %q（入站/出站会静默落库失败）", ch)
 		}
 	}
 
 	// 公众号两个真实存在的写法：入站用 wechat，触达用 weixin；两条都必须能落库。
 	for _, ch := range []string{"wechat", "weixin"} {
-		if !messageHubPlatforms[ch] {
+		if !messageHubGroupCodes[ch] {
 			t.Errorf("message_hub 平台词表缺少公众号渠道 %q", ch)
 		}
 	}
@@ -65,7 +65,7 @@ func TestMessageHubChannelVocabularyWechatWeixinPersonalWXSeparation(t *testing.
 		model.ChannelWeCom,      // wecom（企微）
 		model.ChannelXHS,        // xiaohongshu（小红书；前端旧值 xhs 由前端别名表归一）
 	} {
-		if !messageHubPlatforms[ch] {
+		if !messageHubGroupCodes[ch] {
 			t.Errorf("message_hub 平台词表缺少渠道 %q", ch)
 		}
 	}
@@ -76,8 +76,8 @@ func TestMessageHubChannelVocabularyWechatWeixinPersonalWXSeparation(t *testing.
 		"weixin" == string(model.ChannelPersonalWX) {
 		t.Fatal("公众号双写法与个人微信的词值必须互不相同")
 	}
-	if messageHubPlatforms["personal_wx"] != true || messageHubPlatforms["wechat"] != true ||
-		messageHubPlatforms["weixin"] != true {
+	if messageHubGroupCodes["personal_wx"] != true || messageHubGroupCodes["wechat"] != true ||
+		messageHubGroupCodes["weixin"] != true {
 		t.Fatal("三词必须同时被词表接受")
 	}
 }

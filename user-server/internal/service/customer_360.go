@@ -113,7 +113,7 @@ type CustomerBasicInfo struct {
 	UserEmail            string `json:"user_email"`
 	FirstSeenAt          string `json:"first_seen_at"`
 	LastSeenAt           string `json:"last_seen_at"`
-	SourcePlatform       string `json:"source_platform"`
+	SourceGroupCode      string `json:"source_group_code"`
 	CompanyID            *int64 `json:"company_id,omitempty"`
 	Industry             string `json:"industry,omitempty"`
 	BusinessType         string `json:"business_type,omitempty"`
@@ -240,14 +240,14 @@ type InteractionStats struct {
 }
 
 type UserProfile struct {
-	hasTagAssignments bool
-	Tags              []string `json:"tags"`
-	Interests         []string `json:"interests"`
-	PurchasePower     string   `json:"purchase_power"`
-	ActivityLevel     string   `json:"activity_level"`
-	RiskLevel         string   `json:"risk_level"`
-	PreferredPlatform string   `json:"preferred_platform"`
-	PreferredTime     string   `json:"preferred_time"`
+	hasTagAssignments  bool
+	Tags               []string `json:"tags"`
+	Interests          []string `json:"interests"`
+	PurchasePower      string   `json:"purchase_power"`
+	ActivityLevel      string   `json:"activity_level"`
+	RiskLevel          string   `json:"risk_level"`
+	PreferredGroupCode string   `json:"preferred_group_code"`
+	PreferredTime      string   `json:"preferred_time"`
 }
 
 func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, scope SessionScope) (*Customer360DTO, error) {
@@ -738,7 +738,7 @@ func (s *Customer360Service) buildBasicInfoFromCustomer(cust *model.Customer, se
 		info.LastTouchAt = cust.LastTouchAt.Format("2006-01-02 15:04:05")
 	}
 	if cust.UnifiedID != "" {
-		info.SourcePlatform = cust.UnifiedID
+		info.SourceGroupCode = cust.UnifiedID
 	}
 	if len(sessions) > 0 {
 		var firstSeenAt, lastSeenAt string
@@ -754,9 +754,9 @@ func (s *Customer360Service) buildBasicInfoFromCustomer(cust *model.Customer, se
 		info.FirstSeenAt = firstSeenAt
 		info.LastSeenAt = lastSeenAt
 		if info.SourceChannel == "" {
-			info.SourcePlatform = sessions[0].GroupCode
+			info.SourceGroupCode = sessions[0].GroupCode
 		} else {
-			info.SourcePlatform = info.SourceChannel
+			info.SourceGroupCode = info.SourceChannel
 		}
 		if info.UserName == "" {
 			info.UserName = sessions[0].UserName
@@ -768,7 +768,7 @@ func (s *Customer360Service) buildBasicInfoFromCustomer(cust *model.Customer, se
 			info.UserEmail = sessions[0].UserEmail
 		}
 	} else if info.SourceChannel != "" {
-		info.SourcePlatform = info.SourceChannel
+		info.SourceGroupCode = info.SourceChannel
 	}
 	return info
 }
@@ -802,7 +802,7 @@ func (s *Customer360Service) applyCustomerSourceToBasicInfo(info *CustomerBasicI
 		info.LastTouchAt = cust.LastTouchAt.Format("2006-01-02 15:04:05")
 	}
 	if info.SourceChannel != "" {
-		info.SourcePlatform = info.SourceChannel
+		info.SourceGroupCode = info.SourceChannel
 	}
 }
 
@@ -862,14 +862,14 @@ func (s *Customer360Service) buildBasicInfo(ctx context.Context, sessions []*mod
 	}
 
 	return &CustomerBasicInfo{
-		UserID:         first.UserID,
-		UserName:       first.UserName,
-		UserAvatar:     first.UserAvatar,
-		UserPhone:      first.UserPhone,
-		UserEmail:      first.UserEmail,
-		FirstSeenAt:    firstSeenAt,
-		LastSeenAt:     lastSeenAt,
-		SourcePlatform: string(first.GroupCode),
+		UserID:          first.UserID,
+		UserName:        first.UserName,
+		UserAvatar:      first.UserAvatar,
+		UserPhone:       first.UserPhone,
+		UserEmail:       first.UserEmail,
+		FirstSeenAt:     firstSeenAt,
+		LastSeenAt:      lastSeenAt,
+		SourceGroupCode: string(first.GroupCode),
 	}
 }
 
@@ -1184,7 +1184,7 @@ func (s *Customer360Service) buildUserProfile(ctx context.Context, sessions []*m
 	} {
 		if count > maxCount {
 			maxCount = count
-			profile.PreferredPlatform = platform
+			profile.PreferredGroupCode = platform
 		}
 	}
 
@@ -1446,7 +1446,7 @@ func (s *Customer360Service) GetCustomerListScoped(ctx context.Context, page, pa
 		return nil, 0, err
 	}
 	profileFilters := map[string]string{
-		"platform": filters["platform"], "activity_level": filters["activity_level"],
+		"group_code": filters["group_code"], "activity_level": filters["activity_level"],
 		"purchase_power": filters["purchase_power"], "source_channel": filters["source_channel"],
 	}
 	if !customerFiltersNeedPostFilter(profileFilters) {
@@ -1642,7 +1642,7 @@ func (s *Customer360Service) assembleCustomerList(ctx context.Context, sessions 
 }
 
 func customerFiltersNeedPostFilter(filters map[string]string) bool {
-	for _, k := range []string{"platform", "activity_level", "purchase_power", "source_channel", "source_account_id", "company_id", "industry"} {
+	for _, k := range []string{"group_code", "activity_level", "purchase_power", "source_channel", "source_account_id", "company_id", "industry"} {
 		if strings.TrimSpace(filters[k]) != "" {
 			return true
 		}
@@ -1654,10 +1654,10 @@ func matchesCustomerFilters(dto *Customer360DTO, filters map[string]string) bool
 	if len(filters) == 0 {
 		return true
 	}
-	if want := strings.TrimSpace(filters["platform"]); want != "" {
+	if want := strings.TrimSpace(filters["group_code"]); want != "" {
 		got := ""
 		if dto.BasicInfo != nil {
-			got = dto.BasicInfo.SourcePlatform
+			got = dto.BasicInfo.SourceGroupCode
 		}
 		if !sourcechannel.GroupMatches(got, want) {
 			return false
@@ -1687,7 +1687,7 @@ func matchesCustomerFilters(dto *Customer360DTO, filters map[string]string) bool
 			if dto.BasicInfo.SourceChannel != "" {
 				got = dto.BasicInfo.SourceChannel
 			} else {
-				got = dto.BasicInfo.SourcePlatform
+				got = dto.BasicInfo.SourceGroupCode
 			}
 		}
 		if !sourcechannel.GroupMatches(got, want) {

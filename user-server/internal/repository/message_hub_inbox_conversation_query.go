@@ -53,8 +53,8 @@ func (r *InboxConversationRepository) ListByQuery(ctx context.Context, q InboxCo
 
 	tx := r.db.WithContext(ctx).Model(&model.InboxConversation{}).
 		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
-	if q.Platform != "" {
-		tx = tx.Scopes(groupCodeScope(q.Platform))
+	if q.GroupCode != "" {
+		tx = tx.Scopes(groupCodeScope(q.GroupCode))
 	}
 	if q.AccountID != "" {
 		tx = tx.Where("account_id = ?", q.AccountID)
@@ -524,7 +524,7 @@ type InboxStatsResult struct {
 	Open         int64
 	Assigned     int64
 	Closed       int64
-	ByPlatform   map[string]int64
+	ByGroupCode  map[string]int64
 	ByAssignedTo map[string]int64
 	OverdueCount int64
 }
@@ -550,11 +550,11 @@ func (r *InboxConversationRepository) GetStatsByAssignedTo(ctx context.Context, 
 func (r *InboxConversationRepository) getStats(ctx context.Context, validStatuses, activeStatuses []string, from string, threshold time.Time, assignedTo string) (*InboxStatsResult, error) {
 	if r == nil || r.db == nil {
 		return &InboxStatsResult{
-			ByPlatform: map[string]int64{}, ByAssignedTo: map[string]int64{},
+			ByGroupCode: map[string]int64{}, ByAssignedTo: map[string]int64{},
 		}, nil
 	}
 	stats := &InboxStatsResult{
-		ByPlatform:   map[string]int64{},
+		ByGroupCode:  map[string]int64{},
 		ByAssignedTo: map[string]int64{},
 	}
 	scope := func(tx *gorm.DB) *gorm.DB {
@@ -590,15 +590,15 @@ func (r *InboxConversationRepository) getStats(ctx context.Context, validStatuse
 	}
 
 	type pc struct {
-		Platform string
-		C        int64
+		GroupCode string
+		C         int64
 	}
 	var pcs []pc
 	scope(r.db.WithContext(ctx).Model(&model.InboxConversation{})).
-		Select("group_code AS platform, COUNT(*) AS c").
+		Select("group_code AS group_code, COUNT(*) AS c").
 		Group("group_code").Scan(&pcs)
 	for _, p := range pcs {
-		stats.ByPlatform[p.Platform] = p.C
+		stats.ByGroupCode[p.GroupCode] = p.C
 	}
 
 	type ac struct {

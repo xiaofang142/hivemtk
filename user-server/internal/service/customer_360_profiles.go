@@ -17,7 +17,7 @@ type CustomerProfileItem struct {
 	Tags         []string `json:"tags"`
 	RFMScore     int      `json:"rfm_score"`
 	ChurnRisk    string   `json:"churn_risk"`
-	Platforms    []string `json:"platforms"`
+	GroupCodes   []string `json:"group_codes"`
 	SessionCount int      `json:"session_count"`
 	MessageCount int      `json:"message_count"`
 	LastActiveAt string   `json:"last_active_at"`
@@ -43,31 +43,31 @@ func (s *Customer360Service) ListCustomerProfiles(ctx context.Context, page, pag
 	items := make([]*CustomerProfileItem, 0, len(customers))
 	for _, c := range customers {
 		item := &CustomerProfileItem{
-			ID:        c.ID,
-			UnifiedID: c.UnifiedID,
-			Phone:     c.Phone,
-			Email:     c.Email,
-			Tags:      parseCustomerTags(c.Tags),
-			RFMScore:  c.RFMScore,
-			ChurnRisk: c.ChurnRisk,
-			Platforms: []string{},
-			CreatedAt: c.CreatedAt.Format("2006-01-02 15:04:05"),
-			Status:    "new",
+			ID:         c.ID,
+			UnifiedID:  c.UnifiedID,
+			Phone:      c.Phone,
+			Email:      c.Email,
+			Tags:       parseCustomerTags(c.Tags),
+			RFMScore:   c.RFMScore,
+			ChurnRisk:  c.ChurnRisk,
+			GroupCodes: []string{},
+			CreatedAt:  c.CreatedAt.Format("2006-01-02 15:04:05"),
+			Status:     "new",
 		}
 
 		sessions := sessionsByCustomer[c.ID]
 		item.SessionCount = len(sessions)
 		var lastActive time.Time
-		platformSeen := map[string]struct{}{}
+		groupSeen := map[string]struct{}{}
 		for _, sess := range sessions {
 			item.MessageCount += sess.MessageCount
 			if item.Name == "" && strings.TrimSpace(sess.UserName) != "" {
 				item.Name = sess.UserName
 			}
 			if p := string(sess.GroupCode); p != "" {
-				if _, ok := platformSeen[p]; !ok {
-					platformSeen[p] = struct{}{}
-					item.Platforms = append(item.Platforms, p)
+				if _, ok := groupSeen[p]; !ok {
+					groupSeen[p] = struct{}{}
+					item.GroupCodes = append(item.GroupCodes, p)
 				}
 			}
 			ts := sess.CreatedAt

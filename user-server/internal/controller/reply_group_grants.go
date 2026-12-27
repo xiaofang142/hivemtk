@@ -18,7 +18,6 @@ type ReplyGroupGrantController struct {
 
 type replyGroupGrantInput struct {
 	GroupCode       string            `json:"group_code"`
-	Platform        string            `json:"platform"`
 	GroupID         string            `json:"group_id" binding:"required"`
 	GroupName       string            `json:"group_name"`
 	AgentID         uint              `json:"agent_id" binding:"required"`
@@ -59,9 +58,6 @@ func (c *ReplyGroupGrantController) Create(ctx *gin.Context) {
 		return
 	}
 	grantGroup := input.GroupCode
-	if grantGroup == "" {
-		grantGroup = input.Platform
-	}
 	grant := &model.ReplyGroupGrant{
 		AccountID: accountID, GroupCode: grantGroup, GroupID: input.GroupID, GroupName: input.GroupName,
 		AgentID: input.AgentID, Topics: input.Topics, HelpExpressions: input.HelpExpressions, Exclusions: input.Exclusions,

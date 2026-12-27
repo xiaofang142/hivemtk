@@ -27,7 +27,7 @@ func validateOutboundClaim(ctx context.Context, platform, accountID string, clai
 }
 
 func outboundClaimModel(claim dto.BridgeOutboundClaim) model.OutboundClaim {
-	return model.OutboundClaim{TenantID: claim.TenantID, Platform: claim.Platform, AccountID: claim.AccountID, MsgID: claim.MsgID, ConversationID: claim.ConversationID, ClaimedAt: claim.ClaimedAt, PushAttempts: claim.PushAttempts}
+	return model.OutboundClaim{TenantID: claim.TenantID, GroupCode: claim.Platform, AccountID: claim.AccountID, MsgID: claim.MsgID, ConversationID: claim.ConversationID, ClaimedAt: claim.ClaimedAt, PushAttempts: claim.PushAttempts}
 }
 
 func (s *InboxIngressService) CommitOutboundClaim(ctx context.Context, platform, accountID string, claim dto.BridgeOutboundClaim) error {

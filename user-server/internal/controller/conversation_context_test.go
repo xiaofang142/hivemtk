@@ -232,7 +232,7 @@ func TestConversationContext_EmployeeAccountScope(t *testing.T) {
 				c.Next()
 			})
 			engine.GET("/conversation-context", NewConversationContextController(svc).Get)
-			url := fmt.Sprintf("/conversation-context?channel_account_id=%d&conversation_id=same-conversation&platform=telegram&is_group=false", accounts[tc.target].ID)
+			url := fmt.Sprintf("/conversation-context?channel_account_id=%d&conversation_id=same-conversation&group_code=telegram&is_group=false", accounts[tc.target].ID)
 			if tc.forged {
 				url += fmt.Sprintf("&user_id=%d&role=admin&tenant_id=8502", users["admin"].ID)
 			}

@@ -38,7 +38,7 @@ func TestUnknownAdminList_ReadsSameSetAsReconcile(t *testing.T) {
 	got := map[uint]bool{}
 	for _, r := range res.Rows {
 		got[r.ID] = true
-		if r.Status != model.BridgeAckStatusUnknown || normalizeServiceGroupCode(r.Platform) != normalizeServiceGroupCode(unkPlatform) || r.AccountID != "acc1" {
+		if r.Status != model.BridgeAckStatusUnknown || normalizeServiceGroupCode(r.GroupCode) != normalizeServiceGroupCode(unkPlatform) || r.AccountID != "acc1" {
 			t.Errorf("清单行越谓词: %+v", r)
 		}
 		if r.MsgID == "" {

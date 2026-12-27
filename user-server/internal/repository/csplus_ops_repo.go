@@ -32,7 +32,7 @@ func NewCSPlusOpsRepositoryWithDB(db *gorm.DB) *CSPlusOpsRepository {
 // DLQFailedMessageRow 死信列表行
 type DLQFailedMessageRow struct {
 	ID        uint
-	Platform  string
+	GroupCode string
 	MsgID     string
 	Direction string
 	Content   string
@@ -61,7 +61,7 @@ func (r *CSPlusOpsRepository) ListFailedMessages(ctx context.Context, limit int)
 	}
 	var src []DLQFailedMessageRow
 	err := r.db.WithContext(ctx).Table("message_hub").
-		Select("id, group_code AS platform, msg_id, direction, content, extra, sent_at AS updated_at").
+		Select("id, group_code, msg_id, direction, content, extra, sent_at AS updated_at").
 		Where("status = 'failed'").
 		Order("sent_at DESC NULLS LAST, id DESC").Limit(limit).Scan(&src).Error
 	return src, err

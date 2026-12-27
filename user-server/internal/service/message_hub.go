@@ -24,7 +24,7 @@ import (
 
 // 消息中台 - 业务错误码
 var (
-	ErrMessageHubInvalidPlatform  = errors.New("invalid platform")
+	ErrMessageHubInvalidGroupCode = errors.New("invalid group_code")
 	ErrMessageHubInvalidMsgID     = errors.New("invalid msg_id")
 	ErrMessageHubInvalidContent   = errors.New("invalid content")
 	ErrMessageHubInvalidAccount   = errors.New("invalid account_id")
@@ -37,7 +37,7 @@ var (
 	ErrMessageHubInvalidStatus    = errors.New("invalid status")
 )
 
-var messageHubPlatforms = map[string]bool{
+var messageHubGroupCodes = map[string]bool{
 	"wecom":       true,
 	"personal_wx": true,
 	"douyin":      true,
@@ -71,14 +71,14 @@ var messageHubPlatforms = map[string]bool{
 	"wechat":   true,
 	"custom":   true,
 	// 025 平台批：四个新直发渠道的入站都写 hub（custom 见上，已接真适配器）。
-	// 缺词 ⇒ 这些渠道的投递失败轨迹永远落不了库，/platforms 枚举也看不到。
+	// 缺词 ⇒ 这些渠道的投递失败轨迹永远落不了库，/group-codes 枚举也看不到。
 	"wecomcs":  true,
 	"onebot":   true,
 	"slack":    true,
 	"wecombot": true,
 	// web_embed（2026-11-04 BUG-3）：本系统内部网页客服渠道，有真实入站
 	// （chat_public visitor 链路走 customer_sessions 而非 hub，但出站中转与
-	// 平台枚举都该认识它）——缺词等于 /api/message-hub/platforms 枚举看不到
+	// 平台枚举都该认识它）——缺词等于 /api/message-hub/group-codes 枚举看不到
 	// 网页客服、push 落库被拒或枚举失真。
 	"web_embed": true,
 	// CH-16 首切片（2026-11-09）：拼多多商家网页聊天（canonical=pdd），桥接渠道。
@@ -341,8 +341,8 @@ func (s *MessageHubService) Normalize(ctx context.Context, req *PushMessageReque
 	if false {
 		return nil, ErrMessageHubEmptyMerchant
 	}
-	if !messageHubPlatforms[req.GroupCode] {
-		return nil, fmt.Errorf("%w: %s", ErrMessageHubInvalidPlatform, req.GroupCode)
+	if !messageHubGroupCodes[req.GroupCode] {
+		return nil, fmt.Errorf("%w: %s", ErrMessageHubInvalidGroupCode, req.GroupCode)
 	}
 	if req.AccountID == "" {
 		return nil, ErrMessageHubInvalidAccount
@@ -571,7 +571,7 @@ type HubStats struct {
 	Inbound     int64            `json:"inbound"`
 	Outbound    int64            `json:"outbound"`
 	Unread      int64            `json:"unread"`
-	ByPlatform  map[string]int64 `json:"by_platform"`
+	ByGroupCode map[string]int64 `json:"by_group_code"`
 	ByDirection map[string]int64 `json:"by_direction"`
 	ByMsgType   map[string]int64 `json:"by_msg_type"`
 	ByAccount   map[string]int64 `json:"by_account"`
@@ -584,21 +584,21 @@ type HubStats struct {
 // GetStats 统计
 func (s *MessageHubService) GetStats(ctx context.Context, start, end *time.Time) (*HubStats, error) {
 	if s.repo == nil {
-		return &HubStats{ByPlatform: map[string]int64{}, ByDirection: map[string]int64{}, ByMsgType: map[string]int64{}, ByAccount: map[string]int64{}}, nil
+		return &HubStats{ByGroupCode: map[string]int64{}, ByDirection: map[string]int64{}, ByMsgType: map[string]int64{}, ByAccount: map[string]int64{}}, nil
 	}
 	res, err := s.repo.GetHubStats(ctx, start, end)
 	if err != nil {
 		return nil, err
 	}
 	if res == nil {
-		return &HubStats{ByPlatform: map[string]int64{}, ByDirection: map[string]int64{}, ByMsgType: map[string]int64{}, ByAccount: map[string]int64{}}, nil
+		return &HubStats{ByGroupCode: map[string]int64{}, ByDirection: map[string]int64{}, ByMsgType: map[string]int64{}, ByAccount: map[string]int64{}}, nil
 	}
 	return &HubStats{
 		Total:           res.Total,
 		Inbound:         res.Inbound,
 		Outbound:        res.Outbound,
 		Unread:          res.Unread,
-		ByPlatform:      res.ByPlatform,
+		ByGroupCode:     res.ByGroupCode,
 		ByDirection:     res.ByDirection,
 		ByMsgType:       res.ByMsgType,
 		ByAccount:       res.ByAccount,
@@ -829,9 +829,9 @@ func (s *MessageHubService) UnmarshalFromJSON(ctx context.Context, data string) 
 	return &msg, nil
 }
 
-// ValidPlatform 是否支持该平台
-func ValidPlatform(platform string) bool {
-	return messageHubPlatforms[platform]
+// ValidGroupCode 是否支持该平台
+func ValidGroupCode(groupCode string) bool {
+	return messageHubGroupCodes[groupCode]
 }
 
 // ValidMsgType 是否支持该消息类型
@@ -845,9 +845,9 @@ func ValidDirection(d string) bool {
 }
 
 // ListPlatforms 列出支持的平台
-func ListPlatforms() []string {
-	out := make([]string, 0, len(messageHubPlatforms))
-	for k := range messageHubPlatforms {
+func ListGroupCodes() []string {
+	out := make([]string, 0, len(messageHubGroupCodes))
+	for k := range messageHubGroupCodes {
 		out = append(out, k)
 	}
 	sort.Strings(out)

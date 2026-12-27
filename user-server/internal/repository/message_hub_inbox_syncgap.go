@@ -7,7 +7,7 @@ import (
 )
 
 type SyncGapConv struct {
-	Platform       string
+	GroupCode      string
 	AccountID      string
 	ConversationID string
 	CustomerID     string
@@ -30,7 +30,7 @@ func (r *MessageHubRepository) FindSyncGapConversations(ctx context.Context, sin
 	err := r.db.WithContext(ctx).
 		Table("message_hub m").
 		Distinct().
-		Select("m.group_code AS platform, m.account_id, m.conversation_id, "+triad+" AS customer_id").
+		Select("m.group_code, m.account_id, m.conversation_id, "+triad+" AS customer_id").
 		Where("m.conversation_id IS NOT NULL AND m.conversation_id <> ''").
 		Where("m.created_at >= ?", since).
 		Where("NOT EXISTS (?)", missingInbox).

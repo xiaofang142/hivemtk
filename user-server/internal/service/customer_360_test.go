@@ -20,8 +20,8 @@ import (
 func TestCustomerListFilteredPagination(t *testing.T) {
 	matched := map[string]*Customer360DTO{}
 	for _, id := range []string{"z", "a", "m"} {
-		dto := &Customer360DTO{BasicInfo: &CustomerBasicInfo{SourcePlatform: "web"}, UserProfile: &UserProfile{ActivityLevel: "active", PurchasePower: "low"}}
-		if matchesCustomerFilters(dto, map[string]string{"platform": "WEB", "activity_level": "ACTIVE", "purchase_power": "LOW"}) {
+		dto := &Customer360DTO{BasicInfo: &CustomerBasicInfo{SourceGroupCode: "web"}, UserProfile: &UserProfile{ActivityLevel: "active", PurchasePower: "low"}}
+		if matchesCustomerFilters(dto, map[string]string{"group_code": "WEB", "activity_level": "ACTIVE", "purchase_power": "LOW"}) {
 			matched[id] = dto
 		}
 	}
@@ -67,7 +67,7 @@ func TestCustomerListServiceIntegration(t *testing.T) {
 		}
 	}
 	scope := SessionScope{Role: "staff", UserID: 9}
-	for _, filters := range []map[string]string{{"keyword": "独有搜索目标"}, {"platform": "douyin", "activity_level": "active", "purchase_power": "low"}} {
+	for _, filters := range []map[string]string{{"keyword": "独有搜索目标"}, {"group_code": "douyin", "activity_level": "active", "purchase_power": "low"}} {
 		for page := 1; page <= 4; page++ {
 			rows, total, err := svc.GetCustomerList(ctx, page, 1, filters, scope)
 			if err != nil || total != 3 {

@@ -15,7 +15,7 @@ type HubStatsResult struct {
 	Inbound     int64
 	Outbound    int64
 	Unread      int64
-	ByPlatform  map[string]int64
+	ByGroupCode map[string]int64
 	ByDirection map[string]int64
 	ByMsgType   map[string]int64
 	ByAccount   map[string]int64
@@ -41,7 +41,7 @@ func hubWindow(q *gorm.DB, start, end *time.Time) *gorm.DB {
 func (r *MessageHubRepository) GetHubStats(ctx context.Context, start, end *time.Time) (*HubStatsResult, error) {
 	if r == nil || r.db == nil {
 		return &HubStatsResult{
-			ByPlatform: map[string]int64{}, ByDirection: map[string]int64{},
+			ByGroupCode: map[string]int64{}, ByDirection: map[string]int64{},
 			ByMsgType: map[string]int64{}, ByAccount: map[string]int64{},
 		}, nil
 	}
@@ -62,20 +62,20 @@ func (r *MessageHubRepository) GetHubStats(ctx context.Context, start, end *time
 
 	stats := &HubStatsResult{
 		Total: total, Inbound: inbound, Outbound: outbound, Unread: unread,
-		ByPlatform: map[string]int64{}, ByDirection: map[string]int64{},
+		ByGroupCode: map[string]int64{}, ByDirection: map[string]int64{},
 		ByMsgType: map[string]int64{}, ByAccount: map[string]int64{},
 	}
 
 	type pcount struct {
-		Platform string
-		C        int64
+		GroupCode string
+		C         int64
 	}
 	var pCounts []pcount
 	hubWindow(r.db.WithContext(ctx).Model(&model.MessageHub{}), start, end).
-		Select("group_code AS platform, COUNT(*) AS c").
+		Select("group_code AS group_code, COUNT(*) AS c").
 		Group("group_code").Scan(&pCounts)
 	for _, p := range pCounts {
-		stats.ByPlatform[p.Platform] = p.C
+		stats.ByGroupCode[p.GroupCode] = p.C
 	}
 
 	type dcount struct {

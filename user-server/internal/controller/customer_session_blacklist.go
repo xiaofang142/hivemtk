@@ -60,25 +60,25 @@ func (c *CustomerSessionController) Blacklist(ctx *gin.Context) {
 // Unblacklist 解除拉黑
 //
 //	POST /api/customer-sessions/blacklist/remove
-//	body: {"user_id": "u_123", "platform": "web"}
+//	body: {"user_id": "u_123", "group_code": "web"}
 //
 // 鉴权：要求登录态（JWT 中间件已保证），但操作者必须存在（agentID > 0），
 // 避免未登录态/匿名 token 误调。
 func (c *CustomerSessionController) Unblacklist(ctx *gin.Context) {
 	var req struct {
-		UserID   string         `json:"user_id" binding:"required"`
-		Platform model.Platform `json:"platform"`
+		UserID    string         `json:"user_id" binding:"required"`
+		GroupCode model.Platform `json:"group_code"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest,
-			"请求参数错误：user_id 必填，platform 可选（默认 web）")
+			"请求参数错误：user_id 必填，group_code 可选（默认 web）")
 		return
 	}
 	if getUserIDFromContext(ctx) == 0 {
 		response.Error(ctx, http.StatusUnauthorized, "未登录或无权操作", "missing user_id")
 		return
 	}
-	if err := c.sessionService.UnblacklistUser(ctx.Request.Context(), req.UserID, req.Platform); err != nil {
+	if err := c.sessionService.UnblacklistUser(ctx.Request.Context(), req.UserID, req.GroupCode); err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -90,15 +90,15 @@ func (c *CustomerSessionController) Unblacklist(ctx *gin.Context) {
 // @Router    /api/customer-sessions/blacklist/check [get]
 // IsUserBlacklisted 判断访客是否在黑名单
 //
-//	GET /api/customer-sessions/blacklist/check?user_id=u_123&platform=web
+//	GET /api/customer-sessions/blacklist/check?user_id=u_123&group_code=web
 func (c *CustomerSessionController) IsUserBlacklisted(ctx *gin.Context) {
 	userID := ctx.Query("user_id")
 	if userID == "" {
 		response.Error(ctx, http.StatusBadRequest, "user_id 必填")
 		return
 	}
-	platform := model.Platform(ctx.DefaultQuery("platform", "web"))
-	ok, err := c.sessionService.IsUserBlacklisted(ctx.Request.Context(), userID, platform)
+	groupCode := model.Platform(ctx.DefaultQuery("group_code", "web"))
+	ok, err := c.sessionService.IsUserBlacklisted(ctx.Request.Context(), userID, groupCode)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "查询黑名单失败")
 		return

@@ -102,7 +102,7 @@ func (r *InboxConversationRepository) ListAssignableAgents(ctx context.Context) 
 
 // InboxConversationQuery 会话列表查询条件（与 service.InboxQuery 字段对齐）
 type InboxConversationQuery struct {
-	Platform    string
+	GroupCode   string
 	AccountID   string
 	CustomerID  string
 	Keyword     string

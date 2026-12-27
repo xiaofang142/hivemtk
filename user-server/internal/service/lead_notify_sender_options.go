@@ -16,7 +16,7 @@ var ErrInvalidLeadNotifySenderChannel = fmt.Errorf("%w: 不支持的线索通知
 type LeadNotifySenderOption struct {
 	ID                uint   `json:"id"`
 	Name              string `json:"name"`
-	Platform          string `json:"platform"`
+	GroupCode         string `json:"group_code"`
 	PlatformAccountID uint   `json:"platform_account_id"`
 	ChannelAccountID  uint   `json:"channel_account_id,omitempty"`
 	Ready             bool   `json:"ready"`
@@ -104,7 +104,7 @@ func newLeadNotifySenderOption(platform string, platformAccountID uint, name str
 	return LeadNotifySenderOption{
 		ID:                platformAccountID,
 		Name:              name,
-		Platform:          platform,
+		GroupCode:         platform,
 		PlatformAccountID: platformAccountID,
 		ChannelAccountID:  channelAccountID,
 		Ready:             true,

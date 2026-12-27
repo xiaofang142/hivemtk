@@ -145,7 +145,7 @@ func assertAIResultProvenance(t *testing.T, row model.MessageTrace, ctx context.
 	digest := sha256.Sum256([]byte(req.incoming.Content))
 	want := map[string]any{
 		"version": float64(1), "tenant_id": float64(c01TenantA), "canonical_account_id": float64(claim.identity.CanonicalAccountID),
-		"namespace": claim.identity.Namespace, "platform": req.hub.GroupCode, "account_id": req.accountID,
+		"namespace": claim.identity.Namespace, "group_code": req.hub.GroupCode, "account_id": req.accountID,
 		"conversation_id": claim.identity.ConversationID, "is_group": claim.identity.IsGroup,
 		"scope_id": claim.batch.ScopeID, "batch_id": claim.batch.BatchID, "batch_capture": "captured",
 		"counted_hub_ids": ids, "generation_hub_id": float64(req.hub.ID), "generation_msg_id": req.hub.MsgID,

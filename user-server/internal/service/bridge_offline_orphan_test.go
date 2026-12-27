@@ -286,7 +286,7 @@ func TestSettleOrphanOutbound_SettlementRechecksLastSync(t *testing.T) {
 		t.Fatalf("回写同步时间: %v", err)
 	}
 	settled, err := f.svc.repo.SettleOrphanOutbound(context.Background(),
-		[]repository.OrphanOutboundGroup{{Platform: f.ch, AccountID: f.stale, Rows: 1}}, f.ttl,
+		[]repository.OrphanOutboundGroup{{GroupCode: f.ch, AccountID: f.stale, Rows: 1}}, f.ttl,
 		bridgeOutboundOrphanReason, 100)
 	if err != nil {
 		t.Fatalf("结算: %v", err)

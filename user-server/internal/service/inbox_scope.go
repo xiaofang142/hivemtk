@@ -77,7 +77,7 @@ func (s *InboxService) GetStatsScoped(ctx context.Context, sc InboxScope) (*Inbo
 		return nil, err
 	}
 	if res == nil {
-		return &InboxStats{ByPlatform: map[string]int64{}, ByAssignedTo: map[string]int64{}}, nil
+		return &InboxStats{ByGroupCode: map[string]int64{}, ByAssignedTo: map[string]int64{}}, nil
 	}
 	return &InboxStats{
 		Total:        res.Total,
@@ -85,7 +85,7 @@ func (s *InboxService) GetStatsScoped(ctx context.Context, sc InboxScope) (*Inbo
 		Open:         res.Open,
 		Assigned:     res.Assigned,
 		Closed:       res.Closed,
-		ByPlatform:   res.ByPlatform,
+		ByGroupCode:  res.ByGroupCode,
 		ByAssignedTo: res.ByAssignedTo,
 		OverdueCount: res.OverdueCount,
 	}, nil

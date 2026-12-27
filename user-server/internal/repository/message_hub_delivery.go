@@ -15,7 +15,7 @@ import (
 const OutboundDeliveryPageSize = 64
 
 type OutboundDeliveryPage struct {
-	Platform, AccountID  string
+	GroupCode, AccountID string
 	ID, AfterID          uint64
 	DueBefore, AgeBefore time.Time
 	Reclaim              bool
@@ -75,8 +75,8 @@ func (r *MessageHubRepository) WithOutboundCapabilityPage(ctx context.Context, p
 		if page.ID != 0 {
 			q = q.Where("id = ?", page.ID)
 		}
-		if page.Platform != "" || page.AccountID != "" {
-			q = q.Scopes(groupCodeScope(page.Platform)).Where("account_id = ?", page.AccountID)
+		if page.GroupCode != "" || page.AccountID != "" {
+			q = q.Scopes(groupCodeScope(page.GroupCode)).Where("account_id = ?", page.AccountID)
 		}
 		if page.AfterID != 0 {
 			q = q.Where("id > ?", page.AfterID)

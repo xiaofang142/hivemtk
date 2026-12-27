@@ -144,7 +144,6 @@ func (s *channelDirectoryService) Catalog(ctx context.Context, tenantID uint) (*
 			CredentialReady: true,
 		}
 		if isCatalogTrackedPlatform(groupCode) {
-			item.Platform = groupCode
 			item.CredentialReady = false
 			if mapping, mapped := mappingByChannelAccount[acc.ID]; mapped {
 				item.PlatformAccountID = mapping.PlatformAccountID

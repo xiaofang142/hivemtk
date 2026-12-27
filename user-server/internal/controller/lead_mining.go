@@ -61,7 +61,7 @@ func (c *LeadMiningController) GetStatus(ctx *gin.Context) {
 func (c *LeadMiningController) GetJudgements(ctx *gin.Context) {
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(ctx.DefaultQuery("limit", "20"))
-	platform := ctx.Query("platform")
+	platform := ctx.Query("group_code")
 	accountID := ctx.Query("account_id")
 	leadRole := ctx.Query("lead_role")
 	var matched *bool

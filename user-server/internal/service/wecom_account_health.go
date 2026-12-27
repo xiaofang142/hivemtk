@@ -148,7 +148,7 @@ func NewAdapterAccountHealthService() *AdapterAccountHealthService {
 // ReportHealthRequest 上报健康度
 type ReportHealthRequest struct {
 	AccountID   uint           `json:"account_id"`
-	Platform    string         `json:"platform"`
+	GroupCode   string         `json:"group_code"`
 	LoginState  string         `json:"login_state"`
 	QuotaUsed   int            `json:"quota_used"`
 	QuotaTotal  int            `json:"quota_total"`
@@ -166,9 +166,9 @@ func (s *AdapterAccountHealthService) ReportHealth(ctx context.Context, req *Rep
 	if req.AccountID == 0 {
 		return nil, ErrWeComInvalidAccountID
 	}
-	platform := req.Platform
-	if platform == "" {
-		platform = "wecom"
+	groupCode := req.GroupCode
+	if groupCode == "" {
+		groupCode = "wecom"
 	}
 
 	quotaRate := 0.0
@@ -184,7 +184,7 @@ func (s *AdapterAccountHealthService) ReportHealth(ctx context.Context, req *Rep
 	rec := &model.AdapterAccountHealth{
 		TenantID:       tenant.WriteTenantID(ctx),
 		AccountID:      req.AccountID,
-		GroupCode:      platform,
+		GroupCode:      groupCode,
 		HealthScore:    score,
 		RiskLevel:      risk,
 		LoginState:     req.LoginState,

@@ -43,14 +43,14 @@ func (c *ConversationContextController) Get(ctx *gin.Context) {
 	}
 	// 员工和租户只取认证上下文，不接受查询参数中的身份或角色。
 	var scopes []service.ConversationContextScope
-	platform, groupID, isGroup := ctx.Query("platform"), ctx.Query("group_id"), ctx.Query("is_group")
-	if platform != "" || groupID != "" || isGroup != "" {
+	groupCode, groupID, isGroup := ctx.Query("group_code"), ctx.Query("group_id"), ctx.Query("is_group")
+	if groupCode != "" || groupID != "" || isGroup != "" {
 		group, parseErr := strconv.ParseBool(isGroup)
-		if platform == "" || parseErr != nil || (!group && groupID != "") {
+		if groupCode == "" || parseErr != nil || (!group && groupID != "") {
 			response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
 			return
 		}
-		scopes = append(scopes, service.ConversationContextScope{GroupCode: platform, IsGroup: group, GroupID: groupID})
+		scopes = append(scopes, service.ConversationContextScope{GroupCode: groupCode, IsGroup: group, GroupID: groupID})
 	}
 	snap, err := c.svc.SnapshotForUser(ctx.Request.Context(), userID, uint(accountID), convID, scopes...)
 	if err != nil {

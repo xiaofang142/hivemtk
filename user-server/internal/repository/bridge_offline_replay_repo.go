@@ -124,7 +124,7 @@ func (r *BridgeOfflineReplayRepository) MarkDelayedOutboundAbandoned(ctx context
 
 // OrphanOutboundGroup 一个「桥接渠道账号 + 已无望送达的 message_hub 出站行数」分组。
 type OrphanOutboundGroup struct {
-	Platform  string `gorm:"column:platform"`
+	GroupCode string `gorm:"column:group_code"`
 	AccountID string `gorm:"column:account_id"`
 	Rows      int64  `gorm:"column:orphan_rows"`
 }
@@ -178,7 +178,7 @@ func (r *BridgeOfflineReplayRepository) ListOrphanOutboundGroups(ctx context.Con
 	err := r.db.WithContext(ctx).
 		Table("message_hub m").
 		Joins("LEFT JOIN bridge_accounts a ON a.group_code = m.group_code AND a.account_id = m.account_id").
-		Select("m.group_code AS platform, m.account_id, count(*) AS orphan_rows").
+		Select("m.group_code, m.account_id, count(*) AS orphan_rows").
 		Where("m.group_code IN ?", normalizedPlatforms).
 		Where(orphanOutboundAgePredicate, secs, secs).
 		Group("m.group_code, m.account_id").
@@ -203,10 +203,10 @@ func (r *BridgeOfflineReplayRepository) SettleOrphanOutbound(ctx context.Context
 	pairConds := make([]string, 0, len(groups))
 	pairArgs := make([]any, 0, len(groups)*3)
 	for _, g := range groups {
-		if g.Platform == "" || g.AccountID == "" {
+		if g.GroupCode == "" || g.AccountID == "" {
 			continue
 		}
-		scopeSQL, scopeArgs := groupCodeScopeSQLWithAlias("m", g.Platform)
+		scopeSQL, scopeArgs := groupCodeScopeSQLWithAlias("m", g.GroupCode)
 		pairConds = append(pairConds, "("+scopeSQL+" AND m.account_id = ?)")
 		pairArgs = append(pairArgs, scopeArgs...)
 		pairArgs = append(pairArgs, g.AccountID)

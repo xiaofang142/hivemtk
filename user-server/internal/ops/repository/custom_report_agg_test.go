@@ -101,7 +101,7 @@ func TestAggregateSessionsByDim(t *testing.T) {
 	}
 
 	// platform 分支：按平台分组而非 status。
-	rows, err = repo.AggregateSessionsByDim(ctx, "platform", nil, nil)
+	rows, err = repo.AggregateSessionsByDim(ctx, "group_code", nil, nil)
 	if err != nil {
 		t.Fatalf("AggregateSessionsByDim(platform): %v", err)
 	}
@@ -166,7 +166,7 @@ func TestAggregateMessagesByDim(t *testing.T) {
 		t.Fatalf("msg_type 分组期望 text×2/image×1，got %+v", got)
 	}
 
-	rows, err = repo.AggregateMessagesByDim(ctx, "platform", nil, nil)
+	rows, err = repo.AggregateMessagesByDim(ctx, "group_code", nil, nil)
 	if err != nil {
 		t.Fatalf("AggregateMessagesByDim(platform): %v", err)
 	}

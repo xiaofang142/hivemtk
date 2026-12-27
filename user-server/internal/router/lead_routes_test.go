@@ -51,9 +51,9 @@ func TestLeadNotifySenderOptionsRouteRequiresAdminAndReturnsUnifiedOptions(t *te
 		channel string
 		want    string
 	}{
-		{channel: "wecom", want: `[{"id":52,"name":"corp-private / 应用 9","platform":"wecom","platform_account_id":52,"channel_account_id":91,"ready":true}]`},
-		{channel: "feishu", want: `[{"id":65,"name":"线索飞书","platform":"feishu","platform_account_id":65,"ready":true}]`},
-		{channel: "telegram", want: `[{"id":72,"name":"线索 Telegram","platform":"telegram","platform_account_id":72,"ready":true}]`},
+		{channel: "wecom", want: `[{"id":52,"name":"corp-private / 应用 9","group_code":"wecom","platform_account_id":52,"channel_account_id":91,"ready":true}]`},
+		{channel: "feishu", want: `[{"id":65,"name":"线索飞书","group_code":"feishu","platform_account_id":65,"ready":true}]`},
+		{channel: "telegram", want: `[{"id":72,"name":"线索 Telegram","group_code":"telegram","platform_account_id":72,"ready":true}]`},
 	} {
 		t.Run(scenario.channel, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, "/api/manage/leads/notify-senders?channel="+scenario.channel, nil)

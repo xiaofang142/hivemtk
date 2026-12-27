@@ -107,7 +107,6 @@ const (
 
 type CreateIntegrationAccountRequest struct {
 	GroupCode   string         `json:"group_code"`
-	Platform    string         `json:"platform"`
 	AccountName string         `json:"account_name"`
 	APIKey      string         `json:"api_key"`
 	APISecret   string         `json:"api_secret"`
@@ -138,9 +137,6 @@ func validateIntegrationWebhookURL(raw string) error {
 }
 
 func (s *IntegrationService) CreateIntegrationAccount(ctx context.Context, req *CreateIntegrationAccountRequest) (*model.IntegrationAccount, error) {
-	if strings.TrimSpace(req.GroupCode) == "" {
-		req.GroupCode = strings.TrimSpace(req.Platform)
-	}
 	req.GroupCode = strings.TrimSpace(req.GroupCode)
 	if req.GroupCode == "" {
 		return nil, bizerr.New(bizerr.CodeParamInvalid, "group_code 不能为空")

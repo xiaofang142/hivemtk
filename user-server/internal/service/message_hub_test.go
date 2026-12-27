@@ -52,22 +52,22 @@ func newReq() PushMessageRequest {
 	}
 }
 
-func TestValidPlatform_Supported(t *testing.T) {
+func TestValidGroupCode_Supported(t *testing.T) {
 	// wechat/dingtalk/custom 是批F-6 补进来的：这三家的行**一直写得进 message_hub**
 	// （inbox_ingress_persist.go 的落库点直接写 event.Channel，绕过 Normalize），
 	// 出站失败轨迹改走校验路径后，缺词就等于"钉钉/公众号的投递失败永远落不了库"。
 	// 本表由此从"hub.Push 允许哪些"变成"hub 里会出现哪些平台" —— 二者必须一致，
 	// 否则统计与筛选会各自认一套词表。
 	for _, p := range []string{"wecom", "personal_wx", "douyin", "kuaishou", "xiaohongshu", "xianyu", "tiktok", "whatsapp", "sms", "email", "wechat", "dingtalk", "custom", "jd", "bilibili", "weibo"} {
-		if !ValidPlatform(p) {
+		if !ValidGroupCode(p) {
 			t.Errorf("expected %s valid", p)
 		}
 	}
 }
 
-func TestValidPlatform_Unsupported(t *testing.T) {
+func TestValidGroupCode_Unsupported(t *testing.T) {
 	for _, p := range []string{"", "unknown", "facebook", "twitter", "QQ", "myspace", "钉钉", "邮箱", "123"} {
-		if ValidPlatform(p) {
+		if ValidGroupCode(p) {
 			t.Errorf("expected %s invalid", p)
 		}
 	}
@@ -106,7 +106,7 @@ func TestValidDirection_Unsupported(t *testing.T) {
 }
 
 func TestListPlatforms(t *testing.T) {
-	list := ListPlatforms()
+	list := ListGroupCodes()
 	if len(list) < 8 {
 		t.Errorf("expected >= 8 platforms, got %d", len(list))
 	}
@@ -250,7 +250,7 @@ func TestNormalize_NilExtra(t *testing.T) {
 
 func TestNormalize_AllPlatforms(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
-	for _, p := range ListPlatforms() {
+	for _, p := range ListGroupCodes() {
 		req := newReq()
 		req.GroupCode = p
 		req.MsgID = fmt.Sprintf("msg-%s-%d", p, time.Now().UnixNano())
@@ -752,11 +752,11 @@ func TestStats_ByPlatform(t *testing.T) {
 		_, _ = svc.Push(context.Background(), &r)
 	}
 	stats, _ := svc.GetStats(context.Background(), nil, nil)
-	if stats.ByPlatform["wecom"] != 2 {
-		t.Errorf("expected wecom=2, got %d", stats.ByPlatform["wecom"])
+	if stats.ByGroupCode["wecom"] != 2 {
+		t.Errorf("expected wecom=2, got %d", stats.ByGroupCode["wecom"])
 	}
-	if stats.ByPlatform[normalizeServiceGroupCode("douyin")] != 3 {
-		t.Errorf("expected sagex=3, got %d", stats.ByPlatform[normalizeServiceGroupCode("douyin")])
+	if stats.ByGroupCode[normalizeServiceGroupCode("douyin")] != 3 {
+		t.Errorf("expected sagex=3, got %d", stats.ByGroupCode[normalizeServiceGroupCode("douyin")])
 	}
 }
 
@@ -930,7 +930,7 @@ func TestConvertFromChannel_PreservesExtra(t *testing.T) {
 
 func TestConvertFromChannel_AllPlatforms(t *testing.T) {
 	svc, _ := newMessageHubTestService(t)
-	for _, p := range ListPlatforms() {
+	for _, p := range ListGroupCodes() {
 		raw := &RawChannelMessage{GroupCode: p, AccountID: "a", MsgID: "m-" + p, Content: "c"}
 		req := svc.ConvertFromChannel(context.Background(), raw)
 		if req.GroupCode != p {

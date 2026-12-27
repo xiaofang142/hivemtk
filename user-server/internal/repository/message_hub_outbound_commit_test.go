@@ -50,10 +50,10 @@ func TestOutboundCommit_OneWinnerAndFullScopeFence(t *testing.T) {
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	claim := model.OutboundClaim{TenantID: 1, Platform: row.GroupCode, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 2}
+	claim := model.OutboundClaim{TenantID: 1, GroupCode: row.GroupCode, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 2}
 	for _, mutate := range []func(*model.OutboundClaim){
 		func(c *model.OutboundClaim) { c.TenantID = 2 },
-		func(c *model.OutboundClaim) { c.Platform = "telegram" },
+		func(c *model.OutboundClaim) { c.GroupCode = "telegram" },
 		func(c *model.OutboundClaim) { c.AccountID = "43" },
 		func(c *model.OutboundClaim) { c.ConversationID = "other" },
 		func(c *model.OutboundClaim) { c.PushAttempts = 1 },
@@ -100,7 +100,7 @@ func TestOutboundAckClaim_RejectsStaleCancelledAndUncommittedSuccess(t *testing.
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	claim := model.OutboundClaim{TenantID: 1, Platform: row.GroupCode, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 2}
+	claim := model.OutboundClaim{TenantID: 1, GroupCode: row.GroupCode, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 2}
 	for _, state := range []string{"inflight", "pending", "cancelled", "unknown"} {
 		if err := database.Model(&row).Update("status", state).Error; err != nil {
 			t.Fatal(err)
@@ -157,7 +157,7 @@ func TestOutboundClaim_ReclaimedLeaseRejectsDelayedPermitAndAck(t *testing.T) {
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	old := model.OutboundClaim{TenantID: 1, Platform: row.GroupCode, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 1}
+	old := model.OutboundClaim{TenantID: 1, GroupCode: row.GroupCode, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 1}
 	if n, _, _, err := repo.ReclaimOutboundSweep(ctx, 30*time.Second, time.Hour); err != nil || n != 1 {
 		t.Fatalf("未提交的过期租约应回收一次：n=%d err=%v", n, err)
 	}
@@ -181,7 +181,7 @@ func TestOutboundClaim_ReclaimedLeaseRejectsDelayedPermitAndAck(t *testing.T) {
 	}
 	for _, mutate := range []func(*model.OutboundClaim){
 		func(c *model.OutboundClaim) { c.TenantID = 2 },
-		func(c *model.OutboundClaim) { c.Platform = "telegram" },
+		func(c *model.OutboundClaim) { c.GroupCode = "telegram" },
 		func(c *model.OutboundClaim) { c.AccountID = "43" },
 		func(c *model.OutboundClaim) { c.ConversationID = "other" },
 		func(c *model.OutboundClaim) { c.MsgID = "other" },

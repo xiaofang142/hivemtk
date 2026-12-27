@@ -26,7 +26,7 @@ func NewBridgeOfflineReplayService() *BridgeOfflineReplayService {
 
 // OfflineChannel 离线渠道快照
 type OfflineChannel struct {
-	Platform     string    `json:"platform"`
+	GroupCode    string    `json:"group_code"`
 	AccountID    string    `json:"account_id"`
 	OfflineSince time.Time `json:"offline_since"`
 }
@@ -67,7 +67,7 @@ func partitionBridgeChannels(rows []repository.BridgeChannelRow) (on, off []Offl
 		if a.LastSyncAt != nil {
 			since = *a.LastSyncAt
 		}
-		ch := OfflineChannel{Platform: a.Channel, AccountID: a.AccountID, OfflineSince: since}
+		ch := OfflineChannel{GroupCode: a.Channel, AccountID: a.AccountID, OfflineSince: since}
 		if !a.Reachable {
 			off = append(off, ch)
 			continue
@@ -322,11 +322,11 @@ func (s *BridgeOfflineReplayService) RunOnce(ctx context.Context) ReplayStats {
 	for _, ch := range channels {
 		// 补投门：另一端收不到（在线位关闭且未在宽限窗内同步过）就整条渠道跳过、一行都不碰，
 		// 行留在 pending 等下一次可达的那轮；进去走一遍状态机只会把存量行烧成判弃。
-		if !bridgeChannelOnline(ctx, ch.Platform, ch.AccountID) {
+		if !bridgeChannelOnline(ctx, ch.GroupCode, ch.AccountID) {
 			stats.SkippedOffline++
 			continue
 		}
-		r, f := s.ReplayDelayedOutbound(ctx, ch.Platform, ch.AccountID, perChannelLimit)
+		r, f := s.ReplayDelayedOutbound(ctx, ch.GroupCode, ch.AccountID, perChannelLimit)
 		stats.ReplayedMessages += r
 		stats.FailedMessages += f
 	}
@@ -469,7 +469,7 @@ func (s *BridgeOfflineReplayService) SettleOrphanBridgeOutbound(ctx context.Cont
 	for _, g := range groups {
 		out.Groups++
 		out.CandidateRows += g.Rows
-		if probe(ctx, g.Platform, g.AccountID) {
+		if probe(ctx, g.GroupCode, g.AccountID) {
 			// 此刻收得到（在线位开启或宽限窗内同步过）就不烧：让下一轮回扫照常补投。
 			out.SkippedReachable += g.Rows
 			continue

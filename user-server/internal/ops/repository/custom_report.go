@@ -206,7 +206,7 @@ func (r *CustomReportRepository) AggregateSessionsByDim(ctx context.Context, dim
 	case "agent_name":
 		groupExpr = "COALESCE(NULLIF(agent_name, ''), '未分配')"
 		dimValueExpr = "COALESCE(NULLIF(agent_name, ''), '未分配')"
-	case "platform":
+	case "group_code":
 		groupExpr = "COALESCE(NULLIF(group_code, ''), 'unknown')"
 		dimValueExpr = "COALESCE(NULLIF(group_code, ''), 'unknown')"
 	case "status":
@@ -236,7 +236,7 @@ func (r *CustomReportRepository) AggregateMessagesByDim(ctx context.Context, dim
 	case "date", "created_at":
 		groupExpr = "DATE(COALESCE(occurred_at, sent_at, created_at))"
 		dimValueExpr = "TO_CHAR(DATE(COALESCE(occurred_at, sent_at, created_at)), 'YYYY-MM-DD')"
-	case "platform":
+	case "group_code":
 		groupExpr = "COALESCE(group_code, 'unknown')"
 		dimValueExpr = "COALESCE(group_code, 'unknown')"
 	case "content_type", "msg_type":

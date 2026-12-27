@@ -203,7 +203,7 @@ func TestCustomer360Controller_GetCustomerList(t *testing.T) {
 		},
 		{
 			name:           "with_filters",
-			url:            "/api/customer/list?platform=douyin&activity_level=high",
+			url:            "/api/customer/list?group_code=douyin&activity_level=high",
 			expectedStatus: 200,
 			expectSuccess:  true,
 		},

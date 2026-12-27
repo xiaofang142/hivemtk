@@ -4,7 +4,7 @@ package dto
 type IntegrationTemplateResponse struct {
 	ID         uint64 `json:"id"`
 	Code       string `json:"code"`
-	Platform   string `json:"platform"`
+	GroupCode  string `json:"group_code"`
 	Category   string `json:"category"`
 	Name       string `json:"name"`
 	Version    string `json:"version"`
@@ -32,7 +32,7 @@ type IntegrationTemplateListResponse struct {
 // IntegrationTemplateCreateRequest 创建模板请求
 type IntegrationTemplateCreateRequest struct {
 	Code       string `json:"code" binding:"required"`
-	Platform   string `json:"platform" binding:"required"`
+	GroupCode  string `json:"group_code" binding:"required"`
 	Category   string `json:"category"`
 	Name       string `json:"name" binding:"required"`
 	Version    string `json:"version"`

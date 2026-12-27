@@ -34,7 +34,7 @@ func (s *IntegrationTemplateService) Create(ctx context.Context, t *model.Integr
 		return errors.New("code 不能为空")
 	}
 	if t.GroupCode == "" {
-		return errors.New("platform 不能为空")
+		return errors.New("group_code 不能为空")
 	}
 	if t.Name == "" {
 		return errors.New("name 不能为空")
@@ -102,8 +102,8 @@ func (s *IntegrationTemplateService) GetByCode(ctx context.Context, code string)
 }
 
 // List 列表查询
-func (s *IntegrationTemplateService) List(ctx context.Context, platform, category string, enabled *bool, page, pageSize int) ([]*model.IntegrationTemplate, int64, error) {
-	return s.repo.List(ctx, platform, category, enabled, page, pageSize)
+func (s *IntegrationTemplateService) List(ctx context.Context, groupCode, category string, enabled *bool, page, pageSize int) ([]*model.IntegrationTemplate, int64, error) {
+	return s.repo.List(ctx, groupCode, category, enabled, page, pageSize)
 }
 
 // ListBuiltIn 列出所有预置模板

@@ -55,9 +55,9 @@ func TestLeadNotifySenderOptionsService_ListReturnsChannelOptionsWithMapping(t *
 		channel string
 		want    string
 	}{
-		{channel: model.LeadNotifyChannelWeCom, want: `[{"id":52,"name":"corp-hidden / 应用 9","platform":"wecom","platform_account_id":52,"channel_account_id":91,"ready":true}]`},
-		{channel: model.LeadNotifyChannelFeishu, want: `[{"id":65,"name":"线索飞书应用","platform":"feishu","platform_account_id":65,"ready":true}]`},
-		{channel: model.LeadNotifyChannelTelegram, want: `[{"id":72,"name":"线索 Telegram 应用","platform":"telegram","platform_account_id":72,"ready":true}]`},
+		{channel: model.LeadNotifyChannelWeCom, want: `[{"id":52,"name":"corp-hidden / 应用 9","group_code":"wecom","platform_account_id":52,"channel_account_id":91,"ready":true}]`},
+		{channel: model.LeadNotifyChannelFeishu, want: `[{"id":65,"name":"线索飞书应用","group_code":"feishu","platform_account_id":65,"ready":true}]`},
+		{channel: model.LeadNotifyChannelTelegram, want: `[{"id":72,"name":"线索 Telegram 应用","group_code":"telegram","platform_account_id":72,"ready":true}]`},
 	} {
 		t.Run(scenario.channel, func(t *testing.T) {
 			options, err := service.List(context.Background(), scenario.channel)

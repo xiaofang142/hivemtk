@@ -420,7 +420,7 @@ func (s *CustomerServicePlusService) ListSegments(ctx context.Context, limit int
 // DLQListRow 死信列表行（前端 Dashboard 契约: 含 failedAt）
 type DLQListRow struct {
 	ID        uint   `json:"id"`
-	Platform  string `json:"platform"`
+	GroupCode string `json:"group_code"`
 	MsgID     string `json:"msg_id"`
 	Direction string `json:"direction"`
 	Content   string `json:"content"`
@@ -454,7 +454,7 @@ func (s *CustomerServicePlusService) DLQList(ctx context.Context, limit int) ([]
 			}
 		}
 		out = append(out, &DLQListRow{
-			ID: r.ID, Platform: r.Platform, MsgID: r.MsgID, Direction: r.Direction,
+			ID: r.ID, GroupCode: r.GroupCode, MsgID: r.MsgID, Direction: r.Direction,
 			Content: r.Content, Error: "投递失败", Retries: retries,
 			FailedAt: r.UpdatedAt.Format("2006-01-02 15:04:05"),
 		})

@@ -439,7 +439,7 @@ func routerAcceptanceMessages(accountID uint) []*channelgw.IngestMessage {
 func (f *routerInboxAcceptance) assertInbox(t *testing.T, tenantID, accountID uint, messages []*channelgw.IngestMessage) {
 	t.Helper()
 	account := strconv.FormatUint(uint64(accountID), 10)
-	response, _, _ := f.request(t, http.MethodGet, "/api/inbox/conversations?platform=douyin&account_id="+account+"&page_size=200", tenantID, nil, "", http.StatusOK, "0")
+	response, _, _ := f.request(t, http.MethodGet, "/api/inbox/conversations?group_code=douyin&account_id="+account+"&page_size=200", tenantID, nil, "", http.StatusOK, "0")
 	conversations := decodeRouterAcceptance[routerAcceptancePage[model.InboxConversation]](t, response.Data)
 	if conversations.Total != 2 || len(conversations.List) != 2 {
 		t.Fatalf("ACK后首次列表未返回群聊和单聊：total=%d len=%d", conversations.Total, len(conversations.List))
@@ -450,7 +450,7 @@ func (f *routerInboxAcceptance) assertInbox(t *testing.T, tenantID, accountID ui
 			t.Fatal("生产收件箱列表跨租户或跨账号")
 		}
 		if conversation.IsGroup {
-			query := url.Values{"platform": {conversation.GroupCode}, "account_id": {account}, "group_key": {conversation.GroupKey}, "group_name": {conversation.GroupName}, "page_size": {"200"}}
+			query := url.Values{"group_code": {conversation.GroupCode}, "account_id": {account}, "group_key": {conversation.GroupKey}, "group_name": {conversation.GroupName}, "page_size": {"200"}}
 			response, _, _ := f.request(t, http.MethodGet, "/api/inbox/group-thread?"+query.Encode(), tenantID, nil, "", http.StatusOK, "0")
 			group := decodeRouterAcceptance[struct {
 				List []struct {

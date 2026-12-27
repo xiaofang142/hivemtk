@@ -49,9 +49,9 @@ func TestIntegrationController_CreateAccount_Success(t *testing.T) {
 	router.POST("/integration/accounts", ctrl.CreateAccount)
 
 	createReq := map[string]any{
-		"platform": "taobao",
-		"app_key":  "test_app_key",
-		"secret":   "test_secret",
+		"group_code": "taobao",
+		"app_key":    "test_app_key",
+		"secret":     "test_secret",
 	}
 	body, _ := json.Marshal(createReq)
 
@@ -151,9 +151,9 @@ func TestIntegrationController_UpdateAccount_Success(t *testing.T) {
 	database.Create(account)
 
 	updateReq := map[string]any{
-		"platform": "taobao",
-		"app_key":  "updated_app_key",
-		"secret":   "updated_secret",
+		"group_code": "taobao",
+		"app_key":    "updated_app_key",
+		"secret":     "updated_secret",
 	}
 	body, _ := json.Marshal(updateReq)
 
@@ -344,7 +344,7 @@ func TestIntegrationController_GetExternalCustomers_Success(t *testing.T) {
 	ctrl, router := setupIntegrationController(t)
 	router.GET("/integration/external/customers", ctrl.GetExternalCustomers)
 
-	req, _ := http.NewRequest("GET", "/integration/external/customers?platform=taobao&page=1&page_size=10", nil)
+	req, _ := http.NewRequest("GET", "/integration/external/customers?group_code=taobao&page=1&page_size=10", nil)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
@@ -359,7 +359,7 @@ func TestIntegrationController_GetExternalOrders_Success(t *testing.T) {
 	ctrl, router := setupIntegrationController(t)
 	router.GET("/integration/external/orders", ctrl.GetExternalOrders)
 
-	req, _ := http.NewRequest("GET", "/integration/external/orders?platform=taobao&page=1&page_size=10", nil)
+	req, _ := http.NewRequest("GET", "/integration/external/orders?group_code=taobao&page=1&page_size=10", nil)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
@@ -374,7 +374,7 @@ func TestIntegrationController_GetExternalProducts_Success(t *testing.T) {
 	ctrl, router := setupIntegrationController(t)
 	router.GET("/integration/external/products", ctrl.GetExternalProducts)
 
-	req, _ := http.NewRequest("GET", "/integration/external/products?platform=taobao&page=1&page_size=10", nil)
+	req, _ := http.NewRequest("GET", "/integration/external/products?group_code=taobao&page=1&page_size=10", nil)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 

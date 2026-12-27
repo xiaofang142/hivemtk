@@ -426,7 +426,7 @@ func TestE2E_WhatsApp_VerifySignature(t *testing.T) {
 
 func TestE2E_MessageHub_Whitelist_FourChannels(t *testing.T) {
 	for _, p := range []string{"wecom", "whatsapp", "telegram", "feishu"} {
-		if !messageHubPlatforms[p] {
+		if !messageHubGroupCodes[p] {
 			t.Errorf("expected platform %s in whitelist", p)
 		}
 	}

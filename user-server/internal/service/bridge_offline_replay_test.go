@@ -364,7 +364,7 @@ func TestOfflineReplayService_DetectPartitionsByReachability(t *testing.T) {
 	}
 	onIDs := map[string]string{}
 	for _, c := range on {
-		onIDs[c.AccountID] = c.Platform
+		onIDs[c.AccountID] = c.GroupCode
 	}
 	if len(on) != 1 || onIDs["acc-on"] != "sagex" {
 		t.Errorf("在线侧错: on=%+v，want 只剩刚同步过的 acc-on（粘住在线位的 acc-stale-online 不得算在线）", on)

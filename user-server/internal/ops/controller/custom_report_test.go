@@ -80,7 +80,7 @@ func TestCustomReportController_CreateReport(t *testing.T) {
 				"description": "A test report",
 				"data_source": "sessions",
 				"chart_type":  "bar",
-				"dimensions":  []gin.H{{"field": "platform", "type": "categorical"}},
+				"dimensions":  []gin.H{{"field": "group_code", "type": "categorical"}},
 				"metrics":     []gin.H{{"field": "message_count", "aggregation": "sum"}},
 				"is_public":   false,
 			},

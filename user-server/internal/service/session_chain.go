@@ -259,7 +259,7 @@ func (s *RuleEngineService) matchConditions(rule *model.AutomationRule, sess *mo
 	for _, c := range conds {
 		var actual string
 		switch c.Field {
-		case "platform":
+		case "group_code":
 			actual = string(sess.GroupCode)
 		case "status":
 			actual = string(sess.Status)

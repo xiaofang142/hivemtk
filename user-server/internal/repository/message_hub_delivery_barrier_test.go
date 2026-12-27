@@ -326,7 +326,7 @@ func TestOutboundDeliveryBarrier_CommitRechecksFreshnessAndDelayedIntent(t *test
 			return false, err
 		}
 		claim := model.OutboundClaim{
-			TenantID: current.TenantID, Platform: current.GroupCode, AccountID: current.AccountID,
+			TenantID: current.TenantID, GroupCode: current.GroupCode, AccountID: current.AccountID,
 			ConversationID: current.ConversationID, MsgID: current.MsgID,
 			ClaimedAt: *current.ClaimedAt, PushAttempts: 1,
 		}
@@ -539,7 +539,7 @@ func TestOutboundDeliveryBarrier_PagedClaimSkipsMoreThanOnePage(t *testing.T) {
 		"paged-denied", time.Minute, nil, "pending", "", "")
 	var claimed []model.MessageHub
 	_, err := repository.WithOutboundDeliveryPage(ctx, OutboundDeliveryPage{
-		Platform: platform, AccountID: accountID, DueBefore: time.Now().Add(-time.Minute),
+		GroupCode: platform, AccountID: accountID, DueBefore: time.Now().Add(-time.Minute),
 	}, func(rows []model.MessageHub) []uint {
 		if len(rows) != 2 || rows[0].ID != ready.ID || rows[1].ID != denied.ID {
 			t.Fatalf("授权前应先过滤超页未知任务，rows=%v", rows)
@@ -603,7 +603,7 @@ func TestOutboundDeliveryBarrier_RefetchAndClaimRespectScopeAndLease(t *testing.
 	check(repository.FetchOutboundSince(ctx, platform, accountID, 0, 20))
 	check(repository.FetchOutboundUndelivered(ctx, platform, accountID, time.Minute, 20))
 	var pageRows []model.MessageHub
-	_, err := repository.WithOutboundDeliveryPage(ctx, OutboundDeliveryPage{Platform: platform, AccountID: accountID}, func(rows []model.MessageHub) []uint {
+	_, err := repository.WithOutboundDeliveryPage(ctx, OutboundDeliveryPage{GroupCode: platform, AccountID: accountID}, func(rows []model.MessageHub) []uint {
 		pageRows = rows
 		return nil
 	}, nil)
@@ -624,7 +624,7 @@ func TestOutboundDeliveryBarrier_CommitRejectsRevokedReceipt(t *testing.T) {
 		t.Fatalf("认领有效出站失败，rows=%v err=%v", rows, err)
 	}
 	claim := model.OutboundClaim{
-		TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
+		TenantID: row.TenantID, GroupCode: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 		MsgID: row.MsgID, ClaimedAt: *rows[0].ClaimedAt, PushAttempts: rows[0].PushAttempts,
 	}
 	if found, err := repository.FindOutboundClaim(ctx, claim); err != nil || found == nil || found.ID != row.ID {
@@ -663,7 +663,7 @@ func TestOutboundDeliveryBarrier_ExpiredCommitSettlesUnknownWithoutReplay(t *tes
 		t.Fatalf("来源过期也必须结算超时提交，settled=%d err=%v", settled, err)
 	}
 	claim := model.OutboundClaim{
-		TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
+		TenantID: row.TenantID, GroupCode: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 		MsgID: row.MsgID, ClaimedAt: stale, PushAttempts: row.PushAttempts,
 	}
 	if _, applied, err := repository.AckOutboundClaim(ctx, claim, model.BridgeAckStatusDelivered, time.Minute); err != nil || applied {
@@ -697,7 +697,7 @@ func TestOutboundDeliveryBarrier_OnlyRetriesUncommittedProtocolFourClaims(t *tes
 			t.Fatal(err)
 		}
 		claim := model.OutboundClaim{
-			TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
+			TenantID: row.TenantID, GroupCode: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 			MsgID: row.MsgID, ClaimedAt: stale, PushAttempts: row.PushAttempts,
 		}
 		if identity == "legacy" {
@@ -842,7 +842,7 @@ func TestOutboundDeliveryBarrier_ConcurrentClaimAndCommitHaveOneWinner(t *testin
 		t.Fatalf("并发认领应只消耗一次预算，row=%v err=%v", current, err)
 	}
 	claim := model.OutboundClaim{
-		TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
+		TenantID: row.TenantID, GroupCode: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 		MsgID: row.MsgID, ClaimedAt: *current.ClaimedAt, PushAttempts: current.PushAttempts,
 	}
 	assertOneWinner(func(int) (bool, error) {

@@ -75,7 +75,7 @@ func (r *messageJourneyRepo) Sources(ctx context.Context, since time.Time) ([]mo
 			WHEN extra LIKE '%"bridge":true%' THEN 'bridge'
 			WHEN group_code = 'web' THEN 'web_embed'
 			ELSE 'webhook' END AS bus,
-		group_code AS platform,
+		group_code,
 		COALESCE(SUM(CASE WHEN direction='inbound' THEN 1 ELSE 0 END),0) AS inbound,
 		COALESCE(SUM(CASE WHEN direction='outbound' THEN 1 ELSE 0 END),0) AS outbound,
 		COALESCE(SUM(CASE WHEN direction='inbound' AND (

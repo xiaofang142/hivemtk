@@ -87,7 +87,7 @@ func TestChannelBusReplyRoute_ClaimCommitAndAck(t *testing.T) {
 				t.Fatalf("新私信回复无法领取，数量=%d err=%v", len(rows), err)
 			}
 			claim := model.OutboundClaim{
-				TenantID: row.TenantID, Platform: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
+				TenantID: row.TenantID, GroupCode: row.GroupCode, AccountID: row.AccountID, ConversationID: row.ConversationID,
 				MsgID: row.MsgID, ClaimedAt: *rows[0].ClaimedAt, PushAttempts: rows[0].PushAttempts,
 			}
 			if scenario.revoke {

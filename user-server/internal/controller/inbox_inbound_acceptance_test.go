@@ -392,7 +392,7 @@ func (f *inboundAcceptanceFixture) get(t *testing.T, tenantID uint, path string,
 func (f *inboundAcceptanceFixture) checkBatchVisibility(account inboundAcceptanceAccount, messages []*channelgw.IngestMessage) (time.Duration, error) {
 	started := time.Now()
 	var conversations inboundAcceptancePage[model.InboxConversation]
-	if err := f.readResponse(account.TenantID, "/api/inbox/conversations?platform=douyin&account_id="+account.ID+"&page_size=200", &conversations, http.StatusOK); err != nil {
+	if err := f.readResponse(account.TenantID, "/api/inbox/conversations?group_code=douyin&account_id="+account.ID+"&page_size=200", &conversations, http.StatusOK); err != nil {
 		return time.Since(started), err
 	}
 	if string(conversations.Code) != "0" || conversations.Data.Total != 1 || len(conversations.Data.List) != 1 {
@@ -427,7 +427,7 @@ func (f *inboundAcceptanceFixture) checkBatchVisibility(account inboundAcceptanc
 func (f *inboundAcceptanceFixture) assertInbox(t *testing.T, account inboundAcceptanceAccount, expected int) uint {
 	t.Helper()
 	var conversations inboundAcceptancePage[model.InboxConversation]
-	f.get(t, account.TenantID, "/api/inbox/conversations?platform=douyin&account_id="+account.ID+"&page_size=200", &conversations, http.StatusOK)
+	f.get(t, account.TenantID, "/api/inbox/conversations?group_code=douyin&account_id="+account.ID+"&page_size=200", &conversations, http.StatusOK)
 	if string(conversations.Code) != "0" || conversations.Data.Total != 1 || len(conversations.Data.List) != 1 {
 		t.Fatalf("账号应立即可见一个群会话：account=%s response=%+v", account.ID, conversations)
 	}

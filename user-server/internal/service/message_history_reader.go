@@ -211,11 +211,11 @@ func accountIDInScope(accountID string, accountIDs []string) bool {
 func historyMessageFromHub(hub model.MessageHub) HistoryMessage {
 	messageID := "hub:" + strconv.FormatUint(uint64(hub.ID), 10)
 	metadata := map[string]string{
-		"msg_id":      hub.MsgID,
-		"platform_id": hub.GroupCode,
-		"account_id":  hub.AccountID,
-		"msg_type":    hub.MsgType,
-		"status":      hub.Status,
+		"msg_id":     hub.MsgID,
+		"group_code": hub.GroupCode,
+		"account_id": hub.AccountID,
+		"msg_type":   hub.MsgType,
+		"status":     hub.Status,
 	}
 	copyHubStringExtra(hub.Extra, metadata, "channel_msg_id")
 	copyHubStringExtra(hub.Extra, metadata, "trace_id")

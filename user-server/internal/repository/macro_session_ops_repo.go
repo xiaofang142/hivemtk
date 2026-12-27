@@ -106,13 +106,13 @@ func (r *SessionActionRepository) GetPlatformAccount(ctx context.Context, sessio
 		return "", "", gorm.ErrInvalidDB
 	}
 	var sess struct {
-		Platform string
-		Account  string
+		GroupCode string
+		Account   string
 	}
 	err = r.db.WithContext(ctx).Table("customer_sessions").
-		Select("group_code AS platform, COALESCE(account_id,'') AS account").
+		Select("group_code, COALESCE(account_id,'') AS account").
 		Where("session_id = ?", sessionID).Scan(&sess).Error
-	return sess.Platform, sess.Account, err
+	return sess.GroupCode, sess.Account, err
 }
 
 // EnqueueOutbound 以 system 名义向 message_hub 入队一条待发送文本（宏/规则引擎动作）。

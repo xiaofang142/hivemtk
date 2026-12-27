@@ -142,21 +142,21 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	// 1) 共享会话键 → 成员数（旧 APK 群聊的真实形态）。
 	type sharedRow struct {
 		TenantID       uint
-		Platform       string
+		GroupCode      string
 		AccountID      string
 		ConversationID string
 		CustomerID     string
 	}
 	var shared []sharedRow
 	if err := r.db.WithContext(ctx).Model(&model.InboxConversation{}).
-		Select("tenant_id, group_code AS platform, account_id, conversation_id, customer_id").
+		Select("tenant_id, group_code, account_id, conversation_id, customer_id").
 		Where("conversation_id IN ? AND conversation_id <> ''", ids).
 		Scan(&shared).Error; err != nil {
 		return err
 	}
 	customerSet := map[string]map[string]bool{} // key: tenant|platform|account|convID
 	for _, row := range shared {
-		k := convScopeKey(row.TenantID, row.Platform, row.AccountID, row.ConversationID)
+		k := convScopeKey(row.TenantID, row.GroupCode, row.AccountID, row.ConversationID)
 		if customerSet[k] == nil {
 			customerSet[k] = map[string]bool{}
 		}
@@ -170,7 +170,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	//    extra.group_name 只做展示名，绝不能再当归并键。
 	type hubRow struct {
 		TenantID        uint
-		Platform        string
+		GroupCode       string
 		AccountID       string
 		ConversationID  string
 		SenderID        string
@@ -184,7 +184,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	}
 	var hubs []hubRow
 	if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Select("tenant_id, group_code AS platform, account_id, conversation_id, sender_id, is_group, COALESCE(group_id, '') AS group_id, COALESCE(conversation_key, '') AS conversation_key, COALESCE(extra, '') AS extra, occurred_at, client_seq, id").
+		Select("tenant_id, group_code, account_id, conversation_id, sender_id, is_group, COALESCE(group_id, '') AS group_id, COALESCE(conversation_key, '') AS conversation_key, COALESCE(extra, '') AS extra, occurred_at, client_seq, id").
 		Where("conversation_id IN ?", ids).
 		Scan(&hubs).Error; err != nil {
 		return err
@@ -223,12 +223,12 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	for _, h := range hubs {
 		gid := strings.TrimSpace(h.GroupID)
 		if gid != "" {
-			key := stableScopeKey(t10ScopePrefix(h.TenantID, h.Platform, h.AccountID), gid)
+			key := stableScopeKey(t10ScopePrefix(h.TenantID, h.GroupCode, h.AccountID), gid)
 			if !seenGroupScopes[key] {
 				seenGroupScopes[key] = true
 				groupScopes = append(groupScopes, clause.And(
 					clause.Eq{Column: "tenant_id", Value: h.TenantID},
-					clause.Eq{Column: "group_code", Value: h.Platform},
+					clause.Eq{Column: "group_code", Value: h.GroupCode},
 					clause.Eq{Column: "account_id", Value: h.AccountID},
 					clause.Eq{Column: "group_id", Value: gid},
 				))
@@ -238,20 +238,20 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	if len(groupScopes) > 0 {
 		var groupKeys []struct {
 			TenantID        uint
-			Platform        string
+			GroupCode       string
 			AccountID       string
 			GroupID         string
 			ConversationKey string
 			KeyCount        int64
 		}
 		if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-			Select("tenant_id, group_code AS platform, account_id, group_id, MIN(conversation_key) AS conversation_key, COUNT(DISTINCT conversation_key) AS key_count").
+			Select("tenant_id, group_code, account_id, group_id, MIN(conversation_key) AS conversation_key, COUNT(DISTINCT conversation_key) AS key_count").
 			Where("conversation_key <> ''").Where(clause.Or(groupScopes...)).
 			Group("tenant_id, group_code, account_id, group_id").Scan(&groupKeys).Error; err != nil {
 			return err
 		}
 		for _, group := range groupKeys {
-			key := stableScopeKey(t10ScopePrefix(group.TenantID, group.Platform, group.AccountID), group.GroupID)
+			key := stableScopeKey(t10ScopePrefix(group.TenantID, group.GroupCode, group.AccountID), group.GroupID)
 			stableConvKeyByGroupID[key] = group.ConversationKey
 			ambiguousGroupIDs[key] = group.KeyCount > 1
 		}
@@ -268,7 +268,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	}
 	for i := range hubs {
 		h := &hubs[i]
-		k := convScopeKey(h.TenantID, h.Platform, h.AccountID, h.ConversationID)
+		k := convScopeKey(h.TenantID, h.GroupCode, h.AccountID, h.ConversationID)
 		m := hubByConv[k]
 		if m == nil {
 			m = &hubMeta{senders: map[string]bool{}}
@@ -294,7 +294,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 		}
 		stable := strings.TrimSpace(h.ConversationKey)
 		if stable == "" && m.groupID != "" {
-			key := stableScopeKey(t10ScopePrefix(h.TenantID, h.Platform, h.AccountID), m.groupID)
+			key := stableScopeKey(t10ScopePrefix(h.TenantID, h.GroupCode, h.AccountID), m.groupID)
 			if !ambiguousGroupIDs[key] {
 				stable = stableConvKeyByGroupID[key]
 			}
@@ -310,7 +310,7 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 			m.stableKey = stable
 			stableByConv[k] = stable
 		}
-		prefix := t10ScopePrefix(h.TenantID, h.Platform, h.AccountID)
+		prefix := t10ScopePrefix(h.TenantID, h.GroupCode, h.AccountID)
 		sk := stableScopeKey(prefix, stable)
 		if m.groupName != "" {
 			nameToStable[stableNameKey(prefix, m.groupName)] = stable
@@ -327,8 +327,8 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	// 2b) 成员数按稳定群键聚合：旧 APK 的会话名会被 nameToStable 映射到同一稳定键。
 	customerSetByStable := map[string]map[string]bool{}
 	for _, row := range shared {
-		prefix := t10ScopePrefix(row.TenantID, row.Platform, row.AccountID)
-		convKey := convScopeKey(row.TenantID, row.Platform, row.AccountID, row.ConversationID)
+		prefix := t10ScopePrefix(row.TenantID, row.GroupCode, row.AccountID)
+		convKey := convScopeKey(row.TenantID, row.GroupCode, row.AccountID, row.ConversationID)
 		stable := stableByConv[convKey]
 		if stable == "" {
 			stable = nameToStable[stableNameKey(prefix, row.ConversationID)]

@@ -94,7 +94,7 @@ func (c *LeadController) ListScopedMessages(ctx *gin.Context) {
 		matched = &b
 	}
 	items, total, err := c.scoped.ListMessages(ctx.Request.Context(), getUserIDFromContext(ctx), page, limit,
-		ctx.Query("platform"), ctx.Query("lead_role"), matched)
+		ctx.Query("group_code"), ctx.Query("lead_role"), matched)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取权限内消息失败")
 		return

@@ -29,7 +29,7 @@ func NewIntentController(rec *service.IntentRecognizer) *IntentController {
 // RecognizeRequest 识别请求
 //
 // 同时兼容两种入参风格（前端 / 销冠 / 自动化测试共用）：
-//   - 前端：{message, context?, customer_id?, platform?}
+//   - 前端：{message, context?, customer_id?, group_code?}
 //   - 销冠/服务端：{text, session_id?, customer_id?}
 type RecognizeRequest struct {
 	SessionID  string `json:"session_id"`
@@ -37,7 +37,7 @@ type RecognizeRequest struct {
 	Text       string `json:"text"`
 	Message    string `json:"message"`
 	Context    string `json:"context"`
-	Platform   string `json:"platform"`
+	GroupCode  string `json:"group_code"`
 }
 
 func (r *RecognizeRequest) resolveText() string {

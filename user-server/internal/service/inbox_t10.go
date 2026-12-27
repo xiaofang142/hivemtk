@@ -46,7 +46,7 @@ func inboxHubToMessage(h *model.MessageHub) map[string]any {
 		"source":          "hub",
 		"msg_id":          h.MsgID,
 		"conversation_id": h.ConversationID,
-		"platform":        h.GroupCode,
+		"group_code":      h.GroupCode,
 		"account_id":      h.AccountID,
 		"sender_id":       h.SenderID,
 		"sender_name":     h.SenderName,
@@ -109,7 +109,7 @@ func inboxHubIsSelf(h *model.MessageHub, senderType string) bool {
 }
 
 type InboxGroupThreadQuery struct {
-	Platform  string
+	GroupCode string
 	AccountID string
 	GroupKey  string
 	GroupName string
@@ -118,14 +118,14 @@ type InboxGroupThreadQuery struct {
 }
 
 func (s *InboxService) GetGroupThread(ctx context.Context, q InboxGroupThreadQuery, sc InboxScope) ([]map[string]any, int64, []repository.InboxGroupMember, error) {
-	q.Platform = normalizeServiceGroupCode(q.Platform)
-	if s == nil || s.hubRepo == nil || q.Platform == "" || q.AccountID == "" {
+	q.GroupCode = normalizeServiceGroupCode(q.GroupCode)
+	if s == nil || s.hubRepo == nil || q.GroupCode == "" || q.AccountID == "" {
 		return []map[string]any{}, 0, []repository.InboxGroupMember{}, nil
 	}
 	groupIdentity := strings.TrimSpace(q.GroupName)
 	if q.GroupKey != "" {
 		var valid bool
-		groupIdentity, valid = strings.CutPrefix(q.GroupKey, q.Platform+"|"+q.AccountID+"|")
+		groupIdentity, valid = strings.CutPrefix(q.GroupKey, q.GroupCode+"|"+q.AccountID+"|")
 		if !valid || strings.TrimSpace(groupIdentity) == "" {
 			return []map[string]any{}, 0, []repository.InboxGroupMember{}, ErrInboxForbidden
 		}
@@ -139,7 +139,7 @@ func (s *InboxService) GetGroupThread(ctx context.Context, q InboxGroupThreadQue
 		visible := s.inboxRepo != nil
 		if visible {
 			var err error
-			visible, err = s.inboxRepo.HasVisibleConversationInGroup(ctx, tenantID, q.Platform, q.AccountID, groupIdentity, sc.Username)
+			visible, err = s.inboxRepo.HasVisibleConversationInGroup(ctx, tenantID, q.GroupCode, q.AccountID, groupIdentity, sc.Username)
 			if err != nil {
 				visible = false
 			}
@@ -148,7 +148,7 @@ func (s *InboxService) GetGroupThread(ctx context.Context, q InboxGroupThreadQue
 			return []map[string]any{}, 0, []repository.InboxGroupMember{}, ErrInboxForbidden
 		}
 	}
-	convIDs, err := s.hubRepo.ResolveGroupConversationIDs(ctx, tenantID, q.Platform, q.AccountID, groupIdentity)
+	convIDs, err := s.hubRepo.ResolveGroupConversationIDs(ctx, tenantID, q.GroupCode, q.AccountID, groupIdentity)
 	if err != nil || len(convIDs) == 0 {
 		return []map[string]any{}, 0, []repository.InboxGroupMember{}, err
 	}
@@ -159,11 +159,11 @@ func (s *InboxService) GetGroupThread(ctx context.Context, q InboxGroupThreadQue
 	if pageSize <= 0 || pageSize > 200 {
 		pageSize = 50
 	}
-	hubs, total, err := s.hubRepo.ListByConversationIDs(ctx, tenantID, q.Platform, q.AccountID, groupIdentity, convIDs, page, pageSize)
+	hubs, total, err := s.hubRepo.ListByConversationIDs(ctx, tenantID, q.GroupCode, q.AccountID, groupIdentity, convIDs, page, pageSize)
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	members, err := s.hubRepo.ListGroupMembers(ctx, tenantID, q.Platform, q.AccountID, groupIdentity, convIDs)
+	members, err := s.hubRepo.ListGroupMembers(ctx, tenantID, q.GroupCode, q.AccountID, groupIdentity, convIDs)
 	if err != nil {
 		return nil, 0, nil, err
 	}

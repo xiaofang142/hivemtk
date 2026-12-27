@@ -79,7 +79,7 @@ func CustomerOrders(ctx context.Context, scope CustomerDataScope, customerID str
 			telegramAccounts = append(telegramAccounts, origin.SourceAccountID)
 		}
 		originChannel := sourcechannel.Normalize(origin.SourceChannel)
-		candidate := repository.CRMOrderSource{Platform: originChannel, AccountID: origin.SourceAccountID, Name: origin.Name, Phone: origin.Phone}
+		candidate := repository.CRMOrderSource{GroupCode: originChannel, AccountID: origin.SourceAccountID, Name: origin.Name, Phone: origin.Phone}
 		candidates = append(candidates, candidate)
 		if scope.AllAccounts {
 			candidate.AccountID = ""
@@ -104,7 +104,7 @@ func CustomerOrders(ctx context.Context, scope CustomerDataScope, customerID str
 				binding.OneID != origin.UnifiedID && binding.OneID != origins[0].UnifiedID {
 				continue
 			}
-			confirmed = append(confirmed, repository.CRMOrderSource{Platform: sourcechannel.Normalize(origin.SourceChannel), AccountID: binding.AccountID, UserID: binding.ChannelUserID})
+			confirmed = append(confirmed, repository.CRMOrderSource{GroupCode: sourcechannel.Normalize(origin.SourceChannel), AccountID: binding.AccountID, UserID: binding.ChannelUserID})
 			break
 		}
 	}

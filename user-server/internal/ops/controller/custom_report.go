@@ -49,7 +49,7 @@ func (c *CustomReportController) CreateReport(ctx *gin.Context) {
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		// 不拼 err.Error()：encoding/json 的原文会带出 Go 结构体字段名
 		// （如 "cannot unmarshal string into Go struct field CreateReportRequest.dimensions"）。
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误：name / data_source / chart_type 必填；dimensions、metrics 必须是数组，元素形如 {\"field\":\"platform\",\"label\":\"平台\"}")
+		response.Error(ctx, http.StatusBadRequest, "请求参数错误：name / data_source / chart_type 必填；dimensions、metrics 必须是数组，元素形如 {\"field\":\"group_code\",\"label\":\"渠道分组\"}")
 		return
 	}
 

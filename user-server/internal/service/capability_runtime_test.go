@@ -83,11 +83,11 @@ func TestCapabilityRuntime_BridgeConfiguredDoesNotMeanSendReady(t *testing.T) {
 			byKey := make(map[string]dto.CapabilityRuntimeView)
 			wantReady := 0
 			for _, row := range view.Capabilities {
-				byKey[row.Platform+"/"+row.Capability] = row
+				byKey[row.GroupCode+"/"+row.Capability] = row
 				if row.Via == capregistry.ModeBridge && row.Capability == string(capregistry.CapDMSend) {
 					// 只有电商店铺型桥接渠道靠门店/店铺映射决定可发；QQ、个人微信这类
 					// 私信渠道没有店铺概念，缺的是账号绑定而不是店铺映射。
-					if isShopScopedBridgeChannel(row.Platform) {
+					if isShopScopedBridgeChannel(row.GroupCode) {
 						if !row.Implemented || !row.Configured || row.Ready || row.ReasonCode != "capability_mapping_missing" {
 							t.Errorf("桥接发送应保留已配置并标明缺店铺映射，实际 %+v", row)
 						}
@@ -112,7 +112,7 @@ func TestCapabilityRuntime_BridgeConfiguredDoesNotMeanSendReady(t *testing.T) {
 		})
 	}
 	for _, row := range NewCapabilityRuntimeService(nil, nil).Describe(ctx).Capabilities {
-		if row.Platform == "douyin_shop" && row.Capability == string(capregistry.CapDMSend) &&
+		if row.GroupCode == "douyin_shop" && row.Capability == string(capregistry.CapDMSend) &&
 			(row.Configured || row.Ready || row.ReasonCode != "not_configured_no_account") {
 			t.Errorf("无桥接账号应返回未配置原因，实际 %+v", row)
 		}
@@ -189,7 +189,7 @@ func TestCapabilityRuntime_ConfiguredSemantics(t *testing.T) {
 
 	byKey := map[string]dto.CapabilityRuntimeView{}
 	for _, c := range view.Capabilities {
-		byKey[c.Platform+"/"+c.Capability] = c
+		byKey[c.GroupCode+"/"+c.Capability] = c
 	}
 
 	// 未配置：实现存在但 configured=false（而不是 implemented=false）
@@ -218,7 +218,7 @@ func TestCapabilityRuntime_ConfiguredSemantics(t *testing.T) {
 	}
 	view2 := svc.Describe(ctx)
 	for _, c := range view2.Capabilities {
-		if c.Platform == "telegram" && c.Capability == "dm.send" {
+		if c.GroupCode == "telegram" && c.Capability == "dm.send" {
 			if !c.Configured || !c.Ready {
 				t.Errorf("播种账号后 telegram/dm.send 应 ready: %+v", c)
 			}

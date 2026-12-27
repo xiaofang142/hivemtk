@@ -296,7 +296,7 @@ func TestInboxList_FilterPlatform(t *testing.T) {
 	db.Create(m2)
 	svc.UpsertFromMessage(context.Background(), m2)
 
-	conv, total, _ := svc.List(context.Background(), InboxQuery{Platform: "wecom"})
+	conv, total, _ := svc.List(context.Background(), InboxQuery{GroupCode: "wecom"})
 	if total != 1 || len(conv) != 1 {
 		t.Errorf("expected 1, got total=%d len=%d", total, len(conv))
 	}
@@ -1067,11 +1067,11 @@ func TestInboxStats_ByPlatform(t *testing.T) {
 	db.Create(m3)
 	svc.UpsertFromMessage(context.Background(), m3)
 	stats, _ := svc.GetStats(context.Background())
-	if stats.ByPlatform["wecom"] != 2 {
-		t.Errorf("expected wecom=2, got %d", stats.ByPlatform["wecom"])
+	if stats.ByGroupCode["wecom"] != 2 {
+		t.Errorf("expected wecom=2, got %d", stats.ByGroupCode["wecom"])
 	}
-	if stats.ByPlatform[normalizeServiceGroupCode("douyin")] != 1 {
-		t.Errorf("expected sagex=1, got %d", stats.ByPlatform[normalizeServiceGroupCode("douyin")])
+	if stats.ByGroupCode[normalizeServiceGroupCode("douyin")] != 1 {
+		t.Errorf("expected sagex=1, got %d", stats.ByGroupCode[normalizeServiceGroupCode("douyin")])
 	}
 }
 
@@ -1334,7 +1334,7 @@ func TestUpsertFromMessage_OutboundEmptyReceiver(t *testing.T) {
 
 // 67. ConvKey.Key
 func TestConversationKey_Key(t *testing.T) {
-	k := ConversationKey{Platform: "wecom", AccountID: "a1", CustomerID: "c1"}
+	k := ConversationKey{GroupCode: "wecom", AccountID: "a1", CustomerID: "c1"}
 	if k.Key(context.Background()) != "wecom|a1|c1" {
 		t.Errorf("unexpected key: %s", k.Key(context.Background()))
 	}

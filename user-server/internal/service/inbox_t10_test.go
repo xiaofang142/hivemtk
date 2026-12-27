@@ -262,7 +262,7 @@ func TestInboxT10GetGroupThreadMergesAndGuards(t *testing.T) {
 		}
 	}
 
-	q := InboxGroupThreadQuery{Platform: "wecom", AccountID: "acc-t10", GroupName: "群A", Page: 1, PageSize: 50}
+	q := InboxGroupThreadQuery{GroupCode: "wecom", AccountID: "acc-t10", GroupName: "群A", Page: 1, PageSize: 50}
 	list, total, members, err := svc.GetGroupThread(ctx, q, InboxScope{})
 	if err != nil || total != 3 || len(list) != 3 {
 		t.Fatalf("merged thread total=%d len=%d err=%v", total, len(list), err)
@@ -290,7 +290,7 @@ func TestInboxT10GetGroupThreadMergesAndGuards(t *testing.T) {
 	if _, _, _, err := svc.GetGroupThread(ctx, q, InboxScope{Role: "customer_service", Username: "agent-1"}); err != nil {
 		t.Fatalf("assigned scope err=%v", err)
 	}
-	empty, emptyTotal, emptyMembers, err := svc.GetGroupThread(ctx, InboxGroupThreadQuery{Platform: "wecom", AccountID: "acc-t10", GroupName: "  "}, InboxScope{})
+	empty, emptyTotal, emptyMembers, err := svc.GetGroupThread(ctx, InboxGroupThreadQuery{GroupCode: "wecom", AccountID: "acc-t10", GroupName: "  "}, InboxScope{})
 	if err != nil || emptyTotal != 0 || len(empty) != 0 || len(emptyMembers) != 0 {
 		t.Fatalf("empty group name should return empty, got %d/%d err=%v", emptyTotal, len(empty), err)
 	}

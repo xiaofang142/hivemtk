@@ -21,7 +21,7 @@ type webhookAIResultProvenance struct {
 	TenantID           uint                        `json:"tenant_id"`
 	CanonicalAccountID uint                        `json:"canonical_account_id"`
 	Namespace          string                      `json:"namespace"`
-	Platform           string                      `json:"platform"`
+	GroupCode          string                      `json:"group_code"`
 	AccountID          string                      `json:"account_id"`
 	ConversationID     string                      `json:"conversation_id"`
 	IsGroup            bool                        `json:"is_group"`
@@ -53,7 +53,7 @@ func captureWebhookAIResultProvenance(ctx context.Context, req webhookReplyReque
 		return provenance
 	}
 	provenance.TenantID = tenantID
-	provenance.Platform, provenance.AccountID = string(req.channel), req.accountID
+	provenance.GroupCode, provenance.AccountID = string(req.channel), req.accountID
 	if req.agent != nil && req.agent.AgentID > 0 {
 		provenance.AgentID, provenance.AgentIDSource = req.agent.AgentID, "generation_request"
 	}
@@ -62,7 +62,7 @@ func captureWebhookAIResultProvenance(ctx context.Context, req webhookReplyReque
 		return provenance
 	}
 	if hub.GroupCode != "" {
-		provenance.Platform = hub.GroupCode
+		provenance.GroupCode = hub.GroupCode
 	}
 	if hub.TenantID != tenantID || normalizeServiceGroupCode(hub.GroupCode) != normalizeServiceGroupCode(string(req.channel)) || hub.AccountID != req.accountID ||
 		hub.Direction != "inbound" || hub.ConversationID == "" || hub.MsgID == "" {

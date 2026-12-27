@@ -110,7 +110,7 @@ func (c *MessageHubController) List(ctx *gin.Context) {
 	_ = ctx
 	q := service.ListQuery{
 
-		GroupCode:      ctx.Query("platform"),
+		GroupCode:      ctx.Query("group_code"),
 		AccountID:      ctx.Query("account_id"),
 		ConversationID: ctx.Query("conversation_id"),
 		SenderID:       ctx.Query("sender_id"),
@@ -272,12 +272,12 @@ func (c *MessageHubController) Stats(ctx *gin.Context) {
 
 // @Summary      列出消息中心支持的平台
 // @Tags      message-hub
-// @Router    /api/message-hub/platforms [get]
-// Platforms 列出支持平台
-func (c *MessageHubController) Platforms(ctx *gin.Context) {
+// @Router    /api/message-hub/group-codes [get]
+// GroupCodes 列出支持的分组
+func (c *MessageHubController) GroupCodes(ctx *gin.Context) {
 	response.Success(ctx, gin.H{
-		"platforms": service.ListPlatforms(),
-		"msg_types": service.ListMsgTypes(),
+		"group_codes": service.ListGroupCodes(),
+		"msg_types":   service.ListMsgTypes(),
 	}, "获取成功")
 }
 

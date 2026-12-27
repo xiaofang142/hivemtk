@@ -48,11 +48,11 @@ func TestChannelCatalogEnrichesPlatformMappingAndCredentialReadiness(t *testing.
 		byID[result.Accounts[i].ID] = i
 	}
 	ready := result.Accounts[byID[readyAccount.ID]]
-	if ready.Platform != "wecom" || ready.PlatformAccountID != application.ID || !ready.CredentialReady {
+	if ready.GroupCode != "wecom" || ready.PlatformAccountID != application.ID || !ready.CredentialReady {
 		t.Fatalf("已关联应用应带平台映射且凭据就绪：%+v", ready)
 	}
 	unmapped := result.Accounts[byID[unmappedAccount.ID]]
-	if unmapped.Platform != "wecom" || unmapped.PlatformAccountID != 0 || unmapped.CredentialReady {
+	if unmapped.GroupCode != "wecom" || unmapped.PlatformAccountID != 0 || unmapped.CredentialReady {
 		t.Fatalf("未关联应用的平台渠道账号不得标记就绪：%+v", unmapped)
 	}
 	sagexAccount := model.ChannelAccount{TenantID: 1, GroupCode: "sagex", Name: "蜜语-SageX", IdentifyCode: "cid_sagex", Status: 1, DataScope: "{}"}
@@ -68,7 +68,7 @@ func TestChannelCatalogEnrichesPlatformMappingAndCredentialReadiness(t *testing.
 		byID[result.Accounts[i].ID] = i
 	}
 	sagex := result.Accounts[byID[sagexAccount.ID]]
-	if sagex.Platform != "" || sagex.PlatformAccountID != 0 || !sagex.CredentialReady {
+	if sagex.GroupCode != "sagex" || sagex.PlatformAccountID != 0 || !sagex.CredentialReady {
 		t.Fatalf("非统一平台映射分组不得带平台字段或被标记待配置：%+v", sagex)
 	}
 }

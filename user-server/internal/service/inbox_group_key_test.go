@@ -61,7 +61,7 @@ func TestInboxGroupKeyPreservesIdentityAndScope(t *testing.T) {
 			t.Fatalf("创建群键会话失败：%v", err)
 		}
 	}
-	query := InboxGroupThreadQuery{Platform: "wechat_official", AccountID: "account-a", GroupKey: "wechat_official|account-a|" + identity, GroupName: "同名群🙂", Page: 1, PageSize: 100}
+	query := InboxGroupThreadQuery{GroupCode: "wechat_official", AccountID: "account-a", GroupKey: "wechat_official|account-a|" + identity, GroupName: "同名群🙂", Page: 1, PageSize: 100}
 	for _, scope := range []InboxScope{{Role: "admin"}, {Role: "customer_service", Username: "agent-a"}} {
 		list, total, members, err := svc.GetGroupThread(ctx, query, scope)
 		if err != nil || total != 2 || len(list) != 2 || len(members) != 2 {
@@ -105,7 +105,7 @@ func TestInboxGroupKeyPreservesIdentityAndScope(t *testing.T) {
 	})
 	t.Run("alias_platform_normalizes_before_group_key_check", func(t *testing.T) {
 		aliasQuery := query
-		aliasQuery.Platform = "微信公众号"
+		aliasQuery.GroupCode = "微信公众号"
 		list, total, members, err := svc.GetGroupThread(ctx, aliasQuery, InboxScope{Role: "admin"})
 		if err != nil || total != 2 || len(list) != 2 || len(members) != 2 {
 			t.Fatalf("别名平台群键校验失败：total=%d list=%d members=%d err=%v", total, len(list), len(members), err)

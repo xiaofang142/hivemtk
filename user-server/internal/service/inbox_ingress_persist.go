@@ -236,7 +236,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 			EnqueueCustomerProfile(hub)
 			if err := websocket.BroadcastToAgents(ctx, websocket.TypeNewMessage, map[string]any{
 				"msg_id":          hub.MsgID,
-				"platform":        hub.GroupCode,
+				"group_code":      hub.GroupCode,
 				"conversation_id": hub.ConversationID,
 				"direction":       hub.Direction,
 				"sender_name":     hub.SenderName,

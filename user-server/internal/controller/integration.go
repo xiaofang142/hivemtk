@@ -234,7 +234,7 @@ func (c *IntegrationController) TestIntegration(ctx *gin.Context) {
 
 	response.Success(ctx, gin.H{
 		"account_id": account.ID,
-		"platform":   account.GroupCode,
+		"group_code": account.GroupCode,
 		"status":     "ok",
 	}, "连接测试成功")
 }
@@ -271,14 +271,14 @@ func (c *IntegrationController) GetSyncLogs(ctx *gin.Context) {
 // GetExternalCustomers 获取外部客户列表
 func (c *IntegrationController) GetExternalCustomers(ctx *gin.Context) {
 
-	platform := ctx.Query("platform")
+	groupCode := ctx.Query("group_code")
 	page, pageSize, err := pagination.Parse(ctx)
 	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	customers, total, err := c.integrationService.GetExternalCustomers(ctx.Request.Context(), platform, page, pageSize)
+	customers, total, err := c.integrationService.GetExternalCustomers(ctx.Request.Context(), groupCode, page, pageSize)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
@@ -298,14 +298,14 @@ func (c *IntegrationController) GetExternalCustomers(ctx *gin.Context) {
 // GetExternalOrders 获取外部订单列表
 func (c *IntegrationController) GetExternalOrders(ctx *gin.Context) {
 
-	platform := ctx.Query("platform")
+	groupCode := ctx.Query("group_code")
 	page, pageSize, err := pagination.Parse(ctx)
 	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	orders, total, err := c.integrationService.GetExternalOrders(ctx.Request.Context(), platform, page, pageSize)
+	orders, total, err := c.integrationService.GetExternalOrders(ctx.Request.Context(), groupCode, page, pageSize)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
@@ -431,9 +431,9 @@ func orderWebhookFailure(ctx *gin.Context, err error) {
 // @Tags      integration
 // @Router    /api/integrations/templates [get]
 // GetTemplates 第三方对接模板列表（integration_templates 表）
-// GET /api/integrations/templates?platform=dingtalk&category=erp&page=1&page_size=20
+// GET /api/integrations/templates?group_code=dingtalk&category=erp&page=1&page_size=20
 func (c *IntegrationController) GetTemplates(ctx *gin.Context) {
-	platform := ctx.Query("platform")
+	groupCode := ctx.Query("group_code")
 	category := ctx.Query("category")
 	var enabled *bool
 	if v := ctx.Query("enabled"); v != "" {
@@ -446,7 +446,7 @@ func (c *IntegrationController) GetTemplates(ctx *gin.Context) {
 		return
 	}
 	tplSvc := service.NewIntegrationTemplateService()
-	templates, total, err := tplSvc.List(ctx.Request.Context(), platform, category, enabled, page, pageSize)
+	templates, total, err := tplSvc.List(ctx.Request.Context(), groupCode, category, enabled, page, pageSize)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取模板列表失败")
 		return
@@ -468,28 +468,28 @@ func (c *IntegrationController) GetCategories(ctx *gin.Context) {
 	}
 
 	type catItem struct {
-		Category  string   `json:"category"`
-		Label     string   `json:"label"`
-		Count     int      `json:"count"`
-		Platforms []string `json:"platforms"`
+		Category   string   `json:"category"`
+		Label      string   `json:"label"`
+		Count      int      `json:"count"`
+		GroupCodes []string `json:"group_codes"`
 	}
 	catMap := make(map[string]*catItem)
 	for _, t := range all {
 		cat, ok := catMap[t.Category]
 		if !ok {
-			cat = &catItem{Category: t.Category, Label: categoryLabel(t.Category), Platforms: []string{}}
+			cat = &catItem{Category: t.Category, Label: categoryLabel(t.Category), GroupCodes: []string{}}
 			catMap[t.Category] = cat
 		}
 		cat.Count++
 		found := false
-		for _, p := range cat.Platforms {
+		for _, p := range cat.GroupCodes {
 			if p == t.GroupCode {
 				found = true
 				break
 			}
 		}
 		if !found {
-			cat.Platforms = append(cat.Platforms, t.GroupCode)
+			cat.GroupCodes = append(cat.GroupCodes, t.GroupCode)
 		}
 	}
 	result := make([]catItem, 0, len(catMap))
@@ -518,14 +518,14 @@ func categoryLabel(cat string) string {
 // GetExternalProducts 获取外部商品列表
 func (c *IntegrationController) GetExternalProducts(ctx *gin.Context) {
 
-	platform := ctx.Query("platform")
+	groupCode := ctx.Query("group_code")
 	page, pageSize, err := pagination.Parse(ctx)
 	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	products, total, err := c.integrationService.GetExternalProducts(ctx.Request.Context(), platform, page, pageSize)
+	products, total, err := c.integrationService.GetExternalProducts(ctx.Request.Context(), groupCode, page, pageSize)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return

@@ -52,7 +52,7 @@ func readPushRow(t *testing.T, db *gorm.DB, msgID string) pushRow {
 
 func assertFinalLeaseCanSettle(t *testing.T, ctx context.Context, repo *MessageHubRepository, claim model.OutboundClaim) {
 	t.Helper()
-	ids, count, err := repo.AckOutboundDeliveredBatchReturning(ctx, claim.Platform, claim.AccountID, []string{claim.MsgID})
+	ids, count, err := repo.AckOutboundDeliveredBatchReturning(ctx, claim.GroupCode, claim.AccountID, []string{claim.MsgID})
 	if err != nil || count != 0 || len(ids) != 0 {
 		t.Fatalf("旧回执不得直接结算在途消息：n=%d err=%v", count, err)
 	}
@@ -68,7 +68,7 @@ func assertFinalLeaseCanSettle(t *testing.T, ctx context.Context, repo *MessageH
 func seedFinalOutboundLease(t *testing.T, database *gorm.DB, messageID string) model.OutboundClaim {
 	t.Helper()
 	row := seedOutbound(t, database, messageID, "c1", "inflight", MaxOutboundPushAttempts, time.Second)
-	return model.OutboundClaim{TenantID: 1, Platform: b20dPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: row.MsgID, ClaimedAt: *row.ClaimedAt, PushAttempts: MaxOutboundPushAttempts}
+	return model.OutboundClaim{TenantID: 1, GroupCode: b20dPlatform, AccountID: "acc1", ConversationID: "c1", MsgID: row.MsgID, ClaimedAt: *row.ClaimedAt, PushAttempts: MaxOutboundPushAttempts}
 }
 
 func TestClaimPendingOutboundCapsPushAttemptsAndTerminalizes(t *testing.T) {

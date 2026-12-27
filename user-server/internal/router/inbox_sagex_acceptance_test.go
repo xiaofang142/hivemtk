@@ -243,7 +243,7 @@ func (f *routerInboxAcceptance) assertSageXInbox(t *testing.T, platform string, 
 	for _, message := range messages {
 		expected[message.EventID] = message
 	}
-	response, _, _ := f.request(t, http.MethodGet, "/api/inbox/conversations?platform="+expectedGroup+"&account_id="+account+"&page_size=200", 1, nil, "", http.StatusOK, "0")
+	response, _, _ := f.request(t, http.MethodGet, "/api/inbox/conversations?group_code="+expectedGroup+"&account_id="+account+"&page_size=200", 1, nil, "", http.StatusOK, "0")
 	conversations := decodeRouterAcceptance[routerAcceptancePage[model.InboxConversation]](t, response.Data)
 	if conversations.Total != 2 || len(conversations.List) != 2 {
 		t.Fatalf("actual uploader did not create exactly one group and one private conversation: total=%d", conversations.Total)
@@ -256,7 +256,7 @@ func (f *routerInboxAcceptance) assertSageXInbox(t *testing.T, platform string, 
 		}
 		if conversation.IsGroup {
 			groups++
-			query := url.Values{"platform": {expectedGroup}, "account_id": {account}, "group_key": {conversation.GroupKey}, "page_size": {"200"}}
+			query := url.Values{"group_code": {expectedGroup}, "account_id": {account}, "group_key": {conversation.GroupKey}, "page_size": {"200"}}
 			response, _, _ := f.request(t, http.MethodGet, "/api/inbox/group-thread?"+query.Encode(), 1, nil, "", http.StatusOK, "0")
 			group := decodeRouterAcceptance[struct {
 				Total   int64 `json:"total"`

@@ -279,7 +279,7 @@ func (r *leadMiningJudgementRepo) GetQualityStats(ctx context.Context, days int)
 
 	var byChannel []map[string]any
 	if err := db.Session(&gorm.Session{}).
-		Select("COALESCE(NULLIF(group_code,''),'unknown') AS platform, COUNT(*) AS total, SUM(CASE WHEN matched THEN 1 ELSE 0 END) AS matched_total").
+		Select("COALESCE(NULLIF(group_code,''),'unknown') AS group_code, COUNT(*) AS total, SUM(CASE WHEN matched THEN 1 ELSE 0 END) AS matched_total").
 		Group("COALESCE(NULLIF(group_code,''),'unknown')").Order("total DESC").Limit(20).Scan(&byChannel).Error; err != nil {
 		return nil, err
 	}
@@ -347,7 +347,7 @@ func (r *leadMiningJudgementRepo) GetQualityStatsScoped(ctx context.Context, acc
 
 	var byChannel []map[string]any
 	if err := db.Session(&gorm.Session{}).
-		Select("COALESCE(NULLIF(group_code,''),'unknown') AS platform, COUNT(*) AS total, SUM(CASE WHEN matched THEN 1 ELSE 0 END) AS matched_total").
+		Select("COALESCE(NULLIF(group_code,''),'unknown') AS group_code, COUNT(*) AS total, SUM(CASE WHEN matched THEN 1 ELSE 0 END) AS matched_total").
 		Group("COALESCE(NULLIF(group_code,''),'unknown')").Order("total DESC").Limit(20).Scan(&byChannel).Error; err != nil {
 		return nil, err
 	}
