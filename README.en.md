@@ -1,12 +1,12 @@
 <div align="center">
 
-# 🐝 HiveMtk · Open-Source SCRM, CRM & AI Marketing System
+# 🐝 HiveMtk · Open-Source SCRM, CRM & CDP with AI Sales Growth
 
 **Turn your best salesperson's playbook into every rep's daily workflow.**
 
-Open-source SCRM / CRM / CDP in one workspace. One workspace for every social channel, one AI agent for every customer conversation, and customer data that stays inside your network.
+Open-source SCRM / CRM / CDP in one workspace. One workspace for every social channel, one AI agent for every customer conversation; local inference by default keeps core data inside your environment.
 
-[Product Positioning](#product-positioning) · [Core Capabilities](#core-capabilities) · [Use Cases](#typical-use-cases) · [5-Minute Self-Hosting](#-up-and-running-in-5-minutes) · [FAQ](#faq)
+[🚀 Try Online](https://work.xapptool.cn) · [Product Positioning](#product-positioning) · [Core Capabilities](#core-capabilities) · [Use Cases](#typical-use-cases) · [Quick Start](#-quick-start) · [FAQ](#faq)
 
 </div>
 
@@ -26,11 +26,27 @@ Open-source SCRM / CRM / CDP in one workspace. One workspace for every social ch
 
 ---
 
+## Product Positioning
+
+**HiveMtk** ("Hive" + "Marketing Toolkit") is a self-hosted, open-source **AI sales growth and social CRM system** built for private-domain and owned-channel marketing. It combines **SCRM (Social CRM), CRM, a CDP (Customer Data Platform)** and AI sales agents in one workspace, covering the full funnel: **acquisition → lead discovery → customer profiling → follow-up → closing → retention**:
+
+- **Omnichannel reach and unified inbox**: WeCom, WeChat Official Accounts, WeCom Customer Service, Feishu, Telegram, WhatsApp, Slack, OneBot (QQ), TikTok, Douyin, Xiaohongshu, Kuaishou, Xianyu, Email, SMS and a website customer-service widget in one place, with multi-account aggregation.
+- **AI lead discovery and lead mining**: detect sales leads from group/private chats and social comments and interactions, with automatic scoring, deduplication, evidence traceability, routing and a lead pool.
+- **AI customer profiling and Customer 360**: extract profile tags and summaries from multi-turn conversations, combined with OneID identity resolution, Customer 360, RFM segmentation and audience building.
+- **Supply chain agent for B2B supply-demand matching and matchmaking**: extract buyer needs and seller resources from conversations, match opportunities across authorized accounts and notify account owners.
+- **AI sales agents and customer service (AI SDR)**: ReAct autonomous agents call 45 tools, combined with SOPs, scripts, objection handling, confidence-based human handoff and local knowledge-base RAG.
+- **Marketing automation and customer journey**: marketing canvas, automated SOPs, customer journeys, follow-up tasks, opportunities and LTC (lead-to-cash), churn prediction, reactivation campaigns and GEO optimization.
+- **Local knowledge-base RAG and local inference by default**: the llama.cpp (Qwen2.5) + TEI local inference stack runs conversations, knowledge base, embeddings and retrieval in your own environment by default; enabling external models, third-party channels, webhooks or platform connections sends relevant data to those services according to configuration.
+
+**Who it's for**: growing 5–50 person sales and operations teams · businesses that need lead generation, owned-channel operations, customer profiling and B2B matchmaking · compliance-sensitive industries (finance, healthcare, government) · teams that want data ownership without SaaS vendor lock-in.
+
+---
+
 ## At a Glance
 
 | | | | |
 |---|---|---|---|
-| **94** business modules<br>SCRM + CRM + CDP + AI automation | **10+** reach channels<br>WeCom / Feishu / Douyin / Xiaohongshu / WhatsApp… | **45** agent tools<br>ReAct autonomous orchestration | **0** core data egress<br>Local inference, fully offline-capable |
+| **24** functional modules<br>7 base + 17 optional | **10+** reach channels<br>WeCom / Feishu / Douyin / Xiaohongshu / WhatsApp… | **45** agent tools<br>ReAct autonomous orchestration | **Self-hosted**<br>Local inference by default, core data in your environment |
 
 ---
 
@@ -46,32 +62,16 @@ Open-source SCRM / CRM / CDP in one workspace. One workspace for every social ch
 
 ---
 
-## Product Positioning
+## Evaluation Checklist
 
-**HiveMtk** ("Hive" + "Marketing Toolkit") is a self-hosted, open-source **AI private-domain marketing and sales growth system**. It combines **SCRM (Social CRM), CRM, a CDP (Customer Data Platform)** and AI sales agents in one workspace, covering the full funnel: **acquisition → lead discovery → customer profiling → follow-up → closing → retention**:
-
-- **Omnichannel reach and unified inbox**: WeCom, WeChat Official Accounts, WeCom Customer Service, Feishu, Telegram, WhatsApp, Slack, OneBot (QQ), TikTok, Douyin, Xiaohongshu, Kuaishou, Xianyu, Email, SMS and a website customer-service widget in one place, with multi-account aggregation.
-- **AI lead discovery and lead mining**: detect sales leads from group/private chats and social comments and interactions, with automatic scoring, deduplication, evidence traceability, routing and a lead pool.
-- **AI customer profiling and Customer 360**: extract profile tags and summaries from multi-turn conversations, combined with OneID identity resolution, Customer 360, RFM segmentation and audience building.
-- **Supply chain agent and B2B supply-demand matching / matchmaking**: extract buyer needs and seller resources from conversations, match opportunities across authorized accounts and notify account owners.
-- **AI sales agents and customer service (AI SDR)**: ReAct autonomous agents call 45 tools, combined with SOPs, scripts, objection handling, confidence-based human handoff and local knowledge-base RAG.
-- **Marketing automation and customer journey**: marketing canvas, automated SOPs, customer journeys, follow-up tasks, opportunities and LTC (lead-to-cash), churn prediction, reactivation campaigns and GEO optimization.
-- **Local knowledge-base RAG and data sovereignty**: llama.cpp (Qwen2.5) + TEI local inference stack keeps conversations, knowledge base, embeddings and retrieval inside your network.
-
-**Who it's for**: growing sales and operations teams of 5–50 · businesses that need lead generation, private-domain operations, customer profiling and B2B matchmaking · compliance-sensitive industries (finance, healthcare, government) · teams that want data ownership without SaaS vendor lock-in.
-
----
-
-## How It Compares
-
-| Dimension | **HiveMtk** (this repo) | Dify / FastGPT | Commercial SCRM | SourceQue / MoChat |
-|-----------|------------------------|----------------|-----------------|--------------------|
-| Core positioning | AI private-domain marketing and sales growth system (SCRM / CRM / CDP) | General LLM app platform | Commercial SaaS | WeCom SCRM |
-| Reach channels | **Multi-channel (10+)** | None built-in | 1–3 | 1 (WeCom) |
-| AI capability | **Lead mining + customer profiling + B2B matchmaking + ReAct agents + 45 tools** | Visual Workflow | Basic CS bot | Simple RAG / none |
-| Data deployment | **Private deployment + local inference** | Self-host / SaaS | Cloud | SaaS / private |
-| License | AGPL-3.0 | Apache-2.0 | Proprietary | Partially open |
-| Best for | Teams wanting **self-control, multi-channel reach and strong AI** | Pure AI app development | SMBs without IT | WeCom power users |
+| Consideration | What to Verify | HiveMtk's Approach |
+|---------------|----------------|--------------------|
+| Business coverage | Whether acquisition, leads, profiling, follow-up, closing and retention are covered in one system | Integrated SCRM + CRM + CDP + AI sales and B2B matchmaking |
+| AI depth | Whether AI is a general workflow builder or built into marketing and sales workflows | Built-in lead mining, customer profiling, supply-chain matchmaking, ReAct agents and 45 tools |
+| Channel access | Which channels are supported and how multi-account management works | 10+ channels including WeCom, Feishu, WhatsApp, Telegram, Douyin and Xiaohongshu, with a unified inbox |
+| Data boundary | Where data is stored and when external services receive data | Private deployment and local inference by default; enabling external models, channels, webhooks or platform connections sends relevant data according to configuration |
+| License | Whether private deployment, modification and commercial use are allowed | AGPL-3.0: internal private deployment and modification are free; network services built on modified code must release the modifications |
+| Team fit | Whether your team has the IT/operations capacity to maintain it | Growing 5–50 person sales and operations teams, or businesses needing private deployment and customization |
 
 ---
 
@@ -130,14 +130,14 @@ The unified inbox covers cross-channel conversation merging, message hub, channe
 - **Marketing automation**: marketing canvas, SOP engine, customer journey orchestration, bulk sending, scheduled tasks, live QR codes, short-link tracking and asset library.
 - **Sales and analytics**: sales workbench, sales cockpit, conversion funnel, channel performance reports and custom reports.
 
-### 🔒 Data Security: Local Inference, Core Data Stays On-Prem
+### 🔒 Data Security: Local Inference by Default, Core Data in Your Environment
 
 - **Local inference stack**: llama.cpp (Qwen2.5) + TEI (bge-m3 + bge-reranker-v2-m3) — three OpenAI-compatible services (LLM / Embedding / Rerank) inside your network.
-- **Fully offline-capable**: conversations, knowledge base, embeddings and retrieval all complete within your perimeter.
+- **Runs in your environment by default**: conversations, knowledge base, embeddings and retrieval complete within your perimeter by default; enabling external models, third-party channels, webhooks or platform connections sends relevant data to those services according to configuration.
 - **FRP private tunneling**: visitors come in from the public internet, data flows back through the tunnel — the cloud never stores a message.
-- **Compliance-friendly**: supports data-residency and private-deployment baselines.
-- **Optional cloud LLM**: point `LLM_BASE_URL` at DeepSeek/OpenAI for stronger models while keeping Embedding/Rerank local.
-- **Optional platform component**: the separate hivemtk-platform component is off by default; even when self-hosted, it handles only install/version metadata and never touches conversations or business data.
+- **Compliance-friendly**: helps meet data-residency, data-export control and private-deployment baselines.
+- **Optional cloud LLM**: point `LLM_BASE_URL` at DeepSeek/OpenAI for stronger models; when enabled, relevant conversation text is sent to the chosen model service, while Embedding/Rerank can remain local.
+- **Optional platform component**: the separate hivemtk-platform component is an optional self-hosted component, off by default; when enabled it supports module sync, subscriptions, asset marketplace, heartbeats and other platform capabilities. The data exchanged depends on your deployment configuration.
 
 ### 🎯 GEO Optimization: AI-Search Acquisition Loop
 
@@ -151,6 +151,14 @@ Brand config → Keyword distillation → Content creation → Multi-model valid
 
 Keyword distillation · E-E-A-T + Schema injection · multi-vendor LLM simulation quantifying your "AI answer seat" · RAG grounding to brand facts · high-authority platform syndication. Full guide: [user-server/docs/geo-module-guide.md](user-server/docs/geo-module-guide.md).
 
+### 🧭 Getting Started with New Features
+
+| Goal | Step 1 | Step 2 | Step 3 |
+|------|--------|--------|--------|
+| AI lead mining | Enable lead discovery on a channel account | Configure keywords/prompts and notification scope | Review evidence and scores in the lead pool, then assign to sales |
+| AI customer profiling | Enable group/private chat profiling on a channel account | Configure the profile tag pool, keywords and persona | View tags, summaries and evidence in Customer 360 |
+| B2B matchmaking | Admin creates and enables the supply chain agent | Bind channel accounts, matching scope and notification group | Review matches and notify owners to follow up |
+
 ---
 
 ## Typical Use Cases
@@ -160,17 +168,19 @@ Keyword distillation · E-E-A-T + Schema injection · multi-vendor LLM simulatio
 | Lead generation and AI sales follow-up | Social comment and chat lead mining + lead scoring + auto-reply + objection handling + opportunity follow-up | Franchise / EdTech / Medical aesthetics / B2B services |
 | Customer profiling and tiered private-domain operations | AI profile tags + Customer 360 + OneID + RFM + audience building + automated outreach | Retail / Beauty / Mother & baby / Membership operations |
 | B2B supply-demand matchmaking | Buyer demand and seller resource extraction + authorized-scope matching + owner notification | Wholesale trade / Manufacturing / Cross-border supply chains / B2B services |
-| WeCom SCRM multi-account aggregation | Unified inbox + customer asset consolidation + departure inheritance | Chain stores / Brands |
+| WeCom SCRM multi-account aggregation | Multi-account unified inbox + channel groups + Customer 360 and tag consolidation | Chain stores / Brands |
 | AI customer service / RAG knowledge base | Hybrid retrieval + 24/7 auto-reply | E-commerce / SaaS / After-sales |
 | Marketing automation SOP | Visual SOP editor + RFM segmentation + churn prediction + reactivation | Membership retail / Beauty |
 | Cross-border multi-channel outreach | TikTok + WhatsApp + Telegram + Email unified | Cross-border e-commerce / Global brands |
-| Compliant private deployment | Local inference + no data egress + row-level security + audit archive | Finance / Healthcare / Government |
+| Compliant private deployment | Local inference + data kept in your environment by default + row-level security + audit archive | Finance / Healthcare / Government |
 
 ---
 
-## 🚀 Up and Running in 5 Minutes
+## 🚀 Quick Start
 
 > Requirements: Docker 24+ with Docker Compose v2. Minimum hardware 4 cores / 8GB RAM / 50GB disk (dev tier); recommended 8 cores / 16GB (prod tier with 14B model). GPU optional — CPU-only inference works.
+>
+> The install script builds the frontend and backend and downloads models; actual time depends on your network and machine.
 
 ```bash
 # 1. Clone (Gitee primary for China; GitHub mirror elsewhere)
@@ -195,13 +205,17 @@ For dev/prod model tiers, common commands, and backup/restore operations, see [d
 
 ## FAQ
 
-**How is it different from Dify / FastGPT?**
+**How is it different from a general-purpose LLM application platform?**
 
-HiveMtk is a private-domain marketing and sales growth system focused on "multi-channel reach + lead mining + customer profiling + supply-chain matchmaking + sales playbook SOPs + CDP + local inference", shipping 94 business modules out of the box. Dify / FastGPT are general LLM application platforms oriented around Workflow orchestration, without built-in marketing business.
+HiveMtk is a business system built for private-domain marketing and sales growth, focused on "multi-channel reach + lead mining + customer profiling + supply-chain matchmaking + sales playbook SOPs + CDP + local inference", with 24 functional modules (7 base + 17 optional) out of the box. General-purpose LLM application platforms focus on Workflow orchestration and do not include built-in marketing business logic.
 
 **How do lead mining and customer profiling work?**
 
 AI lead discovery detects purchase, procurement, supply, partnership and other intents in group chats, private chats and social interactions, then combines keyword/semantic recall with structured LLM judgment to produce scored leads with evidence. AI customer profiling reads multi-turn conversations and extracts confidence-scored customer tags and summaries into the customer profile. Both can be enabled independently per channel account.
+
+**Can I enable only lead mining or customer profiling without auto-reply?**
+
+Yes. Each channel account can independently enable AI reply, AI lead discovery or AI customer profiling. With auto-reply off, your team can reply manually while AI continues to find leads and organize customer tags.
 
 **Is the supply chain agent e-commerce fulfillment SCM?**
 
@@ -211,9 +225,9 @@ No. HiveMtk's supply chain agent performs **B2B supply-demand information organi
 
 ✅ Fully open-source under AGPL-3.0. Fork, self-host, extend, and use commercially — free. The only constraint: if you offer a modified version as a network service (SaaS / cloud API), you must release your modifications under AGPL-3.0 as well. Internal-only self-hosting never triggers this.
 
-**Does data really stay on-premise?**
+**Will my data leave my environment?**
 
-✅ With default local inference, conversations, knowledge base, embeddings and retrieval all stay inside your network; with FRP tunneling the cloud never stores a message. The platform component is optional and self-hosted, handling only install and version metadata without touching conversations or customer data. Even with a cloud LLM, only necessary desensitized text is sent, and Embedding/Rerank can remain local.
+With default local inference, conversations, knowledge base, embeddings and retrieval run in your own environment; with FRP tunneling the cloud never stores a message. Messages and business data can be kept in your environment; enabling external models, third-party channels, webhooks or platform connections sends relevant data to those services according to configuration. Embedding/Rerank can remain local.
 
 **Which LLMs are supported?**
 
@@ -251,7 +265,7 @@ No. HiveMtk's supply chain agent performs **B2B supply-demand information organi
    └─────────────────────────────────────────────────┘
 ```
 
-The platform component (separate hivemtk-platform repo) is optional and off by default; when enabled it handles only install and version metadata and never touches, stores or accesses business data.
+The platform component (separate hivemtk-platform repo) is an optional self-hosted component, off by default; when enabled it supports module sync, subscriptions, asset marketplace, heartbeats and other platform capabilities. The data exchanged depends on your deployment configuration.
 
 The backend is organized into five layers: Controller → Service → Repository → Model → DTO. Full specification: [docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md](docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md); deployment split with the platform: [docs/operations/MERCHANT_DEPLOYMENT.md](docs/operations/MERCHANT_DEPLOYMENT.md).
 
@@ -284,20 +298,20 @@ hivemtk/                        # User-side repo
 | 📖 Chinese readme | [README.md](README.md) |
 | 📚 Doc index | [docs/INDEX.md](docs/INDEX.md) |
 | 🚀 Deployment guide / Troubleshooting | [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) · [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
-| 📦 94 feature modules in detail | [docs/marketing-features/README.md](docs/marketing-features/README.md) |
+| 📦 Feature modules in detail | [docs/marketing-features/README.md](docs/marketing-features/README.md) |
 | 📕 Handbook (human / AI four volumes) | [docs/handbook/README.md](docs/handbook/README.md) |
 | 🤝 Contributing / Security | [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) |
 
 ---
 
-## Feature Modules (94 Business Modules · 5-Layer Architecture)
+## Feature Modules (24 Functional Modules · 5-Layer Architecture)
 
 > Full details and operating handbook: [docs/marketing-features/README.md](docs/marketing-features/README.md) and [docs/handbook/](docs/handbook/README.md). Grouped by business domain below.
 
 | Layer | Core Modules | Key Capabilities |
 |-------|--------------|------------------|
-| **AI Engine** | LLM routing & fallback · ReAct agent loop · tools & guardrails · RAG retrieval · knowledge pipeline · humanization · self-learning loop · multi-agent · quality evaluation | 7-scenario routing · 4-level fallback · 45 atomic tools · multi-layer guardrails · hybrid RRF retrieval · conformal calibration |
-| **Business Process** | Inbound orchestration · sales reply pipeline · intent recognition · SOP engine · confidence & handoff · objection handling · lead discovery agent · customer profiling agent · supply chain agent · customer journey · marketing automation | Multi-turn lead judgment · profile tag extraction · supply-demand matching & notification · 13 coarse / 27 fine intents · five-signal confidence · A/B routing |
+| **AI Engine** | LLM routing & fallback · ReAct agent loop · tools & guardrails · RAG retrieval · knowledge pipeline · humanization · self-learning loop · multi-agent · quality evaluation | 7-scenario routing · 4-level fallback · 45 atomic tools · multi-layer guardrails · hybrid vector and keyword retrieval · reranking |
+| **Business Process** | Inbound orchestration · sales reply pipeline · intent recognition · SOP engine · confidence & handoff · objection handling · lead discovery agent · customer profiling agent · supply chain agent · customer journey · marketing automation | Multi-turn lead judgment · profile tag extraction · supply-demand matching & notification · multi-intent recognition · confidence-based handoff · A/B routing |
 | **Channel Reach** | 10+ channel access · unified inbox · channel groups · bulk sending · scheduled tasks · message recall · platform cards · short-link tracking · live QR codes · asset library | WeCom / WeChat Official Accounts / WeCom CS / Feishu / Telegram / WhatsApp / Slack / OneBot / TikTok / Douyin / Xiaohongshu / Kuaishou / Xianyu / Email / SMS / Web Widget |
 | **Customer Data** | OneID identity resolution · Customer 360 · lead mining & lead pool · lead scoring · AI customer profiling · tag & RFM tiers · behavioral events · customer consent & preferences · opportunities/CRM · supply-demand matchmaking · session management · blocklist | Cross-channel identity resolution · conversational auto-tagging · supply-demand matching · public pool · audience building · behavioral events |
 | **System Management** | Users / roles / permissions · 10-language UI · audit logs · backup & restore · feature flags · monitoring · platform app credentials | `/health` `/healthz` `/readyz` · visual LLM routing configuration |
@@ -329,7 +343,7 @@ Proactive outreach (SMS / email / social DM / Telegram / WhatsApp) is a core sen
 
 ⭐ **Star / Watch to follow along**
 
-**All Channels · True AI Autonomy · Data Stays On-Prem**
+**All Channels · True AI Autonomy · Data Stays in Your Environment**
 
 Made with ❤️ by HiveMtk Team
 
