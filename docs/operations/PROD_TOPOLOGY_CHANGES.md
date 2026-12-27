@@ -3211,3 +3211,19 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - UI：每篇文档删除均出现确认弹窗并点击“确定”，页面出现 `删除成功` toast 且对应行消失。
 - 风险/后续：两个 RAG 产品当前无文档，59 仍绑定这两个产品；后续需补充经审核的准确知识文档（按 README/产品事实）再上线使用，避免回答缺乏知识支撑。未导入新文档、未改代码、未重新部署。
 - 本次仅修改线上配置与文档，无代码变更、无重新部署，线上版本仍为 `fe3a0601b`。
+
+## 2026-12-27 渠道分组二次审核收口修复发布
+
+- 代码范围：`0d75c3c5e fix(channel-group): close second review remediation gaps`、`df5dbe335 docs(ops): document channel contracts and SageX pending cleanup`，已推送 `upstream/master` 与 `gitee-upstream/master`；发布时 HEAD 为 `f769af8ef9282b214ce89fd7d4ceb7dcbb96d406`（含并行会话追加的 `docs/operations` 记录，Go 代码树与二次审核修复一致）。
+- 修复内容：
+  - 渠道/分组契约：`sourcechannel.GroupCode` 对未知 raw 渠道 fail-closed；自定义持久分组通过 `normalizeKnownOrStoredGroupCode` / `storedGroupCode` 保留；`channelgroup` 种子只读并防御性深拷贝；创建自定义分组拒绝已知分组及可映射 raw 别名；webhook 能力解析失败、未知 AI 分组、未知 `msn` 渠道发送均拒绝；DNC 与同意逻辑对未知渠道 fail-closed；`sameServiceGroupCode` 保留非空自定义分组比较。
+  - SageX 原始渠道与出站：bridge/inbox/media/testutil 写入保留 `extra.source_channel`；bridge outbox `platform` 按原始渠道 → `-out-` 前缀 → 已持久化非 `sagex` 注册分组推导并过滤无效平台；SageX SQL 认领要求原始渠道非空且非 `sagex`；同步适配 tracing 自定义分组归属与相关测试夹具。
+  - 历史清理：新增 `v3.226.0` 迁移，将整改上线前缺少有效原始渠道的 SageX pending 出站标记为 `expired`（`push_error=outbound_historical_pending_expired`）；新增 `scripts/check-retired-channel-symbols.py` 及自测并接入 `Makefile audit`；新增 `docs/operations/CHANNEL_CONTRACT_MATRIX.md`。
+- 验证：
+  - `go test ./internal/service -count=1 -timeout 20m` 全通过（602.213s）；其余全部包串行隔离全通过，覆盖 `repository`（103.852s）、`router`（35.255s）、`controller`、`bridge`、`channelgw`、迁移、`test/integration` 等。
+  - `gofmt`（改动及新增 Go 文件）、`go vet ./...`、`go build ./...`、`git diff --check` 通过；`make -k audit` 除既有 i18n 门（`locale_orphans 45` 对比基线 `0`，相关输入与 HEAD 一致）外全部通过，后续审计门禁逐项单独执行通过。
+  - 首次链 A 发布在构建阶段发现 HEAD 被并行文档提交推进到 `f769af8ef`，脚本按 revision 校验拒绝上传，未触碰生产；基于完整 `make test-go` 全绿（`rc=0`）及新增提交仅改文档的差异，使用 `--skip-tests` 重跑并保留 `go vet`、编译、上传、健康检查和自动回滚门。
+- 生产发布：
+  - `deploy/deploy-api.sh --skip-tests` 成功，`DEPLOY_RC:0`，线上代码 `f769af8ef9282b214ce89fd7d4ceb7dcbb96d406`，部署时间 `2026-12-27T19:42:38+08:00`，本地/远端二进制 sha256 `20f1a12323a9ae01ba442c03479168dcdbd7bc7214407ae36004df4126793b14`，镜像 `sha256:9c130187a0b7254a324892eae693e1bdcb8e027fe67307cf5bd1b535d419f71f`，容器启动 `2026-12-27T11:42:24.381380376Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261227-194138`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，默认口令探针 GREEN（401）；`deploy/.api-deploy-state.json` 已同步。
+  - 发布后核验：`migration_records` 253 条 completed，`v3.226.0` 为 `completed`；本次迁移将 185 条历史 pending 标记为 `outbound_historical_pending_expired`（其中 `sagex-out-%` 28 条：账号 11 1 条、13 12 条、57 15 条；另有 157 条更早的其它形态历史 pending，均缺失有效 `source_channel`），剩余命中条件 pending 为 0；容器/公网 `/api/health` ok，部署后容器日志无 panic/fatal。
+  - 本次仅发布 Go API，无 bridge 扩展改动，未执行链 B/C；历史 pending 只做状态过期，未回填或重放真实客户消息。
