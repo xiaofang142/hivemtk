@@ -4,7 +4,7 @@
 
 **Turn your best salesperson's playbook into every rep's daily workflow.**
 
-Open-source SCRM / CRM / CDP in one workspace. One workspace for every social channel, one AI agent for every customer conversation; local inference by default keeps core data inside your environment.
+Open-source SCRM / CRM / CDP in one workspace: one workspace for multi-channel conversations, one AI agent for customer engagement. Built-in AI lead discovery and scoring, customer profiling, B2B matchmaking, unified inbox and marketing automation; local inference by default keeps core data inside your environment.
 
 [🚀 Try Online](https://work.xapptool.cn) · [Product Positioning](#product-positioning) · [Core Capabilities](#core-capabilities) · [Use Cases](#typical-use-cases) · [Quick Start](#-quick-start) · [FAQ](#faq)
 
@@ -14,7 +14,7 @@ Open-source SCRM / CRM / CDP in one workspace. One workspace for every social ch
 
 [![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vue.js&logoColor=white)](https://vuejs.org)
-[![Docker](https://img.shields.io/badge/Docker-24+-2496ED?logo=docker&logoColor=white)](https://www.docker.com)
+[![Docker Compose v2](https://img.shields.io/badge/Docker%20Compose-v2-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
 [![PostgreSQL 15+](https://img.shields.io/badge/PostgreSQL-15+-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org)
 [![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Gitee](https://img.shields.io/badge/Gitee-xhpmayun%2Fhivemtk-C71D23?logo=gitee)](https://gitee.com/xhpmayun/hivemtk)
@@ -28,7 +28,7 @@ Open-source SCRM / CRM / CDP in one workspace. One workspace for every social ch
 
 ## Product Positioning
 
-**HiveMtk** ("Hive" + "Marketing Toolkit") is a self-hosted, open-source **AI sales growth and social CRM system** built for private-domain and owned-channel marketing. It combines **SCRM (Social CRM), CRM, a CDP (Customer Data Platform)** and AI sales agents in one workspace, covering the full funnel: **acquisition → lead discovery → customer profiling → follow-up → closing → retention**:
+**HiveMtk** ("Hive" + "Marketing Toolkit") is an open-source **AI sales growth and social CRM system** for private-domain and owned-channel marketing, available as a self-hosted deployment or as an official cloud edition online. It combines **SCRM (Social CRM), CRM, a CDP (Customer Data Platform)** and AI sales agents in one workspace, covering the full funnel: **acquisition → lead discovery → customer profiling → follow-up → closing → retention**:
 
 - **Omnichannel reach and unified inbox**: WeCom, WeChat Official Accounts, WeCom Customer Service, Feishu, Telegram, WhatsApp, Slack, OneBot (QQ), TikTok, Douyin, Xiaohongshu, Kuaishou, Xianyu, Email, SMS and a website customer-service widget in one place, with multi-account aggregation.
 - **AI lead discovery and lead mining**: detect sales leads from group/private chats and social comments and interactions, with automatic scoring, deduplication, evidence traceability, routing and a lead pool.
@@ -36,7 +36,7 @@ Open-source SCRM / CRM / CDP in one workspace. One workspace for every social ch
 - **Supply chain agent for B2B supply-demand matching and matchmaking**: extract buyer needs and seller resources from conversations, match opportunities across authorized accounts and notify account owners.
 - **AI sales agents and customer service (AI SDR)**: ReAct autonomous agents call 45 tools, combined with SOPs, scripts, objection handling, confidence-based human handoff and local knowledge-base RAG.
 - **Marketing automation and customer journey**: marketing canvas, automated SOPs, customer journeys, follow-up tasks, opportunities and LTC (lead-to-cash), churn prediction, reactivation campaigns and GEO optimization.
-- **Local knowledge-base RAG and local inference by default**: the llama.cpp (Qwen2.5) + TEI local inference stack runs conversations, knowledge base, embeddings and retrieval in your own environment by default; enabling external models, third-party channels, webhooks or platform connections sends relevant data to those services according to configuration.
+- **Local knowledge-base RAG and local inference by default**: a llama.cpp (llama-server) local inference stack with Qwen2.5, bge-m3 and bge-reranker-v2-m3 runs conversations, knowledge base, embeddings and retrieval in your own environment by default; enabling external models, third-party channels, webhooks or platform connections sends relevant data to those services according to configuration.
 
 **Who it's for**: growing 5–50 person sales and operations teams · businesses that need lead generation, owned-channel operations, customer profiling and B2B matchmaking · compliance-sensitive industries (finance, healthcare, government) · teams that want data ownership without SaaS vendor lock-in.
 
@@ -70,7 +70,7 @@ Open-source SCRM / CRM / CDP in one workspace. One workspace for every social ch
 | AI depth | Whether AI is a general workflow builder or built into marketing and sales workflows | Built-in lead mining, customer profiling, supply-chain matchmaking, ReAct agents and 45 tools |
 | Channel access | Which channels are supported and how multi-account management works | 10+ channels including WeCom, Feishu, WhatsApp, Telegram, Douyin and Xiaohongshu, with a unified inbox |
 | Data boundary | Where data is stored and when external services receive data | Private deployment and local inference by default; enabling external models, channels, webhooks or platform connections sends relevant data according to configuration |
-| License | Whether private deployment, modification and commercial use are allowed | AGPL-3.0: internal private deployment and modification are free; network services built on modified code must release the modifications |
+| License | Whether private deployment, modification and commercial use are allowed | AGPL-3.0: free to self-host, modify and use commercially; if a modified version serves external users over a network, the modified source must be provided under the license |
 | Team fit | Whether your team has the IT/operations capacity to maintain it | Growing 5–50 person sales and operations teams, or businesses needing private deployment and customization |
 
 ---
@@ -132,9 +132,9 @@ The unified inbox covers cross-channel conversation merging, message hub, channe
 
 ### 🔒 Data Security: Local Inference by Default, Core Data in Your Environment
 
-- **Local inference stack**: llama.cpp (Qwen2.5) + TEI (bge-m3 + bge-reranker-v2-m3) — three OpenAI-compatible services (LLM / Embedding / Rerank) inside your network.
+- **Local inference stack**: llama.cpp (llama-server) powers three OpenAI-compatible services — LLM (Qwen2.5), Embedding (bge-m3) and Rerank (bge-reranker-v2-m3) — all inside your network.
 - **Runs in your environment by default**: conversations, knowledge base, embeddings and retrieval complete within your perimeter by default; enabling external models, third-party channels, webhooks or platform connections sends relevant data to those services according to configuration.
-- **FRP private tunneling**: visitors come in from the public internet, data flows back through the tunnel — the cloud never stores a message.
+- **FRP private tunneling**: visitors come in from the public internet, traffic is forwarded back through the tunnel — the cloud only forwards traffic and stores no messages.
 - **Compliance-friendly**: helps meet data-residency, data-export control and private-deployment baselines.
 - **Optional cloud LLM**: point `LLM_BASE_URL` at DeepSeek/OpenAI for stronger models; when enabled, relevant conversation text is sent to the chosen model service, while Embedding/Rerank can remain local.
 - **Optional platform component**: the separate hivemtk-platform component is an optional self-hosted component, off by default; when enabled it supports module sync, subscriptions, asset marketplace, heartbeats and other platform capabilities. The data exchanged depends on your deployment configuration.
@@ -178,25 +178,33 @@ Keyword distillation · E-E-A-T + Schema injection · multi-vendor LLM simulatio
 
 ## 🚀 Quick Start
 
-> Requirements: Docker 24+ with Docker Compose v2. Minimum hardware 4 cores / 8GB RAM / 50GB disk (dev tier); recommended 8 cores / 16GB (prod tier with 14B model). GPU optional — CPU-only inference works.
+> Requirements: Linux or macOS (Homebrew required on macOS); Git, Go 1.26+, Node.js 18+, Docker with Docker Compose v2, and make. `make install` installs llama.cpp (Homebrew on macOS, apt or cmake on Linux) and downloads models.
 >
-> The install script builds the frontend and backend and downloads models; actual time depends on your network and machine.
+> Hardware: minimum 4 cores / 8GB RAM / 60GB SSD (dev tier, Qwen2.5-3B); recommended 8 cores / 16GB RAM / 200GB SSD (prod tier, Qwen2.5-14B). GPU optional — CPU-only inference works.
+>
+> The install script builds the frontend and widget, downloads models, and starts the data layer and inference stack; actual time depends on your network and machine.
 
 ```bash
 # 1. Clone (Gitee primary for China; GitHub mirror elsewhere)
 git clone https://gitee.com/xhpmayun/hivemtk.git && cd hivemtk
 
-# 2. One-click install: .env template + build frontends + download models + start data layer & inference stack
+# 2. Create and edit configuration before installing
+cp .env-example .env
+vim .env   # Required: POSTGRES_PASSWORD / REDIS_PASSWORD / JWT_SECRET / FIELD_ENCRYPTION_KEY
+           # Production: MASTER_KEY / SEED_PASSWORD; Optional: LLM_BASE_URL / LLM_MODEL / LLM_API_KEY
+           # When enabling the platform component: PLATFORM_ENABLED / MERCHANT_API_SECRET
+# Or generate secrets with the wizard: python3 scripts/deploy-wizard.py
+
+# 3. One-click install: build frontend & widget, install llama.cpp, download models, start data layer & inference stack
 make install
 
-# 3. Set secrets
-vim .env   # Required: POSTGRES_PASSWORD / REDIS_PASSWORD / JWT_SECRET
-           # Optional: LLM_BASE_URL / LLM_MODEL / LLM_API_KEY
-           # When enabling the platform component: PLATFORM_ENABLED / MERCHANT_API_SECRET
+# 4. Start backend (also serves the built frontend) → http://localhost:8204
+make dev
+# Frontend hot-reload dev server (optional, another terminal) → http://localhost:8211
+cd user-web && npm run dev
 
-# 4. Start
-make dev                    # user-server with hot reload → http://localhost:8204
-cd user-web && npm run dev  # Admin workspace → http://localhost:8211 (another terminal)
+# 5. Initialize admin account and demo data (after the server is up, in another terminal)
+SEED_PASSWORD='<your-strong-password>' bash scripts/bootstrap.sh
 ```
 
 For dev/prod model tiers, common commands, and backup/restore operations, see [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
@@ -207,7 +215,7 @@ For dev/prod model tiers, common commands, and backup/restore operations, see [d
 
 **How is it different from a general-purpose LLM application platform?**
 
-HiveMtk is a business system built for private-domain marketing and sales growth, focused on "multi-channel reach + lead mining + customer profiling + supply-chain matchmaking + sales playbook SOPs + CDP + local inference", with 24 functional modules (7 base + 17 optional) out of the box. General-purpose LLM application platforms focus on Workflow orchestration and do not include built-in marketing business logic.
+HiveMtk is a business system built for private-domain marketing and sales growth, focused on "multi-channel reach + lead mining + customer profiling + supply-chain matchmaking + sales playbook SOPs + CDP + local inference", with 24 functional modules (7 base + 17 optional) available on demand. General-purpose LLM application platforms focus on Workflow orchestration and do not include built-in marketing business logic.
 
 **How do lead mining and customer profiling work?**
 
@@ -223,11 +231,11 @@ No. HiveMtk's supply chain agent performs **B2B supply-demand information organi
 
 **Is it really open-source? Can I use it commercially?**
 
-✅ Fully open-source under AGPL-3.0. Fork, self-host, extend, and use commercially — free. The only constraint: if you offer a modified version as a network service (SaaS / cloud API), you must release your modifications under AGPL-3.0 as well. Internal-only self-hosting never triggers this.
+✅ Fully open-source under AGPL-3.0. Fork, self-host, extend and use commercially for free. If a modified version serves external users over a network (for example as a SaaS or cloud API), you must provide those users with the modified source under AGPL-3.0; internal-only use without external network service does not trigger this obligation.
 
 **Will my data leave my environment?**
 
-With default local inference, conversations, knowledge base, embeddings and retrieval run in your own environment; with FRP tunneling the cloud never stores a message. Messages and business data can be kept in your environment; enabling external models, third-party channels, webhooks or platform connections sends relevant data to those services according to configuration. Embedding/Rerank can remain local.
+With default local inference, conversations, knowledge base, embeddings and retrieval run in your own environment; with FRP tunneling the cloud only forwards traffic and stores no messages. Messages and business data can be kept in your environment; enabling external models, third-party channels, webhooks or platform connections sends relevant data to those services according to configuration. Embedding/Rerank can remain local.
 
 **Which LLMs are supported?**
 
@@ -237,9 +245,9 @@ With default local inference, conversations, knowledge base, embeddings and retr
 
 ✅ TikTok, WhatsApp, Telegram, Slack and Email cover cross-border scenarios.
 
-**Is there a SaaS version?**
+**Is there a cloud edition?**
 
-❌ No. We insist on private deployment and data sovereignty. For enterprise support or custom integration: `jideilvluoqun@gmail.com`.
+✅ Yes. Besides the open-source edition you can deploy in your own environment, an official cloud edition (SaaS multi-tenant) is available for online trial at [work.xapptool.cn](https://work.xapptool.cn); plans and billing are listed on the official website. If you need all data to stay inside your own environment, choose self-hosted deployment. For enterprise support or custom integration: `jideilvluoqun@gmail.com`.
 
 ---
 
@@ -269,7 +277,7 @@ The platform component (separate hivemtk-platform repo) is an optional self-host
 
 The backend is organized into five layers: Controller → Service → Repository → Model → DTO. Full specification: [docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md](docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md); deployment split with the platform: [docs/operations/MERCHANT_DEPLOYMENT.md](docs/operations/MERCHANT_DEPLOYMENT.md).
 
-**Tech stack**: Go 1.26 + Gin + GORM · Vue 3 + Vite + Element Plus + Pinia · PostgreSQL 15 + pgvector · Redis 7 · llama.cpp + Qwen2.5 · TEI + bge-m3 / bge-reranker-v2-m3 · Docker Compose.
+**Tech stack**: Go 1.26 + Gin + GORM · Vue 3 + Vite + Element Plus + Pinia · PostgreSQL 15 + pgvector · Redis 7 · llama.cpp (llama-server) + Qwen2.5 / bge-m3 / bge-reranker-v2-m3 · Docker Compose.
 
 ---
 
@@ -282,7 +290,7 @@ hivemtk/                        # User-side repo
 ├── embed-sdk/                  # Embeddable CS Web Widget (IIFE/ESM)
 ├── website/                    # Website source (Vue 3 SPA)
 ├── migrations/                 # DB migration SQL (idempotent)
-├── scripts/inference-host/     # Host inference stack scripts (llama.cpp + TEI)
+├── scripts/inference-host/     # Host inference stack scripts (llama.cpp)
 ├── docs/                       # Docs: INDEX.md / DEPLOYMENT_GUIDE.md / marketing-features/ …
 ├── docker-compose.yml          # Data layer orchestration (PG + Redis)
 ├── Makefile                    # install / up / down / inference / dev
@@ -310,19 +318,19 @@ hivemtk/                        # User-side repo
 
 | Layer | Core Modules | Key Capabilities |
 |-------|--------------|------------------|
-| **AI Engine** | LLM routing & fallback · ReAct agent loop · tools & guardrails · RAG retrieval · knowledge pipeline · humanization · self-learning loop · multi-agent · quality evaluation | 7-scenario routing · 4-level fallback · 45 atomic tools · multi-layer guardrails · hybrid vector and keyword retrieval · reranking |
+| **AI Engine** | LLM routing & fallback · ReAct agent loop · tools & guardrails · RAG retrieval · knowledge pipeline · humanization · self-learning loop · multi-agent · quality evaluation | 8-scenario routing · 4-level fallback · 45 atomic tools · multi-layer guardrails · hybrid vector and keyword retrieval · reranking |
 | **Business Process** | Inbound orchestration · sales reply pipeline · intent recognition · SOP engine · confidence & handoff · objection handling · lead discovery agent · customer profiling agent · supply chain agent · customer journey · marketing automation | Multi-turn lead judgment · profile tag extraction · supply-demand matching & notification · multi-intent recognition · confidence-based handoff · A/B routing |
 | **Channel Reach** | 10+ channel access · unified inbox · channel groups · bulk sending · scheduled tasks · message recall · platform cards · short-link tracking · live QR codes · asset library | WeCom / WeChat Official Accounts / WeCom CS / Feishu / Telegram / WhatsApp / Slack / OneBot / TikTok / Douyin / Xiaohongshu / Kuaishou / Xianyu / Email / SMS / Web Widget |
 | **Customer Data** | OneID identity resolution · Customer 360 · lead mining & lead pool · lead scoring · AI customer profiling · tag & RFM tiers · behavioral events · customer consent & preferences · opportunities/CRM · supply-demand matchmaking · session management · blocklist | Cross-channel identity resolution · conversational auto-tagging · supply-demand matching · public pool · audience building · behavioral events |
-| **System Management** | Users / roles / permissions · 10-language UI · audit logs · backup & restore · feature flags · monitoring · platform app credentials | `/health` `/healthz` `/readyz` · visual LLM routing configuration |
+| **System Management** | Users / roles / permissions · 9-language UI · audit logs · backup & restore · feature flags · monitoring · platform app credentials | `/health` `/healthz` `/readyz` · visual LLM routing configuration |
 
 ---
 
 ## Compliance & Disclaimer
 
-Proactive outreach (SMS / email / social DM / Telegram / WhatsApp) is a core sensitive capability; as an open-source tool, this project takes no responsibility for how users invoke it. Every proactive send prints an unclosable `[COMPLIANCE]` notice in server logs. Full statement: [DISCLAIMER.md](DISCLAIMER.md) ([English](DISCLAIMER.en.md)).
+Proactive outreach (SMS / email / social DM / Telegram / WhatsApp) is a core sensitive capability; as an open-source tool, this project takes no responsibility for how users invoke it. Proactive sends run authorization and compliance policy checks before sending and record compliance audit entries; the unified send pipeline prints a `[COMPLIANCE]` reminder, and blocked sends log a `[COMPLIANCE]` warning. Full statement: [English](DISCLAIMER.en.md) ([中文](DISCLAIMER.md)).
 
-**License**: released under [AGPL-3.0](LICENSE). Private deployment, internal use, and modification are fully free with no obligation to open-source; offering a modified version as a SaaS / cloud service / managed API triggers the copyleft obligation for your modifications. See [NOTICE](NOTICE) for copyright and contact.
+**License**: released under [AGPL-3.0](LICENSE). Private deployment, internal use, modification and commercial use are free; if a modified version serves external users over a network (such as a SaaS, cloud service or managed API), you must provide those users with the modified source under AGPL-3.0. See [NOTICE](NOTICE) for copyright and contact.
 
 ---
 
@@ -334,6 +342,12 @@ Proactive outreach (SMS / email / social DM / Telegram / WhatsApp) is a core sen
 | 💬 WeChat group | Apply via Issue / email | Product / tech / ops Q&A; no ads, no politics |
 | 📧 Business / Support | `jideilvluoqun@gmail.com` | Enterprise support, custom integration, deployment consulting |
 | 🔒 Security reports | `jideilvluoqun@gmail.com` | Private disclosure, see [SECURITY.md](SECURITY.md) |
+
+### Add the author on WeChat
+
+> Scan the QR code or search WeChat ID `xiao142000` (mention why you're adding) to join the community.
+
+![Author WeChat QR code](docs/wechat-qr.png)
 
 **Mirrors**: Gitee primary [gitee.com/xhpmayun/hivemtk](https://gitee.com/xhpmayun/hivemtk) (faster in China) · GitHub mirror [github.com/xiaofang142/hivemtk](https://github.com/xiaofang142/hivemtk)
 

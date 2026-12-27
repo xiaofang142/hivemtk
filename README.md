@@ -4,7 +4,7 @@
 
 **把销冠的能力，复制给团队里每一个普通人。**
 
-开源 SCRM / CRM / CDP 一体化。一个工作台管所有社媒，一个 AI 智能体谈所有客户；默认本地推理，核心数据留在自有环境。
+开源 SCRM / CRM / CDP 一体化：一个工作台管理多渠道，一个 AI 智能体接待客户。内置 AI 线索挖掘与评分、客户画像、B2B 供需撮合、统一收件箱与营销自动化；默认本地推理，核心数据留在自有环境。
 
 [🚀 在线体验](https://work.xapptool.cn) · [产品定位](#产品定位) · [核心能力](#核心能力) · [适用场景](#适用场景) · [快速开始](#-快速开始) · [FAQ](#faq)
 
@@ -12,7 +12,7 @@
 
 <div align="center">
 
-[![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vue.js&logoColor=white)](https://vuejs.org) [![Docker](https://img.shields.io/badge/Docker-24+-2496ED?logo=docker&logoColor=white)](https://www.docker.com) [![PostgreSQL 15+](https://img.shields.io/badge/PostgreSQL-15+-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org) [![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE) [![Gitee](https://img.shields.io/badge/Gitee-xhpmayun%2Fhivemtk-C71D23?logo=gitee)](https://gitee.com/xhpmayun/hivemtk) [![GitHub](https://img.shields.io/badge/GitHub-xiaofang142%2Fhivemtk-181717?logo=github)](https://github.com/xiaofang142/hivemtk)
+[![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vue.js&logoColor=white)](https://vuejs.org) [![Docker Compose v2](https://img.shields.io/badge/Docker%20Compose-v2-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/) [![PostgreSQL 15+](https://img.shields.io/badge/PostgreSQL-15+-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org) [![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE) [![Gitee](https://img.shields.io/badge/Gitee-xhpmayun%2Fhivemtk-C71D23?logo=gitee)](https://gitee.com/xhpmayun/hivemtk) [![GitHub](https://img.shields.io/badge/GitHub-xiaofang142%2Fhivemtk-181717?logo=github)](https://github.com/xiaofang142/hivemtk)
 
 [📖 英文文档](README.en.md) · [🌐 官网](https://xapptool.cn) · [📦 功能模块](docs/marketing-features/README.md)
 
@@ -22,7 +22,7 @@
 
 ## 产品定位
 
-**HiveMtk**（Hive + Marketing Toolkit）是一套开源自托管的 **AI 私域营销与销售增长系统**，把 **SCRM（社交客户关系管理）、CRM（客户关系管理）、CDP（客户数据平台）与 AI 销售智能体**放进同一个工作台，覆盖 **获客 → 线索 → 客户画像 → 跟进 → 成交 → 复购** 全链路：
+**HiveMtk**（Hive + Marketing Toolkit）是一套开源的 **AI 私域营销与销售增长系统**，支持私有化自托管，也提供官方云端版在线体验。它把 **SCRM（社交客户关系管理）、CRM（客户关系管理）、CDP（客户数据平台）与 AI 销售智能体**放进同一个工作台，覆盖 **获客 → 线索 → 客户画像 → 跟进 → 成交 → 复购** 全链路：
 
 - **全渠道获客与统一收件箱（Omnichannel Inbox）**：企业微信、微信公众号、企业微信客服、飞书、Telegram、WhatsApp、Slack、OneBot（QQ）、TikTok、抖音、小红书、快手、闲鱼、邮件、短信、网页客服 Widget 统一接入，多账号聚合到一个收件箱。
 - **AI 线索发现与线索挖掘（Lead Discovery / Lead Mining）**：从群聊/单聊对话和社媒评论互动中识别销售线索，自动评分、去重、证据追溯、通知分配，并沉淀到线索池与商机流程。
@@ -30,7 +30,7 @@
 - **供应链智能体与 B2B 供需撮合（B2B Matchmaking / Supply-Demand Matching）**：从对话中整理买方需求与卖方资源，在授权账号范围内匹配商机并通知负责人跟进。
 - **AI 销售智能体与智能客服（AI Sales Agent / AI SDR）**：ReAct 自主智能体调用 45 个工具，结合 SOP、话术、异议处理、置信度转人工与本地知识库 RAG 完成接待和跟单。
 - **营销自动化与客户旅程（Marketing Automation / Customer Journey）**：营销画布、自动化 SOP、客户旅程、跟进任务、商机与 LTC 线索到回款、流失预警、沉睡激活和 GEO AI 搜索优化。
-- **本地知识库 RAG 与默认本地推理**：llama.cpp（Qwen2.5）+ TEI 本地推理栈，默认在自有环境内完成对话、知识库、向量化与检索增强；启用外部模型、第三方渠道、Webhook 或平台连接时，相关数据会按配置发送至对应服务。
+- **本地知识库 RAG 与默认本地推理**：基于 llama.cpp（llama-server）的 Qwen2.5 + bge-m3 + bge-reranker-v2-m3 本地推理栈，默认在自有环境内完成对话、知识库、向量化与检索增强；启用外部模型、第三方渠道、Webhook 或平台连接时，相关数据会按配置发送至对应服务。
 
 **适合谁**：5–50 人的成长型销售/运营团队 · 需要线索获取、私域运营、客户画像和 B2B 商机撮合的企业 · 合规敏感行业（金融/医疗/政企）· 希望数据自主可控、不想被 SaaS 厂商锁定的团队。
 
@@ -64,7 +64,7 @@
 | AI 深度 | 是通用工作流平台，还是内置营销与销售业务链路 | 内置线索挖掘、客户画像、供应链撮合、ReAct 智能体与 45 个工具 |
 | 渠道接入 | 已接入哪些渠道，如何管理多账号 | 企业微信、飞书、WhatsApp、Telegram、抖音、小红书等 10+ 渠道，统一收件箱 |
 | 数据边界 | 数据保存在哪里，哪些场景会调用外部服务 | 可私有化部署、默认本地推理；启用外部模型、渠道、Webhook 或平台连接时按配置发送相关数据 |
-| 开源协议 | 协议是否允许私有部署、二次开发与商用 | AGPL-3.0；内部私有部署与二次开发自由，对外提供修改版网络服务需开源修改 |
+| 开源协议 | 协议是否允许私有部署、二次开发与商用 | AGPL-3.0；可自由私有部署、二次开发与商用；修改后通过网络向外部用户提供服务时，需按协议提供修改后的源码 |
 | 适合团队 | 是否有 IT/运营能力持续维护 | 5–50 人成长型销售与运营团队，或需要私有化与行业定制的企业 |
 
 ---
@@ -126,9 +126,9 @@
 
 ### 🔒 数据安全：默认本地推理，核心数据留在自有环境
 
-- **本地推理栈**：llama.cpp（Qwen2.5）+ TEI（bge-m3 + bge-reranker-v2-m3），LLM、Embedding、Rerank 三个 OpenAI 兼容服务跑在客户内网。
+- **本地推理栈**：llama.cpp（llama-server）同时提供 LLM（Qwen2.5）、Embedding（bge-m3）与 Rerank（bge-reranker-v2-m3）三个 OpenAI 兼容服务，全部跑在客户内网。
 - **默认在自有环境运行**：对话、知识库、向量化、检索增强默认在域内完成；启用外部模型、第三方渠道、Webhook 或平台连接时，相关数据会按配置发送至对应服务。
-- **FRP 私域穿透**：访客从公网进入，数据经隧道回到本地，云端不落一条对话。
+- **FRP 私域穿透**：访客从公网进入，流量经隧道转发回本地，云端只转发、不存储对话。
 - **合规友好**：便于满足等保、数据出境管控与私有化部署基线。
 - **可选云端 LLM**：把 `LLM_BASE_URL` 指向 DeepSeek/OpenAI 即可；启用后相关对话文本会发送至所选模型服务，Embedding/Rerank 仍可保持本地。
 - **可选平台端**：平台端（独立仓库 hivemtk-platform）为可选自建组件，默认关闭；启用后用于模块同步、订阅、资产市场与心跳等平台能力，数据交换范围以部署配置为准。
@@ -172,25 +172,33 @@
 
 ## 🚀 快速开始
 
-> 唯一要求：Docker 24+ 与 Docker Compose v2。硬件最低 4 核/8GB/50GB（dev 档），推荐 8 核/16GB（prod 档含 14B 模型）；GPU 可选，无 GPU 走 CPU 推理。
+> 环境要求：Linux 或 macOS（macOS 需 Homebrew）；Git、Go 1.26+、Node.js 18+、Docker 与 Docker Compose v2、make。`make install` 会安装 llama.cpp（macOS 用 Homebrew，Linux 走 apt 或 cmake 编译）并下载模型。
 >
-> 安装脚本会构建前后端并下载模型，实际耗时取决于网络与机器配置。
+> 硬件建议：最低 4 核 / 8GB / 60GB SSD（dev 档，Qwen2.5-3B），推荐 8 核 / 16GB / 200GB SSD（prod 档，Qwen2.5-14B）；GPU 可选，无 GPU 走 CPU 推理。
+>
+> 安装脚本会构建前端与 Widget、下载模型并启动数据层与推理栈，实际耗时取决于网络与机器配置。
 
 ```bash
 # 1. 克隆（国内走 Gitee，海外走 GitHub 镜像）
 git clone https://gitee.com/xhpmayun/hivemtk.git && cd hivemtk
 
-# 2. 一键安装：.env 模板 + 构建前后端 + 下载模型 + 拉起数据层与推理栈
+# 2. 生成并修改配置（请在安装前改好密钥）
+cp .env-example .env
+vim .env   # 必改：POSTGRES_PASSWORD / REDIS_PASSWORD / JWT_SECRET / FIELD_ENCRYPTION_KEY
+           # 生产另设：MASTER_KEY / SEED_PASSWORD；可选：LLM_BASE_URL / LLM_MODEL / LLM_API_KEY
+           # 启用平台端时再设置：PLATFORM_ENABLED / MERCHANT_API_SECRET
+# 也可用向导自动生成密钥：python3 scripts/deploy-wizard.py
+
+# 3. 一键安装：构建前端与 Widget、安装 llama.cpp、下载模型、启动数据层与推理栈
 make install
 
-# 3. 改密钥
-vim .env   # 必改：POSTGRES_PASSWORD / REDIS_PASSWORD / JWT_SECRET
-           # 可选：LLM_BASE_URL / LLM_MODEL / LLM_API_KEY
-           # 启用平台端时再设置：PLATFORM_ENABLED / MERCHANT_API_SECRET
+# 4. 启动后端（同时托管已构建的前端）→ http://localhost:8204
+make dev
+# 前端热更新开发（可选，另开终端）→ http://localhost:8211
+cd user-web && npm run dev
 
-# 4. 启动
-make dev                    # user-server 热更新 → http://localhost:8204
-cd user-web && npm run dev  # 前端工作台 → http://localhost:8211（另开终端）
+# 5. 初始化管理员与演示数据（服务启动后，另开终端执行）
+SEED_PASSWORD='<你的强口令>' bash scripts/bootstrap.sh
 ```
 
 dev/prod 模型档切换、常见命令、数据库备份恢复等运维细节，见 [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) 与 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
@@ -201,7 +209,7 @@ dev/prod 模型档切换、常见命令、数据库备份恢复等运维细节�
 
 **它和通用 LLM 应用平台有什么区别？**
 
-HiveMtk 是面向私域营销与销售增长的业务系统，聚焦「多渠道触达 + 线索挖掘 + 客户画像 + 供应链撮合 + 销冠 SOP + CDP + 本地推理」，内置 24 个功能模块（7 个基础 + 17 个可选）开箱即用；通用 LLM 应用平台更偏 Workflow 编排，不内置营销业务。
+HiveMtk 是面向私域营销与销售增长的业务系统，聚焦「多渠道触达 + 线索挖掘 + 客户画像 + 供应链撮合 + 销冠 SOP + CDP + 本地推理」，内置 24 个功能模块（7 个基础 + 17 个可选），可按业务场景启用；通用 LLM 应用平台更偏 Workflow 编排，不内置营销业务。
 
 **线索挖掘和客户画像怎么工作？**
 
@@ -217,11 +225,11 @@ AI 线索发现会在群聊、单聊和社媒评论互动中识别购买、采�
 
 **是真的开源吗？可以商用吗？**
 
-✅ AGPL-3.0 完全开源。可自由 fork、私有部署、二次开发、商用。唯一限制：修改后的版本若通过网络对外提供服务（SaaS/云端 API），必须同样按 AGPL-3.0 开源你的修改；仅内部私有部署无需公开。
+✅ AGPL-3.0 完全开源。可自由 fork、私有部署、二次开发与商用。若修改后的版本通过网络向外部用户提供服务（例如 SaaS/云端 API），需按 AGPL-3.0 向这些用户提供修改后的源码；仅在内部使用、不对外提供网络服务时不触发该义务。
 
 **数据会离开我的环境吗？**
 
-默认本地推理下，对话、知识库、向量化、检索增强在自有环境内完成，FRP 穿透时云端不落一条对话。消息与业务数据可保存在企业自有环境；启用外部模型、第三方渠道、Webhook 或平台连接时，相关数据会按配置发送至对应服务。Embedding/Rerank 可保持本地。
+默认本地推理下，对话、知识库、向量化、检索增强在自有环境内完成，FRP 穿透时云端只转发流量、不存储对话。消息与业务数据可保存在企业自有环境；启用外部模型、第三方渠道、Webhook 或平台连接时，相关数据会按配置发送至对应服务。Embedding/Rerank 可保持本地。
 
 **支持哪些大模型？**
 
@@ -231,9 +239,9 @@ AI 线索发现会在群聊、单聊和社媒评论互动中识别购买、采�
 
 ✅ TikTok、WhatsApp、Telegram、Slack 与邮件覆盖跨境出海场景。
 
-**有 SaaS 版吗？**
+**有云端版吗？**
 
-❌ 不提供。坚持私有化部署、数据自主可控。企业级技术支持/定制集成联系 `jideilvluoqun@gmail.com`。
+✅ 有。除了可部署在自有环境的开源版本，官方还提供云端版（SaaS 多租户形态），可直接访问 [work.xapptool.cn](https://work.xapptool.cn) 在线体验；云端版的开通方式与计费以官网说明为准。如果要求数据完全留在自有环境，选择私有化部署即可。企业级技术支持/定制集成联系 `jideilvluoqun@gmail.com`。
 
 ---
 
@@ -263,7 +271,7 @@ AI 线索发现会在群聊、单聊和社媒评论互动中识别购买、采�
 
 后端按 Controller → Service → Repository → Model → DTO 五层组织，完整规范见 [docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md](docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md)，部署与平台端分工见 [docs/architecture/部署方案_用户端.md](docs/architecture/部署方案_用户端.md)。
 
-**技术栈**：Go 1.26 + Gin + GORM · Vue 3 + Vite + Element Plus + Pinia · PostgreSQL 15 + pgvector · Redis 7 · llama.cpp + Qwen2.5 · TEI + bge-m3 / bge-reranker-v2-m3 · Docker Compose。
+**技术栈**：Go 1.26 + Gin + GORM · Vue 3 + Vite + Element Plus + Pinia · PostgreSQL 15 + pgvector · Redis 7 · llama.cpp（llama-server）+ Qwen2.5 / bge-m3 / bge-reranker-v2-m3 · Docker Compose。
 
 ---
 
@@ -276,7 +284,7 @@ hivemtk/                        # 用户端仓库
 ├── embed-sdk/                  # 嵌入式客服 Web Widget（IIFE/ESM）
 ├── website/                    # 官网源码（Vue 3 SPA）
 ├── migrations/                 # 数据库迁移 SQL（幂等）
-├── scripts/inference-host/     # 宿主机推理栈脚本（llama.cpp + TEI）
+├── scripts/inference-host/     # 宿主机推理栈脚本（llama.cpp）
 ├── docs/                       # 文档：INDEX.md / DEPLOYMENT_GUIDE.md / marketing-features/ …
 ├── docker-compose.yml          # 数据层编排（PG + Redis）
 ├── Makefile                    # 一键安装/启动/停止/推理栈/开发热更新
@@ -304,19 +312,19 @@ hivemtk/                        # 用户端仓库
 
 | 业务层 | 核心模块 | 关键能力 |
 |--------|---------|---------|
-| **AI 引擎层** | LLM 调度与降级 · ReAct Agent 推理闭环 · 工具集与护栏 · RAG 检索 · 知识库管线 · 拟人化 · 自学习闭环 · 多智能体 · 质量评测 | 7 场景路由 · 四级降级 · 45 原子工具 · 多层护栏 · 向量与关键词混合检索 · 重排 |
+| **AI 引擎层** | LLM 调度与降级 · ReAct Agent 推理闭环 · 工具集与护栏 · RAG 检索 · 知识库管线 · 拟人化 · 自学习闭环 · 多智能体 · 质量评测 | 8 场景路由 · 四级降级 · 45 原子工具 · 多层护栏 · 向量与关键词混合检索 · 重排 |
 | **业务流程层** | 入站编排 · 销售回复生成管线 · 意图识别 · SOP 流程引擎 · 置信度与转人工 · 异议处理 · 线索发现智能体 · 客户画像智能体 · 供应链智能体 · 客户旅程 · 营销自动化 | 多轮上下文线索判定 · 画像标签提取 · 供需撮合与通知 · 多意图识别 · 置信度转人工 · A/B 分流 |
 | **渠道触达层** | 10+ 渠道接入 · 统一收件箱 · 渠道分组 · 批量群发 · 定时任务 · 消息撤回 · 平台专属卡片 · 短链追踪 · 活码 · 素材中心 | 企业微信/微信公众号/企微客服/飞书/Telegram/WhatsApp/Slack/OneBot/TikTok/抖音/小红书/快手/闲鱼/邮件/短信/Web Widget |
 | **客户数据层** | OneID 身份合并 · 客户 360 · 线索挖掘与线索池 · 线索评分 · AI 客户画像 · 标签与 RFM 分层 · 行为事件 · 客户同意与偏好 · 商机/CRM · 供应链供需撮合 · 会话管理 · 黑名单 | 跨渠道身份归一 · 对话画像自动打标 · 供需匹配 · 公海 · 客群圈选 · 行为事件 |
-| **系统管理层** | 用户/角色/权限 · 多语言界面（10 语种） · 审计日志 · 备份恢复 · 功能开关 · 监控 · 平台应用凭据 | `/health` `/healthz` `/readyz` · LLM 路由可视化配置 |
+| **系统管理层** | 用户/角色/权限 · 多语言界面（9 语种） · 审计日志 · 备份恢复 · 功能开关 · 监控 · 平台应用凭据 | `/health` `/healthz` `/readyz` · LLM 路由可视化配置 |
 
 ---
 
 ## 合规与免责
 
-主动触达（短信/邮件/社媒私信/Telegram/WhatsApp 等主动推送能力）属于核心敏感功能，本项目作为开源工具不对使用者的调用方式承担责任；每次主动触达发送，服务端日志都会打印不可关闭的 `[COMPLIANCE]` 合规提示。完整声明见 [DISCLAIMER.md](DISCLAIMER.md)（[English](DISCLAIMER.en.md)）。
+主动触达（短信/邮件/社媒私信/Telegram/WhatsApp 等主动推送能力）属于核心敏感功能，本项目作为开源工具不对使用者的调用方式承担责任。主动触达发送前会执行授权与合规策略校验并记录合规审计；统一发送管线会输出 `[COMPLIANCE]` 合规提醒，命中拦截时会输出 `[COMPLIANCE]` 告警。完整声明见 [DISCLAIMER.md](DISCLAIMER.md)（[English](DISCLAIMER.en.md)）。
 
-**License**：本项目采用 [AGPL-3.0](LICENSE) 发布。私有部署、内部使用、二次开发完全自由、无需开源；修改代码并以 SaaS/云服务/托管 API 对外提供时，必须按 AGPL-3.0 开源修改部分。版权与联系方式见 [NOTICE](NOTICE)。
+**License**：本项目采用 [AGPL-3.0](LICENSE) 发布。可自由私有部署、内部使用、二次开发与商用；若修改后的版本通过网络向外部用户提供服务（如 SaaS、云服务或托管 API），需按 AGPL-3.0 向这些用户提供修改后的源码。版权与联系方式见 [NOTICE](NOTICE)。
 
 ---
 
