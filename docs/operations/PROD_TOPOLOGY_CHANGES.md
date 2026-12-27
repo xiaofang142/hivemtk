@@ -3171,3 +3171,17 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 线上入站（部署后至 10:43 +08）：`message_hub` 新增 26 条，全部 `group_code=sagex`：账号 11 为 `extra.source_channel=qq` 23 条、账号 13 为 `extra.source_channel=xiaohongshu` 3 条，SageX 原始渠道保留生效；该批均为群聊 `is_group=t`，尚未产生新的私信 AI 出站（部署后 outbound 0 行），需后续私信流量继续核验投递。
   - 历史待处理出站（`sagex-out-%` 无 `source_channel`、无 `delivery_route=channelbus`）：账号 11 1 条（id 249799）、账号 13 12 条（246514..256679）、账号 57 15 条（250604..256055），合计 28 条保持 pending，未对历史真实客户消息做回填或重放；账号 57 为无 bridge 客户端的 QA 账号。其余 pending 分布与部署前一致，等待自然过期/合法客户端认领。
   - 部署后 10:37–10:43 +08 业务指标：`bridge_lead_tasks` completed 9、`lead_mining_judgements` 4（matched 0/is_clue 0/degraded 0，最新 10:38:44）、`customer_profile_tasks` completed 1、`clues` 新增 0；`ai_reply_recovery`/`supply_chain_tasks`/`supply_chain_outbox_deliveries`/`lead_notify_outbox`/`reply_message_receipts` 此窗口暂无新行（入站均为群聊），待后续业务流量持续观察。
+
+## 2026-12-27 租户 18 配置二次审核修复
+
+- 审核范围：租户 18（`tz3rmdj`）active AI 智能体 4 条、线索/画像规则 3 条、供应链智能体 1 条、渠道账号 21 条。
+- 修复内容（全部通过 ego-browser 管理端逐项保存，生产库已核验）：
+  - 品牌大小写统一：智能体 59 由 `Hivemtk 咨询智能体` 重命名为 `HiveMtk 咨询智能体`；画像智能体 67 的说明、规则描述、人设、系统提示词和画像池内 `Hivemtk` 统一为 `HiveMtk`。
+  - 线索关键词收紧：`AI线索智能体`（QQ/微信）与 `AI相亲线索智能体`（抖音/小红书）移除 `交友`、`单身`、`有房`、`有车`、`本科`、`硕士`、`离异`、`二婚`、`加微信`、`私聊`、`私信`、`多少钱`、`收费`、`免费`、`活动时间`、`活动地点`、`怎么报名` 等低精度泛词，保留/补充相亲意向、择偶、报名、红娘牵线、婚恋目的等高精度业务词；语义关键词维持泛化意图识别，规则描述保持业务口径。
+  - 画像池去重：67 画像池删除与 `价格敏感` 重复的 `预算敏感`，保留 `关注课时费`、`价格敏感` 共 34 项；`Hivemtk咨询`→`HiveMtk咨询`。
+  - 渠道账号显示名统一（`self_identify_name` 保持原值不变，避免影响发送者识别）：账号 4 `HiveMtk-企业微信客服`、5 `HiveMtk-企业微信工作台`、21 `HiveMtk-Telegram`、22 `HiveMtk-飞书`、23 `HiveMtk-飞书工作号`。
+- 核验证据：
+  - active `ai_agents` 4 条（59/63/67/83）名称、描述、人设、提示词中测试/验收/埋点/e2e/synthetic/journey/临时字样匹配数 0；63/83 关键词语义条目分别为 47/39 与 15/13，67 画像池 34 项。
+  - `channel_accounts` tenant18 共 21 条，名称/备注/自他识别名中测试类字样匹配数 0；绑定关系保持不变（启用自动回复账号→59，抖音/小红书→83，QQ/微信/企业微信/Telegram/飞书/57→63，画像→67，12 条供应链绑定→3）。
+  - 历史已撤销供应链智能体 1/2/4/5/12 属不可变审计记录，管理端无编辑入口，保留 revoked 状态；软删 AI 智能体不在管理端展示。
+- 本次仅修改线上配置与文档，无代码变更、无重新部署，线上版本仍为 `fe3a0601b`。
