@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/sourcechannel"
 )
 
 type LeadMiningNotifyRouteRepository struct{}
@@ -63,7 +62,7 @@ func (r *LeadMiningNotifyRouteRepository) ListEnabledByAccount(ctx context.Conte
 	}
 	q = q.Model(&model.LeadMiningNotifyRoute{}).Where("deleted_at IS NULL AND enabled = true")
 	if channel != "" {
-		q = q.Where("(group_code = '' OR group_code = ?)", resolvedGroupCode(channel))
+		q = q.Where("(group_code = '' OR group_code = ?)", storedGroupCode(channel))
 	}
 	if accountID != "" {
 		q = q.Where("(account_id = ? OR account_id = '')", accountID)
@@ -81,7 +80,7 @@ func (r *LeadMiningNotifyRouteRepository) ListByChannelAccount(ctx context.Conte
 	q = q.Model(&model.LeadMiningNotifyRoute{}).Where("deleted_at IS NULL AND enabled = true")
 	q = q.Where("channel_account_id IN ?", []uint{channelAccountID, 0})
 	if channel != "" {
-		q = q.Where("(group_code = '' OR group_code = ?)", resolvedGroupCode(channel))
+		q = q.Where("(group_code = '' OR group_code = ?)", storedGroupCode(channel))
 	}
 	var items []model.LeadMiningNotifyRoute
 	err = q.Order("priority ASC, id ASC").Find(&items).Error
@@ -89,7 +88,7 @@ func (r *LeadMiningNotifyRouteRepository) ListByChannelAccount(ctx context.Conte
 }
 
 func LeadNotifySourceGroupCode(raw string) string {
-	return sourcechannel.GroupCode(raw)
+	return storedGroupCode(raw)
 }
 
 func (r *LeadMiningNotifyRouteRepository) GetByRouteID(ctx context.Context, routeID string) (*model.LeadMiningNotifyRoute, error) {

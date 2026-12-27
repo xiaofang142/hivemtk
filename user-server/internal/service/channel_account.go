@@ -330,7 +330,10 @@ func (s *channelAccountService) ListOptions(ctx context.Context, tenantID uint, 
 		on := 1
 		status = &on
 	}
-	groupCode := normalizeServiceGroupCode(q.GroupCode)
+	groupCode := ""
+	if strings.TrimSpace(q.GroupCode) != "" {
+		groupCode = normalizeKnownOrStoredGroupCode(q.GroupCode)
+	}
 	rows, err := s.ListAccounts(ctx, repository.ChannelAccountListOptions{
 		TenantID:  tenantID,
 		GroupCode: groupCode,

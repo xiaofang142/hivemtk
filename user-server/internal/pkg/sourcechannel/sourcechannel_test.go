@@ -72,8 +72,8 @@ func TestSourceChannelGroup(t *testing.T) {
 		"custom":               "custom",
 		"web":                  "web",
 		"web_embed":            "web",
-		"telegram_unknown":     "telegram_unknown",
-		"line_channel_unknown": "line_channel_unknown",
+		"telegram_unknown":     "",
+		"line_channel_unknown": "",
 	}
 	for input, want := range cases {
 		if got := GroupCode(input); got != want {
@@ -97,6 +97,9 @@ func TestSourceChannelEqualAndGroupMatches(t *testing.T) {
 	}
 	if GroupMatches("douyin", "wechat") || GroupMatches("custom", "sagex") || GroupMatches("", "custom") || GroupMatches("", "") || Equal("", "") {
 		t.Fatal("distinct groups or empty values must not match")
+	}
+	if GroupMatches("line_channel_unknown", "line_channel_unknown") || GroupMatches("line_channel_unknown", "telegram_unknown") {
+		t.Fatal("unknown channels must fail closed and never match")
 	}
 	if !IsPersonalWechat("wx_personal") || IsPersonalWechat("wechat") {
 		t.Fatal("personal wechat classification mismatch")
@@ -134,7 +137,7 @@ func TestSourceChannelGroupMembers(t *testing.T) {
 	if got := GroupMembers(""); got != nil {
 		t.Errorf("empty members=%v want nil", got)
 	}
-	if got := GroupMembers("line_channel_unknown"); !slices.Equal(got, []string{"line_channel_unknown"}) {
-		t.Errorf("unknown members=%v", got)
+	if got := GroupMembers("line_channel_unknown"); len(got) != 0 {
+		t.Errorf("unknown members=%v want empty", got)
 	}
 }

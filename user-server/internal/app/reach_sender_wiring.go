@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/bridge"
@@ -123,6 +124,13 @@ func (p *pipelineReachSender) Send(ctx context.Context, req *service.ReachSendRe
 func (p *pipelineReachSender) SendReach(ctx context.Context, channel, accountID, to, content string) (string, error) {
 	rawChannel := sourcechannel.Normalize(channel)
 	groupCode := sourcechannel.GroupCode(rawChannel)
+	if rawChannel == "" || groupCode == "" {
+		name := rawChannel
+		if name == "" {
+			name = strings.TrimSpace(channel)
+		}
+		return "", fmt.Errorf("unsupported channel: %s", name)
+	}
 	if p.gate != nil {
 		resp := p.gate.Send(ctx, &service.ReachSendRequest{
 			GroupCode:   groupCode,

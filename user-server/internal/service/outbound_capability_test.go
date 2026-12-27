@@ -306,6 +306,9 @@ func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) 
 		t.Run(channel, func(t *testing.T) {
 			channelAccountID := seedCanonicalOutboundAccount(t, db, 501, channel, "local-account")
 			canonicalChannel := sourcechannel.GroupCode(channel)
+			if canonicalChannel == "" {
+				canonicalChannel = channelgroup.Normalize(channel)
+			}
 			if !channelgroup.KnownGroupCode(canonicalChannel) {
 				seed := model.ChannelGroup{Code: canonicalChannel, Name: canonicalChannel, Direction: "both", Enabled: true}
 				if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(&seed).Error; err != nil {

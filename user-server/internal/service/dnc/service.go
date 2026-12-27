@@ -187,6 +187,9 @@ func (s *DoNotContactService) Block(ctx context.Context, oneID, channel, source 
 	groupCode := ""
 	if strings.TrimSpace(channel) != "" {
 		groupCode = sourcechannel.GroupCode(channel)
+		if groupCode == "" {
+			return errors.New("未知渠道不能写入退订")
+		}
 	}
 	record := &model.CustomerDoNotContact{
 		OneID:     oneID,
@@ -232,6 +235,9 @@ func (s *DoNotContactService) IsBlocked(ctx context.Context, oneID, channel stri
 	if strings.TrimSpace(oneID) == "" {
 		return false
 	}
+	if strings.TrimSpace(channel) != "" && sourcechannel.GroupCode(channel) == "" {
+		return true
+	}
 	channels := []string{model.DoNotContactChannelAll}
 	if channel != "" {
 		channels = append([]string{channel}, channels...)
@@ -251,6 +257,9 @@ func (s *DoNotContactService) IsBlockedStrict(ctx context.Context, oneID, channe
 	if strings.TrimSpace(oneID) == "" {
 		return false, nil
 	}
+	if strings.TrimSpace(channel) != "" && sourcechannel.GroupCode(channel) == "" {
+		return false, errors.New("未知渠道不能查询退订")
+	}
 	channels := []string{model.DoNotContactChannelAll}
 	if channel != "" {
 		channels = append([]string{channel}, channels...)
@@ -267,6 +276,9 @@ func (s *DoNotContactService) IsBlockedStrict(ctx context.Context, oneID, channe
 func (s *DoNotContactService) Unblock(ctx context.Context, oneID, channel string) error {
 	if strings.TrimSpace(oneID) == "" {
 		return errors.New("one_id 不能为空")
+	}
+	if strings.TrimSpace(channel) != "" && sourcechannel.GroupCode(channel) == "" {
+		return errors.New("未知渠道不能解除退订")
 	}
 	if err := s.repo.DeleteByOneIDAndChannel(ctx, oneID, channel); err != nil {
 		logger.Errorf("[DNC] 移除全局退订标志位失败 one_id=%s channel=%q: %v", oneID, channel, err)

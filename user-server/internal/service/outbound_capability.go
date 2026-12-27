@@ -11,7 +11,6 @@ import (
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelgroup"
-	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -22,7 +21,7 @@ import (
 // capability_submit_denied: capability_mapping_missing，且这是 non-retryable 失败，消息会永久
 // 卡在 pending（生产 16 条抖音滞留 1099 分钟即此形态）。配置期 fail fast 把失败前移到可修复点。
 func ValidateBridgeOutboundCapabilityPreflight(channel, accountID string) error {
-	normalized := sourcechannel.GroupCode(channel)
+	normalized := normalizeKnownOrStoredGroupCode(channel)
 	if normalized == "" {
 		return bizerr.New(bizerr.CodeParamInvalid, "渠道不能为空，无法校验桥接出站能力")
 	}
@@ -66,7 +65,7 @@ func defaultCapabilityResolver() capregistry.PersistentCapabilityResolver {
 }
 
 func authorizePersistentBridge(ctx context.Context, resolver capregistry.PersistentCapabilityResolver, channel, accountID, msgType string) error {
-	source, action, ok := capregistry.CapabilityBridgeTarget(normalizeServiceGroupCode(channel), accountID, msgType)
+	source, action, ok := capregistry.CapabilityBridgeTarget(normalizeKnownOrStoredGroupCode(channel), accountID, msgType)
 	if !ok {
 		return &capregistry.SubmissionDeniedError{ReasonCode: "unknown_capability"}
 	}
@@ -80,7 +79,7 @@ func authorizeBridgeOutboundSubmit(ctx context.Context, channel, accountID, msgT
 }
 
 func authorizeBridgeForIngress(ctx context.Context, ingress *InboxIngressService, channel, accountID, msgType string) error {
-	normalizedChannel := normalizeServiceGroupCode(channel)
+	normalizedChannel := normalizeKnownOrStoredGroupCode(channel)
 	check := ingress.bridgeCapabilityAuthorizer()
 	var err error
 	if check != nil {

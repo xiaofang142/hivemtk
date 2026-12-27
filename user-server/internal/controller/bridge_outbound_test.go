@@ -139,7 +139,7 @@ func TestBridgeOutboundCommit_HTTPRoundTrip(t *testing.T) {
 			t.Fatalf("真实轮询必须领取一条：code=%d body=%s err=%v", w.Code, w.Body.String(), err)
 		}
 		claim := poll.Messages[0]
-		if claim.TenantID != 1 || claim.Platform != "sagex" || claim.AccountID != accountID || claim.MsgID != row.MsgID || claim.ConversationID != row.ConversationID || claim.ClaimedAt.IsZero() || claim.PushAttempts != 1 {
+		if claim.TenantID != 1 || claim.Platform != "douyin" || claim.AccountID != accountID || claim.MsgID != row.MsgID || claim.ConversationID != row.ConversationID || claim.ClaimedAt.IsZero() || claim.PushAttempts != 1 {
 			t.Fatalf("轮询必须返回完整原始scope与租约：%+v", claim)
 		}
 		ackBody := struct {

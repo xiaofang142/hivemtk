@@ -161,7 +161,10 @@ func GroupCode(raw string) string {
 	if mapped, ok := sourceChannelGroupCodes[normalized]; ok {
 		return mapped
 	}
-	return normalized
+	if channelgroup.KnownGroupCode(normalized) {
+		return normalized
+	}
+	return ""
 }
 
 func Equal(left, right string) bool {
@@ -176,7 +179,9 @@ func GroupMatches(left, right string) bool {
 	if normalizedLeft == "" || normalizedRight == "" {
 		return false
 	}
-	return GroupCode(normalizedLeft) == GroupCode(normalizedRight)
+	leftGroup := GroupCode(normalizedLeft)
+	rightGroup := GroupCode(normalizedRight)
+	return leftGroup != "" && leftGroup == rightGroup
 }
 
 func IsPersonalWechat(raw string) bool {

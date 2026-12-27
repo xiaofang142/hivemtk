@@ -688,6 +688,9 @@ audit:
 	@bash scripts/audit-cross-package-ports.sh
 	@echo "── 组件类型声明不得指向已删除的组件 ──"
 	@python3 scripts/check_component_types.py
+	@echo "── 已退役渠道符号不得在生成代码回潮（自测 python3 scripts/test_check_retired_channel_symbols.py）──"
+	@python3 scripts/test_check_retired_channel_symbols.py
+	@python3 scripts/check-retired-channel-symbols.py
 	@echo "── 有写入路径的模型必须登记 AutoMigrate ──"
 	@python3 scripts/check_model_migration.py
 	@echo "── 文档相对链接在干净 checkout 里必须可解析 ──"

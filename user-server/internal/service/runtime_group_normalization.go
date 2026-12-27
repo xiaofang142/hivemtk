@@ -8,7 +8,9 @@ import (
 )
 
 func sameServiceGroupCode(left, right string) bool {
-	return normalizeServiceGroupCode(left) == normalizeServiceGroupCode(right)
+	leftGroup := normalizeKnownOrStoredGroupCode(left)
+	rightGroup := normalizeKnownOrStoredGroupCode(right)
+	return leftGroup != "" && leftGroup == rightGroup
 }
 
 func canonicalOutboundGroupForChannel(channel WebhookChannel) string {

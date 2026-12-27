@@ -64,7 +64,7 @@ func replyMessageBatchScope(ctx context.Context, identity ReplyMessageBatchIdent
 		identity.AccountID == "" || identity.ConversationID == "" || (identity.Namespace != "channel" && identity.Namespace != "platform") {
 		return model.ReplyMessageScope{}, ErrReplyMessageBatchIdentity
 	}
-	normalizedGroupCode := resolvedGroupCode(identity.GroupCode)
+	normalizedGroupCode := storedGroupCode(identity.GroupCode)
 	encoded, err := json.Marshal([]any{tid, normalizedGroupCode, identity.CanonicalAccountID, identity.Namespace, identity.AccountID, identity.IsGroup, identity.ConversationID})
 	if err != nil {
 		return model.ReplyMessageScope{}, err
@@ -86,7 +86,7 @@ func replyMessageBatchConversation(hub model.MessageHub) string {
 
 func validateReplyMessageBatchHub(hub model.MessageHub, identity ReplyMessageBatchIdentity) error {
 	namespace, _ := hub.Extra["account_namespace"].(string)
-	if resolvedGroupCode(hub.GroupCode) != resolvedGroupCode(identity.GroupCode) || hub.AccountID != identity.AccountID || hub.IsGroup != identity.IsGroup ||
+	if storedGroupCode(hub.GroupCode) != storedGroupCode(identity.GroupCode) || hub.AccountID != identity.AccountID || hub.IsGroup != identity.IsGroup ||
 		namespace != identity.Namespace || replyMessageBatchConversation(hub) != identity.ConversationID ||
 		hub.Direction != "inbound" || hub.IsAIReply {
 		return ErrReplyMessageBatchIdentity

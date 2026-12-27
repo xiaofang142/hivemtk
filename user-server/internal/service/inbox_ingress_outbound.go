@@ -2,20 +2,16 @@ package service
 
 import (
 	"context"
-
 	"errors"
-
 	"fmt"
-
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
-
-	"hivemtk-user/internal/pkg/utils/logger"
-
-	"hivemtk-user/internal/repository"
-
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tracing"
+	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 )
 
 // MarkOutboundDelivered 将离线补发成功的出站消息标记为已送达，
@@ -34,6 +30,15 @@ func (s *InboxIngressService) DeliverOutbound(ctx context.Context, h *model.Mess
 	if h == nil {
 		return errors.New("nil hub message")
 	}
+	rawGroup := strings.TrimSpace(h.GroupCode)
+	sourceChannel := ""
+	if rawGroup != "" {
+		canonicalGroup := normalizeServiceGroupCode(rawGroup)
+		rawChannel := sourcechannel.Normalize(rawGroup)
+		if canonicalGroup != "" && canonicalGroup != strings.ToLower(rawGroup) && rawChannel != "" && rawChannel != "sagex" {
+			sourceChannel = rawChannel
+		}
+	}
 	normalizedGroup := h.GroupCode
 	if normalizedGroup != "" {
 		normalizedGroup = normalizeServiceGroupCode(normalizedGroup)
@@ -43,6 +48,14 @@ func (s *InboxIngressService) DeliverOutbound(ctx context.Context, h *model.Mess
 		probe.GroupCode = normalizedGroup
 		if err := s.authorizeNewOutboundRow(ctx, &probe); err != nil {
 			return err
+		}
+	}
+	if sourceChannel != "" {
+		if existing, ok := h.Extra["source_channel"].(string); !ok || strings.TrimSpace(existing) == "" {
+			if h.Extra == nil {
+				h.Extra = model.JSONMap{}
+			}
+			h.Extra["source_channel"] = sourceChannel
 		}
 	}
 	if h.GroupCode != "" {

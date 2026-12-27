@@ -1,13 +1,22 @@
 package repository
 
 import (
+	"strings"
+
 	"hivemtk-user/internal/pkg/sourcechannel"
 
 	"gorm.io/gorm"
 )
 
+func storedGroupCode(channel string) string {
+	if resolved := sourcechannel.GroupCode(channel); resolved != "" {
+		return resolved
+	}
+	return strings.ToLower(strings.TrimSpace(channel))
+}
+
 func sourceChannelMessageHubGroupCode(raw string) string {
-	return sourcechannel.GroupCode(raw)
+	return storedGroupCode(raw)
 }
 
 func sourceChannelMessageHubGroupScope(raw string) func(*gorm.DB) *gorm.DB {

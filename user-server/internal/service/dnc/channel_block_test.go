@@ -56,3 +56,35 @@ func TestPhoneOptOutAppliesOnceAcrossResolvedChannels(t *testing.T) {
 		t.Fatalf("未关联邮件键 %q", key)
 	}
 }
+
+func TestUnknownChannelCannotWriteOrDeleteDoNotContact(t *testing.T) {
+	db := testutil.NewTestDB(t, &model.CustomerDoNotContact{})
+	service := NewDoNotContactService(repository.NewCustomerDoNotContactRepository(db))
+	ctx := tenant.WithTenantID(t.Context(), 1)
+	if err := service.Block(ctx, "synthetic-contact", "unknown-channel", ""); err == nil {
+		t.Fatal("未知渠道不得写入退订")
+	}
+	var count int64
+	if err := db.Model(&model.CustomerDoNotContact{}).Where("one_id = ?", "synthetic-contact").Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("未知渠道不得落库为全局退订，实际 %d 行", count)
+	}
+	if err := service.Block(ctx, "synthetic-contact", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.IsBlockedStrict(ctx, "synthetic-contact", "unknown-channel"); err == nil {
+		t.Fatal("未知渠道退订查询必须显式失败")
+	}
+	if !service.IsBlocked(ctx, "synthetic-contact", "unknown-channel") {
+		t.Fatal("未知渠道退订查询失败应按已拦截处理")
+	}
+	if err := service.Unblock(ctx, "synthetic-contact", "unknown-channel"); err == nil {
+		t.Fatal("未知渠道不得解除退订")
+	}
+	blocks, err := service.ListBlocks(ctx, "synthetic-contact")
+	if err != nil || len(blocks) != 1 || blocks[0].GroupCode != model.DoNotContactChannelAll {
+		t.Fatalf("未知渠道解除退订不得删除全局行，blocks=%v err=%v", blocks, err)
+	}
+}

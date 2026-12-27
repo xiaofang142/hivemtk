@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -113,6 +114,9 @@ func (r *ContactConsentRepository) LatestEvent(ctx context.Context, oneID, purpo
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(channel) != "" && resolvedGroupCode(channel) == "" {
+		return nil, errors.New("未知渠道不能查询同意事实")
+	}
 	var ev model.ContactConsentEvent
 	q := database.Where("one_id = ? AND purpose = ?", oneID, purpose)
 	if channel == "" {
@@ -178,6 +182,9 @@ func (r *ContactConsentRepository) GetPreference(ctx context.Context, oneID, pur
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(channel) != "" && resolvedGroupCode(channel) == "" {
+		return nil, errors.New("未知渠道不能查询同意偏好")
+	}
 	var exact model.ContactPreference
 	exactQuery := database.Where("one_id = ? AND purpose = ?", oneID, purpose)
 	if channel == "" {
@@ -231,6 +238,9 @@ func (r *ContactConsentRepository) LatestScopedEvent(ctx context.Context, oneID,
 	database, err := r.scopedDB(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(channel) != "" && resolvedGroupCode(channel) == "" {
+		return nil, errors.New("未知渠道不能查询品牌同意事实")
 	}
 	var event model.ContactConsentEvent
 	q := database.Where("one_id = ? AND purpose = ? AND (brand = ? OR (brand = '' AND decision = ?))", oneID, purpose, brand, model.ConsentDecisionRevoke)

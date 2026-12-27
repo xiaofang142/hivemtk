@@ -125,7 +125,7 @@ func (r *CustomerSessionRepository) UpsertByOneID(ctx context.Context, platform,
 		}).
 		Create(map[string]any{
 			"session_id":        stableID,
-			"group_code":        resolvedGroupCode(platform),
+			"group_code":        storedGroupCode(platform),
 			"account_id":        accountID,
 			"user_id":           userID,
 			"one_id":            oneID,

@@ -184,7 +184,7 @@ func (s *WebhookService) accountReplyContextForEntry(ctx context.Context, scope 
 
 func accountReplyScopesMatch(left, right AccountMessageScope) bool {
 	return strings.EqualFold(strings.TrimSpace(left.Namespace), strings.TrimSpace(right.Namespace)) &&
-		normalizeServiceGroupCode(left.GroupCode) == normalizeServiceGroupCode(right.GroupCode) &&
+		sameServiceGroupCode(left.GroupCode, right.GroupCode) &&
 		strings.TrimSpace(left.AccountID) == strings.TrimSpace(right.AccountID) &&
 		left.IsGroup == right.IsGroup &&
 		(left.CanonicalAccountID == 0 || right.CanonicalAccountID == 0 || left.CanonicalAccountID == right.CanonicalAccountID)

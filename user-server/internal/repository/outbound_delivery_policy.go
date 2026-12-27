@@ -93,8 +93,17 @@ func outboundReplySourcePredicate(table string) string {
 	)`, table, trustedReplyMetadata("incoming.metadata"), consumedReplyBatchPredicate, inboundReplyRoutePredicate(table))
 }
 
+func outboundSagexRawChannelPredicate(table string) string {
+	qualifier := "message_hub"
+	if table != "" {
+		qualifier = table
+	}
+	extra := "COALESCE(NULLIF(" + qualifier + ".extra, ''), '{}')::jsonb"
+	return "(" + qualifier + ".group_code <> 'sagex' OR LOWER(COALESCE(BTRIM(" + extra + "->>'source_channel'), '')) NOT IN ('', 'sagex'))"
+}
+
 func outboundDeliveryEligibilityPredicate(table string) string {
-	return outboundQueuePredicate(table) + " AND " + outboundReplySourcePredicate(table) + " AND " + outboundReplyAuthorizationPredicate(table)
+	return outboundQueuePredicate(table) + " AND " + outboundReplySourcePredicate(table) + " AND " + outboundReplyAuthorizationPredicate(table) + " AND " + outboundSagexRawChannelPredicate(table)
 }
 
 func outboundReplyAuthorizationPredicate(table string) string {

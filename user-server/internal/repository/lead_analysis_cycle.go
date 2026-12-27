@@ -157,7 +157,7 @@ func leadAnalysisScope(ctx context.Context, identity LeadAnalysisIdentity) (mode
 		(identity.Module != "lead" && identity.Module != "reply") {
 		return model.LeadAnalysisScope{}, ErrLeadAnalysisIdentity
 	}
-	identity.GroupCode = resolvedGroupCode(identity.GroupCode)
+	identity.GroupCode = storedGroupCode(identity.GroupCode)
 	conversationScopeID, err := leadConversationScopeID(tid, identity.GroupCode, identity.CanonicalAccountID, identity.IsGroup, identity.ConversationID, identity.Module)
 	if err != nil {
 		return model.LeadAnalysisScope{}, err

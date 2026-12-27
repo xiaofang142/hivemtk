@@ -13,6 +13,10 @@ type EnumOptimizeMigration struct {
 	db *gorm.DB
 }
 
+var v3222ChannelTypeEnumValues = []string{"telegram", "wecom", "feishu", "whatsapp", "dingtalk",
+	"douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "web", "web_embed",
+	"qq", "wecomcs", "onebot", "slack", "wecombot", "custom"}
+
 var _ migration.Migration = (*EnumOptimizeMigration)(nil)
 
 func NewEnumOptimizeMigration(db *gorm.DB) *EnumOptimizeMigration {
@@ -110,9 +114,7 @@ func (m *EnumOptimizeMigration) Up(ctx context.Context) error {
 		"agent_mode_enum": {"passive", "active"},
 		// qq/wecomcs/onebot/slack/wecombot/custom 与 capability_runtime 的平台批一致；
 		// v3.92/v3.98 只补桥接/店铺渠道，漏的正是这批平台码。
-		"channel_type_enum": {"telegram", "wecom", "feishu", "whatsapp", "dingtalk",
-			"douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "web", "web_embed",
-			"qq", "wecomcs", "onebot", "slack", "wecombot", "custom"},
+		"channel_type_enum":        v3222ChannelTypeEnumValues,
 		"kb_type_enum":             {"faq", "rag", "sop"},
 		"kb_owner_type_enum":       {"private", "shared"},
 		"asset_bundle_scope_enum":  {"private", "shared", "official"},

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"hivemtk-user/internal/model"
@@ -60,6 +61,9 @@ func (r *customerDoNotContactRepo) ExistsByOneIDAndChannels(ctx context.Context,
 			conditions = append(conditions, "group_code = ''")
 			continue
 		}
+		if resolvedGroupCode(normalized) == "" {
+			return false, errors.New("未知渠道不能查询退订")
+		}
 		condition, conditionArgs := groupCodeScopeSQL(normalized)
 		conditions = append(conditions, condition)
 		args = append(args, conditionArgs...)
@@ -87,6 +91,9 @@ func (r *customerDoNotContactRepo) DeleteByOneIDAndChannel(ctx context.Context, 
 	if strings.TrimSpace(channel) == "" {
 		q = q.Where("group_code = ''")
 	} else {
+		if resolvedGroupCode(channel) == "" {
+			return errors.New("未知渠道不能解除退订")
+		}
 		q = q.Scopes(groupCodeScope(channel))
 	}
 	return q.Delete(&model.CustomerDoNotContact{}).Error

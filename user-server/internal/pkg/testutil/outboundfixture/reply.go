@@ -2,10 +2,12 @@ package outboundfixture
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 
@@ -66,6 +68,15 @@ func inboundSource(t testing.TB, reply *model.MessageHub) model.MessageHub {
 	metadata := model.JSONMap{}
 	for key, value := range reply.Extra {
 		metadata[key] = value
+	}
+	if existing, ok := metadata["source_channel"].(string); !ok || strings.TrimSpace(existing) == "" {
+		rawGroup := strings.ToLower(strings.TrimSpace(reply.GroupCode))
+		canonicalGroup := sourcechannel.GroupCode(rawGroup)
+		if canonicalGroup != "" && canonicalGroup != rawGroup {
+			if rawChannel := sourcechannel.Normalize(rawGroup); rawChannel != "" && rawChannel != "sagex" {
+				metadata["source_channel"] = rawChannel
+			}
+		}
 	}
 	reply.Extra = metadata
 	metadata["turn_id"] = turnID

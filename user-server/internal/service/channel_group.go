@@ -206,7 +206,7 @@ func (s *channelGroupService) lookupGroupID(ctx context.Context, id uint) (*mode
 }
 
 func (s *channelGroupService) ResolveAccountGroup(ctx context.Context, tenantID uint, groupCode string) (string, error) {
-	normalized := normalizeServiceGroupCode(groupCode)
+	normalized := normalizeKnownOrStoredGroupCode(groupCode)
 	if normalized == "" {
 		return "", ErrChannelAccountInvalid
 	}
@@ -231,7 +231,7 @@ func (s *channelGroupService) ResolveAccountGroup(ctx context.Context, tenantID 
 }
 
 func (s *channelGroupService) IsEnabledForTenant(ctx context.Context, tenantID uint, groupCode string) (bool, error) {
-	code := normalizeServiceGroupCode(groupCode)
+	code := normalizeKnownOrStoredGroupCode(groupCode)
 	if tenantID == 0 || code == "" {
 		return false, nil
 	}
@@ -260,7 +260,7 @@ func (s *channelGroupService) setTenantEnabled(ctx context.Context, tenantID uin
 }
 
 func (s *channelGroupService) SetTenantEnabledByCode(ctx context.Context, tenantID uint, groupCode string, enabled bool) error {
-	code := normalizeServiceGroupCode(groupCode)
+	code := normalizeKnownOrStoredGroupCode(groupCode)
 	if tenantID == 0 || code == "" {
 		return ErrChannelAccountInvalid
 	}
@@ -368,7 +368,7 @@ func (s *channelGroupService) Create(ctx context.Context, in *dto.ChannelGroupSa
 	if err := validateChannelGroupSaveInput(code, in); err != nil {
 		return nil, err
 	}
-	if channelgroup.KnownGroupCode(code) || sourcechannel.GroupCode(code) != code {
+	if channelgroup.KnownGroupCode(code) || sourcechannel.GroupCode(code) != "" {
 		return nil, ErrChannelGroupInvalid
 	}
 	existing, err := s.groups.GetByCode(ctx, code)

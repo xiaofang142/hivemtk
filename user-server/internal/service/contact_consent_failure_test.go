@@ -38,7 +38,7 @@ func TestPipeline_ConsentQueryFailureAndRecovery(t *testing.T) {
 	}
 	t.Cleanup(func() { database.Callback().Query().Remove("test:consent-query-fault") })
 
-	channels := []string{"web", "card", "qq", "unknown-channel"}
+	channels := []string{"web", "card", "qq"}
 	for channel := range defaultThirdPartyRateLimitByChannel {
 		channels = append(channels, channel)
 	}

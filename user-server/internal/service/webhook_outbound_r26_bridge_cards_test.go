@@ -48,6 +48,8 @@ func TestSendOutbound_Bridge_CardsFallbackRecordedOnRow(t *testing.T) {
 		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
+		&model.AgentQualityPolicy{}, &model.ReplyMessageBatch{}, &model.ReplyMessageScope{},
+		&model.SessionMessage{}, &model.TenantConfigParam{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -97,6 +99,8 @@ func TestSendOutbound_Bridge_NoCardsNoDroppedKey(t *testing.T) {
 		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
+		&model.AgentQualityPolicy{}, &model.ReplyMessageBatch{}, &model.ReplyMessageScope{},
+		&model.SessionMessage{}, &model.TenantConfigParam{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -138,6 +142,8 @@ func TestSendOutbound_Bridge_CardsFallbackLogsOnce(t *testing.T) {
 		&model.ChannelGroup{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
+		&model.AgentQualityPolicy{}, &model.ReplyMessageBatch{}, &model.ReplyMessageScope{},
+		&model.SessionMessage{}, &model.TenantConfigParam{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -210,6 +216,8 @@ func TestSendOutbound_CardlessChannelFallbackLogsOnce(t *testing.T) {
 	testutil.NewTestDB(t,
 		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
+		&model.AgentQualityPolicy{}, &model.ReplyMessageBatch{}, &model.ReplyMessageScope{},
+		&model.SessionMessage{}, &model.TenantConfigParam{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())

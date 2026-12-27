@@ -77,7 +77,10 @@ func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID 
 			return nil, 0, err
 		}
 	}
-	groupCode := normalizeServiceGroupCode(q.GroupCode)
+	groupCode := ""
+	if strings.TrimSpace(q.GroupCode) != "" {
+		groupCode = normalizeKnownOrStoredGroupCode(q.GroupCode)
+	}
 	opts := repository.ChannelAccountListOptions{
 		TenantID: tenantID, GroupCode: groupCode, Status: q.Status,
 		Keyword: q.Keyword, IDs: q.IDs, Limit: q.Limit, Offset: q.Offset,

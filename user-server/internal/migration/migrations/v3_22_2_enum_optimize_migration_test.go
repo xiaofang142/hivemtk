@@ -74,17 +74,7 @@ func TestEnumOptimizeMigration_UpCoversModelEnumValues(t *testing.T) {
 		string(model.AgentTypeLeadMining),
 		string(model.AgentTypeCustomerProfile),
 	}
-	wantChannel := []string{
-		"telegram", "wecom",
-		"feishu", "whatsapp",
-		"dingtalk", "douyin",
-		"xiaohongshu", "kuaishou",
-		"xianyu", "tiktok",
-		"web", "web_embed",
-		"qq", "wecomcs",
-		"onebot", "slack",
-		"wecombot", "custom",
-	}
+	wantChannel := v3222ChannelTypeEnumValues
 	assertEnumCovers(t, database, "agent_type_enum", wantAgent)
 	assertEnumCovers(t, database, "channel_type_enum", wantChannel)
 

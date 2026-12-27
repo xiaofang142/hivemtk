@@ -125,10 +125,15 @@ func (s *ContactConsentService) Record(ctx context.Context, in ConsentRecordInpu
 	if occurredAt.IsZero() {
 		occurredAt = time.Now()
 	}
+	groupCode := strings.TrimSpace(in.GroupCode)
+	resolvedGroupCode := normalizeServiceGroupCode(groupCode)
+	if groupCode != "" && resolvedGroupCode == "" {
+		return errors.New("未知渠道不能记录同意事实")
+	}
 	ev := &model.ContactConsentEvent{
 		OneID:            oneID,
 		Purpose:          purpose,
-		GroupCode:        normalizeServiceGroupCode(in.GroupCode),
+		GroupCode:        resolvedGroupCode,
 		Decision:         decision,
 		StatementVersion: in.StatementVersion,
 		Source:           source,
@@ -170,10 +175,15 @@ func (s *ContactConsentService) SetPreference(ctx context.Context, oneID, purpos
 	if err != nil {
 		return err
 	}
+	rawChannel := strings.TrimSpace(channel)
+	resolvedChannel := normalizeServiceGroupCode(rawChannel)
+	if rawChannel != "" && resolvedChannel == "" {
+		return errors.New("未知渠道不能写入同意偏好")
+	}
 	return s.repo.UpsertPreference(ctx, &model.ContactPreference{
 		OneID:       oneID,
 		Purpose:     purpose,
-		GroupCode:   normalizeServiceGroupCode(channel),
+		GroupCode:   resolvedChannel,
 		Paused:      paused,
 		PausedUntil: pausedUntil,
 		Timezone:    strings.TrimSpace(timezone),
@@ -195,7 +205,11 @@ func (s *ContactConsentService) CheckSendConsent(ctx context.Context, oneID, pur
 		return ConsentDecision{Status: ConsentStatusMissing, Reason: ConsentReasonMissing}
 	}
 	purpose = normalizeConsentPurpose(purpose)
-	channel = normalizeServiceGroupCode(channel)
+	rawChannel := strings.TrimSpace(channel)
+	channel = normalizeServiceGroupCode(rawChannel)
+	if rawChannel != "" && channel == "" {
+		return ConsentDecision{Status: ConsentStatusUnavailable, Reason: ConsentReasonUnavailable}
+	}
 
 	ids, err := s.repo.LinkedOneIDs(ctx, strings.TrimSpace(oneID))
 	if err != nil {

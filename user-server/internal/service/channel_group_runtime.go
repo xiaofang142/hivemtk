@@ -7,6 +7,7 @@ import (
 	"hivemtk-user/internal/pkg/channelgroup"
 	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -30,8 +31,15 @@ func normalizeServiceGroupCode(code string) string {
 	return sourcechannel.GroupCode(code)
 }
 
+func normalizeKnownOrStoredGroupCode(code string) string {
+	if resolved := normalizeServiceGroupCode(code); resolved != "" {
+		return resolved
+	}
+	return channelgroup.Normalize(code)
+}
+
 func groupHasCapability(groupCode, capability string) bool {
-	code := normalizeServiceGroupCode(groupCode)
+	code := normalizeKnownOrStoredGroupCode(groupCode)
 	if code == "" || capability == "" {
 		return false
 	}
@@ -51,7 +59,7 @@ func groupHasCapability(groupCode, capability string) bool {
 }
 
 func channelHasGroupCapability(rawChannel, capability string) bool {
-	return groupHasCapability(normalizeServiceGroupCode(rawChannel), capability)
+	return groupHasCapability(rawChannel, capability)
 }
 
 func (s *WebhookService) resolveWebhookAccountGroupCode(ctx context.Context, channel WebhookChannel, accountID string) (string, bool) {
@@ -92,7 +100,12 @@ func (s *WebhookService) webhookCapability(ctx context.Context, channel WebhookC
 	if groupCode, ok := s.resolveWebhookAccountGroupCode(ctx, channel, accountID); ok {
 		return groupHasCapability(groupCode, capability)
 	}
-	return channelHasGroupCapability(string(channel), capability)
+	logger.Ctx(ctx).Warn().
+		Str("channel", string(channel)).
+		Str("account_id", strings.TrimSpace(accountID)).
+		Str("capability", capability).
+		Msg("[Webhook] account group unresolved; denying group capability")
+	return false
 }
 
 func channelGroupStateTenantID(ctx context.Context) uint {
@@ -107,7 +120,7 @@ func channelGroupStateTenantID(ctx context.Context) uint {
 }
 
 func channelGroupEffectiveEnabled(ctx context.Context, groups repository.ChannelGroupRepository, states repository.ChannelGroupStateRepository, tenantID uint, groupCode string) (bool, error) {
-	code := normalizeServiceGroupCode(groupCode)
+	code := normalizeKnownOrStoredGroupCode(groupCode)
 	if code == "" {
 		return false, nil
 	}
@@ -146,7 +159,7 @@ func channelGroupEffectiveEnabled(ctx context.Context, groups repository.Channel
 }
 
 func groupEnabledForRunnable(ctx context.Context, groups repository.ChannelGroupRepository, states repository.ChannelGroupStateRepository, tenantID uint, groupCode string) (bool, error) {
-	if normalizeServiceGroupCode(groupCode) == "" {
+	if normalizeKnownOrStoredGroupCode(groupCode) == "" {
 		return false, nil
 	}
 	if tenantID == 0 {

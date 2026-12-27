@@ -159,6 +159,28 @@ func TestWebhookGroupAccountConfigDrivesCapabilityResolution(t *testing.T) {
 	if svc.webhookCapability(ctx, WebhookChannel(channelgroup.CodeSageX), accountRef, groupCapabilityOwnsInboundAITrigger) {
 		t.Fatal("account group sagex must not own inbound AI trigger")
 	}
+	if got := svc.webhookGroupCode(ctx, WebhookChannel("unknown_channel"), "999999"); got != "" {
+		t.Fatalf("unknown channel group code=%q want empty", got)
+	}
+}
+
+func TestUnresolvedWebhookAccountDeniesGroupCapability(t *testing.T) {
+	svc := NewWebhookService()
+	t.Cleanup(func() { svc.Stop(context.Background()) })
+	ctx := customEditionTestCtx()
+	for _, capability := range []string{groupCapabilityAIAgentSwitch, groupCapabilityAIAccountGate, groupCapabilityGatewayGroupMention} {
+		if svc.webhookCapability(ctx, ChannelTelegram, "999999", capability) {
+			t.Fatalf("unresolved telegram account must not be granted %s", capability)
+		}
+	}
+	if got := svc.webhookGroupCode(ctx, ChannelTelegram, "999999"); got != channelgroup.CodeTelegram {
+		t.Fatalf("known telegram channel group code=%q want telegram", got)
+	}
+	svc.SetSalesEngine(ctx, &SalesEngine{})
+	t.Cleanup(func() { svc.Stop(context.Background()) })
+	if svc.shouldTriggerAI(ctx, WebhookChannel("line_channel_unknown"), "1") {
+		t.Fatal("unknown channel without canonical group must not trigger AI")
+	}
 }
 
 func TestNotificationGroupProfilesMapLegacyAliasesAndIdentity(t *testing.T) {

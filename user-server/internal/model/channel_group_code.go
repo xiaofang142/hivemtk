@@ -9,7 +9,10 @@ import (
 )
 
 func normalizedChannelGroupCode(_ *gorm.DB, groupCode string) string {
-	return sourcechannel.GroupCode(groupCode)
+	if resolved := sourcechannel.GroupCode(groupCode); resolved != "" {
+		return resolved
+	}
+	return strings.ToLower(strings.TrimSpace(groupCode))
 }
 
 func normalizedIntegrationGroupCode(groupCode string) string {

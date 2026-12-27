@@ -2,6 +2,7 @@ package channelgw
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -45,7 +46,18 @@ func seedClaimableHumanReply(
 		t.Fatal("人工回复夹具需要明确的普通租户上下文")
 	}
 	reply.TenantID = tenantID
-	reply.GroupCode = sourcechannel.GroupCode(reply.GroupCode)
+	rawGroup := strings.ToLower(strings.TrimSpace(reply.GroupCode))
+	reply.GroupCode = sourcechannel.GroupCode(rawGroup)
+	if reply.GroupCode != "" && reply.GroupCode != rawGroup {
+		if rawChannel := sourcechannel.Normalize(rawGroup); rawChannel != "" && rawChannel != "sagex" {
+			if existing, ok := reply.Extra["source_channel"].(string); !ok || strings.TrimSpace(existing) == "" {
+				if reply.Extra == nil {
+					reply.Extra = model.JSONMap{}
+				}
+				reply.Extra["source_channel"] = rawChannel
+			}
+		}
+	}
 	reply.MsgID = service.ContentHashMsgID(reply.GroupCode, reply.ConversationID, reply.Content)
 	reply.Direction = "outbound"
 	reply.Status = "pending"
@@ -136,7 +148,7 @@ func seedLegacyClaimLeases(t *testing.T, msgIDs ...string) []*model.MessageHub {
 	rows := make([]*model.MessageHub, 0, len(msgIDs))
 	for _, msgID := range msgIDs {
 		row := hubRow(t, msgID)
-		if len(row.Extra) != 0 {
+		if _, ok := row.Extra["outbound_protocol"]; ok {
 			t.Fatalf("旧协议夹具不得携带v4认领标记：%+v", row.Extra)
 		}
 		claimed := time.Now().UTC().Truncate(time.Microsecond)

@@ -87,6 +87,9 @@ func seedDeliveryBarrierPair(t *testing.T, databaseContext context.Context, data
 			"reply_message_batch_id": batchID,
 		},
 	}
+	if rawChannel := sourcechannel.Normalize(platform); rawChannel != "" && rawChannel != "sagex" && sourcechannel.GroupCode(rawChannel) == "sagex" {
+		outbound.Extra["source_channel"] = rawChannel
+	}
 	if outboundStatus == "inflight" || outboundStatus == model.OutboundStatusCommitting {
 		outbound.Extra["outbound_protocol"] = 4
 		outbound.PushAttempts = 1
@@ -132,7 +135,7 @@ func TestOutboundDeliveryBarrier_UsesFreshTrustedSourceAcrossPages(t *testing.T)
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6101)
 	repository := NewMessageHubRepositoryWithDB(database)
-	const platform = "synthetic_delivery_barrier"
+	const platform = "custom"
 	const accountID = "synthetic-account"
 	const conversationID = "synthetic-conversation"
 	for index := range OutboundDeliveryPageSize + 8 {
@@ -192,11 +195,43 @@ func TestOutboundDeliveryBarrier_UsesFreshTrustedSourceAcrossPages(t *testing.T)
 	}
 }
 
+func TestOutboundDeliveryBarrier_SagexRequiresRawSourceChannel(t *testing.T) {
+	database := newDeliveryBarrierTestDB(t)
+	ctx := tenant.WithTenantID(context.Background(), 6126)
+	repository := NewMessageHubRepositoryWithDB(database)
+	const platform = "sagex"
+	const accountID = "sagex-account"
+	const conversationID = "sagex-conversation"
+	legacy := seedDeliveryBarrierPair(t, ctx, database, 6126, platform, accountID, conversationID,
+		"legacy-sagex", time.Minute, nil, "pending", "", "")
+	withRaw := seedDeliveryBarrierPair(t, ctx, database, 6126, platform, accountID, conversationID,
+		"raw-sagex", time.Minute, nil, "pending", "", "")
+	withRaw.Extra["source_channel"] = "qq"
+	if err := database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", withRaw.ID).
+		UpdateColumn("extra", withRaw.Extra).Error; err != nil {
+		t.Fatalf("准备 raw source_channel 出站失败：%v", err)
+	}
+	claimed, err := repository.ClaimPendingOutbound(ctx, platform, accountID, 10, time.Minute)
+	if err != nil {
+		t.Fatalf("认领 SageX 出站失败：%v", err)
+	}
+	if len(claimed) != 1 || claimed[0].ID != withRaw.ID {
+		t.Fatalf("仅带 raw source_channel 的 SageX 出站可被认领，期望 ID=%d，实际 %+v", withRaw.ID, claimed)
+	}
+	var storedLegacy model.MessageHub
+	if err := database.WithContext(ctx).First(&storedLegacy, legacy.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if storedLegacy.Status != "pending" || storedLegacy.PushAttempts != 0 {
+		t.Fatalf("缺少 raw source_channel 的 SageX 历史行不得被认领，status=%s attempts=%d", storedLegacy.Status, storedLegacy.PushAttempts)
+	}
+}
+
 func TestOutboundDeliveryBarrier_UnresolvedDelayedIntentBlocksBatchAndSingleClaims(t *testing.T) {
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6102)
 	repository := NewMessageHubRepositoryWithDB(database)
-	const platform = "synthetic_delayed_barrier"
+	const platform = "custom"
 	const accountID = "synthetic-account"
 	const conversationID = "synthetic-conversation"
 	var sentIntent model.MessageHub
@@ -274,7 +309,7 @@ func TestOutboundDeliveryBarrier_CommitRechecksFreshnessAndDelayedIntent(t *test
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6103)
 	repository := NewMessageHubRepositoryWithDB(database)
-	const platform = "synthetic_commit_barrier"
+	const platform = "custom"
 	const accountID = "synthetic-account"
 	const conversationID = "synthetic-conversation"
 	unknown := seedDeliveryBarrierPair(t, ctx, database, 6103, platform, accountID, conversationID,
@@ -318,7 +353,7 @@ func TestOutboundDeliveryBarrier_RevivalRequiresFreshSourceWithoutDelayedIntent(
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6104)
 	repository := NewMessageHubRepositoryWithDB(database)
-	const platform = "synthetic_revival_barrier"
+	const platform = "custom"
 	const accountID = "synthetic-account"
 	unknown := seedDeliveryBarrierPair(t, ctx, database, 6104, platform, accountID, "unknown-conversation",
 		"revive-unknown", time.Minute, nil, "send_failed", model.DelayedStatusUnknown, "channel")
@@ -342,7 +377,7 @@ func TestOutboundDeliveryBarrier_RevivalRequiresFreshSourceWithoutDelayedIntent(
 func TestCreateMessageHubIdempotent_DoesNotReviveDelayedIntent(t *testing.T) {
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6105)
-	row := seedDeliveryBarrierPair(t, ctx, database, 6105, "synthetic_conflict_barrier", "synthetic-account",
+	row := seedDeliveryBarrierPair(t, ctx, database, 6105, "custom", "synthetic-account",
 		"synthetic-conversation", "conflict-delayed", time.Minute, nil, "failed", model.DelayedStatusUnknown, "channel")
 	row.DeletedAt.Valid = true
 	if err := database.WithContext(ctx).Model(&row).Update("deleted_at", time.Now()).Error; err != nil {
@@ -369,7 +404,7 @@ func TestCreateMessageHubIdempotent_DoesNotReviveDelayedIntent(t *testing.T) {
 func TestOutboundDeliveryBarrier_RequiresConsumedBatchInMatchingNamespace(t *testing.T) {
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6107)
-	const platform = "synthetic_batch_barrier"
+	const platform = "custom"
 	const accountID = "synthetic-account"
 	const conversationID = "synthetic-conversation"
 	const scopeID = "synthetic-scope"
@@ -491,7 +526,7 @@ func TestOutboundDeliveryBarrier_PagedClaimSkipsMoreThanOnePage(t *testing.T) {
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6106)
 	repository := NewMessageHubRepositoryWithDB(database)
-	const platform = "synthetic_paged_barrier"
+	const platform = "custom"
 	const accountID = "synthetic-account"
 	const conversationID = "synthetic-conversation"
 	for index := range OutboundDeliveryPageSize + 12 {
@@ -528,7 +563,7 @@ func TestOutboundDeliveryBarrier_RefetchAndClaimRespectScopeAndLease(t *testing.
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6109)
 	repository := NewMessageHubRepositoryWithDB(database)
-	const platform = "synthetic_refetch"
+	const platform = "custom"
 	const accountID = "synthetic-account"
 	const conversationID = "synthetic-conversation"
 	foreign := seedDeliveryBarrierPair(t, tenant.WithTenantID(context.Background(), 6110), database, 6110,
@@ -583,7 +618,7 @@ func TestOutboundDeliveryBarrier_CommitRejectsRevokedReceipt(t *testing.T) {
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6111)
 	repository := NewMessageHubRepositoryWithDB(database)
-	row := seedDeliveryBarrierPair(t, ctx, database, 6111, "synthetic_revocation", "account", "conversation", "revocation", time.Minute, nil, "pending", "", "")
+	row := seedDeliveryBarrierPair(t, ctx, database, 6111, "custom", "account", "conversation", "revocation", time.Minute, nil, "pending", "", "")
 	rows, err := repository.ClaimPendingOutbound(ctx, row.GroupCode, row.AccountID, 1, time.Minute)
 	if err != nil || len(rows) != 1 || rows[0].ClaimedAt == nil {
 		t.Fatalf("认领有效出站失败，rows=%v err=%v", rows, err)
@@ -611,7 +646,7 @@ func TestOutboundDeliveryBarrier_ExpiredCommitSettlesUnknownWithoutReplay(t *tes
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6112)
 	repository := NewMessageHubRepositoryWithDB(database)
-	row := seedDeliveryBarrierPair(t, ctx, database, 6112, "synthetic_reclaim", "account", "conversation", "expired-commit", time.Hour, nil, model.OutboundStatusCommitting, model.DelayedStatusUnknown, "channel")
+	row := seedDeliveryBarrierPair(t, ctx, database, 6112, "custom", "account", "conversation", "expired-commit", time.Hour, nil, model.OutboundStatusCommitting, model.DelayedStatusUnknown, "channel")
 	stale := time.Now().Add(-2 * time.Minute).UTC().Truncate(time.Microsecond)
 	if err := database.WithContext(ctx).Model(&row).UpdateColumns(map[string]any{"claimed_at": stale, "updated_at": stale}).Error; err != nil {
 		t.Fatal(err)
@@ -650,7 +685,7 @@ func TestOutboundDeliveryBarrier_OnlyRetriesUncommittedProtocolFourClaims(t *tes
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6113)
 	repository := NewMessageHubRepositoryWithDB(database)
-	const platform = "synthetic_claim_protocol"
+	const platform = "custom"
 	const accountID = "account"
 	stale := time.Now().Add(-time.Minute).UTC().Truncate(time.Microsecond)
 	for _, identity := range []string{"legacy", "current"} {
@@ -684,7 +719,7 @@ func TestOutboundDeliveryBarrier_ConflictPreservesIdentityAndAllowsFreshRetry(t 
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6114)
 	repository := NewDelayedOutboundRepositoryWithDB(database)
-	row := seedDeliveryBarrierPair(t, ctx, database, 6114, "synthetic_conflict", "account", "conversation", "fresh", time.Minute, nil, "failed", "", "")
+	row := seedDeliveryBarrierPair(t, ctx, database, 6114, "custom", "account", "conversation", "fresh", time.Minute, nil, "failed", "", "")
 	retry := row
 	retry.ID = 0
 	retry.Status = "pending"
@@ -731,7 +766,7 @@ func TestOutboundDeliveryBarrier_SweepExpiresOldRowsWithoutRequeueing(t *testing
 		{"deferred", "pending", model.DelayedStatusPending, "pending", 0},
 		{"legacy", "inflight", "", "inflight", 1},
 	} {
-		row := seedDeliveryBarrierPair(t, ctx, database, 6115, "synthetic_expiry", "account", "conversation", scenario.identity, 49*time.Hour, nil, scenario.status, scenario.delayedStatus, "channel")
+		row := seedDeliveryBarrierPair(t, ctx, database, 6115, "custom", "account", "conversation", scenario.identity, 49*time.Hour, nil, scenario.status, scenario.delayedStatus, "channel")
 		if scenario.identity == "legacy" {
 			delete(row.Extra, "outbound_protocol")
 		}
@@ -772,7 +807,7 @@ func TestOutboundDeliveryBarrier_ConcurrentClaimAndCommitHaveOneWinner(t *testin
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6116)
 	repository := NewMessageHubRepositoryWithDB(database)
-	row := seedDeliveryBarrierPair(t, ctx, database, 6116, "synthetic_concurrent", "account", "conversation", "concurrent", time.Minute, nil, "pending", "", "")
+	row := seedDeliveryBarrierPair(t, ctx, database, 6116, "custom", "account", "conversation", "concurrent", time.Minute, nil, "pending", "", "")
 	assertOneWinner := func(attempt func(int) (bool, error)) {
 		t.Helper()
 		var workers sync.WaitGroup
@@ -825,7 +860,7 @@ func TestOutboundDeliveryBarrier_GroupRequiresMatchingSourceAndBatchScope(t *tes
 	database := newDeliveryBarrierTestDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 6117)
 	repository := NewMessageHubRepositoryWithDB(database)
-	row := seedDeliveryBarrierPair(t, ctx, database, 6117, "synthetic_group", "group-account", "thread", "group", time.Minute, nil, "pending", "", "")
+	row := seedDeliveryBarrierPair(t, ctx, database, 6117, "custom", "group-account", "thread", "group", time.Minute, nil, "pending", "", "")
 	setGroup := func(modelType any, filter string, identity any, groupField, groupID string) {
 		t.Helper()
 		if err := database.WithContext(ctx).Model(modelType).Where("tenant_id = ?", row.TenantID).Where(filter, identity).
@@ -850,5 +885,8 @@ func TestOutboundDeliveryBarrier_GroupRequiresMatchingSourceAndBatchScope(t *tes
 }
 
 func channelGroupCodeForTest(platform string) string {
-	return sourcechannel.GroupCode(platform)
+	if group := sourcechannel.GroupCode(platform); group != "" {
+		return group
+	}
+	return platform
 }

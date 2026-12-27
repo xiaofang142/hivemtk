@@ -17,7 +17,7 @@ func resolveMigrationLegacyGroupCode(code string) (string, bool) {
 		return normalized, true
 	}
 	groupCode := sourcechannel.GroupCode(normalized)
-	if groupCode != normalized {
+	if groupCode != "" && groupCode != normalized {
 		return groupCode, true
 	}
 	return "", false

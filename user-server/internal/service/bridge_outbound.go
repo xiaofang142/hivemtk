@@ -10,6 +10,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/dbstate"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 
@@ -164,6 +165,14 @@ func DeliverBridgeOutboundMedia(ctx context.Context, channel, accountID, convers
 			logger.Ctx(ctx).Debug().Err(lookupErr).
 				Str("channel", channel).Str("account_id", accountID).Str("conversation_id", conversationID).
 				Msg("bridge outbound target extra lookup skipped")
+		}
+	}
+	if rawChannel := sourcechannel.Normalize(channel); rawChannel != "" && rawChannel != h.GroupCode {
+		if existing, ok := h.Extra["source_channel"].(string); !ok || strings.TrimSpace(existing) == "" {
+			if h.Extra == nil {
+				h.Extra = model.JSONMap{}
+			}
+			h.Extra["source_channel"] = rawChannel
 		}
 	}
 	if eventID != "" {

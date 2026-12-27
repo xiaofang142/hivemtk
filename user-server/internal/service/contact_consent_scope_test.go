@@ -44,3 +44,29 @@ func TestScopedConsent_UnprovenImportNeverSends(t *testing.T) {
 	require.False(t, resp.Success)
 	require.Zero(t, adapter.Count(ctx))
 }
+
+func TestContactConsentUnknownChannelFailsClosed(t *testing.T) {
+	svc, repo := setupConsentService(t)
+	ctx := t.Context()
+	if err := svc.Record(ctx, ConsentRecordInput{OneID: "one-unknown", Purpose: model.ConsentPurposeMarketing, GroupCode: "unknown-channel", Decision: model.ConsentDecisionGrant, Source: model.ConsentSourceAPI}); err == nil {
+		t.Fatal("未知渠道不得记录同意事实")
+	}
+	if err := svc.SetPreference(ctx, "one-unknown", model.ConsentPurposeMarketing, "unknown-channel", true, nil, ""); err == nil {
+		t.Fatal("未知渠道不得写入同意偏好")
+	}
+	if dec := svc.CheckSendConsent(ctx, "one-unknown", model.ConsentPurposeMarketing, "unknown-channel"); dec.Status != ConsentStatusUnavailable || dec.Trusted {
+		t.Fatalf("未知渠道同意检查必须拒发，实际 %+v", dec)
+	}
+	if dec := svc.CheckScopedSendConsent(ctx, "one-unknown", model.ConsentPurposeMarketing, "unknown-channel", "brand-a"); dec.Status != ConsentStatusUnavailable || dec.Trusted {
+		t.Fatalf("未知渠道品牌同意检查必须拒发，实际 %+v", dec)
+	}
+	if _, err := repo.LatestEvent(ctx, "one-unknown", model.ConsentPurposeMarketing, "unknown-channel"); err == nil {
+		t.Fatal("仓储不得将未知渠道归并为全渠道同意事实")
+	}
+	if _, err := repo.GetPreference(ctx, "one-unknown", model.ConsentPurposeMarketing, "unknown-channel"); err == nil {
+		t.Fatal("仓储不得将未知渠道归并为全渠道偏好")
+	}
+	if _, err := repo.LatestScopedEvent(ctx, "one-unknown", model.ConsentPurposeMarketing, "unknown-channel", "brand-a"); err == nil {
+		t.Fatal("仓储不得将未知渠道归并为全渠道品牌同意事实")
+	}
+}

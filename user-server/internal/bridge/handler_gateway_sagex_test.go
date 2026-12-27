@@ -88,7 +88,11 @@ func TestBridgeOutboxPlatformUsesRawSourceChannel(t *testing.T) {
 	}{
 		{"source-channel", &model.MessageHub{GroupCode: "sagex", Extra: model.JSONMap{"source_channel": "xiaohongshu"}}, "xiaohongshu"},
 		{"source-channel-alias", &model.MessageHub{GroupCode: "sagex", Extra: model.JSONMap{"source_channel": "xhs"}}, "xiaohongshu"},
-		{"fallback-group", &model.MessageHub{GroupCode: "sagex", Extra: model.JSONMap{}}, "sagex"},
+		{"fallback-group", &model.MessageHub{GroupCode: "sagex", Extra: model.JSONMap{}}, ""},
+		{"msg-id-raw", &model.MessageHub{GroupCode: "sagex", MsgID: "qq-out-abc", Extra: model.JSONMap{}}, "qq"},
+		{"msg-id-short-channel", &model.MessageHub{GroupCode: "sagex", MsgID: "xhs-out-abc", Extra: model.JSONMap{}}, "xiaohongshu"},
+		{"msg-id-group-prefix", &model.MessageHub{GroupCode: "sagex", MsgID: "sagex-out-abc", Extra: model.JSONMap{}}, ""},
+		{"source-channel-group-mismatch", &model.MessageHub{GroupCode: "sagex", MsgID: "qq-out-abc", Extra: model.JSONMap{"source_channel": "telegram"}}, ""},
 		{"nil", nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

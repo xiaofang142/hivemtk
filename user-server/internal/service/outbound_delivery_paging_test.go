@@ -53,6 +53,12 @@ func seedDeliveryRows(t *testing.T, db *gorm.DB, ctx context.Context, account, m
 		if row.Status == "" {
 			row.Status = "pending"
 		}
+		if row.Extra == nil {
+			row.Extra = model.JSONMap{}
+		}
+		if row.GroupCode == "sagex" {
+			row.Extra["source_channel"] = "douyin_shop"
+		}
 	}
 	outboundfixture.HumanReplies(t, db.WithContext(ctx), rows)
 	if err := db.WithContext(ctx).Create(&rows).Error; err != nil {

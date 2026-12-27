@@ -162,7 +162,7 @@ func (repository *supplyChainDraftRepository) SaveNormalizedSupplyChainDraft(ctx
 			return errors.Join(ErrSupplyChainDraftRepositoryUnavailable, err)
 		}
 		if uint64(hub.ID) != draft.SystemMessageID || hub.TenantID != tenantID || hub.AccountID != draft.SourceAccountID ||
-			hub.ConversationID != draft.ConversationID || hub.GroupCode != resolvedGroupCode(draft.GroupCode) || hub.SenderID != draft.SenderID ||
+			hub.ConversationID != draft.ConversationID || hub.GroupCode != storedGroupCode(draft.GroupCode) || hub.SenderID != draft.SenderID ||
 			hub.Direction != "inbound" || hub.RecalledAt != nil || strings.TrimSpace(hub.Content) == "" {
 			return ErrSupplyChainDraftRepositoryUnavailable
 		}

@@ -160,13 +160,3 @@ func enumLabelsOrFatal(t *testing.T, db *gorm.DB) map[string]bool {
 	}
 	return set
 }
-
-// v3222ChannelTypeEnumValues 是 v3.22.2 建枚举时的词表快照（与该迁移
-// enums map 保持字面一致；此处复制而非引用私有变量，避免为测试改生产代码签名）。
-// S024 修复后 v3.22.2 已含模型常量 qq/wecomcs/onebot/slack/wecombot/custom，
-// 本快照随之扩容——它是下面计数断言的基线，不是"12 值"的历史常量。
-var v3222ChannelTypeEnumValues = []string{
-	"telegram", "wecom", "feishu", "whatsapp", "dingtalk",
-	"douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "web", "web_embed",
-	"qq", "wecomcs", "onebot", "slack", "wecombot", "custom",
-}

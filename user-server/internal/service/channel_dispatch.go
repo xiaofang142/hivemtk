@@ -53,7 +53,7 @@ func (g *channelRowStatusGate) RequireRunnable(ctx context.Context, tenantID, ac
 	if acc == nil || acc.Status != 1 {
 		return nil, ErrChannelAccountDisabled
 	}
-	groupCode := normalizeServiceGroupCode(acc.GroupCode)
+	groupCode := normalizeKnownOrStoredGroupCode(acc.GroupCode)
 	if groupCode == "" {
 		return nil, ErrChannelIdentityInvalid
 	}
@@ -156,12 +156,12 @@ func (s *ChannelDispatchService) PickAccount(ctx context.Context, in DispatchPic
 	if in.TenantID == 0 {
 		return nil, fmt.Errorf("tenant required")
 	}
-	groupCode := normalizeServiceGroupCode(in.Channel)
+	groupCode := normalizeKnownOrStoredGroupCode(in.Channel)
 	if groupCode == "" {
 		return nil, fmt.Errorf("channel required")
 	}
 	accountMatchesGroup := func(acc *model.ChannelAccount) bool {
-		return acc != nil && normalizeServiceGroupCode(acc.GroupCode) == groupCode
+		return acc != nil && normalizeKnownOrStoredGroupCode(acc.GroupCode) == groupCode
 	}
 
 	if in.ConversationID != "" || in.CustomerID != "" {
@@ -248,11 +248,11 @@ func (s *ChannelDispatchService) resolveGroupOnlyOutboundAccount(ctx context.Con
 	if acc == nil || acc.Status != 1 {
 		return "", fmt.Errorf("explicit outbound account is disabled")
 	}
-	groupCode := normalizeServiceGroupCode(acc.GroupCode)
+	groupCode := normalizeKnownOrStoredGroupCode(acc.GroupCode)
 	if groupCode == "" {
 		return "", fmt.Errorf("explicit outbound account %d has no valid group", acc.ID)
 	}
-	requested := normalizeServiceGroupCode(channel)
+	requested := normalizeKnownOrStoredGroupCode(channel)
 	if requested != "" && requested != groupCode {
 		requestedIsGroup := channelgroup.KnownGroupCode(requested)
 		if !requestedIsGroup && s.groupRepo != nil && s.groupRepo.Available() {
@@ -289,7 +289,7 @@ func (s *ChannelDispatchService) resolveGroupOnlyOutboundAccount(ctx context.Con
 
 func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Context, tenantID uint, channel, accountID string) (string, error) {
 	accountID = strings.TrimSpace(accountID)
-	requestedGroup := normalizeServiceGroupCode(channel)
+	requestedGroup := normalizeKnownOrStoredGroupCode(channel)
 	if !isBridgeOutboundChannel(WebhookChannel(channel)) {
 		if requestedGroup != "" && s != nil && s.accRepo != nil && s.accRepo.Available() && accountID != "" {
 			if id, err := strconv.ParseUint(accountID, 10, 32); err == nil && id > 0 {
@@ -303,7 +303,7 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 				if acc.Status != 1 {
 					return "", fmt.Errorf("explicit outbound account %s is disabled", accountID)
 				}
-				if normalizeServiceGroupCode(acc.GroupCode) != requestedGroup {
+				if normalizeKnownOrStoredGroupCode(acc.GroupCode) != requestedGroup {
 					return "", fmt.Errorf("explicit outbound account %s group mismatch: account=%s requested=%s", accountID, acc.GroupCode, channel)
 				}
 				return s.resolveGroupOnlyOutboundAccount(ctx, tenantID, acc, channel)
@@ -350,7 +350,7 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 		return "", fmt.Errorf("explicit outbound account %s is disabled", accountID)
 	}
 	accountRef := channel
-	if normalizeServiceGroupCode(accountRef) == "" {
+	if normalizeKnownOrStoredGroupCode(accountRef) == "" {
 		accountRef = acc.GroupCode
 	}
 	if _, err := s.resolveGroupOnlyOutboundAccount(ctx, tenantID, acc, accountRef); err != nil {

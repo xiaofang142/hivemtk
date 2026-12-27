@@ -12,6 +12,10 @@ func resolvedGroupCode(channel string) string {
 	return sourcechannel.GroupCode(channel)
 }
 
+func knownOrStoredGroupCode(channel string) string {
+	return storedGroupCode(channel)
+}
+
 func scopedColumn(alias, name string) string {
 	if alias == "" {
 		return name
@@ -20,7 +24,7 @@ func scopedColumn(alias, name string) string {
 }
 
 func applyGroupCodeScope(q *gorm.DB, channel string) *gorm.DB {
-	return q.Where("group_code = ?", resolvedGroupCode(channel))
+	return q.Where("group_code = ?", knownOrStoredGroupCode(channel))
 }
 
 func groupCodeScope(channel string) func(*gorm.DB) *gorm.DB {
@@ -30,7 +34,7 @@ func groupCodeScope(channel string) func(*gorm.DB) *gorm.DB {
 }
 
 func applyGroupCodeScopeWithAlias(q *gorm.DB, alias, channel string) *gorm.DB {
-	return q.Where(scopedColumn(alias, "group_code")+" = ?", resolvedGroupCode(channel))
+	return q.Where(scopedColumn(alias, "group_code")+" = ?", knownOrStoredGroupCode(channel))
 }
 
 func groupCodeScopeWithAlias(alias, channel string) func(*gorm.DB) *gorm.DB {
@@ -40,16 +44,16 @@ func groupCodeScopeWithAlias(alias, channel string) func(*gorm.DB) *gorm.DB {
 }
 
 func groupCodeScopeSQL(channel string) (string, []any) {
-	return "group_code = ?", []any{resolvedGroupCode(channel)}
+	return "group_code = ?", []any{knownOrStoredGroupCode(channel)}
 }
 
 func groupCodeScopeSQLWithAlias(alias, channel string) (string, []any) {
-	return scopedColumn(alias, "group_code") + " = ?", []any{resolvedGroupCode(channel)}
+	return scopedColumn(alias, "group_code") + " = ?", []any{knownOrStoredGroupCode(channel)}
 }
 
 func groupCodeScopeWithEmpty(channel string) func(*gorm.DB) *gorm.DB {
 	return func(q *gorm.DB) *gorm.DB {
-		return q.Where("(group_code = '' OR group_code = ?)", resolvedGroupCode(channel))
+		return q.Where("(group_code = '' OR group_code = ?)", knownOrStoredGroupCode(channel))
 	}
 }
 

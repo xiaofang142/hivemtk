@@ -61,7 +61,7 @@ func NewChannelAccountResolverWithDeps(acc repository.ChannelAccountRepository, 
 }
 
 func (r *ChannelAccountResolver) GroupEnabled(ctx context.Context, groupCode string) (bool, error) {
-	normalized := normalizeServiceGroupCode(groupCode)
+	normalized := normalizeKnownOrStoredGroupCode(groupCode)
 	if normalized == "" {
 		return false, ErrChannelIdentityInvalid
 	}
@@ -103,7 +103,7 @@ func (r *ChannelAccountResolver) resolveAccountChannel(ctx context.Context, acc 
 	if tid, bound := tenant.FromContext(ctx); bound && tid != 0 && tid != acc.TenantID && !tenant.IsSystemScope(ctx) {
 		return nil, ErrChannelIdentityAmbiguous
 	}
-	groupCode := normalizeServiceGroupCode(acc.GroupCode)
+	groupCode := normalizeKnownOrStoredGroupCode(acc.GroupCode)
 	if groupCode == "" {
 		return nil, ErrChannelIdentityInvalid
 	}
@@ -124,7 +124,7 @@ func (r *ChannelAccountResolver) AccountPlatformMatches(ctx context.Context, ten
 	if account == nil || account.TenantID != tenantID {
 		return false, ErrChannelIdentityInvalid
 	}
-	groupCode := normalizeServiceGroupCode(account.GroupCode)
+	groupCode := normalizeKnownOrStoredGroupCode(account.GroupCode)
 	if groupCode == "" {
 		return false, nil
 	}
@@ -138,7 +138,7 @@ func (r *ChannelAccountResolver) AccountPlatformMatches(ctx context.Context, ten
 	if !enabled {
 		return false, nil
 	}
-	requested := normalizeServiceGroupCode(platform)
+	requested := normalizeKnownOrStoredGroupCode(platform)
 	if requested == "" {
 		return true, nil
 	}
@@ -158,12 +158,12 @@ func (r *ChannelAccountResolver) ResolveByAccountRef(ctx context.Context, platfo
 		tid = tenant.DefaultTenantID
 	}
 	ctx = tenant.WithTenantID(ctx, tid)
-	platform = normalizeServiceGroupCode(platform)
+	platform = normalizeKnownOrStoredGroupCode(platform)
 	accountMatchesPlatform := func(resolved *ResolvedChannelAccount) bool {
 		if platform == "" {
 			return true
 		}
-		return resolved != nil && normalizeServiceGroupCode(resolved.GroupCode) == platform
+		return resolved != nil && normalizeKnownOrStoredGroupCode(resolved.GroupCode) == platform
 	}
 	resolved, identifyErr := r.resolveByIdentifyCode(ctx, ref)
 	if identifyErr == nil {
@@ -263,8 +263,8 @@ func (r *ChannelAccountResolver) ResolveTenant(ctx context.Context, channel Webh
 }
 
 func channelGroupMatchesWebhookCode(c WebhookChannel, groupCode string) bool {
-	got := normalizeServiceGroupCode(string(c))
-	want := normalizeServiceGroupCode(groupCode)
+	got := normalizeKnownOrStoredGroupCode(string(c))
+	want := normalizeKnownOrStoredGroupCode(groupCode)
 	return got != "" && want != "" && got == want
 }
 
@@ -314,7 +314,7 @@ func (r *ChannelAccountResolver) ResolveTrusted(ctx context.Context, identifyCod
 	if acc == nil || acc.Status != 1 {
 		return nil, ErrChannelAccountDisabled
 	}
-	if acc.ID != resolved.AccountID || acc.TenantID != resolved.TenantID || normalizeServiceGroupCode(acc.GroupCode) != resolved.GroupCode {
+	if acc.ID != resolved.AccountID || acc.TenantID != resolved.TenantID || normalizeKnownOrStoredGroupCode(acc.GroupCode) != resolved.GroupCode {
 		return nil, ErrChannelIdentityInvalid
 	}
 	return resolved, nil
@@ -400,7 +400,7 @@ func (r *ChannelAccountResolver) GroupCodeByAccountID(ctx context.Context, accou
 	if acc == nil || acc.TenantID != tid {
 		return "", ErrChannelIdentityUnresolved
 	}
-	if code := normalizeServiceGroupCode(acc.GroupCode); code != "" {
+	if code := normalizeKnownOrStoredGroupCode(acc.GroupCode); code != "" {
 		return code, nil
 	}
 	return "", ErrChannelIdentityInvalid
@@ -410,7 +410,7 @@ func ResolvedAccountMatchesWebhookChannel(resolved *ResolvedChannelAccount, chan
 	if resolved == nil {
 		return false
 	}
-	target := normalizeServiceGroupCode(string(channel))
-	groupCode := normalizeServiceGroupCode(resolved.GroupCode)
+	target := normalizeKnownOrStoredGroupCode(string(channel))
+	groupCode := normalizeKnownOrStoredGroupCode(resolved.GroupCode)
 	return target != "" && groupCode != "" && target == groupCode
 }

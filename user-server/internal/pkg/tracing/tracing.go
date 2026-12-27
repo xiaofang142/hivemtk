@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"hivemtk-user/internal/pkg/textutil"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,6 +14,7 @@ import (
 	"hivemtk-user/internal/pkg/protocolhash"
 	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/textutil"
 	"hivemtk-user/internal/pkg/trace"
 	"hivemtk-user/internal/pkg/utils/logger"
 
@@ -789,6 +790,13 @@ func ReportToolCall(ctx context.Context, ev ToolTraceEvent) {
 	})
 }
 
+func normalizeTraceGroupCode(value string) string {
+	if resolved := sourcechannel.GroupCode(value); resolved != "" {
+		return resolved
+	}
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
 // RecordDownlinkFetchBatch 兼容没有操作计时的旧调用，不从写库时间反推认领耗时。
 func RecordDownlinkFetchBatch(ctx context.Context, groupCode, accountID string, hubs []*model.MessageHub) {
 	RecordDownlinkClaimBatch(ctx, groupCode, accountID, hubs, nil, nil)
@@ -801,7 +809,7 @@ func RecordDownlinkClaimBatch(
 	hubs []*model.MessageHub,
 	started, completed *time.Time,
 ) {
-	groupCode = sourcechannel.GroupCode(groupCode)
+	groupCode = normalizeTraceGroupCode(groupCode)
 	tenantID, _ := tenant.FromContext(ctx)
 	if tenantID == 0 {
 		if tenant.IsMultiTenant() {
@@ -832,7 +840,7 @@ func RecordDownlinkClaimBatch(
 		if copyHub.GroupCode == "" {
 			copyHub.GroupCode = groupCode
 		} else {
-			copyHub.GroupCode = sourcechannel.GroupCode(copyHub.GroupCode)
+			copyHub.GroupCode = normalizeTraceGroupCode(copyHub.GroupCode)
 		}
 		if copyHub.AccountID == "" {
 			copyHub.AccountID = accountID

@@ -25,7 +25,11 @@ func (s *ContactConsentService) CheckScopedSendConsent(ctx context.Context, oneI
 		return ConsentDecision{Status: ConsentStatusUnavailable, Reason: ConsentReasonIdentityUnavailable}
 	}
 	purpose = normalizeConsentPurpose(purpose)
-	channel = strings.ToLower(strings.TrimSpace(channel))
+	rawChannel := strings.TrimSpace(channel)
+	channel = normalizeServiceGroupCode(rawChannel)
+	if rawChannel != "" && channel == "" {
+		return ConsentDecision{Status: ConsentStatusUnavailable, Reason: ConsentReasonUnavailable}
+	}
 	granted := false
 	now := time.Now()
 	for _, id := range ids {

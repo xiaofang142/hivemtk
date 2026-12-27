@@ -58,6 +58,9 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 	if resolvedGroup, ok := s.resolveWebhookAccountGroupCode(ctx, channel, accountID); ok {
 		groupCode = resolvedGroup
 	}
+	if groupCode == "" {
+		return false
+	}
 	if gate, ok := webhookGroupAIGates[groupCode]; ok {
 		return gate(s, ctx, accountID, accID)
 	}

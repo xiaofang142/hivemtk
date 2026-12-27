@@ -915,20 +915,44 @@ func bridgeOutboxPlatform(hub *model.MessageHub) string {
 	if hub == nil {
 		return ""
 	}
+	platform := ""
 	if raw, ok := hub.Extra["source_channel"].(string); ok {
-		if platform := channelgw.NormalizeChannel(raw); platform != "" {
-			return platform
+		platform = channelgw.NormalizeChannel(raw)
+	}
+	if platform == "" {
+		if idx := strings.Index(hub.MsgID, "-out-"); idx > 0 {
+			platform = channelgw.NormalizeChannel(hub.MsgID[:idx])
 		}
 	}
-	return hub.GroupCode
+	groupCode := strings.TrimSpace(hub.GroupCode)
+	if platform == "" && groupCode != "" && groupCode != "sagex" {
+		platform = channelgw.NormalizeChannel(groupCode)
+	}
+	if platform == "" || platform == "sagex" {
+		return ""
+	}
+	if groupCode != "" {
+		canonicalGroup := bridgeGroupCode(groupCode)
+		if canonicalGroup == "" {
+			canonicalGroup = strings.ToLower(groupCode)
+		}
+		if bridgeGroupCode(platform) != canonicalGroup {
+			return ""
+		}
+	}
+	return platform
 }
 
 func writeOutboxJSON(c *gin.Context, hubs []*model.MessageHub, resolvedAccountID string) {
 	msgs := make([]BridgeOutboxMessage, 0, len(hubs))
 	for _, hub := range hubs {
+		platform := bridgeOutboxPlatform(hub)
+		if platform == "" {
+			continue
+		}
 		msgs = append(msgs, BridgeOutboxMessage{
 			TenantID:       hub.TenantID,
-			Platform:       bridgeOutboxPlatform(hub),
+			Platform:       platform,
 			AccountID:      hub.AccountID,
 			MsgID:          hub.MsgID,
 			ConversationID: hub.ConversationID,

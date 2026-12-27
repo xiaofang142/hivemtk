@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sourcechannel"
 	"hivemtk-user/internal/pkg/tracing"
 
 	"gorm.io/gorm"
@@ -43,6 +44,9 @@ func seedHumanReplySource(t *testing.T, database *gorm.DB, reply *model.MessageH
 	reply.Extra["correlation_id"] = correlationID
 	reply.Extra["origin"] = "human"
 	reply.Extra["canonical_outbound"] = true
+	if rawChannel := sourcechannel.Normalize(reply.GroupCode); rawChannel != "" && rawChannel != "sagex" && sourcechannel.GroupCode(rawChannel) == "sagex" {
+		reply.Extra["source_channel"] = rawChannel
+	}
 	if reply.PushAttempts > 0 {
 		reply.Extra["outbound_protocol"] = 4
 	}

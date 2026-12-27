@@ -1,7 +1,13 @@
 package service
 
-import "hivemtk-user/internal/pkg/sourcechannel"
+import (
+	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
+)
 
 func canonicalTestGroupCode(raw string) string {
-	return sourcechannel.GroupCode(raw)
+	if resolved := sourcechannel.GroupCode(raw); resolved != "" {
+		return resolved
+	}
+	return channelgroup.Normalize(raw)
 }
