@@ -40,6 +40,8 @@ describe('独立渠道模块', () => {
     expect(wrapper.get('[data-testid="accounts-content"]').text()).toContain('示例公司')
     expect(wrapper.text()).not.toContain('SageX')
     expect(wrapper.text()).toContain('账号名称由运营自由填写')
+    expect(wrapper.findAll('.channels-flow-item')).toHaveLength(2)
+    expect(wrapper.get('[data-testid="channels-flow-accounts"]').classes()).toContain('is-active')
     await wrapper.get('#tab-\\/channels\\/manage').trigger('click')
     await settle(wrapper)
     expect(router.currentRoute.value.path).toBe('/channels/manage')
@@ -51,15 +53,35 @@ describe('独立渠道模块', () => {
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['账号'])
     expect(wrapper.find('[data-testid="accounts-content"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="codes-content"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="channels-flow-guide"]').exists()).toBe(false)
   })
 
   it('管理员在账号授权下可见接入配置入口，非管理员不展示', async () => {
     await openModule(['/channels/accounts'], '/channels/accounts', 'admin')
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['接入配置', '平台应用', '账号'])
+    expect(wrapper.findAll('.channels-flow-item').map(step => step.text())).toEqual([
+      '1配置平台应用（可选）飞书、企业微信、企业微信客服、Telegram 先填写平台应用凭据；其他分组可跳过。',
+      '2新增渠道账号选择渠道分组，填写账号名称与发送者标记，并按需绑定自动回复、线索或画像智能体。'
+    ])
     wrapper.unmount()
     await openModule(['/channels/accounts'], '/channels/access', 'staff')
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['账号'])
     expect(wrapper.find('[data-testid="access-content"]').exists()).toBe(false)
+  })
+
+  it('配置链路只包含已授权步骤并可直接切换', async () => {
+    const router = await openModule(
+      ['/channels/accounts', '/channels/adapters', '/channels/identify-codes'],
+      '/channels/accounts',
+      'admin'
+    )
+    expect(wrapper.findAll('.channels-flow-item')).toHaveLength(3)
+    expect(wrapper.get('[data-testid="channels-flow-accounts"]').classes()).toContain('is-active')
+    await wrapper.get('[data-testid="channels-flow-codes"] button').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.path).toBe('/channels/identify-codes')
+    expect(wrapper.get('[data-testid="channels-flow-codes"]').classes()).toContain('is-active')
+    expect(wrapper.get('[data-testid="channels-flow-accounts"]').classes()).not.toContain('is-active')
   })
 
   it('将关联账号查询参数传给渠道账号页，切换页签后参数不再保留', async () => {

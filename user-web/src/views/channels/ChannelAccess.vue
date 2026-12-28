@@ -41,31 +41,34 @@
         <p class="access-description">
           {{ group.remark || t('channelAccess.groupDescription') }}
         </p>
-        <dl class="access-capabilities">
-          <dt>{{ t('channelAccess.groupCode') }}</dt>
-          <dd>{{ group.group_code }}</dd>
-          <dt>{{ t('channelAccess.direction') }}</dt>
-          <dd>{{ directionLabel(group.direction) }}</dd>
-          <dt>{{ t('channelAccess.outboundPath') }}</dt>
-          <dd>{{ group.outbound_path || '-' }}</dd>
-          <dt>{{ t('channelAccess.mineMode') }}</dt>
-          <dd>{{ group.mine_mode || '-' }}</dd>
-          <dt>{{ t('channelAccess.transports') }}</dt>
-          <dd>{{ group.transports.length ? group.transports.join(' / ') : '-' }}</dd>
-          <dt>{{ t('channelAccess.capabilities') }}</dt>
-          <dd>
-            <el-tag
-              v-for="capability in channelGroupCapabilityKeys(group)"
-              :key="capability"
-              size="small"
-              type="info"
-              class="capability-tag"
-            >
-              {{ capability }}
-            </el-tag>
-            <span v-if="!channelGroupCapabilityKeys(group).length">-</span>
-          </dd>
-        </dl>
+        <details class="access-technical">
+          <summary>{{ t('channelAccess.technicalDetails') }}</summary>
+          <dl class="access-capabilities">
+            <dt>{{ t('channelAccess.groupCode') }}</dt>
+            <dd>{{ group.group_code }}</dd>
+            <dt>{{ t('channelAccess.direction') }}</dt>
+            <dd>{{ directionLabel(group.direction) }}</dd>
+            <dt>{{ t('channelAccess.outboundPath') }}</dt>
+            <dd>{{ group.outbound_path || '-' }}</dd>
+            <dt>{{ t('channelAccess.mineMode') }}</dt>
+            <dd>{{ group.mine_mode || '-' }}</dd>
+            <dt>{{ t('channelAccess.transports') }}</dt>
+            <dd>{{ group.transports.length ? group.transports.join(' / ') : '-' }}</dd>
+            <dt>{{ t('channelAccess.capabilities') }}</dt>
+            <dd>
+              <el-tag
+                v-for="capability in channelGroupCapabilityKeys(group)"
+                :key="capability"
+                size="small"
+                type="info"
+                class="capability-tag"
+              >
+                {{ capability }}
+              </el-tag>
+              <span v-if="!channelGroupCapabilityKeys(group).length">-</span>
+            </dd>
+          </dl>
+        </details>
         <div class="access-actions">
           <el-button
             type="primary"
@@ -149,6 +152,9 @@ onMounted(() => groups.ensure())
 .access-card { min-width: 0; }
 .access-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
 .access-description { margin: 0 0 12px; color: var(--el-text-color-regular); line-height: 1.6; }
+.access-technical { margin: 0 0 12px; font-size: 12px; }
+.access-technical summary { cursor: pointer; color: var(--el-text-color-secondary); user-select: none; }
+.access-technical .access-capabilities { margin-top: 10px; }
 .access-capabilities { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; margin: 0 0 12px; font-size: 13px; }
 .access-capabilities dt { color: var(--el-text-color-secondary); }
 .access-capabilities dd { margin: 0; word-break: break-word; }

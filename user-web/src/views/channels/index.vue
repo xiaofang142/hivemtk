@@ -10,6 +10,35 @@
         {{ t('channels.serviceNote') }}
       </p>
     </header>
+    <nav
+      v-if="flowSteps.length > 1"
+      class="channels-flow"
+      data-testid="channels-flow-guide"
+      :aria-label="t('channelAccess.flowTitle')"
+    >
+      <span class="channels-flow-title">{{ t('channelAccess.flowTitle') }}</span>
+      <ol class="channels-flow-steps">
+        <li
+          v-for="(step, index) in flowSteps"
+          :key="step.key"
+          class="channels-flow-item"
+          :class="{ 'is-active': flowActive === index }"
+          :data-testid="`channels-flow-${step.key}`"
+        >
+          <button
+            type="button"
+            class="channels-flow-step"
+            @click="openTab(step.path)"
+          >
+            <span class="channels-flow-index">{{ index + 1 }}</span>
+            <span class="channels-flow-copy">
+              <strong>{{ step.title }}</strong>
+              <span>{{ step.description }}</span>
+            </span>
+          </button>
+        </li>
+      </ol>
+    </nav>
     <!-- T08 左右分栏：左侧为渠道模块导航（渠道/账号/识别码），右侧为对应内容表格。
          内容组件放进 el-tabs 默认插槽，才会落入 .el-tabs__content 出现在右栏。 -->
     <el-tabs
@@ -58,6 +87,21 @@ const tabs = [
   { path: '/channels/identify-codes', label: 'channels.identifyCodes', component: markRaw(IdentifyCodeManage) }
 ]
 const visibleTabs = computed(() => tabs.filter(tab => (!tab.adminOnly || permission.isAdmin) && permission.hasGrantedMenuPath(tab.grantPath || tab.path)))
+const flowSteps = computed(() => {
+  const hasVisibleTab = path => visibleTabs.value.some(tab => tab.path === path)
+  const steps = []
+  if (hasVisibleTab('/channels/adapters')) {
+    steps.push({ key: 'apps', path: '/channels/adapters', title: t('channelAccess.flowAppTitle'), description: t('channelAccess.flowAppDescription') })
+  }
+  if (hasVisibleTab('/channels/accounts')) {
+    steps.push({ key: 'accounts', path: '/channels/accounts', title: t('channelAccess.flowAccountTitle'), description: t('channelAccess.flowAccountDescription') })
+  }
+  if (hasVisibleTab('/channels/identify-codes')) {
+    steps.push({ key: 'codes', path: '/channels/identify-codes', title: t('channelAccess.flowCodeTitle'), description: t('channelAccess.flowCodeDescription') })
+  }
+  return steps
+})
+const flowActive = computed(() => flowSteps.value.findIndex(step => step.path === route.path))
 // 页面内容仍由原路由守卫授权；投影菜单不参与扩大权限。
 const activeTab = computed(() => visibleTabs.value.find(tab => tab.path === route.path))
 const activeTabProps = computed(() => activeTab.value?.path === '/channels/accounts'
@@ -81,6 +125,26 @@ function clearFocusQuery() {
 .channels-heading .channels-service-note { color: var(--el-text-color-secondary); font-size: 13px; }
 .channels-module { min-width: 0; }
 
+.channels-flow {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  background: var(--el-fill-color-extra-light);
+}
+.channels-flow-title { display: block; margin-bottom: 10px; font-size: 13px; font-weight: 600; color: var(--el-text-color-primary); }
+.channels-flow-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.channels-flow-item { min-width: 0; }
+.channels-flow-step { display: flex; align-items: flex-start; gap: 8px; width: 100%; height: 100%; min-width: 0; padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; background: var(--el-bg-color); color: var(--el-text-color-regular); font: inherit; text-align: left; cursor: pointer; }
+.channels-flow-step:hover { border-color: var(--el-color-primary-light-7); }
+.channels-flow-step:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+.channels-flow-item.is-active .channels-flow-step { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
+.channels-flow-index { display: inline-flex; flex: 0 0 22px; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--el-fill-color-darker); color: var(--el-text-color-primary); font-size: 12px; font-weight: 600; }
+.channels-flow-item.is-active .channels-flow-index { background: var(--el-color-primary); color: #fff; }
+.channels-flow-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.channels-flow-copy strong { font-size: 13px; color: var(--el-text-color-primary); }
+.channels-flow-copy span { font-size: 12px; line-height: 1.5; color: var(--el-text-color-secondary); }
+
 /* T08 左右分栏：左栏固定 200px（与 customer360/List.vue 的 350px 固定左栏同口径），
    右栏 flex:1 + min-width:0，避免宽表格把布局撑破。窄屏回退为上下布局。 */
 .channels-module :deep(.el-tabs--left) { display: flex; align-items: stretch; }
@@ -95,6 +159,7 @@ function clearFocusQuery() {
 .channels-module :deep(.el-tabs__content) { flex: 1; min-width: 0; padding-left: 20px; }
 
 @media (max-width: 900px) {
+  .channels-flow-steps { grid-template-columns: 1fr; }
   .channels-module :deep(.el-tabs--left) { display: block; }
   .channels-module :deep(.el-tabs__header.is-left) {
     width: auto;
