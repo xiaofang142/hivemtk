@@ -56,7 +56,7 @@
         <el-card>
           <div class="stat-item">
             <div class="stat-label">
-              {{ $t('对接平台数') }}
+              {{ $t('渠道分组数') }}
             </div>
             <div class="stat-value">
               {{ stats.groupCodes }}
@@ -94,7 +94,7 @@
         </el-table-column>
         <el-table-column
           prop="group_code"
-          :label="$t('平台')"
+          :label="$t('渠道分组')"
           width="150"
         >
           <template #default="{ row }">
@@ -189,7 +189,7 @@
         label-width="120px"
       >
         <el-form-item
-          :label="$t('对接平台')"
+          :label="$t('渠道分组')"
           prop="group_code"
         >
           <el-select
@@ -344,7 +344,7 @@
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty :description="$t('该平台近期没有同步日志')" />
+          <el-empty :description="$t('该渠道分组近期没有同步日志')" />
         </template>
       </el-table>
       <template #footer>
@@ -363,7 +363,7 @@
         :column="1"
         border
       >
-        <el-descriptions-item :label="$t('平台')">
+        <el-descriptions-item :label="$t('渠道分组')">
           {{ currentLogDetail?.group_code }}
         </el-descriptions-item>
         <el-descriptions-item :label="$t('同步类型')">
@@ -462,7 +462,7 @@ const validateConfig = (rule, value, callback) => {
 }
 
 const formRules = {
-  group_code: [{ required: true, message: i18n.global.t('请选择对接平台'), trigger: 'change' }],
+  group_code: [{ required: true, message: i18n.global.t('请选择渠道分组'), trigger: 'change' }],
   account_name: [
     { required: true, message: i18n.global.t('请输入账号名称'), trigger: 'blur' },
     { whitespace: true, message: i18n.global.t('请输入账号名称'), trigger: 'blur' }

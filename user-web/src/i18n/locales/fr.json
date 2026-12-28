@@ -431,7 +431,6 @@
     "systemMonitor": "Monitoring",
     "systemGuide": "Usage Guide",
     "domainPool": "Domain Pool",
-    "platformAccount": "Platform Account",
     "integration": "Third-party Integration",
     "operationLog": "Operation Logs",
     "backupList": "Backup & Restore",
@@ -1486,7 +1485,6 @@
   "域名池": "Pool de domaines",
   "客户事件": "Événements client",
   "客服会话": "Sessions d'assistance",
-  "平台账号": "Comptes de plateforme",
   "批量运营": "Opérations groupées",
   "数据分析": "Data Analytics",
   "数据大屏": "Écrans de données",
@@ -1648,8 +1646,7 @@
   "同步日志": "Journaux de synchronisation",
   "同步类型": "Type de synchronisation",
   "回调地址": "URL de rappel",
-  "对接平台": "Plateforme d'intégration",
-  "对接平台数": "Nombre de plateformes connectées",
+  "渠道分组数": "Nombre de groupes de canaux",
   "扩展配置 (JSON)": "Configuration supplémentaire (JSON)",
   "扩展配置需是 JSON 对象": "La configuration supplémentaire doit être un objet JSON",
   "扩展配置需是合法 JSON": "La configuration supplémentaire doit être un JSON valide",
@@ -1662,8 +1659,7 @@
   "编辑集成": "Modifier l'intégration",
   "获取集成列表失败": "Échec du chargement de la liste des intégrations",
   "记录数": "Enregistrements",
-  "该平台近期没有同步日志": "Aucun journal de synchronisation récent pour cette plateforme",
-  "请选择对接平台": "Sélectionnez une plateforme d'intégration",
+  "该渠道分组近期没有同步日志": "Aucun journal de synchronisation récent pour ce groupe de canaux",
   "连接失败": "Échec de la connexion",
   "确认": "Confirmer",
   "错误信息": "Message d'erreur",
@@ -1891,7 +1887,7 @@
           "action": "Où sont les actions clés"
         },
         "messageHubList": {
-          "summary": "Message Hub réunit tous les canaux dans un seul registre : les cartes du haut donnent le volume total, la part entrants/sortants et le nombre de non-lus, et la barre des plateformes répartit le trafic par canal. Le tableau du dessous est le flux complet des messages, filtrable par canal, statut et horaire, chaque ligne remontant à l'expéditeur, au contenu et au résultat de livraison. Pour contacter vos clients, utilisez « Envoyer un message » en haut à droite, en envoi unitaire ou via un modèle.",
+          "summary": "Message Hub réunit tous les canaux dans un seul registre : les cartes du haut donnent le volume total, la part entrants/sortants et le nombre de non-lus, et la barre des groupes de canaux répartit le trafic par groupe de canaux. Le tableau du dessous est le flux complet des messages, filtrable par canal, statut et horaire, chaque ligne remontant à l'expéditeur, au contenu et au résultat de livraison. Pour contacter vos clients, utilisez « Envoyer un message » en haut à droite, en envoi unitaire ou via un modèle.",
           "step2": {
             "title": "Filtres et recherche",
             "description": "Restreignez le registre par canal, statut de message et plage de dates ; le mot-clé porte à la fois sur l'expéditeur et sur le contenu. Ces filtres déterminent les lignes affichées dans le tableau : appliquez-les puis cliquez sur « Rechercher »."

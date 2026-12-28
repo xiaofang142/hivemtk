@@ -88,7 +88,6 @@ const subMenusMap = {
   domainPool: { parent: 'system', title: i18n.global.t('域名池') },
   systemUser: { parent: 'system', title: i18n.global.t('人员管理') },
   roleManage: { parent: 'system', title: i18n.global.t('角色管理') },
-  platformAccount: { parent: 'system', title: i18n.global.t('平台账号') },
   integration: { parent: 'system', title: i18n.global.t('第三方对接') },
   operationLog: { parent: 'system', title: i18n.global.t('操作日志') },
   backup: { parent: 'system', title: i18n.global.t('备份恢复') },

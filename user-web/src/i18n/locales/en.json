@@ -431,7 +431,6 @@
     "systemMonitor": "Monitoring",
     "systemGuide": "Usage Guide",
     "domainPool": "Domain Pool",
-    "platformAccount": "Platform Account",
     "integration": "Third-party Integration",
     "operationLog": "Operation Logs",
     "backupList": "Backup & Restore",
@@ -1486,7 +1485,6 @@
   "域名池": "Domain Pool",
   "客户事件": "Customer Events",
   "客服会话": "Customer Service Sessions",
-  "平台账号": "Platform Accounts",
   "批量运营": "Bulk Operations",
   "数据分析": "Data Analytics",
   "数据大屏": "Dashboard Screens",
@@ -1648,8 +1646,7 @@
   "同步日志": "Sync Logs",
   "同步类型": "Sync type",
   "回调地址": "Callback URL",
-  "对接平台": "Integration platform",
-  "对接平台数": "Connected platforms",
+  "渠道分组数": "Number of channel groups",
   "扩展配置 (JSON)": "Extra config (JSON)",
   "扩展配置需是 JSON 对象": "Extra config must be a JSON object",
   "扩展配置需是合法 JSON": "Extra config must be valid JSON",
@@ -1662,8 +1659,7 @@
   "编辑集成": "Edit integration",
   "获取集成列表失败": "Failed to load the integration list",
   "记录数": "Records",
-  "该平台近期没有同步日志": "No recent sync logs for this platform",
-  "请选择对接平台": "Select an integration platform",
+  "该渠道分组近期没有同步日志": "No recent sync logs for this channel group",
   "连接失败": "Connection failed",
   "确认": "Confirm",
   "错误信息": "Error message",
@@ -1891,7 +1887,7 @@
           "action": "Where the key actions are"
         },
         "messageHubList": {
-          "summary": "The message hub turns every channel into one ledger: the cards on top show total volume, inbound/outbound split and unread count, and the platform bar breaks the traffic down per channel. The table below is the full message flow, filterable by channel, status and time, where each row traces back to sender, content and delivery result. To reach out on your own, use \"Push message\" in the top-right corner for a one-off send or a template broadcast.",
+          "summary": "The message hub turns every channel into one ledger: the cards on top show total volume, inbound/outbound split and unread count, and the channel group bar breaks the traffic down per channel group. The table below is the full message flow, filterable by channel, status and time, where each row traces back to sender, content and delivery result. To reach out on your own, use \"Push message\" in the top-right corner for a one-off send or a template broadcast.",
           "step2": {
             "title": "Filter and search",
             "description": "Narrow the ledger by channel, message status and time range; the keyword matches both sender and message body. The filters decide which rows appear in the table below, so apply them, then use the search button to refresh."

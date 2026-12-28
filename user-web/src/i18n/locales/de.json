@@ -431,7 +431,6 @@
     "systemMonitor": "Monitoring",
     "systemGuide": "Usage Guide",
     "domainPool": "Domain Pool",
-    "platformAccount": "Platform Account",
     "integration": "Third-party Integration",
     "operationLog": "Operation Logs",
     "backupList": "Backup & Restore",
@@ -1486,7 +1485,6 @@
   "域名池": "Domain-Pool",
   "客户事件": "Kundenereignisse",
   "客服会话": "Kundenservice-Sitzungen",
-  "平台账号": "Plattformkonten",
   "批量运营": "Massenbetrieb",
   "数据分析": "Data Analytics",
   "数据大屏": "Daten-Dashboards",
@@ -1648,8 +1646,7 @@
   "同步日志": "Sync-Protokolle",
   "同步类型": "Sync-Typ",
   "回调地址": "Callback-URL",
-  "对接平台": "Integrationsplattform",
-  "对接平台数": "Anzahl angebundener Plattformen",
+  "渠道分组数": "Anzahl der Kanalgruppen",
   "扩展配置 (JSON)": "Erweiterte Konfiguration (JSON)",
   "扩展配置需是 JSON 对象": "Erweiterte Konfiguration muss ein JSON-Objekt sein",
   "扩展配置需是合法 JSON": "Erweiterte Konfiguration muss gültiges JSON sein",
@@ -1662,8 +1659,7 @@
   "编辑集成": "Integration bearbeiten",
   "获取集成列表失败": "Integrationsliste konnte nicht geladen werden",
   "记录数": "Datensätze",
-  "该平台近期没有同步日志": "Keine aktuellen Sync-Protokolle für diese Plattform",
-  "请选择对接平台": "Integrationsplattform auswählen",
+  "该渠道分组近期没有同步日志": "Keine aktuellen Sync-Protokolle für diese Kanalgruppe",
   "连接失败": "Verbindung fehlgeschlagen",
   "确认": "Bestätigen",
   "错误信息": "Fehlermeldung",
@@ -1891,7 +1887,7 @@
           "action": "Wo die wichtigen Aktionen sind"
         },
         "messageHubList": {
-          "summary": "Message Hub führt alle Kanäle in einem einzigen Konto zusammen: die Karten oben zeigen Gesamtvolumen, Anteil ausgehend/eingehend und Ungelesene, der Plattformbalken verteilt das Verkehrsaufkommen je Kanal. Die Tabelle darunter ist der komplette Nachrichtenfluss, filterbar nach Kanal, Status und Zeit; jede Zeile führt zurück zu Absender, Inhalt und Zustellresultat. Für eigene Nachrichten an Kunden nutzen Sie oben rechts „Nachricht senden“ – einzeln oder als Vorlagen-Rundsendung.",
+          "summary": "Message Hub führt alle Kanäle in einem einzigen Konto zusammen: die Karten oben zeigen Gesamtvolumen, Anteil ausgehend/eingehend und Ungelesene, der Balken der Kanalgruppen verteilt das Verkehrsaufkommen je Kanalgruppe. Die Tabelle darunter ist der komplette Nachrichtenfluss, filterbar nach Kanal, Status und Zeit; jede Zeile führt zurück zu Absender, Inhalt und Zustellresultat. Für eigene Nachrichten an Kunden nutzen Sie oben rechts „Nachricht senden“ – einzeln oder als Vorlagen-Rundsendung.",
           "step2": {
             "title": "Filtern und suchen",
             "description": "Schränken Sie das Konto nach Kanal, Nachrichtenstatus und Zeitraum ein; das Stichwort trifft Absender und Inhalt zugleich. Die Filter bestimmen, welche Zeilen in der Tabelle erscheinen – übernehmen und dann „Suchen“ drücken."

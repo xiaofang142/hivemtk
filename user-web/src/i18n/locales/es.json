@@ -431,7 +431,6 @@
     "systemMonitor": "Monitoring",
     "systemGuide": "Usage Guide",
     "domainPool": "Domain Pool",
-    "platformAccount": "Platform Account",
     "integration": "Third-party Integration",
     "operationLog": "Operation Logs",
     "backupList": "Backup & Restore",
@@ -1486,7 +1485,6 @@
   "域名池": "Grupo de dominios",
   "客户事件": "Eventos de clientes",
   "客服会话": "Sesiones de atención al cliente",
-  "平台账号": "Cuentas de plataforma",
   "批量运营": "Operaciones por lotes",
   "数据分析": "Data Analytics",
   "数据大屏": "Pantallas de datos",
@@ -1648,8 +1646,7 @@
   "同步日志": "Registros de sincronización",
   "同步类型": "Tipo de sincronización",
   "回调地址": "URL de devolución de llamada",
-  "对接平台": "Plataforma de integración",
-  "对接平台数": "Número de plataformas conectadas",
+  "渠道分组数": "Número de grupos de canales",
   "扩展配置 (JSON)": "Configuración adicional (JSON)",
   "扩展配置需是 JSON 对象": "La configuración adicional debe ser un objeto JSON",
   "扩展配置需是合法 JSON": "La configuración adicional debe ser JSON válido",
@@ -1662,8 +1659,7 @@
   "编辑集成": "Editar integración",
   "获取集成列表失败": "Error al cargar la lista de integraciones",
   "记录数": "Registros",
-  "该平台近期没有同步日志": "No hay registros de sincronización recientes para esta plataforma",
-  "请选择对接平台": "Seleccione una plataforma de integración",
+  "该渠道分组近期没有同步日志": "No hay registros de sincronización recientes para este grupo de canales",
   "连接失败": "Error de conexión",
   "确认": "Confirmar",
   "错误信息": "Mensaje de error",
@@ -1891,7 +1887,7 @@
           "action": "Dónde están las acciones clave"
         },
         "messageHubList": {
-          "summary": "Message Hub convierte todos los canales en un único libro mayor: las tarjetas superiores muestran el volumen total, la proporción de entrada y salida y los no leídos, y la faixa de plataformas reparte el tráfico por canal. La tabla de abajo es el flujo completo de mensajes, filtrable por canal, estado y hora, y cada fila permite追溯 el remitente, el contenido y el resultado de entrega. Para escribir a sus clientes use «Enviar mensaje» en la esquina superior derecha, de forma individual o por plantilla.",
+          "summary": "Message Hub convierte todos los canales en un único libro mayor: las tarjetas superiores muestran el volumen total, la proporción de entrada y salida y los no leídos, y la barra de grupos de canales reparte el tráfico por grupo de canales. La tabla de abajo es el flujo completo de mensajes, filtrable por canal, estado y hora, y cada fila permite追溯 el remitente, el contenido y el resultado de entrega. Para escribir a sus clientes use «Enviar mensaje» en la esquina superior derecha, de forma individual o por plantilla.",
           "step2": {
             "title": "Filtrado y búsqueda",
             "description": "Acote el libro mayor por canal, estado del mensaje y rango de fechas; la palabra clave busca a la vez en remitente y contenido. Esos filtros deciden qué filas aparecen en la tabla, así que aplíquelos y pulse «Consultar»."

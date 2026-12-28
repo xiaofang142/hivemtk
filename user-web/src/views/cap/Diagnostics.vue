@@ -25,7 +25,7 @@
         </template>
         <div class="semantics-body">
           <p>
-            <strong>implemented</strong>：本二进制里存在该「平台 × 能力」的真实执行路径。能力注册表（capregistry）登记了能力，只代表它被声明，不代表这里为 true。
+            <strong>implemented</strong>：本二进制里存在该「渠道分组 × 能力」的真实执行路径。能力注册表（capregistry）登记了能力，只代表它被声明，不代表这里为 true。
           </p>
           <p>
             <strong>configured</strong>：{{ t('capabilityDiagnostics.configuredMeaning') }}

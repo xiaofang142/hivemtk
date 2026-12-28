@@ -152,7 +152,7 @@
           class="mb12"
         >
           <template #header>
-            <span>接入来源（链路 × 平台）</span>
+            <span>接入来源（链路 × 渠道分组）</span>
           </template>
           <el-table
             :data="view.sources || []"
