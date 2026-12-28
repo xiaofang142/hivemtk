@@ -1,6 +1,7 @@
 package router
 
 import (
+	"hivemtk-user/internal/service"
 	"context"
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
@@ -177,7 +178,9 @@ func SetupBrowserAutomationRoutes(auth *gin.RouterGroup, engine *gin.Engine, gor
 		// 批9 归属门：只认领 Host 连接在本机的用户重试（连接是进程内状态，队列是库内共享）
 		feedbackSvc.SetHostUsersProvider(registry.ConnectedUserIDs)
 		feedbackSvc.StartRetryScanner(ctx)
-		basvc.StartAuditRetention(ctx, cmdLogRepo, planRepo)
+		basvc.StartAuditRetention(ctx, cmdLogRepo, planRepo, func(ctx context.Context) int {
+			return service.GlobalConfigParam().GetInt(ctx, "retention", "browser_audit_retention_days", basvc.AuditRetentionDaysFromEnv())
+		})
 		basvc.StartStaleTaskReconcile(ctx, taskRepo, sessionRepo)
 	})
 }

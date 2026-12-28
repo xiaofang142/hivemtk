@@ -77,7 +77,7 @@ func TestRetentionPruneFansOutPerTenant(t *testing.T) {
 	seedOnModeTenants(t, []uint{11, 32})
 
 	cmd, plan := &fanoutCmdRepo{}, &fanoutPlanRepo{}
-	pruneAuditOnce(context.Background(), cmd, plan)
+	pruneAuditOnce(context.Background(), cmd, plan, nil)
 
 	if cmd.bareCalls != 0 || plan.bareCalls != 0 {
 		t.Errorf("裸 ctx 到达仓储 got=(cmd=%d,plan=%d) want=(0,0)（少一层扇出＝裁剪在 saas 下永不生效）",
@@ -98,7 +98,7 @@ func TestRetentionPruneOffModeRunsOnce(t *testing.T) {
 	tenant.SetMode(tenant.ModeOff)
 
 	cmd, plan := &fanoutCmdRepo{}, &fanoutPlanRepo{}
-	pruneAuditOnce(context.Background(), cmd, plan)
+	pruneAuditOnce(context.Background(), cmd, plan, nil)
 
 	if len(cmd.tenants) != 1 || cmd.tenants[0] != tenant.DefaultTenantID {
 		t.Errorf("off 模式 command_log 的租户 got=%v want=[%d]", cmd.tenants, tenant.DefaultTenantID)
@@ -119,7 +119,7 @@ func TestRetentionPruneOneFailureDoesNotSkipOther(t *testing.T) {
 
 	cmd := &failingCmdRepo{}
 	plan := &fanoutPlanRepo{}
-	pruneAuditOnce(context.Background(), cmd, plan)
+	pruneAuditOnce(context.Background(), cmd, plan, nil)
 
 	if cmd.calls != 1 {
 		t.Fatalf("command_log 调用次数 got=%d want=1", cmd.calls)

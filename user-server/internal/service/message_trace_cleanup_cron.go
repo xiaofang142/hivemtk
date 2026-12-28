@@ -44,9 +44,9 @@ func MaskPII(text string) string {
 }
 
 const (
-	tracePIIMaskAge    = 30 * 24 * time.Hour
-	traceTTLLimitAge   = 90 * 24 * time.Hour
-	traceMaskBatchSize = 500
+	defaultTracePIIMaskDays = 30
+	defaultTraceBodyNullDays = 90
+	traceMaskBatchSize      = 500
 )
 
 func (t *MessageTraceCleanupTask) RunOnce(ctx context.Context) (masked int64, nulled int64, err error) {
@@ -63,9 +63,20 @@ func (t *MessageTraceCleanupTask) RunOnce(ctx context.Context) (masked int64, nu
 
 func (t *MessageTraceCleanupTask) maskAgedBodies(ctx context.Context) (int64, error) {
 	return tenant.Fanout(ctx, nil, func(ctx context.Context, _ uint) (int64, error) {
+		maskDays := GlobalConfigParam().GetInt(ctx, "retention", "message_trace_pii_mask_days", defaultTracePIIMaskDays)
+		if maskDays <= 0 {
+			maskDays = defaultTracePIIMaskDays
+		}
+		nullDays := GlobalConfigParam().GetInt(ctx, "retention", "message_trace_body_null_days", defaultTraceBodyNullDays)
+		if nullDays <= 0 {
+			nullDays = defaultTraceBodyNullDays
+		}
+		if maskDays >= nullDays {
+			return 0, nil
+		}
 		now := t.nowFn()
-		upper := now.Add(-tracePIIMaskAge)
-		lower := now.Add(-traceTTLLimitAge)
+		upper := now.AddDate(0, 0, -maskDays)
+		lower := now.AddDate(0, 0, -nullDays)
 		var masked int64
 		var lastID uint
 		for {
@@ -98,7 +109,11 @@ func (t *MessageTraceCleanupTask) maskAgedBodies(ctx context.Context) (int64, er
 
 func (t *MessageTraceCleanupTask) nullExpiredBodies(ctx context.Context) (int64, error) {
 	return tenant.Fanout(ctx, nil, func(ctx context.Context, _ uint) (int64, error) {
-		cutoff := t.nowFn().Add(-traceTTLLimitAge)
+		nullDays := GlobalConfigParam().GetInt(ctx, "retention", "message_trace_body_null_days", defaultTraceBodyNullDays)
+		if nullDays <= 0 {
+			nullDays = defaultTraceBodyNullDays
+		}
+		cutoff := t.nowFn().AddDate(0, 0, -nullDays)
 		return t.repo.NullExpiredBodies(ctx, cutoff)
 	})
 }

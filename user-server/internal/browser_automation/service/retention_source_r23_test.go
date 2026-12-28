@@ -94,7 +94,7 @@ func TestR23RetentionReadsEnvPerSweep(t *testing.T) {
 func TestR23PruneOncePassesSourceToRepo(t *testing.T) {
 	t.Setenv(auditRetentionEnv, "11")
 	cmd, plan := &r23CmdRepo{}, &r23PlanRepo{}
-	pruneAuditOnce(context.Background(), cmd, plan)
+	pruneAuditOnce(context.Background(), cmd, plan, nil)
 
 	if cmd.calls != 1 || plan.calls != 1 {
 		t.Fatalf("调用次数 got=(cmd=%d,plan=%d) want=(1,1)", cmd.calls, plan.calls)
@@ -117,7 +117,7 @@ func TestR23PruneOncePassesSourceToRepo(t *testing.T) {
 func TestR23PruneOnceDisabledByZero(t *testing.T) {
 	t.Setenv(auditRetentionEnv, "0")
 	cmd, plan := &r23CmdRepo{}, &r23PlanRepo{}
-	pruneAuditOnce(context.Background(), cmd, plan)
+	pruneAuditOnce(context.Background(), cmd, plan, nil)
 	if cmd.calls != 0 || plan.calls != 0 {
 		t.Errorf("禁用态仍调用了裁剪 got=(cmd=%d,plan=%d) want=(0,0)", cmd.calls, plan.calls)
 	}
