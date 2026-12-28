@@ -25,6 +25,7 @@ vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn().mockResolvedValue({ list: [] }) }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ isAdmin: true }) }))
+vi.mock('@/stores/permission', () => ({ usePermissionStore: () => ({ isAdmin: true, hasGrantedMenuPath: path => path === '/channels/accounts' }) }))
 vi.mock('@/stores/channelCatalog', () => ({ useChannelCatalogStore: () => catalog }))
 vi.mock('@/components/ChannelSelect.vue', () => ({ default: { template: '<span />' } }))
 vi.mock('@/components/ReplyGroupGrants.vue', () => ({ default: { template: '<span />' } }))
@@ -57,7 +58,7 @@ const identification = { id: 19, account_id: 81, account_name: account.name, cod
 let wrapper
 let previousLocale
 
-async function mountPage(component, groupCode = 'relay_direct') {
+async function mountPage(component) {
   wrapper = mount(component, { global: { plugins: [ElementPlus, i18n] } })
   await settle(wrapper)
 }
