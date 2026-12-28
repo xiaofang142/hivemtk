@@ -3297,3 +3297,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 生产监测：
   - 容器 `mtk-user-server`（`b741485804f3`）running，restarts=0，oom=false，启动时间保持 `2026-12-28T00:34:40.718155537Z`；发布后容器日志无 panic/fatal/5xx/error 级别记录，仅有既有慢 SQL 与正常请求日志。
   - 本次仅 SPA 静态资源发布，API 镜像、数据库 schema 与 bridge 扩展均未变更，未执行链 A/B/C。
+
+## 2026-12-28 · 管理员配置旅程审核修复（链 D）
+
+- 产品提交 `51a83a1b3fe0d3cbd2e25cb4a14666bed9e86ead`，`user-web` 文件树 `40dde9495c8eb4c4eea4fe8369edaeb97a3af653`。发布前核对双远端主干一致。仅更新管理端网页，覆盖员工通知、渠道账号与助手、模型配置、知识导入及用途导航。未发布 API、数据库或扩展。
+- 最终组合：`npm run test` 306 文件、3319 项通过；`npm run lint:check` 0 错误、46 条既有警告；`npm run build` 通过，PWA 预缓存 638 项。`python3 scripts/audit_api_contract.py --strict` 1214 个调用全部匹配，`node scripts/i18n-extract.cjs --strict` 缺失 0。
+- 线上 `b99414fae-1798423526788` → `51a83a1b3-1798448192502`。发布前快照 `mtk-prod:/www/wwwroot/hivemtk/user-web.snapshot-20261228-170246.tgz`，SHA-256 `8e9ecbe2ad7dc422662b66216470385b684e2ace935c7086fbe577d51779a41c`，643 个文件逐一校验。先同步资源，再更新 `index.html`、`sw.js` 和 `version.json`，保留旧资源和受保护的 `.user.ini`。
+- 公网首页 SHA-256 `8f7ac02356a0fb1ce9ef8ea741d971024801fc04f4acdfe74354060352bf3c60`，入口 `assets/index-C787j5bL.js`。首页、入口脚本、`sw.js` 和 `version.json` 均与本地产物逐字节一致。API 健康检查返回 `data.status=ok`。ego-browser 访问 `#/channels/accounts` 显示“欢迎登录系统”，未验证登录后页面；未提交线上业务数据。
