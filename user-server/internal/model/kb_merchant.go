@@ -55,21 +55,25 @@ func (KnowledgeFeedback) TableName() string {
 type ExternalImportJob struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
-	ID          uint64     `gorm:"primaryKey;autoIncrement" json:"id"`
-	JobNo       string     `gorm:"size:32;uniqueIndex" json:"job_no"`
-	ProductID   string     `gorm:"size:128;index;not null" json:"product_id"`
-	Source      string     `gorm:"size:32;not null" json:"source"`
-	TotalItems  int        `gorm:"default:0" json:"total_items"`
-	DoneItems   int        `gorm:"default:0" json:"done_items"`
-	FailedItems int        `gorm:"default:0" json:"failed_items"`
-	Status      string     `gorm:"size:16;default:'pending';index" json:"status"`
-	Payload     string     `gorm:"type:jsonb" json:"payload,omitempty"`
-	ErrorDetail string     `gorm:"type:text" json:"error_detail"`
-	Operator    string     `gorm:"size:128" json:"operator"`
-	StartedAt   *time.Time `json:"started_at"`
-	FinishedAt  *time.Time `json:"finished_at"`
-	CreatedAt   time.Time  `gorm:"autoCreateTime;index" json:"created_at"`
-	UpdatedAt   time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
+	ID            uint64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	JobNo         string     `gorm:"size:32;uniqueIndex" json:"job_no"`
+	RequestID     string     `gorm:"size:128;index" json:"request_id,omitempty"`
+	RequestHash   string     `gorm:"size:64" json:"-"`
+	ProductID     string     `gorm:"size:128;index;not null" json:"product_id"`
+	Source        string     `gorm:"size:32;not null" json:"source"`
+	TotalItems    int        `gorm:"default:0" json:"total_items"`
+	DoneItems     int        `gorm:"default:0" json:"done_items"`
+	FailedItems   int        `gorm:"default:0" json:"failed_items"`
+	Status        string     `gorm:"size:16;default:'pending';index" json:"status"`
+	Async         bool       `gorm:"default:false" json:"async"`
+	Payload       string     `gorm:"type:jsonb" json:"payload,omitempty"`
+	ResultPayload string     `gorm:"type:jsonb" json:"-"`
+	ErrorDetail   string     `gorm:"type:text" json:"error_detail"`
+	Operator      string     `gorm:"size:128" json:"operator"`
+	StartedAt     *time.Time `json:"started_at"`
+	FinishedAt    *time.Time `json:"finished_at"`
+	CreatedAt     time.Time  `gorm:"autoCreateTime;index" json:"created_at"`
+	UpdatedAt     time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 }
 
 // TableName 表名

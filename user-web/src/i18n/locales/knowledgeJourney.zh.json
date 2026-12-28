@@ -39,6 +39,7 @@
   "syncCompleted": "同步返回",
   "partialFailure": "部分失败",
   "allFailed": "全部失败",
+  "interrupted": "执行中断",
   "statusUnknown": "状态待核对",
   "writeCounts": "已写入 {accepted} 条，失败 {failed} 条"
 }

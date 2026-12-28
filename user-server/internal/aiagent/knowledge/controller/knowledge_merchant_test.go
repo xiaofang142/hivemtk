@@ -779,6 +779,7 @@ func TestKM_FullFlow_TokenValidate_ExternalImport(t *testing.T) {
 	impBody := mustJSON(t, map[string]any{
 		"source":     "custom",
 		"product_id": "kb-e2e",
+		"request_id": "full-flow-request",
 		"items": []map[string]any{
 			{"title": "E2E FAQ 1", "content": "E2E content 1", "category": "FAQ"},
 			{"title": "E2E FAQ 2", "content": "E2E content 2", "category": "FAQ"},
@@ -799,6 +800,7 @@ func TestKM_FullFlow_TokenValidate_ExternalImport(t *testing.T) {
 			Total    int    `json:"total"`
 			Accepted int    `json:"accepted"`
 			Async    bool   `json:"async"`
+			JobNo    string `json:"job_no"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(impW.Body.Bytes(), &impResp); err != nil {
@@ -816,6 +818,31 @@ func TestKM_FullFlow_TokenValidate_ExternalImport(t *testing.T) {
 	db.Model(&model.KnowledgeDocument{}).Where("product_id = ?", pidNumeric).Count(&docCount)
 	if docCount < 2 {
 		t.Errorf("expected at least 2 docs, got %d", docCount)
+	}
+	firstJobNo := impResp.Data.JobNo
+	secondReq, _ := http.NewRequest("POST", "/api/knowledge-merchant/external/import", bytes.NewReader(impBody))
+	secondReq.Header.Set("Content-Type", "application/json")
+	secondReq.Header.Set("X-Knowledge-Token", tokResp.Data.TokenPlain)
+	secondW := httptest.NewRecorder()
+	r.ServeHTTP(secondW, secondReq)
+	if secondW.Code != http.StatusOK {
+		t.Fatalf("duplicate external import failed: %d, body=%s", secondW.Code, secondW.Body.String())
+	}
+	var duplicateResp struct {
+		Data struct {
+			JobNo string `json:"job_no"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(secondW.Body.Bytes(), &duplicateResp); err != nil {
+		t.Fatalf("decode duplicate import: %v", err)
+	}
+	if duplicateResp.Data.JobNo != firstJobNo {
+		t.Fatalf("duplicate request must reuse receipt job: %q != %q", duplicateResp.Data.JobNo, firstJobNo)
+	}
+	var duplicateDocCount int64
+	db.Model(&model.KnowledgeDocument{}).Where("product_id = ?", pidNumeric).Count(&duplicateDocCount)
+	if duplicateDocCount != docCount {
+		t.Fatalf("duplicate request must not import again: %d != %d", duplicateDocCount, docCount)
 	}
 }
 

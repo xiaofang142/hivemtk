@@ -39,6 +39,7 @@
   "syncCompleted": "Synchronous response",
   "partialFailure": "Partially failed",
   "allFailed": "All failed",
+  "interrupted": "Interrupted",
   "statusUnknown": "Status needs review",
   "writeCounts": "Written {accepted}; failed {failed}"
 }

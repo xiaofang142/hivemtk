@@ -406,6 +406,7 @@ const lastResponse = ref(null)
 const preview = ref(null)
 const previewError = ref('')
 const writeOutcomeUnknown = ref(false)
+const writeRequestID = ref('')
 const importSources = EXTERNAL_IMPORT_SOURCES
 const currentSource = computed(() => findExternalImportSource(form.source))
 
@@ -555,9 +556,14 @@ const handleImport = async () => {
       previewError.value = t('knowledgeJourney.changedDraft')
       return
     }
+    const requestID = writeRequestID.value || (typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : `external-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    writeRequestID.value = requestID
+    payload.request_id = requestID
     const response = await knowledgeMerchantAPI.externalImport(payload, token)
     const known = typeof response?.job_no === 'string' && response.job_no.trim() &&
-      ['pending', 'running', 'completed', 'failed'].includes(response.status) &&
+      ['pending', 'running', 'completed', 'partial', 'failed', 'interrupted'].includes(response.status) &&
       (response.status !== 'completed' || [response.accepted ?? response.done_items, response.rejected ?? response.failed_items].every(count => Number.isSafeInteger(count) && count >= 0))
     writeOutcomeUnknown.value = !known
     lastResponse.value = {
@@ -568,6 +574,7 @@ const handleImport = async () => {
       productId: payload.product_id
     }
     if (confirmedPreview === activePreview.value) preview.value = null
+    if (known) writeRequestID.value = ''
     if (known && response.status === 'completed' && statusType(response) === 'success') {
       ElMessage.success(t('knowledgeJourney.writeSucceeded'))
     }
@@ -601,12 +608,14 @@ const publicFailure = detail => {
   return line ? t('knowledgeJourney.checkItem', { line: line[1] }) : t('knowledgeJourney.checkSource')
 }
 const statusType = result => {
-  if (result.status === 'failed') return 'danger'
+  if (['failed', 'interrupted'].includes(result.status)) return 'danger'
   if (result.status !== 'completed') return 'warning'
   if (Number(result.rejected ?? result.failed_items) > 0) return Number(result.accepted ?? result.done_items) > 0 ? 'warning' : 'danger'
   return 'success'
 }
 const statusLabel = job => {
+  if (job.status === 'partial') return t('knowledgeJourney.partialFailure')
+  if (job.status === 'interrupted') return t('knowledgeJourney.interrupted')
   if (job.status === 'completed' && Number(job.failed_items || 0) > 0) {
     return Number(job.done_items || 0) > 0 ? t('knowledgeJourney.partialFailure') : t('knowledgeJourney.allFailed')
   }
@@ -615,6 +624,8 @@ const statusLabel = job => {
 const resultStatusLabel = response => {
   if (response.status === 'pending' || response.status === 'running') return t('knowledgeJourney.backgroundAccepted')
   if (response.status === 'failed') return t('knowledgeJourney.allFailed')
+  if (response.status === 'interrupted') return t('knowledgeJourney.interrupted')
+  if (response.status === 'partial') return t('knowledgeJourney.partialFailure')
   if (response.status === 'completed') {
     const failed = Number(response.rejected ?? response.failed_items ?? 0)
     const accepted = Number(response.accepted ?? response.done_items ?? 0)

@@ -52,6 +52,10 @@ func ExternalImportTimeout() time.Duration {
 	return 30 * time.Minute
 }
 
+func ExternalImportFinishTimeout() time.Duration {
+	return 10 * time.Second
+}
+
 // SSRFCheckTimeout SSRF 防护 URL 校验超时
 // seed: knowledge.ssrf_check_timeout
 func SSRFCheckTimeout() time.Duration {

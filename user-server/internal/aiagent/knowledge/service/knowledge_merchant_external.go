@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // ExternalImportRequest 外部导入请求
@@ -32,6 +34,7 @@ type ExternalImportRequest struct {
 	NotionPageID string            `json:"notion_page_id,omitempty"`
 	Operator     string            `json:"operator"`
 	Sync         bool              `json:"sync"`
+	RequestID    string            `json:"request_id,omitempty"`
 }
 
 // ExternalImportResponse 外部导入响应
@@ -45,6 +48,38 @@ type ExternalImportResponse struct {
 	DocumentIDs []uint64 `json:"document_ids,omitempty"`
 	Errors      []string `json:"errors,omitempty"`
 	Async       bool     `json:"async"`
+	RequestID   string   `json:"request_id,omitempty"`
+}
+
+func fingerprintExternalImport(req ExternalImportRequest, items []BatchImportItem) string {
+	businessRequest := struct {
+		Source       string            `json:"source"`
+		ProductID    string            `json:"product_id"`
+		FeishuDocID  string            `json:"feishu_doc_id,omitempty"`
+		NotionPageID string            `json:"notion_page_id,omitempty"`
+		Items        []BatchImportItem `json:"items"`
+		Sync         bool              `json:"sync"`
+	}{req.Source, req.ProductID, req.FeishuDocID, req.NotionPageID, items, req.Sync}
+	payload, _ := json.Marshal(businessRequest)
+	digest := sha256.Sum256(payload)
+	return fmt.Sprintf("%x", digest[:])
+}
+
+func externalImportStatus(accepted, failed int, interrupted bool) string {
+	if interrupted {
+		return "interrupted"
+	}
+	if failed == 0 {
+		return "completed"
+	}
+	if accepted > 0 {
+		return "partial"
+	}
+	return "failed"
+}
+
+func externalImportFinishContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(tenant.BackgroundWithTenant(ctx), ExternalImportFinishTimeout())
 }
 
 // ExternalImport 外部系统导入（统一入口）
@@ -110,81 +145,118 @@ func (s *KnowledgeMerchantService) ExternalImport(ctx context.Context, req *Exte
 		}
 	}
 
+	s.ensureReposFromDB()
+	requestID := strings.TrimSpace(req.RequestID)
+	if requestID == "" {
+		requestID = uuid.NewString()
+	}
+	if len(requestID) > 128 {
+		return nil, errors.New("request_id 长度不能超过 128")
+	}
+	requestHash := fingerprintExternalImport(*req, items)
+	if existing, findErr := s.externalRepo.FindByRequestID(ctx, requestID); findErr == nil {
+		if existing.RequestHash != requestHash {
+			return nil, bizerr.New(bizerr.CodeConflict, "request_id 已被其他导入请求使用")
+		}
+		return externalImportResponseFromJob(existing)
+	} else if !errors.Is(findErr, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("读取外部导入收据失败: %w", findErr)
+	}
+
 	jobNo := "EXT-" + time.Now().Format("20060102150405") + "-" + uuid.New().String()[:8]
+	payload, _ := json.Marshal(req)
+	job := &model.ExternalImportJob{
+		JobNo:         jobNo,
+		RequestID:     requestID,
+		RequestHash:   requestHash,
+		ProductID:     req.ProductID,
+		Source:        req.Source,
+		TotalItems:    len(items),
+		Status:        "pending",
+		Async:         !req.Sync,
+		Operator:      req.Operator,
+		Payload:       string(payload),
+		ResultPayload: "{}",
+	}
+	if err := s.externalRepo.Create(ctx, job); err != nil {
+		if existing, findErr := s.externalRepo.FindByRequestID(ctx, requestID); findErr == nil {
+			if existing.RequestHash != requestHash {
+				return nil, bizerr.New(bizerr.CodeConflict, "request_id 已被其他导入请求使用")
+			}
+			return externalImportResponseFromJob(existing)
+		}
+		return nil, fmt.Errorf("创建外部导入任务失败: %w", err)
+	}
 	if !req.Sync {
-		s.ensureReposFromDB()
-		job := &model.ExternalImportJob{
-			JobNo:      jobNo,
-			ProductID:  req.ProductID,
-			Source:     req.Source,
-			TotalItems: len(items),
-			Status:     "pending",
-			Operator:   req.Operator,
-		}
-		payload, _ := json.Marshal(req)
-		job.Payload = string(payload)
-		// 落库失败则不得进入异步分支：否则 API 返回的 jobNo 无对应记录，后续状态更新全部落空，调用方永远轮询不到结果
-		if err := s.externalRepo.Create(ctx, job); err != nil {
-			return nil, fmt.Errorf("创建外部导入任务失败: %w", err)
-		}
 		bgParent := tenant.BackgroundWithTenant(ctx)
 		go func(productID string, items []BatchImportItem, op string) {
-			// SafeGo：裸 go func 中 panic 会击穿进程；失败不得标 completed
+			finishCtx, cancelFinish := externalImportFinishContext(bgParent)
+			defer cancelFinish()
 			defer func() {
 				if r := recover(); r != nil {
 					logger.Errorf("[ExternalImport] panic recovered job_no=%s panic=%v\n%s", jobNo, r, debug.Stack())
-					failedAt := time.Now()
-					_ = s.externalRepo.UpdateStatusByJobNo(bgParent, jobNo, map[string]any{
-						"status":       "failed",
-						"finished_at":  &failedAt,
-						"error_detail": fmt.Sprintf("panic: %v", r),
-					})
+					failed := &ExternalImportResponse{JobNo: jobNo, RequestID: requestID, Async: true, Status: "failed", Total: len(items), Errors: []string{"外部导入执行异常"}}
+					if err := s.persistExternalImportResult(finishCtx, jobNo, failed, "外部导入执行异常"); err != nil {
+						logger.Errorf("[ExternalImport] persist panic result failed job_no=%s err=%v", jobNo, err)
+					}
 				}
 			}()
-			bg, bgCancel := context.WithTimeout(bgParent, ExternalImportTimeout())
+			workCtx, bgCancel := context.WithTimeout(bgParent, ExternalImportTimeout())
 			defer bgCancel()
-			started := time.Now()
 			now := time.Now()
-			_ = s.externalRepo.UpdateStatusByJobNo(bg, jobNo, map[string]any{
+			if err := s.externalRepo.UpdateStatusByJobNo(finishCtx, jobNo, map[string]any{
 				"status":     "running",
 				"started_at": &now,
-			})
-			resp, runErr := s.runExternalImport(bg, productID, items, op, jobNo)
-			finished := time.Now()
-			if runErr != nil || resp == nil {
-				errDetail := ""
-				if runErr != nil {
-					errDetail = runErr.Error()
-				}
-				_ = s.externalRepo.UpdateStatusByJobNo(bg, jobNo, map[string]any{
-					"status":       "failed",
-					"finished_at":  &finished,
-					"error_detail": errDetail,
-				})
-				return
+			}); err != nil {
+				logger.Errorf("[ExternalImport] persist running status failed job_no=%s err=%v", jobNo, err)
 			}
-			updates := map[string]any{
-				"status":       "completed",
-				"finished_at":  &finished,
-				"done_items":   resp.Accepted,
-				"failed_items": resp.FailedItems,
+			resp, runErr := s.runExternalImport(workCtx, productID, items, op, jobNo)
+			if resp == nil {
+				resp = &ExternalImportResponse{JobNo: jobNo, RequestID: requestID, Async: true, Total: len(items), Status: "failed"}
 			}
-			if len(resp.Errors) > 0 {
-				ed, _ := json.Marshal(resp.Errors)
-				updates["error_detail"] = string(ed)
+			resp.RequestID = requestID
+			resp.Async = true
+			if runErr != nil && resp.Status != "interrupted" {
+				resp.Status = "failed"
 			}
-			_ = s.externalRepo.UpdateStatusByJobNo(bg, jobNo, updates)
-			_ = started
+			errorDetail := ""
+			if resp.Status == "interrupted" {
+				errorDetail = "外部导入执行被中断"
+			} else if runErr != nil {
+				errorDetail = "外部导入执行失败"
+			}
+			if err := s.persistExternalImportResult(finishCtx, jobNo, resp, errorDetail); err != nil {
+				logger.Errorf("[ExternalImport] persist terminal result failed job_no=%s err=%v", jobNo, err)
+			}
 		}(req.ProductID, items, req.Operator)
 		return &ExternalImportResponse{
-			JobNo:  jobNo,
-			Status: "pending",
-			Total:  len(items),
-			Async:  true,
+			JobNo:     jobNo,
+			RequestID: requestID,
+			Status:    "pending",
+			Total:     len(items),
+			Async:     true,
 		}, nil
 	}
 
-	return s.runExternalImport(ctx, req.ProductID, items, req.Operator, jobNo)
+	resp, runErr := s.runExternalImport(ctx, req.ProductID, items, req.Operator, jobNo)
+	if resp == nil {
+		resp = &ExternalImportResponse{JobNo: jobNo, RequestID: requestID, Status: "failed", Total: len(items)}
+	}
+	resp.RequestID = requestID
+	resp.Async = false
+	if runErr != nil && resp.Status != "interrupted" {
+		resp.Status = "failed"
+	}
+	errorDetail := ""
+	if resp.Status == "interrupted" {
+		errorDetail = "外部导入执行被中断"
+	} else if runErr != nil {
+		errorDetail = "外部导入执行失败"
+	}
+	if err := s.persistExternalImportResult(ctx, jobNo, resp, errorDetail); err != nil {
+		return nil, fmt.Errorf("保存外部导入结果失败: %w", err)
+	}
+	return resp, nil
 }
 
 func (s *KnowledgeMerchantService) runExternalImport(ctx context.Context, productID string, items []BatchImportItem, operator, jobNo string) (*ExternalImportResponse, error) {
@@ -196,6 +268,11 @@ func (s *KnowledgeMerchantService) runExternalImport(ctx context.Context, produc
 		Errors:      make([]string, 0),
 	}
 	for idx, it := range items {
+		if err := ctx.Err(); err != nil {
+			resp.Status = externalImportStatus(resp.Accepted, resp.FailedItems, true)
+			resp.Errors = append(resp.Errors, "外部导入执行被中断")
+			return resp, err
+		}
 		if strings.TrimSpace(it.Content) == "" {
 			resp.Rejected++
 			resp.FailedItems++
@@ -225,8 +302,55 @@ func (s *KnowledgeMerchantService) runExternalImport(ctx context.Context, produc
 		resp.Accepted++
 		resp.DocumentIDs = append(resp.DocumentIDs, imp.DocumentID)
 	}
-	resp.Status = "completed"
+	resp.Status = externalImportStatus(resp.Accepted, resp.FailedItems, false)
 	return resp, nil
+}
+
+func (s *KnowledgeMerchantService) persistExternalImportResult(ctx context.Context, jobNo string, resp *ExternalImportResponse, errorDetail string) error {
+	resultPayload, err := json.Marshal(resp)
+	if err != nil {
+		return err
+	}
+	finished := time.Now()
+	updates := map[string]any{
+		"status":         resp.Status,
+		"finished_at":    &finished,
+		"done_items":     resp.Accepted,
+		"failed_items":   resp.FailedItems,
+		"result_payload": string(resultPayload),
+		"error_detail":   errorDetail,
+	}
+	if errorDetail == "" && len(resp.Errors) > 0 {
+		ed, _ := json.Marshal(resp.Errors)
+		updates["error_detail"] = string(ed)
+	}
+	return s.externalRepo.UpdateStatusByJobNo(ctx, jobNo, updates)
+}
+
+func externalImportResponseFromJob(job *model.ExternalImportJob) (*ExternalImportResponse, error) {
+	if job.ResultPayload != "" && job.ResultPayload != "{}" {
+		var resp ExternalImportResponse
+		if err := json.Unmarshal([]byte(job.ResultPayload), &resp); err != nil {
+			return nil, fmt.Errorf("解析外部导入收据失败: %w", err)
+		}
+		resp.JobNo = job.JobNo
+		resp.RequestID = job.RequestID
+		resp.Async = job.Async
+		if resp.Status == "" {
+			resp.Status = job.Status
+		}
+		return &resp, nil
+	}
+	return &ExternalImportResponse{
+		JobNo:       job.JobNo,
+		RequestID:   job.RequestID,
+		Status:      job.Status,
+		Total:       job.TotalItems,
+		Accepted:    job.DoneItems,
+		Rejected:    job.FailedItems,
+		FailedItems: job.FailedItems,
+		Async:       job.Async,
+	}, nil
 }
 
 // ListExternalJobs 列出外部导入任务

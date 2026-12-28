@@ -761,6 +761,9 @@ func AutoMigrate() *gorm.DB {
 			panic(err)
 		}
 	}
+	if err := DB.Exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_external_import_request ON external_import_jobs (tenant_id, request_id) WHERE request_id <> ''").Error; err != nil {
+		panic(fmt.Sprintf("外部导入请求收据唯一索引创建失败: %v", err))
+	}
 
 	if missing := missingTables(DB, all...); len(missing) > 0 {
 		panic(fmt.Sprintf("AutoMigrate 终校验失败：以下模型对应的数据表缺失（可能被可容忍错误静默吞掉，需排查建表失败根因）：%s", strings.Join(missing, ", ")))

@@ -154,9 +154,12 @@ it.each([['feishu', '飞书', 'feishu_doc_id'], ['notion', 'Notion', 'notion_pag
     await requestImport()
     expect(confirmWrite.mock.calls[0][0]).toContain('doc-123')
     expect(confirmWrite.mock.calls[0][0]).toContain('条数待解析')
-    expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledExactlyOnceWith({
-      source, product_id: 'kb-2', sync: false, [field]: 'doc-123'
-    }, 'test-write-token')
+    expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+    expect(knowledgeMerchantAPI.externalImport.mock.calls[0][0]).toEqual({
+      source, product_id: 'kb-2', sync: false, [field]: 'doc-123', request_id: expect.any(String)
+    })
+    expect(knowledgeMerchantAPI.externalImport.mock.calls[0][0].request_id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(knowledgeMerchantAPI.externalImport.mock.calls[0][1]).toBe('test-write-token')
     const result = wrapper.get('.import-result').text()
     expect(result).toContain('后台已受理')
     expect(result).toContain('EXT-2')
@@ -181,9 +184,11 @@ it.each([
   })
   await requestImport()
   expect(confirmWrite.mock.calls[0][0]).toContain('同步')
-  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledExactlyOnceWith({
-    source: 'custom', product_id: 'kb-2', sync: true, items
-  }, 'test-write-token')
+  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+  expect(knowledgeMerchantAPI.externalImport.mock.calls[0][0]).toEqual({
+    source: 'custom', product_id: 'kb-2', sync: true, items, request_id: expect.any(String)
+  })
+  expect(knowledgeMerchantAPI.externalImport.mock.calls[0][1]).toBe('test-write-token')
   const result = wrapper.get('.import-result').text()
   expect(result).toContain('售后库')
   expect(result).toContain('kb-2')
@@ -193,6 +198,24 @@ it.each([
   if (failed) expect(result).toContain('第 2 项')
   expect(ElMessage.success).toHaveBeenCalledTimes(failed ? 0 : 1)
   expect(wrapper.get('.import-write-button').element.disabled).toBe(true)
+})
+
+it.each([
+  ['partial', '部分失败', 'warning'],
+  ['interrupted', '执行中断', 'danger']
+])('同步 %s 结果可见且不会被当作成功', async (status, label, type) => {
+  await openImport()
+  await previewJSON('[{"content":"第一条"}]')
+  await setDestination()
+  await wrapper.get('input[type="checkbox"]').setValue(true)
+  confirmWrite.mockResolvedValue('confirm')
+  knowledgeMerchantAPI.externalImport.mockResolvedValue({
+    job_no: `EXT-${status}`, status, async: false, total: 1, accepted: status === 'partial' ? 1 : 0, rejected: status === 'partial' ? 1 : 1, failed_items: 1
+  })
+  await requestImport()
+  expect(wrapper.get('.import-result').text()).toContain(label)
+  expect(wrapper.get('.import-result .el-tag').classes()).toContain(`el-tag--${type}`)
+  expect(ElMessage.success).not.toHaveBeenCalled()
 })
 
 it('历史后台任务以实际失败条数纠正 completed 状态', async () => {

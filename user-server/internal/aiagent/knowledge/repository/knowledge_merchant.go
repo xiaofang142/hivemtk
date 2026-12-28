@@ -5,6 +5,7 @@ import (
 	"errors"
 	"hivemtk-user/internal/aiagent/knowledge/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"strings"
 	"time"
@@ -209,7 +210,22 @@ func (r *ExternalImportJobRepository) Create(ctx context.Context, job *model.Ext
 	if r == nil || r.db == nil {
 		return nil
 	}
+	job.TenantID = tenant.WriteTenantID(ctx)
 	return r.db.WithContext(ctx).Create(job).Error
+}
+
+func (r *ExternalImportJobRepository) FindByRequestID(ctx context.Context, requestID string) (*model.ExternalImportJob, error) {
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var job model.ExternalImportJob
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND request_id = ? AND request_id <> ''", tenant.WriteTenantID(ctx), requestID).
+		First(&job).Error
+	if err != nil {
+		return nil, err
+	}
+	return &job, nil
 }
 
 // UpdateStatusByJobNo 按 job_no 更新任务状态字段
@@ -218,7 +234,7 @@ func (r *ExternalImportJobRepository) UpdateStatusByJobNo(ctx context.Context, j
 		return nil
 	}
 	return _db.EnsureAffected(r.db.WithContext(ctx).Model(&model.ExternalImportJob{}).
-		Where("job_no = ?", jobNo).
+		Where("tenant_id = ? AND job_no = ?", tenant.WriteTenantID(ctx), jobNo).
 		Updates(updates))
 }
 
@@ -244,7 +260,8 @@ func (r *ExternalImportJobRepository) List(ctx context.Context, filter ExternalJ
 		// 与 pagination.MaxPageSize 一致：无上界时 page_size=100000 会把整张表读进内存。
 		filter.PageSize = 100
 	}
-	q := r.db.WithContext(ctx).Model(&model.ExternalImportJob{})
+	q := r.db.WithContext(ctx).Model(&model.ExternalImportJob{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if filter.ProductID != "" {
 		q = q.Where("product_id = ?", filter.ProductID)
 	}
