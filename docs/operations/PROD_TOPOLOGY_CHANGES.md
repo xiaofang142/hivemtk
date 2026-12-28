@@ -3274,3 +3274,26 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 根因与修复：`/channels/adapters` 是渠道模块内的 tab 路由，不在后端 `/api/menus` 的渠道三叶子（manage/accounts/identify-codes）中；`projectNavigation` 把渠道三叶子收敛为一个合成菜单节点，`findNavigationTrail` 对 `/channels/access` 有 `routeOwners` 映射但遗漏 `/channels/adapters`，导致其菜单归属链为空、`Layout` 的 `currentTopMenu` 为空，`.app-aside` 左侧系统菜单不渲染。已在 `user-web/src/utils/menuNavigation.js` 的 `routeOwners` 补充 `/channels/adapters -> ['/channels/accounts', '/channels/manage']`（与 access 同口径，不向 `channelPaths` 伪造授权菜单），并在 `tests/unit/navigation_content_regression.test.js` 将 access/adapters 纳入“渠道 tab 页保留完整归属链”回归断言。
 - 验证：定向 vitest `navigation_content_regression/menu_navigation/menu_navigation_layout/channels_module` 4 files / 28 tests 全部通过；`npm run lint:check` 通过（0 errors，63 既有 warnings）；`npm run build` 通过。UI 登录态仍不可用（生产会话过期/无 `hivemtk-online` TaskSpace），未做线上人工点验；修复行为由菜单归属链与 Layout 相关单测覆盖。
 - 生产发布（链 D 前端）：基于提交 `f78d2955d` 重新构建，buildId `f78d2955d-1798420998781`，buildTime `2026-12-28T01:23:23.991Z`，入口 `assets/index-Bvkc_ZMv.js`，precache 639 entries；远端快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261228-092350.tgz`（3.2M）；`rsync -a --delete --exclude=.user.ini` 发布，远端 index sha256 `68e7fde7f0caab19f682a4f27f6872cdd5b14ffe1a6f082fb929ed2ac62c0b4b` 与本地一致，`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`；公网 `/version.json` 与入口 JS 200；API 未改动，线上 `/api/health` 200，API 版本保持 `bb1748e48`。
+
+## 2026-12-28 渠道配置链路心智优化发布
+
+- 背景与审核：生产已登录会话下复核 `/channels/adapters` 左侧菜单恢复显示（`.app-aside` 宽度 240px，系统管理菜单完整，截图 `/private/tmp/channels-adapters-fixed.png`）。逐页查看 `/channels/access`、`/channels/accounts`、`/channels/adapters` 后发现：渠道模块五个标签（接入配置/平台应用/渠道/账号/识别码）未说明“平台应用（可选）→ 渠道账号与策略 → 识别码/回调”的配置顺序；接入配置卡片直接铺开 `group_code`、`outbound_path`、`mine_mode`、`transports` 和原始能力键，信息噪音大。
+- 代码范围：`b99414fae feat(channels): guide setup flow and collapse technical details`，已推送 `upstream/master` 与 `gitee-upstream/master`（6 files，+137/-25）。
+- 优化内容：
+  - `user-web/src/views/channels/index.vue`：在渠道模块标题下新增按权限过滤的可点击「配置链路」三步指引（配置平台应用（可选）→ 新增渠道账号 → 开启策略并接入），步骤仅包含当前用户可见/有权限的 `adapters`、`accounts`、`identify-codes` 页面，单步时自动隐藏，当前路由高亮，点击步骤直接切换对应 tab；新增样式支持三列及窄屏单列。
+  - `user-web/src/views/channels/ChannelAccess.vue`：将分组卡片中的技术字段（分组编码、方向、出站方式、采集模式、传输方式、能力）收进默认折叠的 `<details>`「技术详情（分组编码、出站方式与能力）」，保留原有操作按钮和告警说明，降低首屏噪音。
+  - 文案：`channelAccess.zh.json` / `channelAccess.en.json` 新增配置链路与技术详情文案（该 bundle 仅 en/zh，与 `resources.json` 一致）；未改变外部平台语义和 canonical `group_code` 契约。
+  - 单测：`channels_module.test.js` 覆盖七种/权限组合下步骤数量、单步隐藏、高亮与点击切换；`channel_group_access.test.js` 覆盖技术详情默认折叠及摘要文案。
+- 验证：
+  - 前端全量 `npm test` 通过：303 files / 3201 tests（未新增失败）；定向 6 files / 63 tests 通过。
+  - `npm run i18n:check` 通过（282 个 vue、2992 个使用 key，ar/de/en/es/fr/ja/pt/ru 各 4183 keys、zh 4160，缺失 0）；`npm run lint:check` 通过（0 errors，63 既有 warnings）；`npm run build` 通过。
+- 生产发布（链 D 前端，无 API/后端变更）：
+  - 基于提交 `b99414fae` 重新构建，buildId `b99414fae-1798423526788`，buildTime `2026-12-28T02:05:32.380Z`，入口 `assets/index-DDeEKN9W.js`，precache 639 entries；发布前远端快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261228-100548.tgz`（3.2M）。
+  - `rsync -a --delete --exclude=.user.ini` 发布并核验：远端与公网 `/version.json` 一致为 `b99414fae-1798423526788`；远端/本地 index sha256 `3f0dce77ec43ae4a8f7923365a33c9e9efe4b59f04a5caea9d441fe9fe4817f9` 一致；`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`；公网 SPA `/` 与入口 JS 200；`https://workapi.xapptool.cn/api/health` 200 `{"code":0,"message":"ok","data":{"status":"ok"}}`。
+- 生产 UI 人工点验（ego-browser 复用已登录 TaskSpace）：
+  - `/channels/accounts`：页面 `配置链路` 渲染 3 个可点击步骤，第 2 步“新增渠道账号”高亮，左侧 `.app-aside` 宽度 240；截图 `/private/tmp/channels-accounts-flow-after.png`。
+  - 点击第 3 步按钮后路由切换 `#/channels/identify-codes`，`channels-flow-codes` 高亮为 active，页面内容为“账号识别码”，截图 `/private/tmp/channels-flow-codes-active.png`。
+  - `/channels/access`：13 张分组卡片技术详情初始全部折叠；点击第 1 个 `summary` 后仅该卡片展开，显示 SageX 分组技术字段与能力，截图 `/private/tmp/channels-access-collapsed.png`、`/private/tmp/channels-access-expanded.png`。
+- 生产监测：
+  - 容器 `mtk-user-server`（`b741485804f3`）running，restarts=0，oom=false，启动时间保持 `2026-12-28T00:34:40.718155537Z`；发布后容器日志无 panic/fatal/5xx/error 级别记录，仅有既有慢 SQL 与正常请求日志。
+  - 本次仅 SPA 静态资源发布，API 镜像、数据库 schema 与 bridge 扩展均未变更，未执行链 A/B/C。
