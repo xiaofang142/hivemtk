@@ -3247,3 +3247,23 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 容器与公网 `/api/health` ok，容器日志无 panic/fatal；仅有既有可容忍提示（AutoMigrate 幂等索引已存在、RAG eval 租户上下文清理告警、Telegram webhook 超时、bridge_lead_task 慢查询、空登录探针 400），无新增 group_code 相关错误。
   - `migration_records` 253 completed / 0 failed（本轮无新迁移）；`automation_rules` 0；`integration_accounts` 3 行、3 个不同 `group_code`。
   - 业务窗口（`created_at >= 2026-12-27 15:24:00` 应用时间戳）：`message_hub` 新增 136 条，全部 `group_code=sagex`、inbound、received，`outbound` 0；`bridge_lead_tasks` 136 completed；`lead_mining_judgements` 46；`customer_profile_tasks` 1 completed；`reply_message_receipts` 1；最新 `message_hub` id 259135..259139 均为 `sagex` inbound received。窗口内为新入站群聊流量，暂无新的 SageX 私信出站样本，待后续自然流量继续观察。
+
+## 2026-12-28 渠道分组遗留清理与 UI 文案收口发布
+
+- 代码范围：`07ba2bfa4 fix(channel-group): align remaining canonical group_code semantics`、`bb1748e48 fix(channel-group): remove remaining canonical platform UI labels`，已推送 `upstream/master` 与 `gitee-upstream/master`；线上代码 `bb1748e48f7ba8432355305099ed7bdaea9cf6f8`。
+- 修复内容：
+  - 前端 UI 与 9 套 locale：集成管理列表/表单/日志筛选的 canonical 字段标签改为“渠道分组/渠道分组数/该渠道分组近期没有同步日志”，校验提示使用“请选择渠道分组”；消息旅程接入来源表头改为“链路 × 渠道分组”；能力诊断提示改为“渠道分组 × 能力”；删除已无路由的 `Breadcrumb.platformAccount` 映射及对应死文案 key；onboarding 消息中台摘要的“平台分布条”在 9 套 locale 同步为渠道分组口径；移除仅集成页使用的旧“对接平台/请选择对接平台”key。外部平台/集成供应商、RAG/Geo、通知平台来源、支付/资产市场、交付状态 `platform_confirmed` 等真实平台语义保持不变。
+  - 后端 canonical 收口：`CustomerChannelBindings` 将持久化 canonical `wechat_official` 绑定回落到 raw `wechat`（`loadCustomerPreferredOrder` 同步匹配），`sagex` 等无法反推原始子渠道的分组不凭空生成 raw 渠道；修复日志字段 `platform`→`group_code`（能力提交拒绝、Webhook 重放失败、智能客服、AI 回复重试耗尽）及线索冻结差异字段名；更新消息旅程、条件树、消息契约等 stale 平台注释与黑名单参数命名。生产 `customer_channels` 只读核验 0 行，非测试写入口 `UpsertCustomerChannel` 无调用方；该修复为契约一致性兜底，不影响现有业务数据。
+  - 审计确认：`rg 'channel_code|ChannelCode|channelCode'` 在产品 Go/前端源码为 0，仅余历史迁移/历史文档/测试描述；剩余 `平台`/`platform` 命中均为外部平台、桥接 wire、支付/卡券、RAG/Geo/LLM provider、owner/交付状态等合理边界。
+- 验证：
+  - 前端 `npm run lint:check` 通过（0 errors，63 既有 warnings 未新增）；`npm run i18n:check` 通过（ar/de/en/es/fr/ja/pt/ru 各 4175 keys 对齐，zh 4152，非基准缺失 0）；`npm run test -- --reporter=dot` 全通过（303 files / 3200 tests，日志 `/private/tmp/hivemtk-vitest-final-round.log`）；`npm run build` 通过。
+  - 后端 `gofmt -l` 无输出、`go build ./...`、`go vet ./...`、`git diff --check` 通过；定向 `go test ./internal/service -run 'CustomerChannelBindings|CustomerIdentity|CustomerAvailableChannels|CondTree|LeadReact|ProactiveReach|SmartCSOrchestrator|WebhookRecovery|AIReplyRecovery' -count=1` 通过（新增 wechat_official canonical 回落与 sagex 不伪造测试）。本轮发布同样使用 `deploy/deploy-api.sh --skip-tests`（基于定向验证，脚本执行 vet/编译/健康/回滚门）。
+  - 线上 UI 人工走查受限：`hivemtk-online` 复用的生产登录态 `localStorage.hmtk_token` 调 `/api/auth/current-user` 返回 401 `UNAUTHORIZED_2001`，页面停留在登录页；按浏览器规则未猜测口令、未清 Cookie/重新登录，未完成登录态下的逐页生产 UI 点验；前端改动以单测/i18n/lint/build 与源码检索为证据，待有效登录会话后补做线上视觉走查。
+- 生产发布：
+  - 链 A API：`DEPLOY_RC:0`，部署时间 `2026-12-28T08:34:54+08:00`，本地/远端二进制 sha256 `65579fe5332e88ad8e72b1be2658443d2a27947c69ea6fe203942b7b28a15022`，镜像 `sha256:66b8099afb0f8eec9618bb5d30b23f73e249bdd7ba3de0b602af26acd11ba82c`，容器 `b741485804f333387f04e86c8a1a74684bcb5817d97ce6067bc08c40e7b32a84` 启动 `2026-12-28T00:34:40.718155537Z`（restarts=0），回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261228-083320`，schema 指纹保持 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`，默认口令探针 GREEN（401）；`deploy/.api-deploy-state.json` 已同步。
+  - 链 D 前端：基于提交重新构建，buildId `bb1748e48-1798418104035`，buildTime `2026-12-28T00:35:07.715Z`，入口 `assets/index--9sBOK0K.js`，precache 639 entries；远端快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261228-083510.tgz`（3.2M）；`rsync -a --delete --exclude=.user.ini` 发布并核验远端 `version.json` 一致、远端 index sha256 `18f24bd1866decf22a3d68d1b738830700c48506a0f2ef72e56363c52e3adb95` 与本地一致，`.user.ini` sha256 保持 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`；公网入口 JS 200。
+  - 本次仅发布 Go API 与前端 SPA，无 bridge 扩展改动，未执行链 B/C。
+- 发布后监测与事件记录：
+  - 发布前事件：2026-12-28 07:50 CST 发现前一个 API 容器 `ed53d47def...` 因主机 OOM（04:04 左右 OOM killer，cgroup 未标记 OOMKilled）后反复 exit 137 重启；另一并行操作方于 07:51:53 重建容器 `e7423abd...` 后恢复健康（不是本轮操作恢复），本轮 08:33 部署将其替换为 `b7414858...`，未触碰其他 worktree/进程。
+  - 发布后：容器内与公网 `https://workapi.xapptool.cn/api/health`、`https://work.xapptool.cn/api/health` 均 200 ok；`/api/message-hub/group-codes` 未认证返回预期 401（路由由单测覆盖）；容器 running/restarts=0，启动后日志无 panic/fatal，仅有既有 `agent_quality_policies` 无记录查询、慢 SQL 等噪音，无 group_code 相关错误。
+  - 数据库只读：`migration_records` 253 completed / 0 failed（最新执行 `2026-12-27 19:42:34+08`，本轮无新迁移）；`integration_accounts` 3 行/3 个不同 group_code；发布后窗口（`created_at >= 2026-12-28 00:34:00` 原始应用时间戳）暂无新增 `message_hub`、`bridge_lead_tasks`、`customer_profile_tasks`、`reply_message_receipts` 行，最新 `message_hub` 仍为 id 259139（2026-12-27 15:40:18 存储时间）；无新流量样本，待夜间/后续自然流量继续只读观察。
