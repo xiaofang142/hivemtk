@@ -19,6 +19,67 @@
       :title="t('channelAccess.loadFailed')"
       class="access-alert"
     />
+    <section
+      v-if="adapterLookup.status !== 'idle'"
+      class="adapter-lookup"
+      data-testid="channel-access-adapter-lookup"
+      aria-live="polite"
+    >
+      <el-alert
+        v-if="adapterLookup.status === 'error'"
+        type="warning"
+        :closable="false"
+        :title="t('channelJourney.adapterLookupFailed')"
+      />
+      <el-alert
+        v-else-if="adapterLookup.status === 'ambiguous'"
+        type="warning"
+        :closable="false"
+        :title="t('channelJourney.adapterAssociationUnconfirmed')"
+      />
+      <p
+        v-if="adapterLookup.status === 'loading'"
+        class="hint"
+      >
+        {{ t('channelJourney.adapterLookupLoading') }}
+      </p>
+      <p
+        v-else-if="adapterLookup.status === 'empty'"
+        class="hint"
+      >
+        {{ t('channelJourney.adapterAccountsNotFound') }}
+      </p>
+      <el-button
+        v-if="['error', 'ambiguous'].includes(adapterLookup.status)"
+        data-testid="channel-access-retry"
+        :loading="adapterLookup.status === 'loading'"
+        @click="inspectAdapterAccounts(adapterLookup.groupCode)"
+      >
+        {{ t('channelJourney.retry') }}
+      </el-button>
+      <div
+        v-if="adapterLookup.status === 'ambiguous'"
+        class="adapter-candidates"
+      >
+        <el-button
+          v-for="candidate in adapterLookup.candidates"
+          :key="candidate.accountId"
+          link
+          type="primary"
+          :data-testid="`channel-access-account-${candidate.accountId}`"
+          @click="openLinkedAccount(adapterLookup.groupCode, candidate.accountId)"
+        >
+          {{ candidate.label }}
+        </el-button>
+      </div>
+      <el-button
+        v-if="['empty', 'ambiguous'].includes(adapterLookup.status)"
+        data-testid="channel-access-browse"
+        @click="openChannelAccountsForGroup(adapterLookup.groupCode)"
+      >
+        {{ t('channelJourney.adapterBrowseByGroup') }}
+      </el-button>
+    </section>
     <div class="access-grid">
       <el-card
         v-for="group in groups.groups"
@@ -73,7 +134,7 @@
           <el-button
             type="primary"
             :data-testid="`channel-access-configure-${group.group_code}`"
-            @click="openChannelAccounts"
+            @click="openChannelAccounts(group)"
           >
             {{ t('channelAccess.openAccounts') }}
           </el-button>
@@ -82,7 +143,7 @@
             type="primary"
             plain
             :data-testid="`channel-access-adapters-${group.group_code}`"
-            @click="openAdapterAccounts"
+            @click="openAdapterAccounts(group)"
           >
             {{ t('adapterAccounts.entryButton') }}
           </el-button>
@@ -95,6 +156,7 @@
     >
       <span>{{ t('channelAccess.nextStep') }}</span>
       <el-button
+        v-if="permission.hasGrantedMenuPath('/system/users')"
         link
         type="primary"
         @click="openEmployeeNotify"
@@ -106,16 +168,21 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import adapterAccountApi from '@/api/adapterAccount'
+import { usePermissionStore } from '@/stores/permission'
 import { useChannelGroupStore } from '@/stores/channelGroup'
 import { channelGroupCapabilityKeys } from '@/constants/channel'
 
 const { t } = useI18n()
 const router = useRouter()
+const permission = usePermissionStore()
 const groups = useChannelGroupStore()
 const failed = computed(() => groups.failed)
+const adapterLookup = reactive({ status: 'idle', groupCode: '', candidates: [] })
+let adapterLookupRevision = 0
 
 function directionLabel(direction) {
   const value = String(direction || '').toLowerCase()
@@ -129,15 +196,107 @@ function isAdapterGroup(groupCode) {
   return ['feishu', 'wecom', 'wecomcs', 'telegram'].includes(String(groupCode || '').toLowerCase())
 }
 
-function openChannelAccounts() {
-  router.push('/channels/accounts')
+function invalidateAdapterLookup() {
+  adapterLookupRevision += 1
+  adapterLookup.status = 'idle'
+  adapterLookup.groupCode = ''
+  adapterLookup.candidates = []
 }
 
-function openAdapterAccounts() {
-  router.push('/channels/adapters')
+function openChannelAccountsForGroup(groupCode) {
+  invalidateAdapterLookup()
+  router.push({ path: '/channels/accounts', query: { group_code: groupCode, source: 'access' } })
+}
+
+function openLinkedAccount(groupCode, accountId) {
+  invalidateAdapterLookup()
+  router.push({
+    path: '/channels/accounts',
+    query: { group_code: groupCode, source: 'access', channel_account_id: String(accountId) }
+  })
+}
+
+function normalizedBusinessAccountId(value) {
+  const raw = String(value ?? '').trim()
+  return /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null
+}
+
+async function inspectAdapterAccounts(groupCode) {
+  const normalizedGroupCode = String(groupCode || '').trim().toLowerCase()
+  const revision = ++adapterLookupRevision
+  adapterLookup.status = 'loading'
+  adapterLookup.groupCode = normalizedGroupCode
+  adapterLookup.candidates = []
+  if (!normalizedGroupCode) {
+    adapterLookup.status = 'error'
+    return
+  }
+
+  try {
+    const firstPage = await adapterAccountApi.list({ group_code: normalizedGroupCode, page: 1, page_size: 200 })
+    if (revision !== adapterLookupRevision) return
+    const firstRows = Array.isArray(firstPage?.list) ? firstPage.list : []
+    const pageSize = Number.isSafeInteger(Number(firstPage?.page_size)) && Number(firstPage.page_size) > 0
+      ? Number(firstPage.page_size)
+      : 200
+    const total = Number.isSafeInteger(Number(firstPage?.total)) && Number(firstPage.total) >= firstRows.length
+      ? Number(firstPage.total)
+      : firstRows.length
+    const pageCount = Math.ceil(total / pageSize)
+    const rows = [...firstRows]
+    for (let page = 2; page <= pageCount; page += 1) {
+      const response = await adapterAccountApi.list({ group_code: normalizedGroupCode, page, page_size: pageSize })
+      if (revision !== adapterLookupRevision) return
+      if (Array.isArray(response?.list)) rows.push(...response.list)
+    }
+
+    if (rows.length === 0) {
+      adapterLookup.status = 'empty'
+      return
+    }
+
+    const linkedIDs = rows.map((row) => normalizedBusinessAccountId(row.channel_account_id))
+    if (rows.length !== total || linkedIDs.some((accountId) => accountId === null)) {
+      adapterLookup.status = 'ambiguous'
+      return
+    }
+
+    const candidates = [...new Set(linkedIDs)].map((accountId) => {
+      const row = rows.find((candidate) => normalizedBusinessAccountId(candidate.channel_account_id) === accountId)
+      return {
+        accountId,
+        label: row?.account_name || row?.name || t('channelJourney.adapterCandidate', { id: accountId })
+      }
+    })
+    if (rows.length === 1 && candidates.length === 1) {
+      openLinkedAccount(normalizedGroupCode, candidates[0].accountId)
+      return
+    }
+
+    adapterLookup.status = 'ambiguous'
+    adapterLookup.candidates = candidates
+  } catch {
+    if (revision !== adapterLookupRevision) return
+    adapterLookup.status = 'error'
+  }
+}
+
+function openChannelAccounts(group) {
+  if (isAdapterGroup(group.group_code)) {
+    inspectAdapterAccounts(group.group_code)
+    return
+  }
+  openChannelAccountsForGroup(group.group_code)
+}
+
+function openAdapterAccounts(group) {
+  invalidateAdapterLookup()
+  router.push({ path: '/channels/adapters', query: { group_code: group.group_code, source: 'access' } })
 }
 
 function openEmployeeNotify() {
+  if (!permission.hasGrantedMenuPath('/system/users')) return
+  invalidateAdapterLookup()
   router.push('/system/users')
 }
 
@@ -148,6 +307,9 @@ onMounted(() => groups.ensure())
 .channel-access { min-width: 0; }
 .access-separation { margin-bottom: 16px; }
 .access-alert { margin-bottom: 16px; }
+.adapter-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.adapter-lookup :deep(.el-alert) { flex: 1 1 100%; }
+.adapter-candidates { display: flex; flex-wrap: wrap; gap: 8px; }
 .access-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .access-card { min-width: 0; }
 .access-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }

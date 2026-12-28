@@ -1,5 +1,8 @@
 <template>
-  <div class="ai-agent-edit-page">
+  <div
+    class="ai-agent-edit-page"
+    :class="{ 'embedded-editor': embedded }"
+  >
     <el-card
       class="header-card"
       shadow="never"
@@ -17,24 +20,80 @@
             v-else
             class="subtitle"
           >
-            {{ $t('填写智能体配置，创建后即可绑定到渠道或客服座席') }}
+            {{ embedded ? t('agentJourney.createHint') : $t('填写智能体配置，创建后即可绑定到渠道或客服座席') }}
           </p>
         </div>
         <div class="header-actions">
-          <el-button @click="goBack">
-            {{ $t(returnPath === '/aiAgent/list' ? '返回列表' : '返回') }}
+          <el-button
+            data-testid="agent-cancel"
+            :disabled="saving"
+            @click="goBack"
+          >
+            {{ embedded ? t('agentJourney.cancel') : $t(returnPath === '/aiAgent/list' ? '返回列表' : '返回') }}
           </el-button>
           <el-button
-            type="primary"
-            :loading="testing"
+            v-if="canTest && isEdit"
+            data-testid="agent-test-saved"
+            :disabled="saving || !savedAgent || !!saveFailure || testing"
             @click="openTestDialog"
           >
+            {{ t('agentJourney.testSaved') }}
+          </el-button>
+          <el-button
+            v-if="canTest"
+            data-testid="agent-save-test"
+            type="primary"
+            :loading="saving"
+            :disabled="!readyToSave || testing"
+            @click="onSave(true)"
+          >
             <el-icon><VideoPlay /></el-icon>
-            {{ $t('测试') }}
+            {{ t(isEdit ? 'agentJourney.saveTest' : 'agentJourney.createTest') }}
+          </el-button>
+          <el-button
+            v-else-if="canSave && embedded"
+            type="primary"
+            :loading="saving"
+            :disabled="!readyToSave"
+            @click="onSave(false)"
+          >
+            {{ t('agentJourney.createForAccount') }}
           </el-button>
         </div>
       </div>
     </el-card>
+
+    <div
+      v-if="createdId && !embedded && savedAgent"
+      class="agent-created"
+      data-testid="agent-created"
+      role="status"
+    >
+      <span>{{ t('agentJourney.created', savedAgent) }}</span>
+      <template v-if="canBind">
+        <el-button
+          type="primary"
+          data-testid="agent-bind"
+          :disabled="saving || hasUnsavedChanges"
+          @click="goToBinding"
+        >
+          {{ t('agentJourney.bind') }}
+        </el-button>
+        <span v-if="hasUnsavedChanges">{{ t('agentJourney.bindHint') }}</span>
+      </template>
+    </div>
+    <el-alert
+      v-if="!canSave && !embeddedComplete"
+      :title="t('agentJourney.forbidden')"
+      type="warning"
+      :closable="false"
+    />
+    <el-alert
+      v-else-if="isEdit && savedAgent?.status === 0"
+      :title="t('agentJourney.testDisabled')"
+      type="info"
+      :closable="false"
+    />
 
     <el-alert
       v-if="saveFailure"
@@ -45,8 +104,10 @@
     />
 
     <el-form
+      v-if="canSave"
       ref="formRef"
       v-loading="pageLoading"
+      :disabled="saving || !readyToSave"
       :model="form"
       :rules="rules"
       label-width="120px"
@@ -69,7 +130,7 @@
               <el-input
                 v-model="form.agent_code"
                 placeholder="如 sales_agent_01，唯一标识"
-                :disabled="isEdit"
+                :disabled="isEdit || !!saveProgress"
               />
             </el-form-item>
           </el-col>
@@ -255,6 +316,49 @@
             v-model="form.greeting"
             placeholder="会话开始时的欢迎语"
           />
+        </el-form-item>
+        <el-form-item label="LLM模型">
+          <el-select
+            v-model="form.llm_model"
+            filterable
+            default-first-option
+            :loading="modelState === 'loading'"
+            placeholder="选择已启用的模型"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in selectableModels"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+              :disabled="item.disabled"
+            />
+          </el-select>
+          <div
+            class="agent-model-status"
+            data-testid="agent-model-status"
+            role="status"
+          >
+            <span v-if="modelState !== 'ready'">{{ t(`agentJourney.${modelState}`) }}</span>
+            <span>{{ modelSummary }}</span>
+            <span v-if="modelState === 'ready' && form.llm_model && !selectedOption">{{ t('agentJourney.unlisted') }}</span>
+            <el-button
+              link
+              type="primary"
+              data-testid="agent-reload-models"
+              :loading="modelState === 'loading'"
+              @click="loadModelOptions"
+            >
+              {{ t('agentJourney.retry') }}
+            </el-button>
+            <a
+              v-if="modelSettingsHref"
+              :href="modelSettingsHref"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="agent-model-settings"
+            >{{ t('agentJourney.configure') }}</a>
+          </div>
         </el-form-item>
       </el-card>
 
@@ -443,25 +547,6 @@
         </template>
         <el-row :gutter="20">
           <el-col :span="12">
-            <el-form-item label="LLM模型">
-              <el-select
-                v-model="form.llm_model"
-                filterable
-                default-first-option
-                placeholder="选择已启用的模型"
-                style="width: 100%"
-              >
-                <el-option
-                  v-for="item in selectableModels"
-                  :key="item.value"
-                  :label="item.label"
-                  :value="item.value"
-                  :disabled="item.disabled"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
             <el-form-item label="最大Token">
               <el-input-number
                 v-model="form.max_tokens"
@@ -608,15 +693,26 @@
       
       <div class="footer-actions">
         <el-button @click="goBack">
-          取消
+          {{ t('agentJourney.cancel') }}
         </el-button>
         <el-button
-          type="primary"
+          data-testid="agent-save"
+          :type="canTest ? 'default' : 'primary'"
           :loading="saving"
-          @click="onSave"
+          :disabled="!readyToSave || testing"
+          @click="onSave(false)"
         >
           <el-icon><Check /></el-icon>
-          {{ saveFailure ? t('agentSaveRecovery.retry') : (isEdit ? '保存更新' : '创建智能体') }}
+          {{ saveLabel }}
+        </el-button>
+        <el-button
+          v-if="canTest"
+          type="primary"
+          :loading="saving"
+          :disabled="!readyToSave || testing"
+          @click="onSave(true)"
+        >
+          {{ t(isEdit ? 'agentJourney.saveTest' : 'agentJourney.createTest') }}
         </el-button>
       </div>
     </el-form>
@@ -624,87 +720,128 @@
     
     <el-dialog
       v-model="testDialogVisible"
-      title="测试智能体"
-      width="760px"
+      :title="t('agentJourney.testTitle')"
+      width="min(760px, 94vw)"
       top="6vh"
+      @close="clearTest"
     >
+      <div
+        v-if="savedAgent"
+        class="agent-test-target"
+        data-testid="agent-test-target"
+      >
+        <strong>{{ testTarget }}</strong>
+        <p>{{ t('agentJourney.testHint') }}</p>
+        <el-alert
+          :title="t('agentJourney.testRisk')"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+      </div>
       <el-form
         :model="testForm"
         label-width="90px"
       >
-        <el-form-item label="智能体">
-          <el-input
-            :model-value="form.name || form.agent_code"
-            disabled
-          />
-        </el-form-item>
-        <el-form-item label="客户">
+        <el-form-item :label="t('agentJourney.testCustomer')">
           <EntitySelect
+            v-if="testCustomersRequested"
             v-model="testForm.customer_id"
             entity="customer"
-            placeholder="请选择客户（可选）"
+            :placeholder="t('agentJourney.testCustomerPlaceholder')"
             style="width: 100%"
           />
+          <el-button
+            v-else
+            data-testid="agent-load-test-customers"
+            :disabled="testing"
+            @click="testCustomersRequested = true"
+          >
+            {{ t('agentJourney.loadTestCustomers') }}
+          </el-button>
         </el-form-item>
         <el-form-item
-          label="消息内容"
+          :label="t('agentJourney.testMessage')"
+          data-testid="agent-test-message"
           required
         >
           <el-input
             v-model="testForm.message"
             type="textarea"
             :rows="3"
-            placeholder="请输入要测试的客户消息"
+            :placeholder="t('agentJourney.testMessagePlaceholder')"
           />
         </el-form-item>
         <el-form-item>
           <el-button
             type="primary"
+            data-testid="agent-run-test"
             :loading="testing"
+            :disabled="!canTest || saving"
             @click="runTest"
           >
             <el-icon><VideoPlay /></el-icon>
-            执行测试
+            {{ t('agentJourney.run') }}
           </el-button>
-          <el-button @click="testResult = null">
-            清空结果
+          <el-button
+            :disabled="testing"
+            @click="resetTestResult"
+          >
+            {{ t('agentJourney.clearTestResult') }}
           </el-button>
         </el-form-item>
       </el-form>
 
-      <template v-if="testResult">
+      <el-alert
+        v-if="testFailed"
+        data-testid="agent-test-failure"
+        :title="t('agentJourney.testFailed')"
+        type="error"
+        :closable="false"
+      />
+      <template v-else-if="testResult">
+        <el-alert
+          v-if="testDegraded"
+          data-testid="agent-test-warning"
+          :title="t('agentJourney.testWarning')"
+          type="warning"
+          :closable="false"
+        />
         <el-divider content-position="left">
-          测试结果
+          {{ t('agentJourney.testResults') }}
         </el-divider>
+        <p>{{ t('agentJourney.resultHint') }}</p>
         <el-descriptions
           :column="2"
           border
           size="small"
         >
           <el-descriptions-item
-            label="回复内容"
+            :label="t('agentJourney.resultReply')"
             :span="2"
           >
             <div class="reply-box">
               {{ testResult.reply || '-' }}
             </div>
           </el-descriptions-item>
-          <el-descriptions-item label="LLM模型">
+          <el-descriptions-item :label="t('agentJourney.resultModel')">
             {{ testResult.llm_model || '-' }}
           </el-descriptions-item>
-          <el-descriptions-item label="耗时(ms)">
-            {{ testResult.latency_ms || 0 }}
+          <el-descriptions-item :label="t('agentJourney.resultLatency')">
+            {{ testResult.latency_ms ?? '-' }}
           </el-descriptions-item>
-          <el-descriptions-item label="消耗Token">
-            {{ testResult.cost_tokens || 0 }}
+          <el-descriptions-item :label="t('agentJourney.resultTokens')">
+            {{ testResult.cost_tokens ?? '-' }}
           </el-descriptions-item>
-          <el-descriptions-item label="是否转人工">
+          <el-descriptions-item :label="t('agentJourney.resultTransfer')">
             <el-tag
+              v-if="typeof testResult.transferred_to_human === 'boolean'"
               :type="testResult.transferred_to_human ? 'warning' : 'success'"
               size="small"
             >
-              {{ testResult.transferred_to_human ? '是' : '否' }}
+              {{ t(testResult.transferred_to_human ? 'agentJourney.yes' : 'agentJourney.no') }}
             </el-tag>
+            <span v-else>{{ t('agentJourney.unknown') }}</span>
             <span
               v-if="testResult.transfer_reason"
               class="transfer-reason"
@@ -713,7 +850,7 @@
         </el-descriptions>
 
         <div class="chain-title">
-          9步链路日志
+          {{ t('agentJourney.resultSteps') }}
         </div>
         <el-table
           :data="testResult.steps || []"
@@ -729,12 +866,12 @@
           />
           <el-table-column
             prop="step"
-            label="步骤"
+            :label="t('agentJourney.resultStep')"
             min-width="160"
             show-overflow-tooltip
           />
           <el-table-column
-            label="状态"
+            :label="t('agentJourney.resultStatus')"
             width="90"
             align="center"
           >
@@ -748,23 +885,23 @@
             </template>
           </el-table-column>
           <el-table-column
-            label="耗时(ms)"
+            :label="t('agentJourney.resultLatency')"
             width="100"
             align="center"
           >
             <template #default="{ row }">
-              {{ row.latency_ms || 0 }}
+              {{ row.latency_ms ?? '-' }}
             </template>
           </el-table-column>
           <el-table-column
             prop="detail"
-            label="详情"
+            :label="t('agentJourney.resultDetails')"
             min-width="200"
             show-overflow-tooltip
           />
           <el-table-column
             prop="error"
-            label="错误"
+            :label="t('agentJourney.resultError')"
             min-width="160"
             show-overflow-tooltip
           >
@@ -780,7 +917,7 @@
       </template>
       <el-empty
         v-else-if="!testing"
-        description="执行测试后显示结果"
+        :description="t('agentJourney.testEmpty')"
         :image-size="80"
       />
     </el-dialog>
@@ -792,11 +929,11 @@ import i18n from '@/i18n'
 
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   InfoFilled, UserFilled, Collection, Connection, ChatLineSquare,
-  Cpu, Open, Setting, Check, VideoPlay
+  Cpu, Open, Setting, Check, VideoPlay, Refresh
 } from '@element-plus/icons-vue'
 import { createAgent, updateAgent, getAgent, findAgentByCode, testAgent } from '@/api/aiAgent.js'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
@@ -808,7 +945,9 @@ import { listByType as listKBByType } from '@/api/knowledgeBase'
 import { listByAgent as listAgentKBs, replaceAgentKBs } from '@/api/agentKBBinding'
 import { listBundles } from '@/api/assetBundle'
 import { listLocalAssets } from '@/api/assetMarket'
-import { LlmRoutingApi } from '@/api/llmRouting'
+import { usePermissionStore } from '@/stores/permission'
+import { isReplyAiAgentType } from '@/constants/aiAgentType'
+import { useAgentModelCatalog } from './useAgentModelCatalog'
 import { INTERNAL_LANGUAGE_OPTIONS, TARGET_LANGUAGE_OPTIONS } from '@/constants/languages'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { useListEditor } from '@/composables/useListEditor'
@@ -817,8 +956,12 @@ import EntitySelect from '@/components/EntitySelect.vue'
 const internalLanguageOptions = INTERNAL_LANGUAGE_OPTIONS
 const targetLanguageOptions = TARGET_LANGUAGE_OPTIONS
 
+const props = defineProps({ embedded: { type: Boolean, default: false } })
+const emit = defineEmits(['created', 'cancel'])
 const route = useRoute()
-const { returnPath, close: goBack, markChanged } = useListEditor('/aiAgent/list')
+const router = useRouter()
+const permission = usePermissionStore()
+const { returnPath, close, markChanged } = useListEditor('/aiAgent/list')
 const { t } = useI18n()
 
 const formRef = ref();
@@ -827,8 +970,40 @@ const saving = ref(false)
 const saveFailure = ref('')
 const saveProgress = ref(null)
 let saveVersion = 0
-const agentId = computed(() => route.params.id)
+const routeAgentId = computed(() => props.embedded ? null : route.params.id)
+const createdId = ref(null)
+const savedAgent = ref(null)
+const embeddedComplete = ref(false)
+const agentId = computed(() => routeAgentId.value || createdId.value)
 const isEdit = computed(() => !!agentId.value)
+const canSave = computed(() => !embeddedComplete.value && permission.isAdmin &&
+  permission.hasGrantedMenuPath(routeAgentId.value ? '/aiAgent/list' : '/aiAgent/create') &&
+  (!props.embedded || permission.hasGrantedMenuPath('/channels/accounts')))
+const readyToSave = computed(() => canSave.value && !pageLoading.value && (!isEdit.value || String(savedAgent.value?.id) === String(agentId.value)))
+const canTest = computed(() => !props.embedded && canSave.value && (!isEdit.value || savedAgent.value?.status === 1))
+const isEnabledReplyAgent = record => record?.status === 1 && isReplyAiAgentType(record.agent_type)
+const canBind = computed(() => !props.embedded && canSave.value && createdId.value && isEnabledReplyAgent(savedAgent.value) &&
+  permission.hasGrantedMenuPath('/channels/accounts'))
+const modelSettingsHref = computed(() => permission.isAdmin && permission.hasGrantedMenuPath('/llmRouting/list')
+  ? router.resolve('/llmRouting/list').href : '')
+const saveLabel = computed(() => {
+  if (saveFailure.value) return t('agentSaveRecovery.retry')
+  if (props.embedded) return t('agentJourney.createForAccount')
+  return t(isEdit.value ? 'agentJourney.save' : 'agentJourney.create')
+})
+function goBack() {
+  if (props.embedded) {
+    if (embeddedComplete.value || saving.value) return
+    embeddedComplete.value = true
+    emit('cancel')
+    return
+  }
+  close()
+}
+function goToBinding() {
+  if (!canBind.value || saving.value || hasUnsavedChanges.value) return
+  router.push({ path: '/channels/accounts', query: { reply_agent_id: String(createdId.value) } })
+}
 const kbBindingsStatus = ref(isEdit.value ? 'unknown' : 'ready')
 const kbBindingsAgent = ref(String(agentId.value || ''))
 const kbBindingsSnapshot = ref([])
@@ -841,11 +1016,15 @@ const readBindingIds = (res) => {
   }
   return normalizeKBIds(list.map((it) => it.kb_id ?? it.id))
 }
-const validAgentId = (id) => /^[1-9]\d*$/.test(String(id)) && (typeof id !== 'number' || Number.isSafeInteger(id))
+const validAgentId = id => (typeof id === 'string' || Number.isSafeInteger(id)) && /^[1-9]\d*$/.test(String(id))
 const matchesAgentData = (record, data, id) => record && validAgentId(record.id) && (id === undefined || String(record.id) === String(id)) && Object.entries(data).every(([key, value]) => {
   if (Array.isArray(value)) return JSON.stringify(normalizeKBIds(value)) === JSON.stringify(normalizeKBIds(record[key] || []))
   return (record[key] ?? '') === value
 })
+function withCreatedModel(submitted, record) {
+  if (submitted.llm_model || typeof record?.llm_model !== 'string') return submitted
+  return { ...submitted, llm_model: record.llm_model }
+}
 const kbBindingsReady = computed(() => kbBindingsStatus.value === 'ready' && kbBindingsAgent.value === String(agentId.value || ''))
 
 const ragProductOptions = ref([]);
@@ -854,7 +1033,6 @@ const scriptOptions = ref([])
 const faqOptions = ref([])
 const sopTemplateOptions = ref([])
 const assetBundleOptions = ref([])
-const modelOptions = ref([])
 
 const kbTree = ref([]);
 const loadingKB = ref(false)
@@ -881,7 +1059,6 @@ const getDefaultForm = () => ({
   script_library_ids: [],
   llm_model: '',
   temperature: 0.7,
-  // 2048（迁移 059）：800 token≈200 汉字，长回答必被生成端掐断（BUG-10）
   max_tokens: 2048,
   top_p: 0.9,
   frequency_penalty: 0.5,
@@ -898,11 +1075,18 @@ const getDefaultForm = () => ({
 });
 
 const form = reactive(getDefaultForm())
-const selectableModels = computed(() => {
-  const selectedModel = String(form.llm_model || '').trim()
-  if (!selectedModel || modelOptions.value.some(item => item.value === selectedModel)) return modelOptions.value
-  return [...modelOptions.value, { value: selectedModel, label: `${selectedModel}（历史值）`, disabled: true }]
-})
+const { loadModelOptions, modelState, selectableModels, selectedOption, modelSummary } = useAgentModelCatalog(
+  form, () => !isEdit.value && !saving.value && !saveProgress.value && canSave.value
+)
+const savedFields = ref('')
+const editableFields = Object.keys(getDefaultForm()).filter(key => key !== 'kb_ids')
+const currentFields = computed(() => JSON.stringify(editableFields.map(key => form[key])))
+const hasUnsavedChanges = computed(() => !!saveFailure.value || kbBindingsChanged.value || savedFields.value !== currentFields.value)
+function rememberAgent(record) {
+  const { id, name, agent_type, status, version, llm_model } = record
+  savedAgent.value = { id, name, agent_type, status, version, llm_model }
+  savedFields.value = currentFields.value
+}
 
 const rules = {
   agent_code: [
@@ -922,8 +1106,26 @@ const rules = {
 
 const testDialogVisible = ref(false);
 const testing = ref(false)
+const testCustomersRequested = ref(false)
 const testForm = ref({ customer_id: '', message: '' })
 const testResult = ref(null)
+const testFailed = ref(false)
+let testRequest = 0
+const testTarget = computed(() => t('agentJourney.target', {
+  id: savedAgent.value?.id,
+  name: savedAgent.value?.name,
+  version: savedAgent.value?.version ?? t('agentJourney.unknown'),
+  model: savedAgent.value?.llm_model || t('agentJourney.unknown')
+}))
+const testDegraded = computed(() => testResult.value?.degraded === true ||
+  testResult.value?.steps?.some(step => step.step === '6_generate_candidate' && step.status === 'fail'))
+
+function isValidTestResult(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return false
+  const { reply, steps } = result
+  if (steps != null && (!Array.isArray(steps) || steps.some(step => typeof step?.step !== 'string'))) return false
+  return (typeof reply === 'string' && reply.trim().length > 0) || Boolean(steps?.length)
+}
 
 const getStepStatusType = (status) => {
   if (status === 'ok') return 'success'
@@ -961,12 +1163,6 @@ const loadScriptOptions = async () => {
 
 const loadAssetBundles = async () => {
   try {
-    // 后端 AssetBundleListRequest 的分页参数是 page/size（不是 page_size），
-    // 传错时 size 恒为 0 被兜成 20，资产包下拉框只能看到前 20 条。
-    // 2026-11-04（BUG-5）：并入 /api/v1/local-assets——资产市场购买同步的
-    // 资产只落在 local_assets，原下拉只读内置 asset-bundle 等于买来的包
-    // 永远选不到。两源合并，按 asset_id 去重；运行时 AgentLoader 按
-    // asset_id 加载，两条来源都能被智能体消费。
     const [bundleRes, localRes] = await Promise.allSettled([
       listBundles({ page: 1, size: 200, status: 'active' }),
       listLocalAssets({ page: 1, size: 200, asset_type: 'agent_persona' })
@@ -986,28 +1182,6 @@ const loadAssetBundles = async () => {
     })
   } catch (e) {
     console.warn('加载资产包列表失败：', e?.message)
-  }
-}
-
-const loadModelOptions = async () => {
-  try {
-    const res = await LlmRoutingApi.getModelList({ purpose: 'agent' })
-    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res?.list) ? res.list : (Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : [])))
-    const seen = new Set()
-    modelOptions.value = list
-      .filter((item) => item && item.enabled && item.model)
-      .reduce((options, item) => {
-        const value = String(item.model).trim()
-        if (!value || seen.has(value)) return options
-        seen.add(value)
-        options.push({ value, label: item.display_name ? `${value}（${item.display_name}）` : value })
-        return options
-      }, [])
-    if (!isEdit.value && !form.llm_model && modelOptions.value.length > 0) {
-      form.llm_model = modelOptions.value[0].value
-    }
-  } catch {
-    modelOptions.value = []
   }
 }
 
@@ -1099,10 +1273,13 @@ const loadAgentKBBindings = async () => {
 };
 
 const loadAgentDetail = async () => {
-  if (!isEdit.value) return
+  const target = routeAgentId.value
+  if (!target) return
   pageLoading.value = true
   try {
-    const res = await getAgent(agentId.value)
+    const res = await getAgent(target)
+    if (target !== routeAgentId.value) return
+    if (!validAgentId(res?.id) || String(res.id) !== String(target)) throw new Error(t('agentSaveRecovery.unconfirmed'))
     if (res) {
       Object.assign(form, getDefaultForm(), res)
       form.rag_product_ids = (res.rag_product_ids || []).map(String);
@@ -1110,13 +1287,13 @@ const loadAgentDetail = async () => {
       form.sop_template_ids = (res.sop_template_ids || []).map(String)
       form.sop_ids = (res.sop_ids || []).map(String)
       form.script_library_ids = (res.script_library_ids || []).map(String)
-      // 绑定以独立绑定接口为准；详情中的兼容字段不是已读快照。
       form.kb_ids = []
       form.internal_language = res.internal_language || 'zh';
       form.target_language = res.target_language || ''
+      rememberAgent(res)
     }
   } catch (e) {
-    // 拦截器已弹过文案（404 为「智能体不存在」类服务端文案），本地不重复弹
+    if (target !== routeAgentId.value) return
     if (e?.response?.status !== 404 && !isUserReportedError(e)) {
       ElMessage.error('加载智能体详情失败：' + (e.message || '未知错误'))
     }
@@ -1133,9 +1310,11 @@ const saveStageKeys = {
   bindings: 'agentSaveRecovery.bindings'
 }
 
-const onSave = async () => {
-  if (!formRef.value || saving.value) return
+const onSave = async (enterTest) => {
+  if (!formRef.value || !readyToSave.value || saving.value || testing.value || (enterTest && !canTest.value)) return
+  const validationVersion = saveVersion
   await formRef.value.validate(async (valid) => {
+    if (validationVersion !== saveVersion || !readyToSave.value) return
     if (!valid) {
       ElMessage.warning(i18n.global.t('请完善必填项后再提交'))
       return
@@ -1147,7 +1326,7 @@ const onSave = async () => {
     let stage = 'main'
     let mainConfirmed = false
     const assertCurrent = () => {
-      if (version !== saveVersion) throw Object.assign(new Error('cancelled'), { cancelled: true })
+      if (version !== saveVersion || !canSave.value) throw Object.assign(new Error('cancelled'), { cancelled: true })
     }
     try {
       const bindingIds = normalizeKBIds(form.kb_ids)
@@ -1158,7 +1337,7 @@ const onSave = async () => {
         if (!confirmed) return
         assertCurrent()
       }
-      const data = {
+      let submitted = {
         agent_code: form.agent_code,
         name: form.name,
         description: form.description,
@@ -1168,7 +1347,6 @@ const onSave = async () => {
         persona: form.persona,
         system_prompt: form.system_prompt,
         greeting: form.greeting,
-        // 资产包绑定（购买/同步入库的资产）：创建与更新都要带，否则运行时拿不到已购资产
         asset_bundle_id: form.asset_bundle_id || '',
         internal_language: form.internal_language || 'zh',
         target_language: form.target_language || '',
@@ -1195,18 +1373,19 @@ const onSave = async () => {
       }
       let progress = saveProgress.value
       let id = creating ? progress?.id : targetAgentId
-      if (creating && progress && progress.data.agent_code !== data.agent_code) throw new Error(t('agentSaveRecovery.pendingCode'))
+      if (props.embedded && !isEnabledReplyAgent(submitted)) throw new Error(t('agentJourney.replyAgentRequired'))
+      if (creating && progress && progress.data.agent_code !== submitted.agent_code) throw new Error(t('agentSaveRecovery.pendingCode'))
       if (creating && !id) {
         stage = 'identity'
-        const found = await findAgentByCode(data.agent_code)
+        const found = await findAgentByCode(submitted.agent_code)
         assertCurrent()
         if (found !== null) {
-          if (!progress || !matchesAgentData(found, progress.data)) throw new Error(t('agentSaveRecovery.conflict'))
+          if (!progress || !matchesAgentData(found, withCreatedModel(progress.data, found))) throw new Error(t('agentSaveRecovery.conflict'))
           id = found.id
           progress.id = id
         } else {
           if (!progress) {
-            saveProgress.value = { id: null, data: JSON.parse(JSON.stringify(data)) }
+            saveProgress.value = { id: null, data: JSON.parse(JSON.stringify(submitted)) }
             progress = saveProgress.value
           }
           stage = 'main'
@@ -1221,20 +1400,26 @@ const onSave = async () => {
       stage = 'main'
       const previous = progress?.id && await getAgent(id)
       assertCurrent()
-      if (!progress || !matchesAgentData(previous, data, id)) {
-        saveProgress.value = { id, data: JSON.parse(JSON.stringify(data)) }
-        await updateAgent(id, data)
+      if (progress?.id && (String(previous?.id) !== String(id) || !validAgentId(previous?.id) || previous.agent_code !== submitted.agent_code)) {
+        throw new Error(t('agentSaveRecovery.unconfirmed'))
+      }
+      if (props.embedded && !isEnabledReplyAgent(previous)) throw new Error(t('agentJourney.replyAgentRequired'))
+      if (creating) submitted = withCreatedModel(submitted, previous)
+      if (!progress || !matchesAgentData(previous, submitted, id)) {
+        saveProgress.value = { id, data: JSON.parse(JSON.stringify(submitted)) }
+        await updateAgent(id, submitted)
         assertCurrent()
       }
       stage = 'verification'
-      if (!matchesAgentData(await getAgent(id), data, id)) throw new Error(t('agentSaveRecovery.unconfirmed'))
+      if (!matchesAgentData(await getAgent(id), submitted, id)) throw new Error(t('agentSaveRecovery.unconfirmed'))
       assertCurrent()
       mainConfirmed = true
-      if (replaceBindings) {
+      if (replaceBindings || props.embedded) {
         stage = 'bindings'
         let actual = readBindingIds(await listAgentKBs(id))
         assertCurrent()
         if (JSON.stringify(actual) !== JSON.stringify(bindingIds)) {
+          if (!replaceBindings) throw new Error(t('agentJourney.bindingUnconfirmed'))
           let writeError
           try { await replaceAgentKBs(id, bindingIds) } catch (error) { writeError = error }
           assertCurrent()
@@ -1244,13 +1429,28 @@ const onSave = async () => {
         }
       }
       stage = 'verification'
-      if (!matchesAgentData(await getAgent(id), data, id)) throw new Error(t('agentSaveRecovery.unconfirmed'))
+      const verified = await getAgent(id)
+      if (!matchesAgentData(verified, submitted, id)) throw new Error(t('agentSaveRecovery.unconfirmed'))
       assertCurrent()
+      if (creating) {
+        createdId.value = verified.id
+        form.llm_model = verified.llm_model || ''
+        kbBindingsAgent.value = String(verified.id)
+      }
+      if (replaceBindings) kbBindingsSnapshot.value = bindingIds
+      rememberAgent(verified)
       saveProgress.value = null
       saveFailure.value = ''
+      if (props.embedded) {
+        embeddedComplete.value = true
+        const { id: verifiedId, name, agent_type, status } = verified
+        emit('created', { id: verifiedId, name, agent_type, status })
+        return
+      }
       ElMessage.success(i18n.global.t(creating ? '智能体创建成功' : '智能体更新成功'))
       markChanged()
-      goBack()
+      if (enterTest) openTestDialog()
+      else if (!createdId.value) goBack()
     } catch (e) {
       if (e.cancelled || version !== saveVersion) return
       const partial = mainConfirmed ? t('agentSaveRecovery.partial', { id: saveProgress.value?.id }) : ''
@@ -1262,51 +1462,66 @@ const onSave = async () => {
   })
 };
 
-const openTestDialog = () => {
-  if (isEdit.value && !form.id) {
-    ElMessage.warning(i18n.global.t('智能体信息加载中，请稍候'))
-    return
-  }
-  if (!isEdit.value) {
-    ElMessage.warning(i18n.global.t('请先创建智能体后再进行测试'))
-    return
-  }
-  testForm.value = { customer_id: '', message: '' }
+function resetTestResult() {
   testResult.value = null
+  testFailed.value = false
+}
+
+function clearTest() {
+  testRequest++
+  testing.value = false
+  testCustomersRequested.value = false
+  testForm.value = { customer_id: '', message: '' }
+  resetTestResult()
+}
+const openTestDialog = () => {
+  if (!canTest.value || !savedAgent.value || !readyToSave.value || saveFailure.value || testing.value) return
+  clearTest()
   testDialogVisible.value = true
 };
 
 const runTest = async () => {
+  if (!testDialogVisible.value || !canTest.value || !savedAgent.value || !readyToSave.value || testing.value || saving.value || saveFailure.value) return
   if (!testForm.value.message || !testForm.value.message.trim()) {
-    ElMessage.warning(i18n.global.t('请输入消息内容'))
+    ElMessage.warning(t('agentJourney.testMessageRequired'))
     return
   }
+  const request = ++testRequest
   testing.value = true
-  testResult.value = null
+  resetTestResult()
   try {
-    const data = {
+    const input = {
       customer_id: testForm.value.customer_id || '',
       message: testForm.value.message
     }
-    const res = await testAgent(agentId.value, data)
-    testResult.value = res
-    ElMessage.success(i18n.global.t('测试执行完成'))
+    const result = await testAgent(savedAgent.value.id, input)
+    if (request !== testRequest || !canTest.value) return
+    if (!isValidTestResult(result)) throw new Error(t('agentJourney.testFailed'))
+    testResult.value = result
+    if (!testDegraded.value) ElMessage.success(t('agentJourney.testComplete'))
   } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error('测试失败：' + (e.message || '未知错误'))
+    if (request !== testRequest || !canTest.value) return
+    testFailed.value = true
+    if (!isUserReportedError(e)) ElMessage.error(t('agentJourney.testFailed'))
   } finally {
-    testing.value = false
+    if (request === testRequest) testing.value = false
   }
 }
 
-onMounted(loadModelOptions)
 onMounted(async () => {
+  if (!canSave.value) return
+  loadModelOptions()
   await Promise.all([loadRagProducts(), loadSopOptions(), loadScriptOptions(), loadAssetBundles()])
-  if (isEdit.value) {
+  if (routeAgentId.value) {
     await loadAgentDetail()
   }
   await loadKnowledgeBases()
 });
-watch(agentId, () => {
+watch(routeAgentId, () => {
+  testDialogVisible.value = false
+  clearTest()
+  createdId.value = null
+  savedAgent.value = null
   saveVersion++
   saveProgress.value = null
   saveFailure.value = ''
@@ -1317,11 +1532,12 @@ watch(agentId, () => {
   kbBindingsSnapshot.value = []
   form.kb_ids = []
 })
-onBeforeUnmount(() => { kbBindingsReadVersion++; saveVersion++ })
+onBeforeUnmount(() => { kbBindingsReadVersion++; saveVersion++; testRequest++ })
 </script>
 
 <style scoped lang="scss">
 .ai-agent-edit-page { padding: 20px; }
+.embedded-editor { padding: 0; }
 
 .header-card {
   margin-bottom: 16px;
@@ -1330,9 +1546,11 @@ onBeforeUnmount(() => { kbBindingsReadVersion++; saveVersion++ })
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
     h2 { margin: 0 0 6px 0; font-size: 20px; }
     .subtitle { color: #909399; margin: 0; font-size: 13px; }
-    .header-actions { display: flex; gap: 8px; }
+    .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   }
 }
 
@@ -1355,9 +1573,29 @@ onBeforeUnmount(() => { kbBindingsReadVersion++; saveVersion++ })
   margin-top: 4px;
 }
 
+.agent-created,
+.agent-model-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  overflow-wrap: anywhere;
+}
+
+.agent-created {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  background: var(--el-color-success-light-9);
+  border-radius: var(--el-border-radius-base);
+}
+
+.agent-model-status { margin-top: 6px; }
+.agent-test-target { margin-bottom: 16px; overflow-wrap: anywhere; }
+
 .footer-actions {
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 16px 0;
 }

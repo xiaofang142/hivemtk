@@ -8,12 +8,15 @@ import UserList from '@/views/system/UserList.vue'
 import EmployeeNotifyIdentitySelect from '@/components/EmployeeNotifyIdentitySelect.vue'
 import zh from '@/i18n/locales/zh.json'
 import en from '@/i18n/locales/en.json'
+import employeeJourneyZh from '@/i18n/locales/employeeJourney.zh.json'
+import employeeJourneyEn from '@/i18n/locales/employeeJourney.en.json'
 import { settle, settleBody } from './settle-helper'
 
 const { ElForm, ElFormItem } = createRequire(import.meta.url)('element-plus')
 
 const accounts = vi.hoisted(() => ({
   listSystemUsers: vi.fn(),
+  getSystemUser: vi.fn(),
   getSystemUserStats: vi.fn(),
   createSystemUser: vi.fn(),
   updateSystemUser: vi.fn(),
@@ -27,6 +30,12 @@ const accounts = vi.hoisted(() => ({
   getNotifyIdentityOptions: vi.fn()
 }))
 vi.mock('@/api/systemUser.js', () => accounts)
+const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), query: {} }))
+const listAccounts = vi.hoisted(() => vi.fn())
+const menus = vi.hoisted(() => ({ getUserMenus: vi.fn(), getRoleMenuKeys: vi.fn() }))
+vi.mock('vue-router', () => ({ useRoute: () => navigation, useRouter: () => navigation }))
+vi.mock('@/api/channelAccount', () => ({ channelAccountApi: { listAccounts } }))
+vi.mock('@/api/menu', () => menus)
 
 const channelGroupsPayload = vi.hoisted(() => ({
   list: [
@@ -42,9 +51,22 @@ vi.mock('@/api/channelGroup', () => ({
 
 let wrapper
 let translations
+const messages = {
+  zh: { ...zh, employeeJourney: employeeJourneyZh },
+  en: { ...en, employeeJourney: employeeJourneyEn }
+}
+const createTranslations = locale => createI18n({ legacy: false, locale, messages })
 
 beforeEach(() => {
   vi.clearAllMocks()
+  navigation.query = {}
+  listAccounts.mockResolvedValue({ list: [] })
+  menus.getUserMenus.mockResolvedValue({ all: true, tree: [{ key: 'work', title: '工作台', children: [{ key: 'inbox', title: '消息收件箱' }, { key: 'team', title: '人员管理' }] }] })
+  menus.getRoleMenuKeys.mockResolvedValue({ menu_keys: ['work', 'inbox', 'unavailable'] })
+  accounts.getSystemUser.mockResolvedValue(null)
+  accounts.getTenantNotifySettings.mockResolvedValue({ options: [], selected: {} })
+  accounts.getUserNotifySettings.mockResolvedValue({ configured: false, channels: [] })
+  accounts.createSystemUser.mockResolvedValue({ id: 99 })
   accounts.listSystemUsers.mockResolvedValue({ list: [], total: 0 })
   accounts.getSystemUserStats.mockResolvedValue({ total: 0, admins: 0, customer_service: 0, staff: 0, disabled: 0 })
   accounts.getEmployeeNotifyOverview.mockResolvedValue({ data: [] })
@@ -66,7 +88,7 @@ afterEach(() => {
 })
 
 async function openCreate(locale = 'zh') {
-  translations = createI18n({ legacy: false, locale, messages: { zh, en } })
+  translations = createTranslations(locale)
   wrapper = mount(UserList, {
     attachTo: document.body,
     global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -83,10 +105,216 @@ function field(prop) {
 }
 
 async function setIdentity(testId, value) {
+  const channel = testId.split('-')[1]
+  if (!wrapper.find(`[data-testid="${testId}"]`).exists()) await selectNotifyChannel(channel)
   const select = wrapper.get(`[data-testid="${testId}"]`).findComponent({ name: 'ElSelect' })
   select.vm.$emit('update:modelValue', value)
   await settleBody()
 }
+
+async function expandNotifications() {
+  await wrapper.get('[data-testid="toggle-employee-notify"]').trigger('click')
+  await settleBody()
+}
+
+async function selectNotifyChannel(channel) {
+  if (!wrapper.find('[data-testid="notify-channel-in_app"]').exists()) await expandNotifications()
+  await wrapper.get(`[data-testid="notify-channel-${channel}"] input`).setValue(true)
+  await settleBody()
+}
+
+async function fillEmployeeLogin() {
+  await field('username').get('input').setValue('audit-member')
+  await field('name').get('input').setValue('审计测试')
+  await field('email').get('input').setValue('audit@example.test')
+  await field('phone').get('input').setValue('13800138000')
+  await field('password').get('input').setValue('ValidPass123')
+}
+
+async function mountEmployees() {
+  translations = createTranslations('zh')
+  wrapper = mount(UserList, {
+    attachTo: document.body,
+    global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
+  })
+  await settleBody()
+}
+
+const employee = { id: 18, username: 'staff-18', real_name: '林小安', email: 'staff@example.test', phone: '13800138000', role: 'staff', status: 1, enabled: true }
+
+describe('登录、分工和通知', () => {
+  it('登录默认不加载发送应用与通讯录，角色仅列出已开通且获授权的功能', async () => {
+    await openCreate()
+    expect(accounts.getNotifyIdentityOptions).not.toHaveBeenCalled()
+    expect(accounts.getTenantNotifySettings).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="notify-channel-wecom"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="toggle-employee-notify"]').text()).toContain('站内 · 线索发现')
+    expect(menus.getRoleMenuKeys).toHaveBeenCalledWith('customer_service')
+    const summary = wrapper.get('.employee-role-summary').text()
+    expect(summary).toContain('消息收件箱')
+    expect(summary).not.toContain('人员管理')
+    expect(summary).not.toContain('unavailable')
+    expect(summary).toContain('数据权限')
+  })
+
+  it('偏好失败保留指定员工的草稿，重试只提交偏好，成功后分配交由账号页确认', async () => {
+    accounts.updateUserNotifySettings.mockRejectedValueOnce(new Error('offline'))
+    await openCreate()
+    await fillEmployeeLogin()
+    await setIdentity('notify-feishu-select', ' member-id ')
+    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
+    await settleBody()
+    expect(wrapper.get('[data-testid="notify-save-failed"]').text()).toContain('审计测试')
+    expect(wrapper.get('[data-testid="notify-save-failed"]').text()).toContain('飞书')
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+    expect(accounts.createSystemUser.mock.calls[0][0]).not.toHaveProperty('notify_identities')
+    await wrapper.get('[data-testid="retry-notify-only"]').trigger('click')
+    await settleBody()
+    expect(accounts.createSystemUser).toHaveBeenCalledTimes(1)
+    expect(accounts.updateSystemUser).not.toHaveBeenCalled()
+    expect(accounts.updateUserNotifySettings).toHaveBeenCalledTimes(2)
+    expect(accounts.updateUserNotifySettings).toHaveBeenLastCalledWith(99, expect.objectContaining({
+      channels: ['in_app', 'feishu'],
+      notify_identities: expect.objectContaining({ feishu: 'member-id' })
+    }))
+    await wrapper.get('[data-testid="assign-created-employee"]').trigger('click')
+    expect(navigation.push).toHaveBeenCalledWith({ path: '/channels/accounts', query: { source: 'users', owner_user_id: '99' } })
+  })
+
+  it('创建返回缺少 ID 时停止后续保存，禁止再次创建', async () => {
+    accounts.createSystemUser.mockResolvedValue({})
+    await openCreate()
+    await fillEmployeeLogin()
+    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
+    await settleBody()
+    expect(wrapper.get('.el-dialog').text()).toContain(translations.global.t('employeeNotify.saveMissingUser'))
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="assign-created-employee"]').exists()).toBe(false)
+    expect(accounts.updateUserNotifySettings).not.toHaveBeenCalled()
+    await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
+    await settleBody()
+    expect(accounts.createSystemUser).toHaveBeenCalledTimes(1)
+  })
+
+  it('指定页外员工时按 ID 打开通知设置；停用只标出确定会失去最后负责人的可见在用账号', async () => {
+    navigation.query = { employee_id: '18' }
+    accounts.getSystemUser.mockResolvedValue({ data: employee })
+    accounts.listSystemUsers.mockResolvedValue({ list: [{ ...employee, id: 19 }], total: 1 })
+    listAccounts.mockImplementation(({ status }) => status ? { list: [
+      { id: 11, name: '售前', status: 1, owner_user_ids: ['18'], identify_code: 'private-code' },
+      { id: 12, name: '共享', status: 1, owner_user_ids: ['18', '19'] },
+      { id: 13, name: '未知', status: 1, owner_user_ids: ['18', 'legacy'] }
+    ] } : { data: { list: [{ id: 14, name: '旧号', status: 0, owner_user_ids: ['18'] }] } })
+    await mountEmployees()
+    expect(accounts.getSystemUser).toHaveBeenCalledWith(18)
+    expect(accounts.getUserNotifySettings).toHaveBeenCalledWith(18)
+    expect(listAccounts).toHaveBeenCalledWith({ status: 1 })
+    expect(listAccounts).toHaveBeenCalledWith({ status: 0 })
+    expect(wrapper.get('[data-testid="notify-channel-in_app"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="employee-owned-accounts"]').text()).toContain('旧号')
+    expect(wrapper.text()).not.toContain('private-code')
+    wrapper.getComponent({ name: 'ElRadioGroup' }).vm.$emit('update:modelValue', 0)
+    await settleBody()
+    const impact = wrapper.get('[data-testid="disable-impact"]').text()
+    expect(impact).toContain('售前')
+    expect(impact).not.toContain('共享')
+    expect(impact).not.toContain('旧号')
+    expect(impact).toContain('无法确认')
+    await wrapper.get('[data-testid="review-account-11"]').trigger('click')
+    expect(navigation.push).toHaveBeenCalledWith({ path: '/channels/accounts', query: { channel_account_id: '11' } })
+    expect(accounts.updateSystemUser).not.toHaveBeenCalled()
+  })
+
+  it('拒绝错配的定位结果，通知概览失败显示未知', async () => {
+    navigation.query = { employee_id: '19' }
+    accounts.getSystemUser.mockResolvedValue(employee)
+    accounts.listSystemUsers.mockResolvedValue({ list: [employee], total: 1 })
+    accounts.getEmployeeNotifyOverview.mockRejectedValueOnce(new Error('offline'))
+    await mountEmployees()
+    expect(wrapper.find('.el-dialog').exists()).toBe(false)
+    expect(accounts.getUserNotifySettings).not.toHaveBeenCalled()
+    expect(wrapper.get('.el-table').text()).toContain('暂时无法检查')
+  })
+
+  it('租户默认变更提示概览内沿用该应用的员工及统计限制，排除个人覆盖', async () => {
+    accounts.getTenantNotifySettings.mockResolvedValue({ selected: { feishu: 2 }, options: [{ id: 3, name: '飞书应用', channel: 'feishu', ready: true }] })
+    accounts.listSystemUsers.mockResolvedValue({ list: [employee], total: 1 })
+    accounts.getEmployeeNotifyOverview.mockResolvedValue([
+      { user_id: 18, configured: true, channels: ['feishu'], sender_bindings: { feishu: 0 } },
+      { user_id: 29, configured: true, channels: ['feishu'], sender_bindings: { feishu: 2 } }
+    ])
+    await mountEmployees()
+    await wrapper.get('[data-testid="tenant-sender-settings"]').trigger('click')
+    await settleBody()
+    expect(accounts.listSystemUsers).toHaveBeenCalledWith({ page: 1, size: 100 })
+    wrapper.get('[data-testid="tenant-sender-feishu"]').findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 3)
+    await settleBody()
+    const impact = wrapper.get('[data-testid="sender-impact"]').text()
+    expect(impact).toContain('林小安')
+    expect(impact).not.toContain('#29')
+    expect(impact).toContain('最多 200 人')
+    expect(accounts.updateTenantNotifySettings).not.toHaveBeenCalled()
+  })
+
+  it('租户默认影响预览按需读取最多两页员工目录', async () => {
+    accounts.getTenantNotifySettings.mockResolvedValue({ selected: { feishu: 2 }, options: [{ id: 3, name: '飞书应用', channel: 'feishu', ready: true }] })
+    accounts.listSystemUsers.mockImplementation(({ page, size }) => {
+      if (size === 20) return Promise.resolve({ list: [], total: 250 })
+      if (page === 1) return Promise.resolve({ list: [employee], total: 250 })
+      return Promise.resolve({ list: [{ ...employee, id: 118, real_name: '第二页员工' }], total: 250 })
+    })
+    accounts.getEmployeeNotifyOverview.mockResolvedValue([
+      { user_id: 18, configured: true, channels: ['feishu'], sender_bindings: { feishu: 0 } },
+      { user_id: 118, configured: true, channels: ['feishu'], sender_bindings: { feishu: 0 } }
+    ])
+    await mountEmployees()
+    await wrapper.get('[data-testid="tenant-sender-settings"]').trigger('click')
+    await settleBody()
+    wrapper.get('[data-testid="tenant-sender-feishu"]').findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 3)
+    await settleBody()
+    expect(accounts.listSystemUsers).toHaveBeenCalledWith({ page: 1, size: 100 })
+    expect(accounts.listSystemUsers).toHaveBeenCalledWith({ page: 2, size: 100 })
+    expect(accounts.listSystemUsers.mock.calls.filter(([params]) => params.size === 100)).toHaveLength(2)
+    expect(wrapper.get('[data-testid="sender-impact"]').text()).toContain('第二页员工')
+  })
+
+  it('租户默认影响目录读取失败时明确显示未知状态', async () => {
+    accounts.listSystemUsers.mockImplementation(({ size }) => size === 20
+      ? Promise.resolve({ list: [], total: 1 })
+      : Promise.reject(new Error('private employee directory response')))
+    await mountEmployees()
+    await wrapper.get('[data-testid="tenant-sender-settings"]').trigger('click')
+    await settleBody()
+    expect(wrapper.get('[data-testid="sender-impact-unknown"]').text())
+      .toContain(translations.global.t('employeeJourney.senderImpactUnknown'))
+    expect(wrapper.text()).not.toContain('private employee directory response')
+  })
+
+  it('租户发送设置读取失败时不显示服务端错误文本', async () => {
+    accounts.getTenantNotifySettings.mockRejectedValue(new Error('private tenant sender response'))
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
+    await mountEmployees()
+    await wrapper.get('[data-testid="tenant-sender-settings"]').trigger('click')
+    await settleBody()
+    expect(error).toHaveBeenCalledWith(translations.global.t('employeeNotify.senderLoadFailed'))
+    expect(error).not.toHaveBeenCalledWith('private tenant sender response')
+    error.mockRestore()
+  })
+
+  it('租户发送设置保存失败时不显示服务端错误文本', async () => {
+    accounts.updateTenantNotifySettings.mockRejectedValue(new Error('private tenant sender response'))
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
+    await mountEmployees()
+    await wrapper.get('[data-testid="tenant-sender-settings"]').trigger('click')
+    await settleBody()
+    const confirm = wrapper.findAll('.el-dialog__footer .el-button--primary').at(-1)
+    await confirm.trigger('click')
+    await settleBody()
+    expect(error).toHaveBeenCalledWith(translations.global.t('employeeNotify.senderSaveFailed'))
+    expect(error).not.toHaveBeenCalledWith('private tenant sender response')
+    error.mockRestore()
+  })
+})
 
 describe('系统账号初始密码要求', () => {
   it.each(['zh', 'en'])('%s 占位说明必填密码要求，与校验提示一致', async locale => {
@@ -160,7 +388,8 @@ describe('系统账号初始密码要求', () => {
     await setIdentity('notify-telegram-select', ' -10012345678901234 ')
     await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
     await settleBody()
-    expect(accounts.createSystemUser).toHaveBeenCalledWith(expect.objectContaining({
+    expect(accounts.createSystemUser).toHaveBeenCalledWith(expect.not.objectContaining({ notify_identities: expect.anything() }))
+    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(99, expect.objectContaining({
       notify_identities: { wecom: 'zhangsan', feishu: 'ou_test', telegram: '-10012345678901234' }
     }))
   })
@@ -180,7 +409,7 @@ describe('系统账号初始密码要求', () => {
       }
     })
     accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -214,6 +443,9 @@ describe('系统账号初始密码要求', () => {
     })
     accounts.createSystemUser.mockResolvedValue({ data: { id: 99 } })
     await openCreate()
+    expect(accounts.getTenantNotifySettings).not.toHaveBeenCalled()
+    await expandNotifications()
+    await selectNotifyChannel('feishu')
     expect(accounts.getTenantNotifySettings).toHaveBeenCalled()
     await field('username').get('input').setValue('audit-member')
     await field('name').get('input').setValue('审计测试')
@@ -223,8 +455,8 @@ describe('系统账号初始密码要求', () => {
     await wrapper.get('.el-dialog__footer .el-button--primary').trigger('click')
     await settleBody()
     expect(accounts.createSystemUser).toHaveBeenCalled()
-    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(expect.any(Number), expect.objectContaining({
-      sender_bindings: { wecom: 0, feishu: 0, telegram: 0 }
+    expect(accounts.updateUserNotifySettings).toHaveBeenCalledWith(99, expect.objectContaining({
+      channels: ['in_app', 'feishu'], sender_bindings: { wecom: 0, feishu: 0, telegram: 0 }
     }))
   })
 
@@ -254,7 +486,7 @@ describe('系统账号初始密码要求', () => {
       }
     })
     accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -289,7 +521,7 @@ describe('系统账号初始密码要求', () => {
     accounts.getUserNotifySettings.mockImplementation(() => new Promise((resolve) => { resolveSettings = resolve }))
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
     accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -353,7 +585,7 @@ describe('系统账号初始密码要求', () => {
       .mockResolvedValueOnce(identityPayload('zhangsan', '张三'))
       .mockImplementationOnce(() => new Promise((resolve) => { resolveStale = resolve }))
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve }))
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -370,12 +602,19 @@ describe('系统账号初始密码要求', () => {
     await settleBody()
     await wrapper.get('.header-card button').trigger('click')
     await settleBody()
+    expect(accounts.getNotifyIdentityOptions).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="notify-wecom-select"]').exists()).toBe(false)
+    await expandNotifications()
+    await selectNotifyChannel('wecom')
+    await settleBody()
     const createSelect = wrapper.get('[data-testid="notify-wecom-select"]').findComponent(EmployeeNotifyIdentitySelect)
     expect(createSelect.props('options')).toEqual([])
     expect(createSelect.props('loading')).toBe(true)
-
-    await wrapper.get('.header-card button').trigger('click')
+    const senderSelect = wrapper.get('[data-testid="notify-sender-wecom"]').findComponent({ name: 'ElSelect' })
+    senderSelect.vm.$emit('update:modelValue', 4)
+    senderSelect.vm.$emit('change', 4)
     await settleBody()
+    expect(accounts.getNotifyIdentityOptions).toHaveBeenCalledTimes(3)
     resolveStale(identityPayload('stale_member', '旧员工').data)
     await settleBody()
     expect(wrapper.get('[data-testid="notify-wecom-select"]').findComponent(EmployeeNotifyIdentitySelect).props('options'))
@@ -398,6 +637,7 @@ describe('系统账号初始密码要求', () => {
       }
     })
     await openCreate()
+    await expandNotifications()
     expect(document.body.textContent).toContain('通知接收配置')
     expect(document.body.textContent).not.toContain('线索接收配置')
     for (const channel of ['wecom', 'feishu', 'telegram']) {
@@ -430,7 +670,7 @@ describe('系统账号初始密码要求', () => {
       })
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
     accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -468,7 +708,7 @@ describe('系统账号初始密码要求', () => {
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
     accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
     const warning = vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -500,7 +740,7 @@ describe('系统账号初始密码要求', () => {
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
     accounts.updateSystemUser.mockResolvedValue({ data: { id: 18 } })
     const warning = vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -534,7 +774,7 @@ describe('系统账号初始密码要求', () => {
     })
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
     accounts.getNotifyIdentityOptions.mockRejectedValueOnce(new Error('offline'))
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -568,7 +808,7 @@ describe('系统账号初始密码要求', () => {
       }
     })
     accounts.getTenantNotifySettings.mockResolvedValue({ data: { options: [], selected: {}, wecom: 0, feishu: 0, telegram: 0 } })
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -586,7 +826,7 @@ describe('系统账号初始密码要求', () => {
   it('重置密码对话框使用密码输入并校验密码复杂度', async () => {
     accounts.listSystemUsers.mockResolvedValue({ list: [{ id: 9, username: 'audit-member', status: 1 }], total: 1 })
     const prompt = vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: 'ValidPass123' })
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -615,7 +855,7 @@ describe('人员管理列表与统计口径', () => {
       total: 2
     })
     accounts.getSystemUserStats.mockResolvedValue({ total: 7, admins: 2, customer_service: 3, staff: 2, disabled: 1 })
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }
@@ -637,7 +877,7 @@ describe('人员管理列表与统计口径', () => {
       list: [{ id: 155, username: 'legacy-user', real_name: '历史员工', role: 'user', status: 1 }],
       total: 1
     })
-    translations = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } })
+    translations = createTranslations('zh')
     wrapper = mount(UserList, {
       attachTo: document.body,
       global: { plugins: [createPinia(), ElementPlus, translations], stubs: { ElForm, ElFormItem } }

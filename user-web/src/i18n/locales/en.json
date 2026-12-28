@@ -28,7 +28,7 @@
     "historicalOwner": "Historical owner ID ({id})",
     "leadMiningHint": "When off, this account does not identify or archive leads. Auto-reply has its own switch.",
     "messagePolicyTitle": "Group and direct chat policies",
-    "messagePolicyHint": "All six switches start off. The default message counts for group and direct chats are {group_reply_message_threshold} and {private_reply_message_threshold} for replies and {group_lead_message_threshold} and {private_lead_message_threshold} for lead discovery. New messages trigger profiling. Assign the corresponding agent before enabling a policy.",
+    "messagePolicyHint": "Default group/direct counts: replies {group_reply_message_threshold}/{private_reply_message_threshold}, lead discovery {group_lead_message_threshold}/{private_lead_message_threshold}, profiling {group_profile_message_threshold}/{private_profile_message_threshold}. Account settings take precedence.",
     "groupReplyEnabled": "Group replies",
     "groupReplyThreshold": "New messages per group reply",
     "groupLeadEnabled": "Group lead discovery",
@@ -1869,7 +1869,7 @@
           "accounts": "Channel accounts",
           "accountsGuide": "Add business accounts and configure automatic replies and lead discovery independently.",
           "messagePolicyTitle": "Group and direct chat policies",
-          "messagePolicyHint": "Assign agents and set group and direct chat thresholds for replies and lead discovery. New messages trigger profiling.",
+          "messagePolicyHint": "Choose agents and set separate group and direct chat thresholds for replies, lead discovery and profiling.",
           "codesGuide": "Identification codes establish connection ownership. Update the sender after rotating a code to avoid interruptions."
         },
         "merchantConnection": {
@@ -3001,7 +3001,7 @@
     "senderSaveFailed": "Failed to save notification sending settings",
     "senderSaveSuccess": "Notification sending settings saved",
     "saveMissingUser": "Employee saved but user ID is missing; notification preferences were not saved",
-    "accountSavedNotifyFailed": "Employee saved, but notification preferences failed to save",
+    "accountSavedNotifyFailed": "Employee “{name}” was saved, but the {channel} notification preferences were not saved",
     "selfTitle": "Notification Settings",
     "currentIdentity": "Current value: {value}",
     "identityEmptyHint": "No options available; you can enter an ID directly",

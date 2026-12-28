@@ -1,17 +1,10 @@
-/**
- * 平台垫资用量明细 Tab 渲染测试（PLT-01 刀2）
- *
- * List.vue 的「平台用量」Tab 是 GET /api/llm/platform-usage 的唯一消费方。
- * 钉三件事：
- *   1. Tab 存在且分页拉取带 page/page_size；
- *   2. 行渲染成本三列（整数分 → 元，两位小数）——读侧只做展示换算不重算；
- *   3. 空态可见（未使用平台模型时不白屏）。
- *
- * api 全 mock（端点归属在 api 模块层），只钉渲染与交互。
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessageBox } from 'element-plus'
+import { createI18n } from 'vue-i18n'
+import modelJourney from '@/i18n/locales/modelJourney.zh.json'
+
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
 
 const api = vi.hoisted(() => ({
   getModelList: vi.fn(),
@@ -29,7 +22,8 @@ const api = vi.hoisted(() => ({
   getPlatformUsage: vi.fn(),
   getModelDetail: vi.fn(),
   getPlatformLlmProviders: vi.fn(),
-  updateModel: vi.fn()
+  updateModel: vi.fn(),
+  createModel: vi.fn()
 }))
 
 vi.mock('@/api/llmRouting.js', () => ({
@@ -48,7 +42,8 @@ vi.mock('@/api/llmRouting.js', () => ({
     getPlatformUsage: api.getPlatformUsage,
     getModelDetail: api.getModelDetail,
     getPlatformLlmProviders: api.getPlatformLlmProviders,
-    updateModel: api.updateModel
+    updateModel: api.updateModel,
+    createModel: api.createModel
   }
 }))
 
@@ -82,21 +77,19 @@ beforeEach(() => {
   api.getModelDetail.mockReset()
   api.getPlatformLlmProviders.mockReset()
   api.getPlatformLlmProviders.mockResolvedValue([])
+  api.updateModel.mockReset().mockResolvedValue('saved')
+  api.createModel.mockReset().mockResolvedValue({})
 })
 
 afterEach(() => {
-  while (mounted.length) {
-    try {
-      mounted.pop().unmount()
-    } catch {
-      /* 重复卸载不抛即可 */
-    }
-  }
+  while (mounted.length) mounted.pop().unmount()
+  vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
 
 function mountPage() {
-  const w = mount(List, { global: { plugins: [ElementPlus] } })
+  const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: { modelJourney } } })
+  const w = mount(List, { global: { plugins: [ElementPlus, i18n] } })
   mounted.push(w)
   return w
 }
@@ -110,12 +103,12 @@ function selfModelRow() {
     enabled: true,
     max_rpm: 60,
     cost_per_1k: 0,
-    base_url: 'https://token.sensenova.cn/v1',
+    base_url: 'https://llm.example/v1',
     api_key_set: true,
     quality_score: 0.95,
     no_fc: false,
     accounts: [{
-      base_url: 'https://token.sensenova.cn/v1',
+      base_url: 'https://llm.example/v1',
       model: 'sensenova-6.8-flash-lite',
       api_key_set: true,
       api_type: 'openai',
@@ -131,11 +124,19 @@ function findSelfEditButton(w) {
   return w.findAll('.el-table__row')[0].findAll('button').find(b => b.text().trim() === '编辑')
 }
 
-function findApiKeyInput(w) {
-  const scope = w?.element || document.body
-  return Array.from(scope.querySelectorAll('.el-dialog input')).find(
-    input => input.getAttribute('placeholder') === '请输入 API Key'
-  )
+async function editModel(row = selfModelRow()) {
+  api.getModelList.mockResolvedValue([row])
+  api.getModelDetail.mockResolvedValue({ data: row })
+  const page = mountPage()
+  await settle(page)
+  await findSelfEditButton(page).trigger('click')
+  await settle(page)
+  return page
+}
+
+async function clickDialogButton(page, label) {
+  await page.findAll('.el-dialog button').find(button => button.text() === label).trigger('click')
+  await settle(page)
 }
 
 describe('LLM 路由页 · 平台用量 Tab', () => {
@@ -173,7 +174,6 @@ describe('LLM 路由页 · 平台用量 Tab', () => {
     expect(text).toContain('¥0.10')
     expect(text).toContain('¥0.14')
     expect(text).toContain('¥0.24')
-    // 0 分如实显示 ¥0.00（无价降级格，不编数）
     expect(text).toContain('¥0.00')
   })
 
@@ -184,48 +184,73 @@ describe('LLM 路由页 · 平台用量 Tab', () => {
     expect(w.text()).toContain('暂无平台用量明细')
   })
 
-  it('编辑商户自有 LLM 配置时回显已保存 API Key', async () => {
-    const row = {
-      name: 'merchant-sensenova-t18',
-      source: 'self',
-      vendor: '其它',
-      model: 'sensenova-6.8-flash-lite',
-      enabled: true,
-      max_rpm: 60,
-      cost_per_1k: 0,
-      base_url: 'https://token.sensenova.cn/v1',
-      api_key_set: true,
-      quality_score: 0.95,
-      no_fc: false,
-      accounts: [{
-        base_url: 'https://token.sensenova.cn/v1',
-        model: 'sensenova-6.8-flash-lite',
-        api_key_set: true,
-        api_type: 'openai',
-        qps: 5,
-        burst: 10,
-        max_concurrency: 0,
-        weight: 1
-      }]
-    }
-    api.getModelList.mockResolvedValue([row])
-    api.getModelDetail.mockResolvedValue({
-      ...row,
-      api_key: 'sk-llm-saved',
-      accounts: [{ ...row.accounts[0], api_key: 'sk-llm-saved' }]
-    })
-    const w = mountPage()
-    await settle(w)
-    const editButton = w.findAll('.el-table__row')[0].findAll('button').find(b => b.text().trim() === '编辑')
-    expect(editButton).toBeTruthy()
-    await editButton.trigger('click')
-    await settleBody()
-    expect(api.getModelDetail).toHaveBeenCalledWith('merchant-sensenova-t18', { include_api_key: 1 })
-    const apiKeyInput = Array.from(w.element.querySelectorAll('.el-dialog input')).find(
-      input => input.getAttribute('placeholder') === '请输入 API Key'
-    )
-    expect(apiKeyInput).toBeTruthy()
-    expect(apiKeyInput.value).toBe('sk-llm-saved')
+  it('仅取脱敏详情，默认收起高级设置，取消更换后不回传密钥或编辑状态', async () => {
+    const row = selfModelRow()
+    row.api_key = 'unexpected-secret'
+    row.accounts[0].api_key = 'unexpected-secret'
+    const page = await editModel(row)
+    expect(api.getModelDetail.mock.calls).toEqual([[row.name]])
+    expect(page.get('.el-dialog').text()).toContain('已配置')
+    expect(page.find('.el-dialog input[type=password]').exists()).toBe(false)
+    expect(page.get('.el-dialog details').element.open).toBe(false)
+    await clickDialogButton(page, '更换密钥')
+    const input = page.get('.el-dialog input[type=password]')
+    expect(input.element.value).toBe('')
+    await input.setValue('unsaved')
+    await clickDialogButton(page, '取消更换')
+    await clickDialogButton(page, '确定')
+    expect(api.updateModel).toHaveBeenCalledTimes(1)
+    const payload = api.updateModel.mock.calls[0][1]
+    expect(payload.accounts).toEqual([{ base_url: row.base_url, model: row.model, api_type: 'openai', qps: 5, burst: 10, weight: 1, max_concurrency: 0, api_key: '' }])
+    expect(payload.api_key).toBe('')
+    expect(JSON.stringify(payload)).not.toMatch(/unsaved|unexpected-secret|_original|_key_set/)
+  })
+
+  it('旧单账号未换密钥时保留顶层形态，禁止更改端点后沿用旧密钥', async () => {
+    const row = selfModelRow()
+    delete row.accounts
+    const page = await editModel(row)
+    await clickDialogButton(page, '确定')
+    const payload = api.updateModel.mock.calls[0][1]
+    expect(payload).not.toHaveProperty('accounts')
+    expect(payload).toMatchObject({ model: row.model, base_url: row.base_url, api_key: '' })
+    const second = await editModel(row)
+    await second.get('.model-account-card input').setValue('https://replacement.example/v1')
+    await clickDialogButton(second, '确定')
+    expect(api.updateModel).toHaveBeenCalledTimes(1)
+    await clickDialogButton(second, '更换密钥')
+    await second.get('input[type=password]').setValue('replacement')
+    await clickDialogButton(second, '确定')
+    expect(api.updateModel.mock.calls[1][1].api_key).toBe('replacement')
+  })
+
+  it('同端点删除首账号后需明确为剩余账号更换密钥', async () => {
+    const row = selfModelRow()
+    row.accounts.push({ ...row.accounts[0], weight: 3 })
+    const page = await editModel(row)
+    await clickDialogButton(page, '删除账号')
+    await clickDialogButton(page, '确定')
+    expect(api.updateModel).not.toHaveBeenCalled()
+    expect(page.get('.el-dialog').text()).toContain('无法确认')
+    await clickDialogButton(page, '更换密钥')
+    await page.get('input[type=password]').setValue('replacement')
+    await clickDialogButton(page, '确定')
+    expect(api.updateModel.mock.calls[0][1].accounts).toMatchObject([{ api_key: 'replacement', weight: 3 }])
+  })
+
+  it('切换平台清除草稿并确认影响，取消不写，确认后仅提交平台配置', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel').mockResolvedValueOnce('confirm')
+    api.getPlatformLlmProviders.mockResolvedValue([{ provider_name: 'shared', model: 'text' }])
+    const page = await editModel()
+    await clickDialogButton(page, '更换密钥')
+    await page.get('input[type=password]').setValue('draft')
+    await page.get('.el-dialog input[value=platform]').setValue()
+    await clickDialogButton(page, '确定')
+    expect(confirm.mock.calls[0][0]).toContain('清除')
+    expect(api.updateModel).not.toHaveBeenCalled()
+    await clickDialogButton(page, '确定')
+    expect(api.updateModel.mock.calls[0][1]).toMatchObject({ source: 'platform', accounts: [], api_key: '', platform_provider_name: 'shared' })
+    expect(JSON.stringify(api.updateModel.mock.calls)).not.toContain('draft')
   })
 
   it('编辑详情返回前保持按钮 loading 且不先打开空白弹窗', async () => {
@@ -244,13 +269,9 @@ describe('LLM 路由页 · 平台用量 Tab', () => {
     expect(w.element.querySelector('.el-dialog')).toBeNull()
     expect(editButton.classes()).toContain('is-loading')
 
-    resolveDetail({
-      ...row,
-      api_key: 'sk-llm-saved',
-      accounts: [{ ...row.accounts[0], api_key: 'sk-llm-saved' }]
-    })
-    await settleBody()
-    expect(findApiKeyInput(w).value).toBe('sk-llm-saved')
+    resolveDetail(row)
+    await settle(w)
+    expect(w.get('.el-dialog').text()).toContain('更换密钥')
     expect(editButton.classes()).not.toContain('is-loading')
   })
 
@@ -266,6 +287,6 @@ describe('LLM 路由页 · 平台用量 Tab', () => {
     expect(document.body.querySelector('.el-dialog')).toBeNull()
     expect(w.element.querySelector('.el-dialog')).toBeNull()
     expect(editButton.classes()).not.toContain('is-loading')
-    expect(document.body.textContent).toContain('API Key 读取失败，请稍后重试')
+    expect(document.body.textContent).toContain('加载模型配置失败')
   })
 })

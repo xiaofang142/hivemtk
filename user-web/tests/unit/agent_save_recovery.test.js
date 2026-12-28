@@ -5,15 +5,19 @@ import { createPinia } from 'pinia'
 import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { createI18n } from 'vue-i18n'
 import { usePermissionStore } from '@/stores/permission'
+import { useUserStore } from '@/stores/user'
 import zh from '@/i18n/locales/zh.json'
+import agentJourney from '@/i18n/locales/agentJourney.zh.json'
+import englishJourney from '@/i18n/locales/agentJourney.en.json'
 import { settle } from './settle-helper'
 
 const api = vi.hoisted(() => ({ createAgent: vi.fn(), updateAgent: vi.fn(), getAgent: vi.fn(), findAgentByCode: vi.fn(), testAgent: vi.fn() }))
 const bindings = vi.hoisted(() => ({ listByAgent: vi.fn(), replaceAgentKBs: vi.fn() }))
 const routing = vi.hoisted(() => ({ route: null, push: vi.fn() }))
-vi.mock('vue-router', () => ({ useRoute: () => routing.route, useRouter: () => ({ push: routing.push }) }))
+const getModelList = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRoute: () => routing.route, useRouter: () => ({ push: routing.push, resolve: path => ({ href: `#${path}` }) }) }))
 vi.mock('@/api/aiAgent.js', () => api)
-vi.mock('@/api/llmRouting', () => ({ LlmRoutingApi: { getModelList: async () => [] } }))
+vi.mock('@/api/llmRouting', () => ({ LlmRoutingApi: { getModelList } }))
 vi.mock('@/api/ragProductConfig', () => ({ ragProductConfigAPI: { getRagProducts: async () => ({ list: [] }) } }))
 vi.mock('@/api/sopAgent.js', () => ({ sopApi: { list: async () => ({ list: [] }) } }))
 vi.mock('@/api/scriptTemplate.js', () => ({ getScriptTemplateList: async () => ({ list: [] }) }))
@@ -26,28 +30,39 @@ vi.mock('@/api/assetMarket', () => ({ listLocalAssets: async () => ({ list: [] }
 vi.mock('@/i18n', () => ({ default: { global: { t: (key) => key } } }))
 import Edit from '@/views/aiAgent/Edit.vue'
 
-let wrapper, record, kbIds
+let wrapper, record, kbIds, permission
 const form = () => wrapper.findComponent({ name: 'ElForm' }).props('model')
 const choose = (ids) => wrapper.findComponent({ name: 'ElTreeSelect' }).vm.$emit('update:modelValue', ids)
 const copy = (value) => JSON.parse(JSON.stringify(value))
-async function open(create = false) {
-  routing.route = reactive({ path: create ? '/aiAgent/create' : '/aiAgent/edit/7', params: create ? {} : { id: '7' } })
+async function open(create = false, { embedded = false, accountAccess = true, role = 'admin', locale = 'zh' } = {}) {
+  routing.route = reactive({ path: embedded ? '/channels/accounts' : create ? '/aiAgent/create' : '/aiAgent/edit/7', params: embedded ? { id: '99' } : create ? {} : { id: '7' } })
   if (create) { record = null; kbIds = [] }
   const pinia = createPinia()
-  const permission = usePermissionStore(pinia)
+  useUserStore(pinia).setUserInfo({ role })
+  permission = usePermissionStore(pinia)
   permission.menusLoaded = true
-  permission.menus = [{ key: 'aiAgentList', path: '/aiAgent/list' }]
-  wrapper = mount(Edit, { attachTo: document.body, global: { plugins: [pinia, ElementPlus, createI18n({ legacy: false, locale: 'zh', messages: { zh }, missingWarn: false, fallbackWarn: false })] } })
+  permission.menus = [{ key: 'aiAgentList', path: '/aiAgent/list' }, { key: 'aiAgentCreate', path: '/aiAgent/create' }]
+  if (accountAccess) permission.menus.push({ key: 'channelAccount', path: '/channels/accounts' })
+  const messages = { zh: { ...zh, agentJourney }, en: { agentJourney: englishJourney } }
+  const i18n = createI18n({ legacy: false, locale, messages, missingWarn: false, fallbackWarn: false })
+  wrapper = mount(Edit, { props: { embedded }, attachTo: document.body, global: { stubs: { EntitySelect: true }, plugins: [pinia, ElementPlus, i18n] } })
   await settle(wrapper)
-  if (create) Object.assign(form(), { agent_code: 'save-test', name: '保存验收', persona: '受控人设' })
+  if (create && role === 'admin') Object.assign(form(), { agent_code: 'save-test', name: '保存验收', persona: '受控人设' })
 }
 async function save() {
-  await wrapper.findAll('button').find((item) => /^(保存更新|创建智能体|重试保存)$/.test(item.text())).trigger('click')
+  await wrapper.get('.footer-actions [data-testid="agent-save"]').trigger('click')
+  await settle(wrapper)
+}
+async function clickAction(action) {
+  const button = wrapper.find(`[data-testid="${action}"]`)
+  expect(button.exists(), action).toBe(true)
+  await button.trigger('click')
   await settle(wrapper)
 }
 beforeEach(() => {
   vi.resetAllMocks()
-  record = { id: 7, agent_code: 'save-test', name: '保存验收', persona: '受控人设', agent_type: 'sales', agent_mode: 'passive' }
+  getModelList.mockResolvedValue([])
+  record = { id: 7, agent_code: 'save-test', name: '保存验收', persona: '受控人设', agent_type: 'sales', agent_mode: 'passive', status: 1, llm_model: 'saved-model', version: 3 }
   kbIds = ['11']
   api.getAgent.mockImplementation(async () => copy(record))
   api.findAgentByCode.mockImplementation(async () => copy(record))
@@ -74,7 +89,10 @@ describe('智能体部分保存恢复', () => {
     expect(create ? api.createAgent : api.updateAgent).toHaveBeenCalledTimes(1)
     expect(kbIds).toEqual(['22'])
     expect(ElMessage.success).toHaveBeenCalledTimes(1)
-    expect(routing.push).toHaveBeenCalledWith('/aiAgent/list')
+    if (create) {
+      expect(routing.push).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-testid="agent-created"]').text()).toContain('保存验收')
+    } else expect(routing.push).toHaveBeenCalledWith('/aiAgent/list')
   })
   it('创建回执丢失后通过精确身份回读，不能再次创建', async () => {
     await open(true)
@@ -86,7 +104,8 @@ describe('智能体部分保存恢复', () => {
     expect(api.createAgent).toHaveBeenCalledTimes(1)
     expect(api.findAgentByCode).toHaveBeenCalledWith('save-test')
     expect(kbIds).toEqual(['22'])
-    expect(routing.push).toHaveBeenCalledOnce()
+    expect(routing.push).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="agent-created"]').text()).toContain('保存验收')
   })
   it('绑定已提交但回执丢失时以回读确认，不重复替换', async () => {
     await open()
@@ -209,5 +228,230 @@ describe('智能体部分保存恢复', () => {
     release()
     await settle(wrapper)
     expect(routing.push).toHaveBeenCalledOnce()
+  })
+})
+
+describe('客服智能体创建、试答和返回账号', () => {
+  it('英文和中文提示字段一致', () => {
+    expect(Object.keys(englishJourney).sort()).toEqual(Object.keys(agentJourney).sort())
+  })
+  it('嵌入时忽略外层路由 ID，知识库回读成功才回传四个字段，保留人工绑定步骤', async () => {
+    await open(true, { embedded: true })
+    expect(api.getAgent).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="agent-save-test"]').exists()).toBe(false)
+    choose(['22'])
+    bindings.replaceAgentKBs.mockRejectedValueOnce(new Error('绑定拒绝'))
+    await save()
+    expect(wrapper.emitted('created')).toBeUndefined()
+    await save()
+    expect(api.createAgent).toHaveBeenCalledOnce()
+    expect(wrapper.emitted('created')).toEqual([[{ id: 8, name: '保存验收', agent_type: 'sales', status: 1 }]])
+    expect(routing.push).not.toHaveBeenCalled()
+    expect(api.testAgent).not.toHaveBeenCalled()
+  })
+  it('嵌入取消只通知父组件', async () => {
+    await open(true, { embedded: true })
+    await clickAction('agent-cancel')
+    expect(wrapper.emitted('cancel')).toEqual([[]])
+    expect(routing.push).not.toHaveBeenCalled()
+    expect(api.createAgent).not.toHaveBeenCalled()
+  })
+  it.each([{ agent_type: 'lead_mining' }, { status: 0 }])('嵌入仅允许创建启用的回复助手：%j', async invalidFields => {
+    await open(true, { embedded: true })
+    Object.assign(form(), invalidFields)
+    await save()
+    expect(api.createAgent).not.toHaveBeenCalled()
+    expect(wrapper.emitted('created')).toBeUndefined()
+  })
+  it.each([{ agent_type: 'customer_profile' }, { status: 0 }, { agent_code: 'other' }])('嵌入创建回读身份或用途异常时不覆盖或回传：%j', async invalidFields => {
+    await open(true, { embedded: true })
+    choose(['22'])
+    api.getAgent.mockImplementationOnce(async () => ({ ...copy(record), ...invalidFields }))
+    await save()
+    expect(api.createAgent).toHaveBeenCalledOnce()
+    expect(api.updateAgent).not.toHaveBeenCalled()
+    expect(bindings.replaceAgentKBs).not.toHaveBeenCalled()
+    expect(wrapper.emitted('created')).toBeUndefined()
+  })
+  it('嵌入创建未选知识库时也需确认空集合，重试不重复创建、不隐式清空', async () => {
+    await open(true, { embedded: true })
+    bindings.listByAgent.mockRejectedValueOnce(new Error('读取失败')).mockResolvedValueOnce([{ kb_id: 11 }])
+    await save()
+    expect(wrapper.emitted('created')).toBeUndefined()
+    await save()
+    expect(wrapper.emitted('created')).toBeUndefined()
+    await save()
+    expect(api.createAgent).toHaveBeenCalledOnce()
+    expect(api.updateAgent).not.toHaveBeenCalled()
+    expect(bindings.replaceAgentKBs).not.toHaveBeenCalled()
+    expect(wrapper.emitted('created')).toEqual([[{ id: 8, name: '保存验收', agent_type: 'sales', status: 1 }]])
+  })
+  it('仅创建后可主动去绑定，只带数字 ID', async () => {
+    await open(true)
+    await save()
+    expect(routing.push).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="agent-test-target"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="agent-created"]').text()).toContain('尚未绑定')
+    await clickAction('agent-bind')
+    expect(routing.push).toHaveBeenCalledWith({ path: '/channels/accounts', query: { reply_agent_id: '8' } })
+  })
+  it('无账号菜单时创建成功也不展示去绑定', async () => {
+    await open(true, { accountAccess: false })
+    await save()
+    expect(wrapper.find('[data-testid="agent-created"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="agent-bind"]').exists()).toBe(false)
+  })
+  it('无管理员身份或创建菜单时禁止嵌入创建', async () => {
+    await open(true, { embedded: true, role: 'staff' })
+    expect(wrapper.findComponent({ name: 'ElForm' }).exists()).toBe(false)
+    expect(getModelList).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('没有操作权限')
+    expect(wrapper.find('.footer-actions .el-button--primary').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="agent-save"]').exists()).toBe(false)
+    expect(api.createAgent).not.toHaveBeenCalled()
+    wrapper.unmount()
+    await open(true, { embedded: true })
+    permission.menus = [{ key: 'channelAccount', path: '/channels/accounts' }]
+    await settle(wrapper)
+    expect(wrapper.find('[data-testid="agent-save"]').exists()).toBe(false)
+  })
+  it('未选择模型时保留服务端创建回填的默认值，不重复写入空值', async () => {
+    api.createAgent.mockImplementationOnce(async payload => {
+      record = { ...copy(payload), id: 8, llm_model: 'server-default' }
+      return copy(record)
+    })
+    await open(true)
+    await save()
+    expect(api.updateAgent).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="agent-model-status"]').text()).toContain('server-default')
+    expect(wrapper.get('[data-testid="agent-created"]').text()).toContain('保存验收')
+  })
+  it('创建并进入测试在保存恢复后打开面板，显式执行只提交已存 ID 与测试输入', async () => {
+    await open(true)
+    choose(['22'])
+    bindings.replaceAgentKBs.mockRejectedValueOnce(new Error('等待恢复'))
+    await clickAction('agent-save-test')
+    expect(wrapper.find('[data-testid="agent-test-target"]').exists()).toBe(false)
+    await clickAction('agent-save-test')
+    expect(api.createAgent).toHaveBeenCalledOnce()
+    expect(api.testAgent).not.toHaveBeenCalled()
+    expect(routing.push).not.toHaveBeenCalled()
+    const target = wrapper.get('[data-testid="agent-test-target"]').text()
+    expect(target).toContain('保存验收')
+    expect(target).toContain('8')
+    expect(target).toContain('缓存')
+    expect(target).toContain('额度')
+    expect(target).toContain('外发')
+    api.testAgent.mockResolvedValueOnce({ reply: '降级答复', steps: [{ step: '6_generate_candidate', status: 'fail' }] })
+    await wrapper.get('[data-testid="agent-test-message"] textarea').setValue('试答输入')
+    await clickAction('agent-run-test')
+    expect(api.testAgent).toHaveBeenCalledExactlyOnceWith(8, { customer_id: '', message: '试答输入' })
+    expect(wrapper.get('[data-testid="agent-test-warning"]').text()).toContain('降级')
+    await wrapper.get('.el-dialog__headerbtn').trigger('click')
+    await settle(wrapper)
+    form().name = '继续修改'
+    await clickAction('agent-save-test')
+    expect(api.createAgent).toHaveBeenCalledOnce()
+    expect(api.updateAgent).toHaveBeenCalledWith(8, expect.objectContaining({ name: '继续修改' }))
+    expect(api.testAgent).toHaveBeenCalledOnce()
+    expect(bindings.replaceAgentKBs).toHaveBeenCalledTimes(2)
+  })
+  it('测试上次保存的版本显示已读取名称、版本和模型，不带未保存修改', async () => {
+    await open()
+    Object.assign(form(), { name: '新名称', llm_model: 'draft-model', persona: '人设草稿' })
+    await clickAction('agent-test-saved')
+    const target = wrapper.get('[data-testid="agent-test-target"]').text()
+    expect(target).toContain('保存验收')
+    expect(target).toContain('saved-model')
+    expect(target).toContain('3')
+    expect(target).toContain('未保存')
+    expect(target).not.toContain('draft-model')
+    expect(api.updateAgent).not.toHaveBeenCalled()
+    expect(api.testAgent).not.toHaveBeenCalled()
+  })
+  it('打开英文试答面板不挂载会自动查询的客户选择器，按需加载后只提交选中的客户和消息', async () => {
+    await open(false, { locale: 'en' })
+    await clickAction('agent-test-saved')
+    expect(wrapper.get('.el-dialog').text()).toContain('Test agent')
+    expect(wrapper.findComponent({ name: 'EntitySelect' }).exists()).toBe(false)
+    expect(api.testAgent).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="agent-test-message"]').text()).toContain('Message')
+    await clickAction('agent-load-test-customers')
+    const customers = wrapper.findComponent({ name: 'EntitySelect' })
+    expect(customers.exists()).toBe(true)
+    expect(api.testAgent).not.toHaveBeenCalled()
+    customers.vm.$emit('update:modelValue', 'test-customer')
+    await wrapper.get('[data-testid="agent-test-message"] textarea').setValue('Sample message')
+    api.testAgent.mockResolvedValueOnce({ reply: 'Sample reply', transferred_to_human: false })
+    await clickAction('agent-run-test')
+    expect(api.testAgent).toHaveBeenCalledExactlyOnceWith(7, { customer_id: 'test-customer', message: 'Sample message' })
+    expect(wrapper.get('.el-dialog').text()).toContain('Test results')
+    expect(wrapper.get('.el-dialog').text()).toContain('Sample reply')
+  })
+  it('试答未返回结果时不报成功，保留输入供人工重试', async () => {
+    await open()
+    await clickAction('agent-test-saved')
+    api.testAgent.mockResolvedValueOnce({})
+    const message = wrapper.get('[data-testid="agent-test-message"] textarea')
+    await message.setValue('测试消息')
+    await clickAction('agent-run-test')
+    expect(api.testAgent).toHaveBeenCalledExactlyOnceWith(7, { customer_id: '', message: '测试消息' })
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    expect(message.element.value).toBe('测试消息')
+    expect(wrapper.find('[data-testid="agent-test-failure"]').text()).toContain('试答失败')
+  })
+  it('停用智能体不提供试答，普通保存仍可用', async () => {
+    record.status = 0
+    await open()
+    expect(wrapper.find('[data-testid="agent-test-saved"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="agent-save-test"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="agent-save"]').exists()).toBe(true)
+  })
+  it('模型读取失败可单独重试，保留人设、知识库和历史选择', async () => {
+    getModelList.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([{ enabled: true, model: 'fresh-model' }])
+    await open()
+    form().persona = '人设草稿'
+    choose(['22'])
+    expect(wrapper.get('[data-testid="agent-model-status"]').text()).toContain('加载失败')
+    await clickAction('agent-reload-models')
+    expect(getModelList).toHaveBeenCalledTimes(2)
+    expect(getModelList).toHaveBeenLastCalledWith({ purpose: 'agent' })
+    expect(form()).toMatchObject({ persona: '人设草稿', llm_model: 'saved-model', kb_ids: ['22'] })
+    expect(api.getAgent).toHaveBeenCalledOnce()
+    expect(api.testAgent).not.toHaveBeenCalled()
+  })
+  it('模型候选为空时说明不确定性，缺少配置权限不展示链接', async () => {
+    await open(true)
+    expect(wrapper.get('[data-testid="agent-model-status"]').text()).toContain('未返回可用模型')
+    expect(wrapper.find('[data-testid="agent-model-settings"]').exists()).toBe(false)
+    permission.menus.push({ key: 'llmRouting', path: '/llmRouting/list' })
+    await settle(wrapper)
+    const settings = wrapper.get('[data-testid="agent-model-settings"]')
+    expect(settings.attributes('target')).toBe('_blank')
+    expect(settings.attributes('rel')).toContain('noopener')
+  })
+  it('明确拒绝与无候选分开，重试后仅展示可证实的来源费用', async () => {
+    getModelList.mockRejectedValueOnce({ status: 403 }).mockResolvedValueOnce([{ enabled: true, model: 'fresh-model' }])
+    await open(true)
+    expect(wrapper.get('[data-testid="agent-model-status"]').text()).toContain('无权限')
+    await clickAction('agent-reload-models')
+    const status = wrapper.get('[data-testid="agent-model-status"]').text()
+    expect(status).toContain('fresh-model')
+    expect(status).toContain('来源未知')
+    expect(status).toContain('费用未知')
+    expect(status).not.toContain('免费')
+  })
+  it('仅展示匹配候选带回的来源和单价，重名候选有歧义时不推断', async () => {
+    const option = { model: 'configured', enabled: true, source: 'platform', cost_per_1k_input: 0.04, cost_per_1k_output: 0.08 }
+    getModelList.mockResolvedValueOnce([option]).mockResolvedValueOnce([option, { ...option, source: 'self' }])
+    await open(true)
+    const status = wrapper.get('[data-testid="agent-model-status"]').text()
+    expect(status).toContain('平台')
+    expect(status).toContain('0.04')
+    expect(status).toContain('0.08')
+    await clickAction('agent-reload-models')
+    const ambiguous = wrapper.get('[data-testid="agent-model-status"]').text()
+    expect(ambiguous).toContain('来源未知')
+    expect(ambiguous).toContain('费用未知')
   })
 })

@@ -2,6 +2,12 @@
   "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"],
   "bundleFallback": "zh",
   "bundles": [
+    { "namespace": "accountJourney", "locales": ["en", "zh"] },
+    { "namespace": "agentJourney", "locales": ["en", "zh"] },
+    { "namespace": "modelJourney", "locales": ["en", "zh"] },
+    { "namespace": "channelJourney", "locales": ["en", "zh"] },
+    { "namespace": "knowledgeJourney", "locales": ["en", "zh"] },
+    { "namespace": "employeeJourney", "locales": ["en", "zh"] },
     { "namespace": "adapterAccounts", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
     { "namespace": "channelAccess", "locales": ["en", "zh"] },
     { "namespace": "leadWorkbench", "locales": ["en", "zh"] },

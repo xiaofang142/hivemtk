@@ -11,8 +11,8 @@ import { settle } from './settle-helper'
 
 vi.mock('@/views/channels/ChannelAccess.vue', () => ({ default: { template: '<div data-testid="access-content">渠道接入配置</div>' } }))
 vi.mock('@/views/channels/channel-manage.vue', () => ({ default: { template: '<div data-testid="catalog-content">渠道列表</div>' } }))
-vi.mock('@/views/channels/account-manage.vue', () => ({ default: { props: ['focusAccountId'], emits: ['focusConsumed'], template: '<div data-testid="accounts-content" :data-focus="focusAccountId">示例公司客服账号<button data-testid="consume-focus" @click="$emit(\'focusConsumed\')">consume</button></div>' } }))
-vi.mock('@/views/channels/adapter-account-manage.vue', () => ({ default: { template: '<div data-testid="adapters-content">平台应用凭据</div>' } }))
+vi.mock('@/views/channels/account-manage.vue', () => ({ default: { props: ['focusAccountId', 'initialGroupCode', 'entrySource', 'suggestedOwnerId', 'suggestedReplyAgentId'], emits: ['focusConsumed'], template: '<div data-testid="accounts-content" :data-focus="focusAccountId" :data-group="initialGroupCode" :data-source="entrySource" :data-owner="suggestedOwnerId" :data-agent="suggestedReplyAgentId">示例公司客服账号<button data-testid="consume-focus" @click="$emit(\'focusConsumed\')">consume</button></div>' } }))
+vi.mock('@/views/channels/adapter-account-manage.vue', () => ({ default: { props: ['initialGroupCode'], template: '<div data-testid="adapters-content" :data-group="initialGroupCode">平台应用凭据</div>' } }))
 vi.mock('@/views/channels/identify-code-manage.vue', () => ({ default: { template: '<div data-testid="codes-content">识别码列表</div>' } }))
 
 let wrapper
@@ -61,12 +61,35 @@ describe('独立渠道模块', () => {
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['接入配置', '平台应用', '账号'])
     expect(wrapper.findAll('.channels-flow-item').map(step => step.text())).toEqual([
       '1配置平台应用（可选）飞书、企业微信、企业微信客服、Telegram 先填写平台应用凭据；其他分组可跳过。',
-      '2新增渠道账号选择渠道分组，填写账号名称与发送者标记，并按需绑定自动回复、线索或画像智能体。'
+      '2配置业务账号先查找已关联的账号，再设置负责人、智能体和会话范围。'
     ])
     wrapper.unmount()
-    await openModule(['/channels/accounts'], '/channels/access', 'staff')
+    await openModule(['/channels/accounts', '/channels/access'], '/channels/access', 'staff')
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['账号'])
     expect(wrapper.find('[data-testid="access-content"]').exists()).toBe(false)
+  })
+
+  it('从人员管理或智能体入口转交候选，重复或非法参数不传给账号表单', async () => {
+    const router = await openModule(['/channels/accounts'], '/channels/accounts?source=users&owner_user_id=5&reply_agent_id=19&group_code=custom_v2&channel_account_id=67', 'admin')
+    expect(wrapper.get('[data-testid="accounts-content"]').attributes()).toMatchObject({
+      'data-focus': '67', 'data-source': 'users', 'data-group': 'custom_v2', 'data-owner': '5', 'data-agent': '19'
+    })
+    await router.push('/channels/accounts?source=https://other&owner_user_id=-4&reply_agent_id=1&reply_agent_id=2&group_code=../a&channel_account_id=4&channel_account_id=5')
+    await settle(wrapper)
+    const accountAttributes = wrapper.get('[data-testid="accounts-content"]').attributes()
+    expect(accountAttributes).toMatchObject({ 'data-testid': 'accounts-content' })
+    for (const attribute of ['data-focus', 'data-source', 'data-group', 'data-owner', 'data-agent']) {
+      expect(accountAttributes[attribute]).toBeUndefined()
+    }
+  })
+
+  it('平台步骤与账号步骤间只保留分组和来源，不能转发旧的账号或无关参数', async () => {
+    const router = await openModule(['/channels/accounts', '/channels/adapters'], '/channels/adapters?group_code=wecomcs&source=access&extra=hidden&channel_account_id=5', 'admin')
+    expect(wrapper.get('[data-testid="adapters-content"]').attributes('data-group')).toBe('wecomcs')
+    await wrapper.get('[data-testid="channels-flow-accounts"] button').trigger('click')
+    await settle(wrapper)
+    expect(router.currentRoute.value.query).toEqual({ group_code: 'wecomcs', source: 'adapters' })
+    expect(wrapper.get('[data-testid="accounts-content"]').attributes('data-group')).toBe('wecomcs')
   })
 
   it('配置链路只包含已授权步骤并可直接切换', async () => {
@@ -128,7 +151,6 @@ describe('独立渠道模块', () => {
   it('T08：渠道模块为左侧导航 + 右侧内容的左右分栏', async () => {
     await openModule(['/channels/manage', '/channels/accounts', '/channels/identify-codes'], '/channels/accounts')
     expect(wrapper.get('[data-testid="channels-tabs"]').classes()).toContain('el-tabs--left')
-    // 内容组件必须落在 el-tabs 的默认插槽里，左栏导航才与右栏表格并列。
     expect(wrapper.get('[data-testid="channels-tabs"]').find('[data-testid="accounts-content"]').exists()).toBe(true)
   })
 })

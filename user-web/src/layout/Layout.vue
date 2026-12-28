@@ -84,6 +84,15 @@
         v-if="userStore.isLoggedIn"
         class="user-area"
       >
+        <el-button
+          v-if="integrationFinderEntries.length"
+          size="small"
+          plain
+          data-testid="integration-finder"
+          @click="integrationFinderOpen = true"
+        >
+          {{ t('navigationGuide.integrationFinder.trigger') }}
+        </el-button>
         <LanguageSwitcher />
         <el-dropdown
           trigger="click"
@@ -145,6 +154,32 @@
         <span>{{ t('layout.login') }}</span>
       </div>
     </el-header>
+
+    <el-dialog
+      v-if="integrationFinderOpen && integrationFinderEntries.length"
+      v-model="integrationFinderOpen"
+      :title="t('navigationGuide.integrationFinder.title')"
+      width="560px"
+      class="integration-finder-dialog"
+    >
+      <p class="integration-finder-intro">
+        {{ t('navigationGuide.integrationFinder.description') }}
+      </p>
+      <nav
+        class="integration-finder-list"
+        :aria-label="t('navigationGuide.integrationFinder.title')"
+      >
+        <router-link
+          v-for="entry in integrationFinderEntries"
+          :key="entry.path"
+          class="integration-finder-link"
+          :to="entry.path"
+          @click="integrationFinderOpen = false"
+        >
+          {{ t(entry.labelKey) }}
+        </router-link>
+      </nav>
+    </el-dialog>
 
     <el-container class="app-body">
       <el-aside
@@ -255,6 +290,32 @@ const hideChrome = computed(() => route.meta?.hideLayout === true)
 const userStore = useUserStore()
 const permissionStore = usePermissionStore()
 const t = i18n.global.t
+
+const integrationFinderOpen = ref(false)
+const integrationFinderRoutes = [
+  { path: '/llmRouting/list', grantPath: '/llmRouting/list', labelKey: 'navigationGuide.integrationFinder.model' },
+  { path: '/channels/adapters', grantPath: '/channels/accounts', labelKey: 'navigationGuide.integrationFinder.platform' },
+  { path: '/channels/identify-codes', grantPath: '/channels/identify-codes', labelKey: 'navigationGuide.integrationFinder.extension' },
+  { path: '/knowledge/tokens', grantPath: '/knowledge/tokens', labelKey: 'navigationGuide.integrationFinder.knowledgePush' },
+  { path: '/knowledge/external', grantPath: '/knowledge/external', labelKey: 'navigationGuide.integrationFinder.knowledgePull' },
+  { path: '/knowledge/openapi', grantPath: '/knowledge/openapi', labelKey: 'navigationGuide.integrationFinder.knowledgeApi' },
+  { path: '/aiAgent/integrations', grantPath: '/aiAgent/integrations', labelKey: 'navigationGuide.integrationFinder.agentTools' },
+  { path: '/mcp/credentials', grantPath: '/mcp/credentials', labelKey: 'navigationGuide.integrationFinder.mcp' },
+  { path: '/integration/list', grantPath: '/integration/list', labelKey: 'navigationGuide.integrationFinder.callbacks' }
+]
+const integrationFinderEntries = computed(() => {
+  if (!userStore.isLoggedIn || !permissionStore.menusLoaded || permissionStore.menusLoadError) return []
+  return integrationFinderRoutes.filter(entry => {
+    const resolved = router.resolve(entry.path)
+    const matchedRoute = resolved.matched.at(-1)
+    if (!matchedRoute || matchedRoute.path !== entry.path) return false
+    if (!permissionStore.hasGrantedMenuPath(entry.grantPath)) return false
+    return !resolved.meta.requiresAdmin || permissionStore.isAdmin
+  })
+})
+watch(integrationFinderEntries, (entries) => {
+  if (integrationFinderOpen.value && !entries.length) integrationFinderOpen.value = false
+})
 
 const unreadCount = ref(0)
 let unreadTimer = null

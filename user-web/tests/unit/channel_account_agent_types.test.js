@@ -129,6 +129,7 @@ describe('渠道账号智能体类型边界', () => {
     try {
       await settle(wrapper)
       await clickButton(wrapper, '编辑')
+      await wrapper.get(`[data-testid="add-${policy.split('-')[1]}"]`).trigger('click')
       await wrapper.get(`[data-testid="${policy}"]`).trigger('click')
       await clickButton(wrapper, '保存')
       expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()

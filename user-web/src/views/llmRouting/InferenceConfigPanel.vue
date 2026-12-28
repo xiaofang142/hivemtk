@@ -245,11 +245,11 @@
                     v-model="entry.account.base_url"
                     placeholder="API BaseURL，如 https://api.openai.com/v1"
                   />
-                  <el-input
+                  <ModelKeyField
                     v-model="entry.account.api_key"
-                    type="text"
-                    autocomplete="off"
-                    placeholder="请输入 API Key"
+                    :configured="entry.account.api_key_set"
+                    :issue="accountKeyIssues[entry.index]"
+                    :reset-key="dialogSession"
                   />
                   <el-input
                     v-model="entry.account.model"
@@ -281,35 +281,40 @@
                       :value="0"
                     />
                   </el-select>
-                  <el-input-number
-                    v-model="entry.account.qps"
-                    :min="0"
-                    :step="1"
-                    controls-position="right"
-                    placeholder="QPS"
-                  />
-                  <el-input-number
-                    v-model="entry.account.burst"
-                    :min="0"
-                    :step="1"
-                    controls-position="right"
-                    placeholder="Burst"
-                  />
-                  <el-input-number
-                    v-model="entry.account.max_concurrency"
-                    :min="0"
-                    :step="1"
-                    controls-position="right"
-                    placeholder="最大并发"
-                  />
-                  <el-input-number
-                    v-model="entry.account.weight"
-                    :min="0"
-                    :step="1"
-                    controls-position="right"
-                    placeholder="权重"
-                  />
                 </div>
+                <details class="account-advanced">
+                  <summary>{{ t('modelJourney.limits') }}</summary>
+                  <div class="account-grid">
+                    <el-input-number
+                      v-model="entry.account.qps"
+                      :min="0"
+                      :step="1"
+                      controls-position="right"
+                      placeholder="QPS"
+                    />
+                    <el-input-number
+                      v-model="entry.account.burst"
+                      :min="0"
+                      :step="1"
+                      controls-position="right"
+                      placeholder="Burst"
+                    />
+                    <el-input-number
+                      v-model="entry.account.max_concurrency"
+                      :min="0"
+                      :step="1"
+                      controls-position="right"
+                      placeholder="最大并发"
+                    />
+                    <el-input-number
+                      v-model="entry.account.weight"
+                      :min="0"
+                      :step="1"
+                      controls-position="right"
+                      placeholder="权重"
+                    />
+                  </div>
+                </details>
                 <div
                   v-if="dialogMode === 'edit' && dialogAccountIndex !== null && form.accounts.length > 1"
                   class="account-actions"
@@ -348,7 +353,10 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
+import { useI18n } from 'vue-i18n'
 import { LlmRoutingApi } from '@/api/llmRouting.js'
+import ModelKeyField from './ModelKeyField.vue'
+import { accountKeyIssues as getAccountKeyIssues, keepsSingleAccountShape } from './modelAccountKeys'
 
 const props = defineProps({
   kind: {
@@ -357,6 +365,7 @@ const props = defineProps({
     validator: (value) => ['embedding', 'rerank'].includes(value)
   }
 })
+const { t } = useI18n()
 
 const loading = ref(false)
 const saving = ref(false)
@@ -388,7 +397,8 @@ const normalizeAccount = (raw = {}) => ({
   qps: Number(raw.qps || 0),
   burst: Number(raw.burst || 0),
   max_concurrency: Number(raw.max_concurrency || 0),
-  weight: Number(raw.weight || 0)
+  weight: Number(raw.weight || 0),
+  legacy: Boolean(raw.legacy)
 })
 
 const persisted = reactive({
@@ -409,10 +419,14 @@ const form = reactive({
   accounts: [emptyAccount()]
 })
 
+const accountKeyIssues = computed(() => getAccountKeyIssues(persisted.accounts, form.accounts, t))
+const keepLegacyAccountShape = computed(() => keepsSingleAccountShape(persisted.accounts, form.accounts))
+
 const isEmbedding = computed(() => props.kind === 'embedding')
 const editDialogVisible = ref(false)
 const dialogMode = ref('edit')
 const dialogAccountIndex = ref(null)
+const dialogSession = ref(0)
 const openingAccountIndex = ref(null)
 const visibleAccounts = computed(() => {
   if (dialogAccountIndex.value === null) {
@@ -462,6 +476,7 @@ const configList = computed(() => {
 })
 
 const openAddAccountDialog = () => {
+  dialogSession.value += 1
   resetFormFromPersisted()
   form.accounts.push(emptyAccount(isEmbedding.value ? 1024 : 0))
   dialogMode.value = 'add'
@@ -478,6 +493,7 @@ const removeSelectedAccount = () => {
 
 const openEditDialog = async (row, index) => {
   if (openingAccountIndex.value !== null) return
+  dialogSession.value += 1
   resetFormFromPersisted()
   dialogMode.value = 'edit'
   const selectedIndex = row && row.source === 'direct' ? index : null
@@ -489,26 +505,31 @@ const openEditDialog = async (row, index) => {
   openingAccountIndex.value = index
   let opened = false
   try {
-    const params = { include_api_key: 1 }
     const response = isEmbedding.value
-      ? await LlmRoutingApi.getTenantEmbeddingConfig(params)
-      : await LlmRoutingApi.getTenantRerankConfig(params)
+      ? await LlmRoutingApi.getTenantEmbeddingConfig()
+      : await LlmRoutingApi.getTenantRerankConfig()
     const data = normalizeConfig(response) || {}
-    const revealedAccounts = Array.isArray(data.accounts) ? data.accounts : []
-    if (revealedAccounts.length) {
-      form.accounts.forEach((account, accountIndex) => {
-        const revealed = revealedAccounts[accountIndex]
-        if (!revealed) return
-        account.api_key = revealed.api_key || ''
-        account.api_key_set = Boolean(revealed.api_key_set || revealed.api_key)
+    const detailAccounts = Array.isArray(data.accounts) && data.accounts.length > 0
+      ? data.accounts
+      : [{ base_url: data.base_url || '', model: data.model || '', api_key_set: Boolean(data.api_key_set) }]
+    const endpointsMatch = detailAccounts.length === persisted.accounts.length
+      && detailAccounts.every((account, accountIndex) => {
+        const saved = persisted.accounts[accountIndex]
+        return saved
+          && String(account.base_url || '').trim() === String(saved.base_url || '').trim()
+          && String(account.model || '').trim() === String(saved.model || '').trim()
       })
-    } else if (data.api_key && form.accounts[index]) {
-      form.accounts[index].api_key = data.api_key
-      form.accounts[index].api_key_set = true
+    if (!endpointsMatch) {
+      ElMessage.warning(t('modelJourney.changedConfig'))
+      return
     }
+    detailAccounts.forEach((account, accountIndex) => {
+      form.accounts[accountIndex].api_key = ''
+      form.accounts[accountIndex].api_key_set = Boolean(account.api_key_set)
+    })
     opened = true
   } catch {
-    ElMessage.warning('API Key 读取失败，请稍后重试')
+    ElMessage.error(t('modelJourney.loadFailed'))
   } finally {
     openingAccountIndex.value = null
     if (opened) {
@@ -620,19 +641,21 @@ const load = async () => {
     persisted.model = data.model || ''
     persisted.protocol = data.protocol || ''
     persisted.provider_name = data.provider_name || ''
-    const rawAccounts = Array.isArray(data.accounts) && data.accounts.length > 0
+    const hasAccountList = Array.isArray(data.accounts) && data.accounts.length > 0
+    const rawAccounts = hasAccountList
       ? data.accounts
       : [{
           base_url: data.base_url || '',
           api_key_set: Boolean(data.api_key_set),
           model: data.model || '',
           protocol: data.protocol || '',
-          dimensions: data.dimensions ?? (isEmbedding.value ? 1024 : 0)
+          dimensions: data.dimensions ?? (isEmbedding.value ? 1024 : 0),
+          legacy: true
         }]
     persisted.accounts = rawAccounts.map(normalizeAccount)
     resetFormFromPersisted()
-  } catch (error) {
-    ElMessage.error(`加载配置失败: ${error?.message || '请稍后重试'}`)
+  } catch {
+    ElMessage.error(t('modelJourney.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -675,6 +698,11 @@ const save = async () => {
       ElMessage.warning(directError)
       return
     }
+    const keyIssue = accountKeyIssues.value.find(Boolean)
+    if (keyIssue) {
+      ElMessage.warning(keyIssue)
+      return
+    }
   }
   saving.value = true
   try {
@@ -689,6 +717,7 @@ const save = async () => {
       protocol: platformSource ? form.protocol : firstAccount.protocol,
       accounts
     }
+    if (!platformSource && keepLegacyAccountShape.value) delete payload.accounts
     if (isEmbedding.value) {
       payload.dimensions = platformSource
         ? 1024
@@ -700,8 +729,8 @@ const save = async () => {
     ElMessage.success(res?.message || '保存成功')
     await load()
     editDialogVisible.value = false
-  } catch (error) {
-    ElMessage.error(`保存失败: ${error?.message || '请稍后重试'}`)
+  } catch {
+    ElMessage.error(t('modelJourney.saveFailed'))
   } finally {
     saving.value = false
   }
@@ -730,5 +759,6 @@ defineExpose({ load })
 .config-form { max-width: 920px; }
 .account-card { width: 100%; border: 1px solid #ebeef5; border-radius: 6px; padding: 12px; background: #fafafa; }
 .account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.account-advanced { grid-column: 1 / -1; }
 .account-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
 </style>

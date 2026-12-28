@@ -268,6 +268,36 @@
         label-width="130px"
         size="small"
       >
+        <el-alert
+          v-if="suggestionText"
+          :title="suggestionText"
+          type="info"
+          :closable="false"
+          data-testid="account-suggestion"
+        />
+        <el-form-item v-if="suggestedOwner">
+          <el-button
+            data-testid="apply-owner"
+            @click="applySuggestedOwner"
+          >
+            {{ t('accountJourney.applyOwner', { person: suggestedOwner.real_name || suggestedOwner.username || `#${suggestedOwner.id}` }) }}
+          </el-button>
+        </el-form-item>
+        <el-form-item v-if="suggestedReplyAgent">
+          <el-button
+            data-testid="apply-reply"
+            @click="applySuggestedReplyAgent"
+          >
+            {{ t('accountJourney.applyAgent', { agent: suggestedReplyAgent.name }) }}
+          </el-button>
+        </el-form-item>
+        <el-alert
+          v-if="suggestionUnavailable"
+          :title="t('accountJourney.noSuggestion')"
+          type="warning"
+          :closable="false"
+          data-testid="suggestion-unavailable"
+        />
         <el-form-item
           label="所属分组"
           required
@@ -338,6 +368,11 @@
             />
           </el-select>
           <span class="hint">负责人就是该账号通知（线索、供应链等）的唯一收件人；其企微/飞书/TG 身份在「人员管理」里配置。历史手填的非员工 ID 会原样保留。</span>
+          <OwnerNotifyPreview
+            v-if="form.ownerUserIDs.length"
+            :owner-ids="form.ownerUserIDs"
+            :employees="employees"
+          />
         </el-form-item>
         <el-form-item label="账号状态">
           <el-switch
@@ -358,6 +393,115 @@
           {{ $t('channels.disabledWithPolicyWarning') }}
         </el-alert>
 
+        <el-alert
+          v-if="pendingSupplyChainBinding"
+          :title="t('accountJourney.bindingFailed')"
+          type="warning"
+          :closable="false"
+          data-testid="binding-incomplete"
+        >
+          <el-button
+            link
+            type="primary"
+            data-testid="retry-supply-chain-binding"
+            :loading="retryingBinding"
+            @click="retrySupplyChainBinding"
+          >
+            {{ t('accountJourney.retry') }}
+          </el-button>
+        </el-alert>
+        <el-alert
+          v-if="bindingConflict"
+          :title="t('accountJourney.conflict')"
+          type="warning"
+          :closable="false"
+          data-testid="binding-conflict"
+        />
+        <p class="hint account-feature-guide">
+          {{ t('accountJourney.pick') }}
+        </p>
+        <div class="account-feature-actions">
+          <el-button
+            v-if="!featureAdded('reply')"
+            data-testid="add-reply"
+            @click="addFeature('reply')"
+          >
+            {{ t('accountJourney.add', { feature: t('accountJourney.reply') }) }}
+          </el-button>
+          <template v-else>
+            <el-button
+              data-testid="reply-pause"
+              @click="pauseFeature('reply')"
+            >
+              {{ t('accountJourney.pause') }}
+            </el-button>
+            <el-button
+              data-testid="remove-reply"
+              @click="removeFeature('reply')"
+            >
+              {{ t('accountJourney.remove') }}
+            </el-button>
+          </template>
+          <el-button
+            v-if="!featureAdded('lead')"
+            data-testid="add-lead"
+            @click="addFeature('lead')"
+          >
+            {{ t('accountJourney.add', { feature: t('accountJourney.lead') }) }}
+          </el-button>
+          <template v-else>
+            <el-button
+              data-testid="lead-pause"
+              @click="pauseFeature('lead')"
+            >
+              {{ t('accountJourney.pause') }}
+            </el-button>
+            <el-button
+              data-testid="remove-lead"
+              @click="removeFeature('lead')"
+            >
+              {{ t('accountJourney.remove') }}
+            </el-button>
+          </template>
+          <el-button
+            v-if="!featureAdded('profile')"
+            data-testid="add-profile"
+            @click="addFeature('profile')"
+          >
+            {{ t('accountJourney.add', { feature: t('accountJourney.profile') }) }}
+          </el-button>
+          <template v-else>
+            <el-button
+              data-testid="profile-pause"
+              @click="pauseFeature('profile')"
+            >
+              {{ t('accountJourney.pause') }}
+            </el-button>
+            <el-button
+              data-testid="remove-profile"
+              @click="removeFeature('profile')"
+            >
+              {{ t('accountJourney.remove') }}
+            </el-button>
+          </template>
+        </div>
+        <p
+          v-for="feature in enabledFeatures"
+          :key="feature.kind"
+          class="hint account-feature-status"
+          :data-testid="`policy-${feature.kind}`"
+        >
+          {{ featureStatusText(feature.kind) }}
+        </p>
+        <p
+          v-for="issue in validationIssues"
+          :key="issue.kind"
+          class="account-feature-issue"
+          :data-testid="`issue-${issue.kind}`"
+        >
+          {{ t('accountJourney.missing', { feature: t(`accountJourney.${issue.kind}`) }) }}
+        </p>
+
         <el-divider content-position="left">
           自动回复智能体
         </el-divider>
@@ -369,7 +513,7 @@
           <span class="hint">关闭后该账号不触发意图识别/拟人工回复，不影响线索发现</span>
         </el-form-item>
         <el-form-item
-          v-if="form.autoReplyOn"
+          v-if="featureAdded('reply')"
           label="绑定智能体"
         >
           <el-select
@@ -383,6 +527,7 @@
               :key="a.id"
               :label="a.name"
               :value="a.id"
+              :disabled="!isActiveAgent(a)"
             />
           </el-select>
         </el-form-item>
@@ -398,7 +543,7 @@
           <span class="hint">{{ $t('channels.leadMiningHint') }}</span>
         </el-form-item>
         <el-form-item
-          v-if="form.leadMiningOn"
+          v-if="featureAdded('lead')"
           label="绑定智能体"
         >
           <el-select
@@ -412,6 +557,7 @@
               :key="a.id"
               :label="a.name"
               :value="a.id"
+              :disabled="!isActiveAgent(a)"
             />
           </el-select>
         </el-form-item>
@@ -427,7 +573,7 @@
           <span class="hint">{{ $t('navigationGuide.pages.channelAccount.profileTrigger') }}</span>
         </el-form-item>
         <el-form-item
-          v-if="form.profileAgentOn"
+          v-if="featureAdded('profile')"
           label="绑定智能体"
         >
           <el-select
@@ -441,6 +587,7 @@
               :key="a.id"
               :label="a.name"
               :value="a.id"
+              :disabled="!isActiveAgent(a)"
             />
           </el-select>
         </el-form-item>
@@ -451,7 +598,6 @@
           <el-switch
             v-model="form.supplyChainOn"
             data-testid="supply-chain-enabled"
-            @change="onSupplyChainToggle"
           />
           <span class="hint">开启后由所选供应链智能体处理该账号的供需信息，通知发送给账号负责人</span>
         </el-form-item>
@@ -573,14 +719,36 @@
             v-model="form.group_profile_enabled"
             data-testid="group-profile-enabled"
           />
+          <el-input-number
+            v-if="form.group_profile_enabled"
+            v-model="form.group_profile_message_threshold"
+            data-testid="group-profile-threshold"
+            :min="1"
+            :max="10000"
+            :precision="0"
+            @change="markProfileThresholdPresent('group')"
+          />
         </el-form-item>
         <el-form-item :label="$t('navigationGuide.pages.channelAccount.privateProfile')">
           <el-switch
             v-model="form.private_profile_enabled"
             data-testid="private-profile-enabled"
           />
+          <el-input-number
+            v-if="form.private_profile_enabled"
+            v-model="form.private_profile_message_threshold"
+            data-testid="private-profile-threshold"
+            :min="1"
+            :max="10000"
+            :precision="0"
+            @change="markProfileThresholdPresent('private')"
+          />
         </el-form-item>
       </el-form>
+      <AccountRuntimeCheck
+        v-if="editingId && detailReady"
+        :account-id="editingId"
+      />
       <template #footer>
         <el-button @click="dialogVisible = false">
           取消
@@ -713,9 +881,11 @@ import channelIdentifyCodeApi from '@/api/channelIdentifyCode.js'
 import { listAgents } from '@/api/aiAgent.js'
 import { filterReplyAiAgents } from '@/constants/aiAgentType'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
+import OwnerNotifyPreview from '@/views/channels/OwnerNotifyPreview.vue'
 import { listSupplyChainAgents, listSupplyChainBindings, saveSupplyChainAccountBinding } from '@/api/supplyChain'
 import { listSystemUsers } from '@/api/systemUser.js'
 import ReplyGroupGrants from '@/components/ReplyGroupGrants.vue'
+import AccountRuntimeCheck from '@/views/channels/AccountRuntimeCheck.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import { useUserStore } from '@/stores/user'
 
@@ -723,7 +893,11 @@ const catalog = useChannelCatalogStore()
 const userStore = useUserStore()
 const { t } = useI18n()
 const props = defineProps({
-  focusAccountId: { type: [String, Number], default: '' }
+  focusAccountId: { type: [String, Number], default: '' },
+  initialGroupCode: { type: String, default: '' },
+  entrySource: { type: String, default: '' },
+  suggestedOwnerId: { type: [String, Number], default: '' },
+  suggestedReplyAgentId: { type: [String, Number], default: '' }
 })
 const emit = defineEmits(['focusConsumed'])
 const loading = ref(false)
@@ -736,8 +910,16 @@ const profileAgents = ref([])
 const supplyChainAgents = ref([])
 const supplyChainBindings = ref([])
 const employees = ref([])
+const employeesLoaded = ref(false)
+const replyAgentsLoaded = ref(false)
 const filter = reactive({ group_code: '', keyword: '' })
 const groupOptions = ref([])
+const initialCreateGroupCode = ref('')
+let initialGroupHandled = false
+const pendingSupplyChainBinding = ref(null)
+const bindingConflict = ref(false)
+const retryingBinding = ref(false)
+const profileThresholdPresence = reactive({ group: false, private: false })
 
 function normalizeListPayload(payload) {
   if (Array.isArray(payload)) return payload
@@ -750,6 +932,14 @@ function normalizeListPayload(payload) {
 async function loadChannelGroups() {
   try {
     groupOptions.value = normalizeListPayload(await listChannelGroupOptions())
+    if (!initialGroupHandled) {
+      const initialGroupCode = String(props.initialGroupCode || '').trim()
+      if (initialGroupCode && groupOptions.value.some(group => group.group_code === initialGroupCode)) {
+        filter.group_code = initialGroupCode
+        initialCreateGroupCode.value = initialGroupCode
+      }
+      initialGroupHandled = true
+    }
   } catch (e) {
     ElMessage.warning('加载渠道分组失败：' + (e.message || '未知错误'))
   }
@@ -787,6 +977,8 @@ async function loadEmployees() {
     employees.value = owners
   } catch (e) {
     ElMessage.error(e?.message || '加载员工列表失败')
+  } finally {
+    employeesLoaded.value = true
   }
 }
 
@@ -801,11 +993,13 @@ const defaultMessagePolicy = {
   group_lead_enabled: false,
   group_lead_message_threshold: 20,
   group_profile_enabled: false,
+  group_profile_message_threshold: 100,
   private_reply_enabled: false,
   private_reply_message_threshold: 2,
   private_lead_enabled: false,
   private_lead_message_threshold: 2,
-  private_profile_enabled: false
+  private_profile_enabled: false,
+  private_profile_message_threshold: 1
 }
 const messagePolicyHint = computed(() => t('channels.messagePolicyHint', defaultMessagePolicy))
 const replyGrantGroupCode = computed(() => form.group_code || '')
@@ -905,6 +1099,8 @@ function resetForm() {
     supplyChainOn: false, supply_chain_agent_id: null,
     ownerUserIDs: [], dataScope: ''
   })
+  profileThresholdPresence.group = true
+  profileThresholdPresence.private = true
 }
 
 function openCreate() {
@@ -912,10 +1108,14 @@ function openCreate() {
   detailReady.value = true
   editingId.value = null
   resetForm()
+  form.group_code = initialCreateGroupCode.value
+  initialCreateGroupCode.value = ''
   dialogVisible.value = true
 }
 
-function fillAccountForm(row) {
+function fillAccountForm(row, thresholdPresence = null) {
+  profileThresholdPresence.group = thresholdPresence?.group ?? Object.prototype.hasOwnProperty.call(row, 'group_profile_message_threshold')
+  profileThresholdPresence.private = thresholdPresence?.private ?? Object.prototype.hasOwnProperty.call(row, 'private_profile_message_threshold')
   const supplyChainBinding = supplyChainBindings.value.find((item) => String(item.channel_account_id) === String(row.id ?? row.channel_account_id ?? ''))
   Object.assign(form, {
     ...messagePolicyFrom(row),
@@ -948,7 +1148,10 @@ async function openEdit(row) {
     const detail = await channelAccountApi.getAccount(row.id)
     if (revision !== editRevision || !dialogVisible.value) return
     if (!detail || (detail.id != null && detail.id !== row.id)) throw new Error(t('channels.accountDetailMismatch'))
-    fillAccountForm({ ...row, ...detail })
+    fillAccountForm({ ...row, ...detail }, {
+      group: Object.prototype.hasOwnProperty.call(detail, 'group_profile_message_threshold'),
+      private: Object.prototype.hasOwnProperty.call(detail, 'private_profile_message_threshold')
+    })
     detailReady.value = true
   } catch (e) {
     if (revision !== editRevision || !dialogVisible.value) return
@@ -969,7 +1172,10 @@ async function openEditByID(rawID) {
     const detail = await channelAccountApi.getAccount(id)
     if (revision !== editRevision || !dialogVisible.value) return
     if (!detail || (detail.id != null && Number(detail.id) !== id)) throw new Error(t('channels.accountDetailMismatch'))
-    fillAccountForm(detail)
+    fillAccountForm(detail, {
+      group: Object.prototype.hasOwnProperty.call(detail, 'group_profile_message_threshold'),
+      private: Object.prototype.hasOwnProperty.call(detail, 'private_profile_message_threshold')
+    })
     detailReady.value = true
   } catch (e) {
     if (revision !== editRevision || !dialogVisible.value) return
@@ -1000,6 +1206,104 @@ function messagePolicyFrom(account) {
   return Object.fromEntries(Object.entries(defaultMessagePolicy).map(([key, fallback]) => [key, account[key] ?? fallback]))
 }
 
+function isActiveAgent(agent) {
+  return agent?.status == null || agent.status === 1 || agent.status === '1' || agent.status === 'active'
+}
+
+const suggestedOwner = computed(() => {
+  const id = String(props.suggestedOwnerId || '').trim()
+  return id ? employees.value.find(employee => String(employee.id) === id && (employee.status == null || employee.status === 1 || employee.status === 'active')) || null : null
+})
+const suggestedReplyAgent = computed(() => {
+  const id = String(props.suggestedReplyAgentId || '').trim()
+  return id ? autoReplyAgents.value.find(agent => String(agent.id) === id && isActiveAgent(agent)) || null : null
+})
+const suggestionText = computed(() => props.entrySource || props.suggestedOwnerId || props.suggestedReplyAgentId
+  ? t('accountJourney.suggestion')
+  : '')
+const suggestionUnavailable = computed(() =>
+  (employeesLoaded.value && props.suggestedOwnerId && !suggestedOwner.value) ||
+  (replyAgentsLoaded.value && props.suggestedReplyAgentId && !suggestedReplyAgent.value)
+)
+
+function applySuggestedOwner() {
+  if (!suggestedOwner.value) return
+  const id = String(suggestedOwner.value.id)
+  form.ownerUserIDs = mergeOwnerUserIDs([...form.ownerUserIDs, id])
+}
+
+function applySuggestedReplyAgent() {
+  if (!suggestedReplyAgent.value) return
+  form.auto_reply_agent_id = suggestedReplyAgent.value.id
+  form.autoReplyOn = true
+  form.group_reply_enabled = false
+  form.private_reply_enabled = false
+}
+
+function addFeature(kind) {
+  const feature = {
+    reply: ['autoReplyOn', 'auto_reply_agent_id'],
+    lead: ['leadMiningOn', 'lead_mining_agent_id'],
+    profile: ['profileAgentOn', 'customer_profile_agent_id']
+  }[kind]
+  if (!feature) return
+  form[feature[0]] = true
+  form[`group_${kind}_enabled`] = false
+  form[`private_${kind}_enabled`] = false
+}
+
+function pauseFeature(kind) {
+  form[`group_${kind}_enabled`] = false
+  form[`private_${kind}_enabled`] = false
+}
+
+function removeFeature(kind) {
+  const feature = {
+    reply: ['autoReplyOn', 'auto_reply_agent_id'],
+    lead: ['leadMiningOn', 'lead_mining_agent_id'],
+    profile: ['profileAgentOn', 'customer_profile_agent_id']
+  }[kind]
+  if (!feature) return
+  form[feature[0]] = false
+  form[feature[1]] = null
+  form[`group_${kind}_enabled`] = false
+  form[`private_${kind}_enabled`] = false
+}
+
+const featureKinds = [
+  { kind: 'reply', enabled: 'autoReplyOn', agent: 'auto_reply_agent_id', options: autoReplyAgents },
+  { kind: 'lead', enabled: 'leadMiningOn', agent: 'lead_mining_agent_id', options: leadMiningAgents },
+  { kind: 'profile', enabled: 'profileAgentOn', agent: 'customer_profile_agent_id', options: profileAgents }
+]
+const enabledFeatures = computed(() => featureKinds.filter(feature => form[feature.enabled] || form[feature.agent]))
+const validationIssues = computed(() => featureKinds.filter(feature => {
+  const hasScope = form[`group_${feature.kind}_enabled`] || form[`private_${feature.kind}_enabled`]
+  if (!form[feature.enabled] && !hasScope) return false
+  const selectedAgent = feature.options.value.find(agent => String(agent.id) === String(form[feature.agent]))
+  return !selectedAgent || !isActiveAgent(selectedAgent)
+}))
+
+function featureAdded(kind) {
+  const feature = featureKinds.find(item => item.kind === kind)
+  return !!feature && (form[feature.enabled] || !!form[feature.agent])
+}
+
+function featureStatusText(kind) {
+  if (!form.statusOn) return t('accountJourney.disabled')
+  const feature = featureKinds.find(item => item.kind === kind)
+  if (!feature) return ''
+  const selectedScopes = [
+    form[`group_${kind}_enabled`] ? t('accountJourney.group') : '',
+    form[`private_${kind}_enabled`] ? t('accountJourney.private') : ''
+  ].filter(Boolean)
+  if (!selectedScopes.length) return t('accountJourney.paused')
+  return t('accountJourney.enabled', { scopes: selectedScopes.join('、') })
+}
+
+function markProfileThresholdPresent(scope) {
+  profileThresholdPresence[scope] = true
+}
+
 function accountModuleEnabled(account, kind) {
   const bindings = {
     reply: account.auto_reply_agent_id,
@@ -1010,19 +1314,24 @@ function accountModuleEnabled(account, kind) {
 }
 
 function onAutoReplyToggle(on) {
-  if (!on) form.auto_reply_agent_id = null
+  if (!on) {
+    form.group_reply_enabled = false
+    form.private_reply_enabled = false
+  }
 }
 
 function onLeadMiningToggle(on) {
-  if (!on) form.lead_mining_agent_id = null
+  if (!on) {
+    form.group_lead_enabled = false
+    form.private_lead_enabled = false
+  }
 }
 
 function onProfileToggle(on) {
-  if (!on) form.customer_profile_agent_id = null
-}
-
-function onSupplyChainToggle(on) {
-  if (!on) form.supply_chain_agent_id = null
+  if (!on) {
+    form.group_profile_enabled = false
+    form.private_profile_enabled = false
+  }
 }
 
 function normalizeOptionList(payload) {
@@ -1051,7 +1360,11 @@ async function loadSupplyChainBindings() {
 
 async function onSave() {
   if (!detailReady.value || saving.value) return
-  if (!form.group_code || !form.name) {
+  if (pendingSupplyChainBinding.value && String(pendingSupplyChainBinding.value.accountId) === String(editingId.value)) {
+    ElMessage.warning(t('accountJourney.bindingFailed'))
+    return
+  }
+  if (!form.group_code || !groupOptions.value.some(group => group.group_code === form.group_code) || !form.name) {
     ElMessage.warning('渠道分组与账号名称必填')
     return
   }
@@ -1059,15 +1372,7 @@ async function onSave() {
     ElMessage.warning(t('channels.senderNameMarkRequired'))
     return
   }
-  const agentBindings = [
-    { kind: 'reply', enabled: form.autoReplyOn, agentId: form.auto_reply_agent_id, options: autoReplyAgents.value },
-    { kind: 'lead', enabled: form.leadMiningOn, agentId: form.lead_mining_agent_id, options: leadMiningAgents.value },
-    { kind: 'profile', enabled: form.profileAgentOn, agentId: form.customer_profile_agent_id, options: profileAgents.value }
-  ]
-  if (agentBindings.some(({ kind, enabled, agentId, options }) => {
-    if (!enabled) return form[`group_${kind}_enabled`] || form[`private_${kind}_enabled`]
-    return !agentId || !options.some(agent => String(agent.id) === String(agentId))
-  })) {
+  if (validationIssues.value.length) {
     ElMessage.warning(t('请选择智能体'))
     return
   }
@@ -1084,44 +1389,54 @@ async function onSave() {
     remark: form.remark,
     self_identify_name: form.self_identify_name,
     status: form.statusOn ? 1 : 0,
-    auto_reply_agent_id: form.autoReplyOn ? form.auto_reply_agent_id : null,
-    lead_mining_agent_id: form.leadMiningOn ? form.lead_mining_agent_id : null,
-    customer_profile_agent_id: form.profileAgentOn ? form.customer_profile_agent_id : null,
+    auto_reply_agent_id: featureAdded('reply') ? form.auto_reply_agent_id : null,
+    lead_mining_agent_id: featureAdded('lead') ? form.lead_mining_agent_id : null,
+    customer_profile_agent_id: featureAdded('profile') ? form.customer_profile_agent_id : null,
     owner_user_ids: mergeOwnerUserIDs(form.ownerUserIDs),
     data_scope: form.dataScope || ''
   }
+  if (editingId.value) {
+    if (!profileThresholdPresence.group && !form.group_profile_enabled) delete payload.group_profile_message_threshold
+    if (!profileThresholdPresence.private && !form.private_profile_enabled) delete payload.private_profile_message_threshold
+  }
+  let accountId = editingId.value
   try {
-    let accountId = editingId.value
     if (accountId) {
       await channelAccountApi.updateAccount(accountId, payload)
     } else {
       const created = await channelAccountApi.createAccount(payload)
       accountId = created?.id ?? created?.data?.id ?? created?.data?.data?.id ?? null
-      if (!accountId) {
+      if (!/^[1-9]\d*$/.test(String(accountId ?? '').trim())) {
+        dialogVisible.value = false
+        ElMessage.warning(t('accountJourney.noId'))
         await loadList()
-        const matched = accounts.value.find(account => account.group_code === form.group_code && account.name === form.name && account.self_identify_name === form.self_identify_name)
-        accountId = matched?.id ?? null
+        return
       }
-      if (!accountId) throw new Error('无法获取新建账号 ID')
       editingId.value = accountId
     }
     const existingBinding = supplyChainBindings.value.find(item => String(item.channel_account_id) === String(accountId))
-    if (form.supplyChainOn) {
-      await saveSupplyChainAccountBinding({
-        channel_account_id: String(accountId),
-        agent_id: Number(form.supply_chain_agent_id),
-        enabled: true,
-        reason: '渠道账号页同步绑定'
-      })
-      await loadSupplyChainBindings()
-    } else if (existingBinding && Number(existingBinding.agent_id) > 0) {
-      await saveSupplyChainAccountBinding({
-        channel_account_id: String(accountId),
-        agent_id: Number(existingBinding.agent_id),
-        enabled: false,
-        reason: '渠道账号页同步绑定'
-      })
-      await loadSupplyChainBindings()
+    const desiredBinding = form.supplyChainOn
+      ? { accountId: String(accountId), agentId: Number(form.supply_chain_agent_id), enabled: true }
+      : existingBinding && Number(existingBinding.agent_id) > 0
+        ? { accountId: String(accountId), agentId: Number(existingBinding.agent_id), enabled: false }
+        : null
+    if (desiredBinding) {
+      try {
+        await saveSupplyChainAccountBinding({
+          channel_account_id: desiredBinding.accountId,
+          agent_id: desiredBinding.agentId,
+          enabled: desiredBinding.enabled,
+          reason: '渠道账号页同步绑定'
+        })
+        pendingSupplyChainBinding.value = null
+        bindingConflict.value = false
+        loadSupplyChainBindings()
+      } catch {
+        pendingSupplyChainBinding.value = desiredBinding
+        bindingConflict.value = false
+        ElMessage.warning(t('accountJourney.bindingFailed'))
+        return
+      }
     }
     ElMessage.success('保存成功')
     dialogVisible.value = false
@@ -1130,6 +1445,44 @@ async function onSave() {
     ElMessage.error('保存失败：' + (e.message || '未知错误'))
   } finally {
     saving.value = false
+  }
+}
+
+async function retrySupplyChainBinding() {
+  const pending = pendingSupplyChainBinding.value
+  if (!pending || retryingBinding.value) return
+  retryingBinding.value = true
+  bindingConflict.value = false
+  try {
+    const current = normalizeOptionList(await listSupplyChainBindings())
+    supplyChainBindings.value = current
+    const accountBindings = current.filter(item => String(item.channel_account_id) === pending.accountId)
+    if (accountBindings.some(item => Number(item.agent_id) !== pending.agentId)) {
+      bindingConflict.value = true
+      return
+    }
+    const alreadyApplied = accountBindings.some(item =>
+      Number(item.agent_id) === pending.agentId &&
+      (item.enabled === true || item.enabled === 1 || item.enabled === '1') === pending.enabled
+    )
+    if (!alreadyApplied) {
+      await saveSupplyChainAccountBinding({
+        channel_account_id: pending.accountId,
+        agent_id: pending.agentId,
+        enabled: pending.enabled,
+        reason: '渠道账号页同步绑定'
+      })
+    }
+    pendingSupplyChainBinding.value = null
+    bindingConflict.value = false
+    ElMessage.success('保存成功')
+    dialogVisible.value = false
+    loadSupplyChainBindings()
+    await refreshAccounts()
+  } catch {
+    bindingConflict.value = true
+  } finally {
+    retryingBinding.value = false
   }
 }
 
@@ -1211,21 +1564,28 @@ async function loadCrossRef() {
   }
 }
 
-async function loadAgentOptions(request, options, filterAgents, errorKey) {
+async function loadAgentOptions(request, options, filterAgents, errorKey, loaded) {
   try {
     const response = await request()
     options.value = filterAgents(response?.list || response || [])
   } catch {
     ElMessage.warning(t(errorKey))
+  } finally {
+    if (loaded) loaded.value = true
   }
+}
+
+async function initializeAccounts() {
+  await loadChannelGroups()
+  await loadList()
 }
 
 onMounted(() => {
   catalog.ensure()
-  loadChannelGroups()
-  loadList()
+  initializeAccounts()
   loadEmployees()
-  loadAgentOptions(() => listAgents({}), autoReplyAgents, filterReplyAiAgents, 'navigationGuide.pages.channelAccount.replyLoadFailed')
+  loadAgentOptions(() => listAgents({}), autoReplyAgents, filterReplyAiAgents,
+    'navigationGuide.pages.channelAccount.replyLoadFailed', replyAgentsLoaded)
   loadAgentOptions(() => channelAccountApi.listLeadMiningAgents(), leadMiningAgents,
     agents => agents.filter(agent => agent.agent_type === 'lead_mining'), 'navigationGuide.pages.channelAccount.leadLoadFailed')
   loadAgentOptions(() => customerProfileAgentApi.listAgents({}), profileAgents,

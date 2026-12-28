@@ -15,6 +15,7 @@
               type="primary"
               href="#/channels/accounts"
               data-testid="adapter-open-accounts"
+              @click.prevent="openAccountsForGroup"
             >
               {{ t('adapterAccounts.openAccounts') }}
             </el-link>
@@ -98,6 +99,39 @@
         :title="t('adapterAccounts.loadFailed')"
         class="adapter-list-error"
       />
+      <el-button
+        v-if="listFailed"
+        data-testid="adapter-list-retry"
+        @click="loadList(1)"
+      >
+        {{ t('channelJourney.listRetry') }}
+      </el-button>
+
+      <div
+        v-if="createdAccountLink"
+        class="adapter-created-link"
+      >
+        <el-alert
+          type="success"
+          :closable="false"
+          :title="t('channelJourney.createdAccountReady')"
+        />
+        <el-button
+          type="primary"
+          size="small"
+          data-testid="adapter-created-continue"
+          @click="continueToCreatedAccount"
+        >
+          {{ t('channelJourney.continueCreatedAccount') }}
+        </el-button>
+      </div>
+      <el-alert
+        v-else-if="creationAssociationUnknown"
+        type="warning"
+        :closable="false"
+        :title="t('channelJourney.createdAccountUnknown')"
+        data-testid="adapter-created-association-unknown"
+      />
 
       <el-table
         v-loading="loading"
@@ -105,7 +139,7 @@
         stripe
         size="small"
         border
-        :empty-text="t('adapterAccounts.empty')"
+        :empty-text="listFailed ? '' : t('adapterAccounts.empty')"
         data-testid="adapter-table"
       >
         <el-table-column
@@ -175,7 +209,33 @@
           width="120"
         >
           <template #default="{ row }">
-            {{ row.channel_account_id || '-' }}
+            <span>{{ linkedBusinessAccountLabel(row) }}</span>
+            <el-button
+              v-if="businessAccountId(row)"
+              link
+              type="primary"
+              size="small"
+              :data-testid="`adapter-continue-${row.group_code}-${row.id}`"
+              @click="continueToBusinessAccount(row)"
+            >
+              {{ t('channelJourney.continueToAccount') }}
+            </el-button>
+            <span
+              v-else
+              class="adapter-link-unknown"
+            >
+              {{ t('channelJourney.adapterLinkUnknown') }}
+            </span>
+            <el-button
+              v-if="!businessAccountId(row)"
+              link
+              type="primary"
+              size="small"
+              :data-testid="`adapter-check-${row.group_code}-${row.id}`"
+              @click="loadList(1)"
+            >
+              {{ t('channelJourney.retry') }}
+            </el-button>
           </template>
         </el-table-column>
         <el-table-column
@@ -262,6 +322,15 @@
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination
+        v-if="total > pageSize"
+        v-model:current-page="currentPage"
+        :page-size="pageSize"
+        :total="total"
+        layout="prev, pager, next, total"
+        class="adapter-pagination"
+        @current-change="loadList"
+      />
     </el-card>
 
     <el-dialog
@@ -377,33 +446,79 @@
         :model="testForm"
       >
         <template v-if="testTarget.group_code === 'feishu'">
-          <el-form-item :label="t('adapterAccounts.testFields.openId')" required>
-            <el-input v-model="testForm.open_id" data-testid="adapter-test-open_id" />
+          <el-form-item
+            :label="t('adapterAccounts.testFields.openId')"
+            required
+          >
+            <el-input
+              v-model="testForm.open_id"
+              data-testid="adapter-test-open_id"
+            />
           </el-form-item>
-          <el-form-item :label="t('adapterAccounts.testFields.content')" required>
-            <el-input v-model="testForm.content" data-testid="adapter-test-content" />
+          <el-form-item
+            :label="t('adapterAccounts.testFields.content')"
+            required
+          >
+            <el-input
+              v-model="testForm.content"
+              data-testid="adapter-test-content"
+            />
           </el-form-item>
         </template>
         <template v-else-if="testTarget.group_code === 'wecom'">
-          <el-form-item :label="t('adapterAccounts.testFields.toUser')" required>
-            <el-input v-model="testForm.to_user" data-testid="adapter-test-to_user" />
+          <el-form-item
+            :label="t('adapterAccounts.testFields.toUser')"
+            required
+          >
+            <el-input
+              v-model="testForm.to_user"
+              data-testid="adapter-test-to_user"
+            />
           </el-form-item>
-          <el-form-item :label="t('adapterAccounts.testFields.content')" required>
-            <el-input v-model="testForm.content" data-testid="adapter-test-content" />
+          <el-form-item
+            :label="t('adapterAccounts.testFields.content')"
+            required
+          >
+            <el-input
+              v-model="testForm.content"
+              data-testid="adapter-test-content"
+            />
           </el-form-item>
           <el-form-item :label="t('adapterAccounts.testFields.toType')">
-            <el-select v-model="testForm.to_type" data-testid="adapter-test-to_type" style="width: 100%">
-              <el-option :label="t('adapterAccounts.testFields.app')" value="app" />
-              <el-option :label="t('adapterAccounts.testFields.external')" value="external" />
+            <el-select
+              v-model="testForm.to_type"
+              data-testid="adapter-test-to_type"
+              style="width: 100%"
+            >
+              <el-option
+                :label="t('adapterAccounts.testFields.app')"
+                value="app"
+              />
+              <el-option
+                :label="t('adapterAccounts.testFields.external')"
+                value="external"
+              />
             </el-select>
           </el-form-item>
         </template>
         <template v-else>
-          <el-form-item :label="t('adapterAccounts.testFields.chatId')" required>
-            <el-input v-model="testForm.chat_id" data-testid="adapter-test-chat_id" />
+          <el-form-item
+            :label="t('adapterAccounts.testFields.chatId')"
+            required
+          >
+            <el-input
+              v-model="testForm.chat_id"
+              data-testid="adapter-test-chat_id"
+            />
           </el-form-item>
-          <el-form-item :label="t('adapterAccounts.testFields.text')" required>
-            <el-input v-model="testForm.text" data-testid="adapter-test-text" />
+          <el-form-item
+            :label="t('adapterAccounts.testFields.text')"
+            required
+          >
+            <el-input
+              v-model="testForm.text"
+              data-testid="adapter-test-text"
+            />
           </el-form-item>
         </template>
       </el-form>
@@ -427,10 +542,19 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import adapterAccountApi from '@/api/adapterAccount.js'
+import channelAccountApi from '@/api/channelAccount.js'
 
 const { t } = useI18n()
+const router = useRouter()
+const props = defineProps({
+  initialGroupCode: {
+    type: String,
+    default: ''
+  }
+})
 
 const ADAPTER_GROUPS = [
   { value: 'feishu', labelKey: 'adapterAccounts.groups.feishu' },
@@ -494,6 +618,12 @@ const listFailed = ref(false)
 const saving = ref(false)
 const testing = ref(false)
 const rows = ref([])
+const currentPage = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+const businessAccounts = ref([])
+const createdAccountLink = ref(null)
+const creationAssociationUnknown = ref(false)
 const filter = reactive({ group_code: '', keyword: '' })
 let latestListRequest = 0
 
@@ -562,17 +692,68 @@ function normalizeListPayload(payload) {
   return []
 }
 
-async function loadList() {
+function normalizeBusinessAccountId(value) {
+  const id = String(value ?? '').trim()
+  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : ''
+}
+
+function businessAccountId(row) {
+  return normalizeBusinessAccountId(row.channel_account_id)
+}
+
+function linkedBusinessAccount(row) {
+  const id = businessAccountId(row)
+  if (!id) return null
+  return businessAccounts.value.find(account =>
+    String(account.group_code || '').toLowerCase() === String(row.group_code || '').toLowerCase() &&
+    normalizeBusinessAccountId(account.id) === id
+  ) || null
+}
+
+function linkedBusinessAccountLabel(row) {
+  const id = businessAccountId(row)
+  if (!id) return '-'
+  const account = linkedBusinessAccount(row)
+  const name = account?.name || account?.account_name
+  return name ? `${name} (${id})` : id
+}
+
+async function loadBusinessAccounts(request) {
+  try {
+    const results = await Promise.all([
+      channelAccountApi.accountOptions({ status: 1 }),
+      channelAccountApi.accountOptions({ status: 0 })
+    ])
+    if (request !== latestListRequest) return
+    businessAccounts.value = results.flatMap(normalizeListPayload)
+  } catch {
+    if (request === latestListRequest) businessAccounts.value = []
+  }
+}
+
+async function loadList(nextPage = 1) {
   const request = ++latestListRequest
+  const page = Number.isSafeInteger(Number(nextPage)) && Number(nextPage) > 0 ? Number(nextPage) : 1
+  currentPage.value = page
   loading.value = true
   listFailed.value = false
   try {
     const params = {}
     if (filter.group_code) params.group_code = filter.group_code
     if (String(filter.keyword || '').trim()) params.keyword = String(filter.keyword).trim()
+    if (page > 1) {
+      params.page = page
+      params.page_size = pageSize.value
+    }
     const result = await adapterAccountApi.list(params)
     if (request !== latestListRequest) return
     rows.value = normalizeListPayload(result)
+    const metadata = result?.data && !Array.isArray(result.data) ? result.data : result
+    const responsePageSize = Number(metadata?.page_size)
+    const responseTotal = Number(metadata?.total)
+    if (Number.isSafeInteger(responsePageSize) && responsePageSize > 0) pageSize.value = responsePageSize
+    total.value = Number.isSafeInteger(responseTotal) && responseTotal >= 0 ? responseTotal : rows.value.length
+    await loadBusinessAccounts(request)
   } catch {
     if (request !== latestListRequest) return
     rows.value = []
@@ -585,7 +766,37 @@ async function loadList() {
 function resetFilter() {
   filter.group_code = ''
   filter.keyword = ''
-  loadList()
+  loadList(1)
+}
+
+function openAccountsForGroup() {
+  const groupCode = ADAPTER_GROUPS.some(group => group.value === filter.group_code)
+    ? filter.group_code
+    : ''
+  const query = { source: 'adapters' }
+  if (groupCode) query.group_code = groupCode
+  router.push({ path: '/channels/accounts', query })
+}
+
+function continueToBusinessAccount(row) {
+  const accountId = businessAccountId(row)
+  if (!accountId) return
+  router.push({
+    path: '/channels/accounts',
+    query: { group_code: row.group_code, source: 'adapters', channel_account_id: accountId }
+  })
+}
+
+function continueToCreatedAccount() {
+  if (!createdAccountLink.value) return
+  router.push({
+    path: '/channels/accounts',
+    query: {
+      group_code: createdAccountLink.value.groupCode,
+      source: 'adapters',
+      channel_account_id: createdAccountLink.value.accountId
+    }
+  })
 }
 
 function defaultFormForGroup(groupCode) {
@@ -606,7 +817,12 @@ function replaceForm(next) {
 function openCreate() {
   editingId.value = null
   editingRow.value = null
-  replaceForm(defaultFormForGroup('feishu'))
+  createdAccountLink.value = null
+  creationAssociationUnknown.value = false
+  const groupCode = ADAPTER_GROUPS.some(group => group.value === props.initialGroupCode)
+    ? props.initialGroupCode
+    : 'feishu'
+  replaceForm(defaultFormForGroup(groupCode))
   dialogVisible.value = true
 }
 
@@ -703,7 +919,15 @@ async function submitForm() {
       await adapterAccountApi.update(payload.group_code, editingId.value, payload)
       ElMessage.success(t('adapterAccounts.updateSuccess'))
     } else {
-      await adapterAccountApi.create(payload)
+      createdAccountLink.value = null
+      creationAssociationUnknown.value = false
+      const result = await adapterAccountApi.create(payload)
+      const created = result?.data ?? result
+      const accountId = normalizeBusinessAccountId(created?.channel_account_id)
+      createdAccountLink.value = accountId
+        ? { groupCode: payload.group_code, accountId }
+        : null
+      creationAssociationUnknown.value = !accountId
       ElMessage.success(t('adapterAccounts.createSuccess'))
     }
     dialogVisible.value = false
@@ -840,7 +1064,10 @@ async function submitTestSend() {
   }
 }
 
-onMounted(loadList)
+onMounted(() => {
+  if (ADAPTER_GROUPS.some(group => group.value === props.initialGroupCode)) filter.group_code = props.initialGroupCode
+  loadList(1)
+})
 </script>
 
 <style scoped>

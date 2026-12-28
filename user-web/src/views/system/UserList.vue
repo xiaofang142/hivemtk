@@ -17,6 +17,7 @@
         </el-button>
         <el-button
           :loading="senderLoading"
+          data-testid="tenant-sender-settings"
           @click="openSenderSettings"
         >
           <el-icon><Bell /></el-icon>
@@ -24,6 +25,25 @@
         </el-button>
       </div>
     </el-card>
+
+    <el-alert
+      v-if="createdEmployeeId"
+      type="success"
+      :closable="true"
+      show-icon
+      class="created-employee-alert"
+      @close="createdEmployeeId = ''"
+    >
+      <span>{{ t('employeeJourney.createdEmployee', { name: createdEmployeeName }) }}</span>
+      <el-button
+        link
+        type="primary"
+        data-testid="assign-created-employee"
+        @click="openAccountsForCreatedEmployee"
+      >
+        {{ t('employeeJourney.assignOwner') }}
+      </el-button>
+    </el-alert>
 
     <el-row
       :gutter="20"
@@ -203,7 +223,13 @@
           min-width="220"
         >
           <template #default="{ row }">
-            <template v-if="notifySettingsByUser[row.id]?.channels?.length">
+            <span
+              v-if="overviewLoadFailed"
+              class="notify-empty"
+            >
+              {{ t('employeeJourney.overviewUnknown') }}
+            </span>
+            <template v-else-if="notifySettingsByUser[row.id]?.channels?.length">
               <el-tag
                 v-for="channel in notifySettingsByUser[row.id].channels"
                 :key="channel"
@@ -309,6 +335,34 @@
       width="600px"
       @close="resetForm"
     >
+      <el-alert
+        v-if="employeeSaveMissingId"
+        type="warning"
+        :closable="false"
+        show-icon
+        data-testid="employee-save-missing-id"
+      >
+        {{ t('employeeNotify.saveMissingUser') }}
+      </el-alert>
+      <el-alert
+        v-if="pendingNotifySave"
+        type="warning"
+        :closable="false"
+        show-icon
+        data-testid="notify-save-failed"
+        class="notify-save-alert"
+      >
+        <div>{{ t('employeeNotify.accountSavedNotifyFailed', { name: pendingNotifySave.name, channel: pendingNotifySave.channel }) }}</div>
+        <el-button
+          link
+          type="primary"
+          :loading="notifyRetrying"
+          data-testid="retry-notify-only"
+          @click="retryNotifyOnly"
+        >
+          {{ t('employeeJourney.retryNotifyOnly') }}
+        </el-button>
+      </el-alert>
       <el-form
         ref="formRef"
         :model="form"
@@ -352,6 +406,15 @@
             />
           </el-select>
         </el-form-item>
+        <div class="employee-role-summary">
+          <span v-if="roleSummaryLoading">{{ t('employeeJourney.roleSummaryLoading') }}</span>
+          <template v-else>
+            <span>{{ t('employeeJourney.roleSummaryLabel') }}</span>
+            <span v-if="roleMenuLabels.length">{{ roleMenuLabels.join('、') }}</span>
+            <span v-else>{{ t('employeeJourney.noGrantedFeatures') }}</span>
+            <span>{{ t('employeeJourney.dataPermissionsSeparate') }}</span>
+          </template>
+        </div>
         <el-form-item
           :label="t('systemUser.phone')"
           prop="phone"
@@ -359,7 +422,7 @@
           <el-input v-model="form.phone" />
         </el-form-item>
         <el-form-item
-          v-if="!form.id"
+          v-if="!form.id && !employeeSaveMissingId"
           :label="t('systemUser.initialPassword')"
           prop="password"
         >
@@ -384,7 +447,62 @@
           </el-radio-group>
         </el-form-item>
 
+        <section
+          v-if="form.id"
+          class="employee-owned-accounts"
+          data-testid="employee-owned-accounts"
+        >
+          <div class="employee-owned-heading">
+            {{ t('employeeJourney.ownedAccounts') }}
+          </div>
+          <span v-if="ownedAccountsLoading">{{ t('employeeJourney.ownedAccountsLoading') }}</span>
+          <span v-else-if="ownedAccountsLoadFailed">{{ t('employeeJourney.ownedAccountsUnknown') }}</span>
+          <template v-else>
+            <div
+              v-for="account in ownedAccounts"
+              :key="account.id"
+              class="employee-owned-row"
+            >
+              <span>{{ account.name || t('employeeJourney.unnamedAccount') }} · {{ account.status === 1 ? t('systemUser.statusEnabled') : t('systemUser.statusDisabled') }}</span>
+              <el-button
+                link
+                type="primary"
+                :data-testid="`review-account-${account.id}`"
+                @click="openOwnedAccount(account.id)"
+              >
+                {{ t('employeeJourney.reviewAccount') }}
+              </el-button>
+            </div>
+            <span v-if="!ownedAccounts.length">{{ t('employeeJourney.noOwnedAccounts') }}</span>
+          </template>
+        </section>
+        <el-alert
+          v-if="form.id && Number(form.status) === 0 && disableImpact.length"
+          type="warning"
+          :closable="false"
+          show-icon
+          data-testid="disable-impact"
+        >
+          <div
+            v-for="item in disableImpact"
+            :key="item.id"
+          >
+            <span v-if="item.certainty === 'definite'">{{ t('employeeJourney.disableImpactDefinite', { name: item.name }) }}</span>
+            <span v-else>{{ t('employeeJourney.disableImpactUnknown', { name: item.name }) }}</span>
+          </div>
+        </el-alert>
+
+        <el-button
+          link
+          type="primary"
+          data-testid="toggle-employee-notify"
+          :aria-expanded="notificationsExpanded"
+          @click="toggleEmployeeNotifications"
+        >
+          {{ notificationsExpanded ? t('employeeJourney.collapseNotifications') : notificationSummary }}
+        </el-button>
         <div
+          v-if="notificationsExpanded"
           v-loading="notifySettingsLoading"
           data-testid="notify-config-section"
         >
@@ -529,7 +647,7 @@
         <el-button
           type="primary"
           :loading="submitting"
-          :disabled="notifySettingsLoading"
+          :disabled="notifySettingsLoading || employeeSaveMissingId || !!pendingNotifySave"
           @click="submitForm"
         >
           {{ t('systemUser.confirm') }}
@@ -558,6 +676,7 @@
           v-for="channel in externalSenderChannels"
           :key="channel"
           :label="channelLabel(channel)"
+          :data-testid="`tenant-sender-${channel}`"
         >
           <el-select
             v-model="senderForm[channel]"
@@ -597,6 +716,24 @@
           </div>
         </el-form-item>
       </el-form>
+      <el-alert
+        v-if="senderImpactLoadFailed"
+        type="warning"
+        :closable="false"
+        show-icon
+        data-testid="sender-impact-unknown"
+      >
+        {{ t('employeeJourney.senderImpactUnknown') }}
+      </el-alert>
+      <el-alert
+        v-if="senderImpactEntries.length"
+        type="info"
+        :closable="false"
+        show-icon
+        data-testid="sender-impact"
+      >
+        {{ t('employeeJourney.senderImpact', { names: senderImpactEntries.map((item) => item.name).join('、') }) }}
+      </el-alert>
       <template #footer>
         <el-button @click="senderDialogVisible = false">
           {{ t('systemUser.cancel') }}
@@ -616,11 +753,13 @@
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Bell } from '@element-plus/icons-vue'
 import {
   listSystemUsers,
   getSystemUserStats,
+  getSystemUser,
   createSystemUser,
   updateSystemUser,
   deleteSystemUser,
@@ -632,6 +771,8 @@ import {
   updateUserNotifySettings,
   getNotifyIdentityOptions
 } from '@/api/systemUser.js'
+import { channelAccountApi } from '@/api/channelAccount'
+import { getRoleMenuKeys, getUserMenus } from '@/api/menu'
 import PageState from '@/components/PageState.vue'
 import EmployeeNotifyIdentitySelect from '@/components/EmployeeNotifyIdentitySelect.vue'
 import { getRoleLabel, getRoleTagType } from '@/constants/role'
@@ -645,6 +786,8 @@ import {
 } from '@/utils/notifyChannel'
 
 const { t, locale } = useI18n()
+const route = useRoute()
+const router = useRouter()
 
 const editableRoleOptions = ['admin', 'customer_service', 'staff'].map((v) => ({
   value: v,
@@ -678,6 +821,18 @@ const externalSenderChannels = computed(() => notifyChannelGroups.value.filter(s
 const notifyChannels = computed(() => [IN_APP_NOTIFY_CHANNEL, ...externalChannels.value])
 const channelGroupByCode = computed(() => Object.fromEntries(notifyChannelGroups.value.map((group) => [group.group_code, group])))
 const overview = ref([])
+const overviewLoadFailed = ref(false)
+const notificationsExpanded = ref(false)
+const employeeSaveMissingId = ref(false)
+const pendingNotifySave = ref(null)
+const notifyRetrying = ref(false)
+const createdEmployeeId = ref('')
+const createdEmployeeName = ref('')
+const roleMenuLabels = ref([])
+const roleSummaryLoading = ref(false)
+const ownedAccountRecords = ref([])
+const ownedAccountsLoading = ref(false)
+const ownedAccountsLoadFailed = ref(false)
 const notifyForm = reactive({
   channels: [],
   event_types: ['lead_discovery'],
@@ -687,6 +842,7 @@ const notifyForm = reactive({
 const identityOptionsLoading = ref(false)
 const notifySettingsLoading = ref(false)
 const notifySettingsLoadFailed = ref(false)
+const tenantSettingsLoaded = ref(false)
 const emptyIdentityChannel = () => ({ options: [], available: false, reason: '' })
 const normalizeIdentityChannel = (raw) => ({
   options: Array.isArray(raw?.options)
@@ -707,6 +863,9 @@ const senderDialogVisible = ref(false)
 const senderLoading = ref(false)
 const senderSaving = ref(false)
 const senderOptionsLoading = ref(false)
+const senderImpactUsers = ref([])
+const senderImpactLoading = ref(false)
+const senderImpactLoadFailed = ref(false)
 const senderSettings = ref({ options: [], selected: {} })
 const senderForm = reactive({})
 const defaultSenderIDs = () => {
@@ -725,6 +884,42 @@ const notifySettingsByUser = computed(() => {
     if (item?.user_id) result[item.user_id] = item
   })
   return result
+})
+const notificationSummary = computed(() => t('employeeJourney.defaultSummary'))
+const ownedAccounts = computed(() => ownedAccountRecords.value.filter((account) => {
+  const ownerIDs = Array.isArray(account?.owner_user_ids) ? account.owner_user_ids : []
+  return ownerIDs.some((id) => String(id) === String(form.value.id))
+}))
+const disableImpact = computed(() => ownedAccounts.value
+  .filter((account) => Number(account.status) === 1)
+  .map((account) => {
+    const ownerIDs = Array.isArray(account.owner_user_ids) ? account.owner_user_ids : []
+    const validOwnerIDs = ownerIDs.filter((id) => /^\d+$/.test(String(id)) && Number(id) > 0)
+    const hasUnknownOwner = ownerIDs.some((id) => !/^\d+$/.test(String(id)) || Number(id) <= 0)
+    const otherOwnerExists = validOwnerIDs.some((id) => String(id) !== String(form.value.id))
+    return {
+      id: String(account.id),
+      name: account.name || t('employeeJourney.unnamedAccount'),
+      certainty: hasUnknownOwner ? 'unknown' : (otherOwnerExists ? 'shared' : 'definite')
+    }
+  })
+  .filter((account) => account.certainty !== 'shared'))
+const senderImpactEntries = computed(() => {
+  const changedChannels = externalSenderChannels.value.filter((channel) =>
+    (Number(senderForm[channel]) || 0) !== (Number(senderSettings.value.selected?.[channel]) || 0)
+  )
+  const usersById = new Map(senderImpactUsers.value.map((user) => [String(user.id), user]))
+  const entries = new Map()
+  for (const channel of changedChannels) {
+    for (const item of overview.value) {
+      if (!Array.isArray(item.channels) || !item.channels.includes(channel)) continue
+      const binding = Number(item.sender_bindings?.[channel]) || 0
+      if (binding > 0) continue
+      const user = usersById.get(String(item.user_id))
+      if (user) entries.set(String(user.id), { id: user.id, name: user.real_name || user.name || user.username })
+    }
+  }
+  return [...entries.values()].slice(0, 200)
 })
 const form = ref({
   id: 0,
@@ -831,8 +1026,12 @@ const channelTagType = (channel) => {
 }
 
 let identityOptionsRevision = 0
+let identityOptionsPromise = null
 let userNotifySettingsRevision = 0
 let senderSettingsRevision = 0
+let senderImpactRevision = 0
+let roleSummaryRevision = 0
+let ownedAccountsRevision = 0
 
 const applyNotifyIdentityFields = (settings) => {
   if (!settings) {
@@ -866,13 +1065,15 @@ const applyNotifyIdentityFields = (settings) => {
 }
 
 const loadIdentityOptions = async () => {
+  if (identityOptionsPromise) return identityOptionsPromise
   const revision = ++identityOptionsRevision
   const bindings = {}
   for (const [code, id] of Object.entries(form.value.sender_bindings || {})) {
     if (Number(id) > 0) bindings[code] = Number(id)
   }
   identityOptionsLoading.value = true
-  try {
+  identityOptionsPromise = (async () => {
+    try {
     const res = typeof getNotifyIdentityOptions === 'function'
       ? await getNotifyIdentityOptions(Object.keys(bindings).length ? { sender_bindings: bindings } : undefined)
       : null
@@ -884,7 +1085,7 @@ const loadIdentityOptions = async () => {
     for (const channel of externalChannels.value) {
       identityOptions.channels[channel] = normalizeIdentityChannel(channels[channel])
     }
-  } catch {
+    } catch {
     if (revision !== identityOptionsRevision) return
     for (const channel of externalChannels.value) {
       identityOptions.channels[channel] = {
@@ -892,12 +1093,81 @@ const loadIdentityOptions = async () => {
         reason: t('employeeNotify.identityLoadFailed')
       }
     }
-  } finally {
+    } finally {
     if (revision === identityOptionsRevision) identityOptionsLoading.value = false
+    }
+  })()
+  try {
+    await identityOptionsPromise
+  } finally {
+    if (revision === identityOptionsRevision) identityOptionsPromise = null
+  }
+}
+
+const loadRoleMenuSummary = async (role) => {
+  const revision = ++roleSummaryRevision
+  roleSummaryLoading.value = true
+  roleMenuLabels.value = []
+  try {
+    const [roleResult, userResult] = await Promise.all([
+      getRoleMenuKeys(role),
+      getUserMenus()
+    ])
+    if (revision !== roleSummaryRevision || form.value.role !== role) return
+    const roleData = extractPayload(roleResult) || {}
+    const allowedKeys = new Set(Array.isArray(roleData) ? roleData : roleData.menu_keys || [])
+    const userData = extractPayload(userResult) || {}
+    const visibleKeys = new Map()
+    const visit = (items) => {
+      for (const item of Array.isArray(items) ? items : []) {
+        const key = String(item?.key || item?.menu_key || '').trim()
+        const label = String(item?.title || item?.name || '').trim()
+        if (key && label) visibleKeys.set(key, label)
+        visit(item?.children)
+      }
+    }
+    visit(userData.tree || userData.menus || userData)
+    roleMenuLabels.value = [...allowedKeys]
+      .map((key) => visibleKeys.get(String(key)))
+      .filter(Boolean)
+  } catch {
+    if (revision === roleSummaryRevision) roleMenuLabels.value = []
+  } finally {
+    if (revision === roleSummaryRevision) roleSummaryLoading.value = false
+  }
+}
+
+const loadOwnedAccounts = async (userId) => {
+  const revision = ++ownedAccountsRevision
+  ownedAccountsLoading.value = true
+  ownedAccountsLoadFailed.value = false
+  try {
+    const results = await Promise.all([
+      channelAccountApi.listAccounts({ status: 1 }),
+      channelAccountApi.listAccounts({ status: 0 })
+    ])
+    if (revision !== ownedAccountsRevision || String(form.value.id) !== String(userId)) return
+    const accountsById = new Map()
+    for (const result of results) {
+      const data = extractPayload(result) || {}
+      const items = Array.isArray(data) ? data : (data.list || data.items || [])
+      for (const account of items) {
+        if (account?.id != null) accountsById.set(String(account.id), account)
+      }
+    }
+    ownedAccountRecords.value = [...accountsById.values()]
+  } catch {
+    if (revision === ownedAccountsRevision) {
+      ownedAccountRecords.value = []
+      ownedAccountsLoadFailed.value = true
+    }
+  } finally {
+    if (revision === ownedAccountsRevision) ownedAccountsLoading.value = false
   }
 }
 
 const onSenderOverrideChange = () => {
+  identityOptionsPromise = null
   loadIdentityOptions()
 }
 
@@ -987,19 +1257,82 @@ const loadTenantSenderSettings = async () => {
       options: Array.isArray(data.options) ? data.options : [],
       selected
     }
-  } catch (e) {
+    tenantSettingsLoaded.value = true
+  } catch {
     if (revision !== senderSettingsRevision) return
-    ElMessage.error(e?.message || t('employeeNotify.senderLoadFailed'))
+    tenantSettingsLoaded.value = false
+    ElMessage.error(t('employeeNotify.senderLoadFailed'))
   } finally {
     if (revision === senderSettingsRevision) senderOptionsLoading.value = false
   }
 }
 
+const ensureNotificationOptions = async () => {
+  if (!tenantSettingsLoaded.value && !senderOptionsLoading.value) {
+    await loadTenantSenderSettings()
+  }
+  if (notifyForm.channels.some((channel) => channel !== IN_APP_NOTIFY_CHANNEL)) {
+    await loadIdentityOptions()
+  }
+}
+
+const toggleEmployeeNotifications = async () => {
+  notificationsExpanded.value = !notificationsExpanded.value
+  if (notificationsExpanded.value && form.value.id && !notifySettingsLoadFailed.value && !notifyBaseline.value) {
+    await loadUserNotifySettings(form.value.id)
+    return
+  }
+  if (notificationsExpanded.value && notifyForm.channels.some((channel) => channel !== IN_APP_NOTIFY_CHANNEL)) {
+    await ensureNotificationOptions()
+  }
+}
+
+watch(() => [...notifyForm.channels], async (channels) => {
+  if (!notificationsExpanded.value || !channels.some((channel) => channel !== IN_APP_NOTIFY_CHANNEL)) return
+  await ensureNotificationOptions()
+})
+
+watch(() => form.value.role, (role) => {
+  if (dialogVisible.value && role) loadRoleMenuSummary(role)
+})
+
 const selectedSenderOption = (channel) => senderOptions(channel).find((option) => option.id === senderForm[channel]) || null
+
+const readUserDirectoryPage = (response) => {
+  const payload = extractPayload(response) || {}
+  const list = Array.isArray(payload) ? payload : (payload.list || payload.items || [])
+  const total = Number(response?.total ?? payload?.total ?? list.length)
+  return { list: Array.isArray(list) ? list : [], total: Number.isFinite(total) ? total : list.length }
+}
+
+const loadSenderImpactUsers = async () => {
+  const revision = ++senderImpactRevision
+  senderImpactUsers.value = []
+  senderImpactLoading.value = true
+  senderImpactLoadFailed.value = false
+  try {
+    const firstPage = readUserDirectoryPage(await listSystemUsers({ page: 1, size: 100 }))
+    if (revision !== senderImpactRevision) return
+    const directory = [...firstPage.list]
+    if (firstPage.total > 100) {
+      const secondPage = readUserDirectoryPage(await listSystemUsers({ page: 2, size: 100 }))
+      if (revision !== senderImpactRevision) return
+      directory.push(...secondPage.list)
+    }
+    senderImpactUsers.value = directory.slice(0, 200)
+  } catch {
+    if (revision !== senderImpactRevision) return
+    senderImpactUsers.value = []
+    senderImpactLoadFailed.value = true
+  } finally {
+    if (revision === senderImpactRevision) senderImpactLoading.value = false
+  }
+}
 
 const refreshData = async () => {
   loading.value = true
   error.value = ''
+  overviewLoadFailed.value = false
   try {
     const params = {
       page: pagination.page,
@@ -1007,14 +1340,17 @@ const refreshData = async () => {
     }
     if (searchKeyword.value) params.keyword = searchKeyword.value
     if (roleFilter.value) params.role = roleFilter.value
-    const [res, statsRes, overviewRes] = await Promise.all([
+    const [res, statsRes, overviewResult] = await Promise.all([
       listSystemUsers(params),
       typeof getSystemUserStats === 'function' ? getSystemUserStats().catch(() => null) : Promise.resolve(null),
-      typeof getEmployeeNotifyOverview === 'function' ? getEmployeeNotifyOverview().catch(() => null) : Promise.resolve(null)
+      typeof getEmployeeNotifyOverview === 'function'
+        ? getEmployeeNotifyOverview().then((value) => ({ loaded: true, value })).catch(() => ({ loaded: false, value: null }))
+        : Promise.resolve({ loaded: false, value: null })
     ])
     const list = res?.list || res?.data?.list || res?.items || []
     users.value = list
-    const overviewData = extractPayload(overviewRes)
+    overviewLoadFailed.value = !overviewResult.loaded
+    const overviewData = extractPayload(overviewResult.value)
     overview.value = Array.isArray(overviewData) ? overviewData : (overviewData?.list || [])
     pagination.total = res?.total ?? res?.data?.total ?? list.length
     const accountStats = statsRes?.data || statsRes
@@ -1040,9 +1376,9 @@ const refreshData = async () => {
 const showCreateDialog = async () => {
   await groupStore.ensure()
   resetForm()
+  notificationsExpanded.value = false
   dialogVisible.value = true
-  loadTenantSenderSettings()
-  loadIdentityOptions()
+  loadRoleMenuSummary(form.value.role)
 }
 
 const editUser = async (row) => {
@@ -1064,17 +1400,33 @@ const editUser = async (row) => {
   applyNotifyIdentityFields(notifySettingsByUser.value[row.id])
   notifyBaseline.value = notifySnapshot()
   notifySettingsLoadFailed.value = false
+  notificationsExpanded.value = true
   dialogVisible.value = true
   loadTenantSenderSettings()
   loadUserNotifySettings(row.id)
+  loadRoleMenuSummary(form.value.role)
+  loadOwnedAccounts(row.id)
 }
 
 const resetForm = () => {
   userNotifySettingsRevision++
   identityOptionsRevision++
+  identityOptionsPromise = null
   senderSettingsRevision++
+  roleSummaryRevision++
+  ownedAccountsRevision++
   notifySettingsLoading.value = false
   notifySettingsLoadFailed.value = false
+  employeeSaveMissingId.value = false
+  pendingNotifySave.value = null
+  notifyRetrying.value = false
+  roleSummaryLoading.value = false
+  roleMenuLabels.value = []
+  ownedAccountRecords.value = []
+  ownedAccountsLoading.value = false
+  ownedAccountsLoadFailed.value = false
+  notificationsExpanded.value = false
+  tenantSettingsLoaded.value = false
   notifyBaseline.value = ''
   identityOptionsLoading.value = false
   senderOptionsLoading.value = false
@@ -1097,7 +1449,7 @@ const resetForm = () => {
 }
 
 const submitForm = async () => {
-  if (!formRef.value || notifySettingsLoading.value) return
+  if (!formRef.value || notifySettingsLoading.value || employeeSaveMissingId.value || pendingNotifySave.value) return
   const groups = notifyChannelGroups.value
   const identities = {}
   for (const group of groups) {
@@ -1116,47 +1468,113 @@ const submitForm = async () => {
     if (!valid) return
     submitting.value = true
     try {
-      const account = {
-        ...form.value,
-        notify_identities: identities,
-        sender_bindings: senderBindings
-      }
-      const savedRes = form.value.id
-        ? await updateSystemUser(form.value.id, account)
-        : await createSystemUser(account)
+      const wasCreate = !form.value.id
+      const employeeName = form.value.name
+      const account = { ...form.value }
+      delete account.notify_identities
+      delete account.sender_bindings
+      if (!wasCreate) delete account.id
+      const savedRes = wasCreate
+        ? await createSystemUser(account)
+        : await updateSystemUser(form.value.id, account)
       const savedPayload = extractPayload(savedRes)
-      const savedId = form.value.id || savedPayload?.id || savedPayload?.user?.id
-      if (!savedId) {
-        throw new Error(t('employeeNotify.saveMissingUser'))
+      const rawSavedId = wasCreate ? (savedPayload?.id ?? savedPayload?.user?.id) : form.value.id
+      const savedId = Number(rawSavedId)
+      if (!Number.isSafeInteger(savedId) || savedId <= 0) {
+        employeeSaveMissingId.value = true
+        form.value.password = ''
+        return
       }
+      form.value.id = savedId
+      form.value.password = ''
       if (notifySettingsLoadFailed.value) {
         ElMessage.warning(t('employeeNotify.accountSavedNotifySkipped'))
         dialogVisible.value = false
         await refreshData()
         return
       }
+      const notifyPayload = {
+        channels: [...notifyForm.channels],
+        event_types: ['lead_discovery'],
+        notify_identities: identities,
+        sender_bindings: senderBindings
+      }
       try {
-        await updateUserNotifySettings(savedId, {
-          channels: notifyForm.channels,
-          event_types: ['lead_discovery'],
-          notify_identities: identities,
-          sender_bindings: senderBindings
-        })
-      } catch (notifyErr) {
-        ElMessage.warning(`${t('employeeNotify.accountSavedNotifyFailed')}：${notifyErr?.message || notifyErr}`)
-        dialogVisible.value = false
-        await refreshData()
+        await updateUserNotifySettings(savedId, notifyPayload)
+      } catch {
+        const channel = [...notifyPayload.channels].reverse().find((value) => value !== IN_APP_NOTIFY_CHANNEL) || IN_APP_NOTIFY_CHANNEL
+        pendingNotifySave.value = {
+          userId: savedId,
+          payload: notifyPayload,
+          name: employeeName,
+          channel: channelLabel(channel),
+          wasCreate
+        }
         return
       }
-      ElMessage.success(form.value.id ? t('systemUser.updateSuccess') : t('systemUser.createSuccess'))
+      ElMessage.success(wasCreate ? t('systemUser.createSuccess') : t('systemUser.updateSuccess'))
+      if (wasCreate) {
+        createdEmployeeId.value = String(savedId)
+        createdEmployeeName.value = employeeName
+      }
       dialogVisible.value = false
-      refreshData()
+      await refreshData()
     } catch (e) {
       ElMessage.error(e?.message || t('systemUser.operationFailed'))
     } finally {
       submitting.value = false
     }
   })
+}
+
+const retryNotifyOnly = async () => {
+  const pending = pendingNotifySave.value
+  if (!pending || notifyRetrying.value) return
+  notifyRetrying.value = true
+  try {
+    await updateUserNotifySettings(pending.userId, pending.payload)
+    pendingNotifySave.value = null
+    if (pending.wasCreate) {
+      createdEmployeeId.value = String(pending.userId)
+      createdEmployeeName.value = pending.name
+    }
+    ElMessage.success(t('systemUser.updateSuccess'))
+    dialogVisible.value = false
+    await refreshData()
+  } catch {
+    ElMessage.warning(t('employeeNotify.accountSavedNotifyFailed', { name: pending.name, channel: pending.channel }))
+  } finally {
+    notifyRetrying.value = false
+  }
+}
+
+const openAccountsForCreatedEmployee = async () => {
+  if (!/^[1-9]\d*$/.test(createdEmployeeId.value)) return
+  await router.push({
+    path: '/channels/accounts',
+    query: { source: 'users', owner_user_id: createdEmployeeId.value }
+  })
+}
+
+const openOwnedAccount = async (accountId) => {
+  const id = Number(accountId)
+  if (!Number.isSafeInteger(id) || id <= 0) return
+  await router.push({ path: '/channels/accounts', query: { channel_account_id: String(id) } })
+}
+
+const openEmployeeFromRoute = async () => {
+  const rawId = route.query?.employee_id
+  if (typeof rawId !== 'string' || !/^[1-9]\d*$/.test(rawId)) return
+  const userId = Number(rawId)
+  if (!Number.isSafeInteger(userId)) return
+  try {
+    const result = await getSystemUser(userId)
+    const user = extractPayload(result)?.user || extractPayload(result)
+    if (Number(user?.id) !== userId) return
+    await editUser(user)
+  } catch {
+    return
+  }
 }
 
 const openSenderSettings = async () => {
@@ -1174,8 +1592,9 @@ const openSenderSettings = async () => {
     for (const channel of externalSenderChannels.value) {
       senderForm[channel] = Number(selected[channel]) || undefined
     }
-  } catch (e) {
-    ElMessage.error(e?.message || t('employeeNotify.senderLoadFailed'))
+    await loadSenderImpactUsers()
+  } catch {
+    ElMessage.error(t('employeeNotify.senderLoadFailed'))
   } finally {
     senderLoading.value = false
   }
@@ -1192,8 +1611,8 @@ const submitSenderSettings = async () => {
     ElMessage.success(t('employeeNotify.senderSaveSuccess'))
     senderDialogVisible.value = false
     await refreshData()
-  } catch (e) {
-    ElMessage.error(e?.message || t('employeeNotify.senderSaveFailed'))
+  } catch {
+    ElMessage.error(t('employeeNotify.senderSaveFailed'))
   } finally {
     senderSaving.value = false
   }
@@ -1236,6 +1655,7 @@ const deleteUser = async (row) => {
 
 onMounted(async () => {
   await Promise.all([refreshData(), groupStore.ensure()])
+  await openEmployeeFromRoute()
 })
 </script>
 

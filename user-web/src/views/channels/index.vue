@@ -104,11 +104,49 @@ const flowSteps = computed(() => {
 const flowActive = computed(() => flowSteps.value.findIndex(step => step.path === route.path))
 // 页面内容仍由原路由守卫授权；投影菜单不参与扩大权限。
 const activeTab = computed(() => visibleTabs.value.find(tab => tab.path === route.path))
-const activeTabProps = computed(() => activeTab.value?.path === '/channels/accounts'
-  ? { focusAccountId: route.query.channel_account_id }
-  : {})
+const acceptedSources = new Set(['access', 'adapters', 'users', 'agents'])
+function queryToken(value) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+function validGroupCode(value) {
+  const groupCode = queryToken(value).toLowerCase()
+  return /^[a-z0-9][a-z0-9_-]{0,63}$/.test(groupCode) ? groupCode : ''
+}
+function validNumericID(value) {
+  const id = queryToken(value)
+  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : ''
+}
+const activeTabProps = computed(() => {
+  if (activeTab.value?.path === '/channels/adapters') {
+    const initialGroupCode = validGroupCode(route.query.group_code)
+    return initialGroupCode ? { initialGroupCode } : {}
+  }
+  if (activeTab.value?.path !== '/channels/accounts') return {}
+
+  const source = queryToken(route.query.source)
+  const props = {}
+  const focusAccountId = validNumericID(route.query.channel_account_id)
+  const initialGroupCode = validGroupCode(route.query.group_code)
+  const suggestedOwnerId = validNumericID(route.query.owner_user_id)
+  const suggestedReplyAgentId = validNumericID(route.query.reply_agent_id)
+  if (focusAccountId) props.focusAccountId = focusAccountId
+  if (initialGroupCode) props.initialGroupCode = initialGroupCode
+  if (acceptedSources.has(source)) props.entrySource = source
+  if (suggestedOwnerId) props.suggestedOwnerId = suggestedOwnerId
+  if (suggestedReplyAgentId) props.suggestedReplyAgentId = suggestedReplyAgentId
+  return props
+})
 function openTab(path) {
-  if (path !== route.path && visibleTabs.value.some(tab => tab.path === path)) router.push(path)
+  if (path === route.path || !visibleTabs.value.some(tab => tab.path === path)) return
+  const groupCode = validGroupCode(route.query.group_code)
+  const currentSource = queryToken(route.query.source)
+  const query = {}
+  if (groupCode && (path === '/channels/accounts' || path === '/channels/adapters')) query.group_code = groupCode
+  if (path === '/channels/accounts' && route.path === '/channels/adapters') query.source = 'adapters'
+  else if (path === '/channels/accounts' && route.path === '/channels/access') query.source = 'access'
+  else if (path === '/channels/accounts' && acceptedSources.has(currentSource)) query.source = currentSource
+  else if (path === '/channels/adapters' && acceptedSources.has(currentSource)) query.source = currentSource
+  router.push({ path, query })
 }
 function clearFocusQuery() {
   if (route.query.channel_account_id === undefined) return

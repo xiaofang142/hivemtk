@@ -1,6 +1,20 @@
 {
   "moduleTour": "重看本模块引导",
   "moduleUnavailable": "当前模块的引导暂不可用，请等待导航加载完成。",
+  "integrationFinder": {
+    "trigger": "接入用途",
+    "title": "按用途查找接入配置",
+    "description": "仅显示当前账号已获授权且可访问的配置入口。这里用于定位配置页面，不表示接入或业务调用已成功。",
+    "model": "模型与推理配置",
+    "platform": "渠道平台应用",
+    "extension": "扩展识别码",
+    "knowledgePush": "知识 API Token",
+    "knowledgePull": "外部知识导入",
+    "knowledgeApi": "知识 OpenAPI",
+    "agentTools": "智能体工具接入",
+    "mcp": "MCP 凭证",
+    "callbacks": "业务回调与第三方对接"
+  },
   "steps": {
     "navigation": "从侧栏选择业务环节",
     "content": "在当前页面完成操作"
@@ -70,12 +84,12 @@
       "entriesTitle": "先准备三种智能体",
       "entries": "在「@:{'menu.aiAgent'}」的「@:{'menu.agentManage'}」打开「@:{'menu.aiAgentList'}」配置回复。在「@:{'menu.leadDiscovery'}」的「@:{'menu.leadConfigGroup'}」打开「@:{'menu.leadMiningAgents'}」。在「@:{'menu.customer'}」的侧栏直接打开「@:{'menu.customerProfileAgents'}」。",
       "bindTitle": "把智能体绑定到同一账号",
-      "bind": "在「@:{'menu.channels'}」的「@:{'channels.accounts'}」页启用测试账号并打开账号编辑弹窗，统一配置账号状态、负责人、数据范围、群聊与单聊策略。客户画像有新消息时自动整理。自动回复、线索发现和客户画像需分别绑定已启用的对应智能体。",
+      "bind": "在「@:{'menu.channels'}」的「@:{'channels.accounts'}」编辑测试账号，核对状态和负责人。按需添加能力、绑定已启用的对应智能体，再选择单聊或群聊。客户画像默认群聊累计 100 条、单聊 1 条有效新消息后处理。",
       "messagePolicyTitle": "分别设置群聊和单聊策略",
       "messagePolicyHint": "群聊和单聊分别开关。为客服账号绑定智能体并开启群回复后，在编辑账号中按稳定群 ID 配置主题、求助表达与排除项；撤销授权会阻止新的群回复派发。",
       "demoTitle": "用两条咨询核对结果",
       "demo": "让测试客户在同一段测试单聊中先问「团队版怎么收费？」，再问「能在内网部署吗？」。到「@:{'menu.unifiedInbox'}」查看回复，在「@:{'menu.leadEvidence'}」按判定 ID 查线索证据，在「@:{'menu.customer360'}」核对客户标签。",
-      "profileTrigger": "按下方群聊和单聊开关，有新消息时异步整理画像。",
+      "profileTrigger": "所选范围的有效新消息达到设定条数后异步整理画像。",
       "groupProfile": "群聊客户画像",
       "privateProfile": "单聊客户画像",
       "groupGrantsTitle": "配置客服群授权",
@@ -127,8 +141,8 @@
       "configure": "点击「新增智能体」，在画像池填写候选标签，例如「关注内网部署」。设置关键词、判定规则、模型和提示词，开启「启用判定」和「状态」后保存。",
       "bindTitle": "绑定需要整理画像的账号",
       "bind": "到「@:{'menu.channels'}」→「@:{'channels.accounts'}」编辑目标账号，开启客户画像并绑定已启用的画像智能体。",
-      "triggerTitle": "有新消息时整理画像",
-      "trigger": "在账号中开启群聊或单聊客户画像并保存。所选会话有新消息时，系统会在后台结合对话整理画像。可在列表核对绑定账号和状态。",
+      "triggerTitle": "设置画像触发条数",
+      "trigger": "在账号中开启群聊或单聊客户画像并保存。有效新消息达到设置的条数后后台分析，默认群聊 100 条、单聊 1 条。",
       "reviewTitle": "查看客户画像标签",
       "review": "打开「@:{'menu.customer360'}」，按来源渠道和账号查找客户，选中后查看「标签」。对照原话核对客户需求，群聊中注意区分发言人。"
     },

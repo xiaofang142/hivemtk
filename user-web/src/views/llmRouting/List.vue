@@ -52,8 +52,6 @@
             label="模型名称"
             min-width="120"
           />
-          <!-- 来源列是需求五的核心区分：自带 Key 不计费、平台垫资按 token 计费。
-               没有这一列用户只能靠猜"这个模型要不要花钱"。 -->
           <el-table-column
             label="来源"
             width="100"
@@ -115,8 +113,6 @@
             width="86"
             align="center"
           />
-          <!-- 成本列分列显示：输入与输出单价本就不同，合成一列会让人
-               以为「成本」是一个与 token 无关的定值。 -->
           <el-table-column
             label="成本(¥/1k)"
             width="140"
@@ -547,16 +543,16 @@
                 size="small"
                 @change="loadCost"
               >
-                <el-radio-button label="today">
+                <el-radio-button value="today">
                   今日
                 </el-radio-button>
-                <el-radio-button label="week">
+                <el-radio-button value="week">
                   近 7 天
                 </el-radio-button>
-                <el-radio-button label="month">
+                <el-radio-button value="month">
                   近 30 天
                 </el-radio-button>
-                <el-radio-button label="all">
+                <el-radio-button value="all">
                   全部
                 </el-radio-button>
               </el-radio-group>
@@ -969,16 +965,16 @@
                     size="small"
                     @change="loadModelType"
                   >
-                    <el-radio-button label="today">
+                    <el-radio-button value="today">
                       今日
                     </el-radio-button>
-                    <el-radio-button label="week">
+                    <el-radio-button value="week">
                       近 7 天
                     </el-radio-button>
-                    <el-radio-button label="month">
+                    <el-radio-button value="month">
                       近 30 天
                     </el-radio-button>
-                    <el-radio-button label="all">
+                    <el-radio-button value="all">
                       全部
                     </el-radio-button>
                   </el-radio-group>
@@ -1215,29 +1211,38 @@
     <el-dialog
       v-model="modelDialogVisible"
       :title="modelDialogTitle"
-      width="640px"
+      width="min(660px, 96vw)"
+      destroy-on-close
+      :show-close="!savingModel"
+      :close-on-click-modal="!savingModel"
+      :close-on-press-escape="!savingModel"
+      @close="clearAccountDrafts(modelForm.accounts)"
     >
       <el-form
         ref="modelFormRef"
         :model="modelForm"
         :rules="modelFormRules"
+        :disabled="savingModel"
         label-width="100px"
       >
         <el-form-item
-          label="配置来源"
+          :label="t('modelJourney.source')"
           prop="source"
         >
           <el-radio-group
             v-model="modelForm.source"
             @change="onModelSourceChange"
           >
-            <el-radio value="self">
-              商户自有配置
-            </el-radio>
             <el-radio value="platform">
-              平台下发配置
+              {{ t('modelJourney.platform') }}
+            </el-radio>
+            <el-radio value="self">
+              {{ t('modelJourney.direct') }}
             </el-radio>
           </el-radio-group>
+          <el-text v-if="modelForm.source">
+            {{ t(modelForm.source === 'platform' ? 'modelJourney.platformHint' : 'modelJourney.directHint') }}
+          </el-text>
         </el-form-item>
         <el-form-item
           v-if="modelForm.source === 'platform'"
@@ -1246,7 +1251,7 @@
         >
           <el-select
             v-model="modelForm.platform_provider_name"
-            placeholder="选择平台下发的 LLM 模型"
+            :placeholder="t('modelJourney.providerRequired')"
             style="width: 100%"
             @change="onPlatformProviderChange"
           >
@@ -1257,14 +1262,26 @@
               :value="provider.provider_name"
             />
           </el-select>
+          <div v-if="!platformLlmProviders.length">
+            {{ t(providersFailed ? 'modelJourney.providersFailed' : 'modelJourney.noProviders') }}
+            <el-button
+              v-if="providersFailed"
+              link
+              type="primary"
+              @click="loadPlatformLlmProviders"
+            >
+              {{ t('modelJourney.retry') }}
+            </el-button>
+          </div>
         </el-form-item>
         <el-form-item
-          label="Provider 名称"
-          prop="name"
+          v-if="modelForm.source"
+          :label="t('modelJourney.providerName')"
+          :prop="modelForm.source === 'self' ? 'name' : undefined"
         >
           <el-input
             v-model="modelForm.name"
-            :placeholder="modelForm.source === 'platform' ? '留空自动生成，如 platform-sensenova-t18' : '如 deepseek / default'"
+            :placeholder="t(modelForm.source === 'platform' ? 'modelJourney.autoName' : 'modelJourney.providerExample')"
             :disabled="!!modelForm._isEdit"
           />
         </el-form-item>
@@ -1305,18 +1322,17 @@
                 >
                   <el-input
                     v-model="account.base_url"
-                    placeholder="https://api.deepseek.com/v1"
+                    :placeholder="t('modelJourney.addressExample')"
                   />
                 </el-form-item>
                 <el-form-item
                   label="API Key"
                   label-width="90px"
                 >
-                  <el-input
+                  <ModelKeyField
                     v-model="account.api_key"
-                    type="text"
-                    autocomplete="off"
-                    placeholder="请输入 API Key"
+                    :configured="account.api_key_set"
+                    :issue="modelKeyIssues[index]"
                   />
                 </el-form-item>
                 <el-form-item
@@ -1342,48 +1358,11 @@
                     />
                   </el-select>
                 </el-form-item>
-                <div class="model-account-grid">
-                  <el-form-item
-                    label="QPS"
-                    label-width="60px"
-                  >
-                    <el-input-number
-                      v-model="account.qps"
-                      :min="0"
-                      :step="1"
-                    />
-                  </el-form-item>
-                  <el-form-item
-                    label="Burst"
-                    label-width="60px"
-                  >
-                    <el-input-number
-                      v-model="account.burst"
-                      :min="0"
-                      :step="1"
-                    />
-                  </el-form-item>
-                  <el-form-item
-                    label="并发"
-                    label-width="60px"
-                  >
-                    <el-input-number
-                      v-model="account.max_concurrency"
-                      :min="0"
-                      :step="1"
-                    />
-                  </el-form-item>
-                  <el-form-item
-                    label="权重"
-                    label-width="60px"
-                  >
-                    <el-input-number
-                      v-model="account.weight"
-                      :min="0"
-                      :step="1"
-                    />
-                  </el-form-item>
-                </div>
+                <ModelAccountLimits
+                  v-if="!keepLegacyModel"
+                  :account="account"
+                  @update="(field, value) => account[field] = value"
+                />
               </el-card>
               <el-button
                 type="primary"
@@ -1395,38 +1374,44 @@
             </div>
           </el-form-item>
         </template>
-        <el-form-item label="质量分">
-          <el-input-number
-            v-model="modelForm.quality_score"
-            :min="0"
-            :max="1"
-            :step="0.01"
-            :precision="2"
-          />
-          <span class="form-tip">0-1，必须 ≥ 场景路由的 min_quality 才被选中</span>
-        </el-form-item>
-        <el-form-item label="限流(RPM)">
-          <el-input-number
-            v-model="modelForm.max_rpm"
-            :min="0"
-            :step="10"
-          />
-        </el-form-item>
-        <el-form-item label="成本(¥/1k)">
-          <el-input-number
-            v-model="modelForm.cost_per_1k"
-            :min="0"
-            :precision="4"
-            :step="0.001"
-          />
-        </el-form-item>
-        <el-form-item label="启用">
+        <el-form-item
+          v-if="modelForm.source"
+          label="启用"
+        >
           <el-switch v-model="modelForm.enabled" />
         </el-form-item>
-        <el-form-item label="NoFC">
-          <el-switch v-model="modelForm.no_fc" />
-          <span class="form-tip">本地 Qwen2.5-3B 不支持 FC，启用走 ReAct 适配器</span>
-        </el-form-item>
+        <details v-if="modelForm.source">
+          <summary>{{ t('modelJourney.advanced') }}</summary>
+          <el-form-item label="质量分">
+            <el-input-number
+              v-model="modelForm.quality_score"
+              :min="0"
+              :max="1"
+              :step="0.01"
+              :precision="2"
+            />
+            <span class="form-tip">0-1，必须 ≥ 场景路由的 min_quality 才被选中</span>
+          </el-form-item>
+          <el-form-item label="限流(RPM)">
+            <el-input-number
+              v-model="modelForm.max_rpm"
+              :min="0"
+              :step="10"
+            />
+          </el-form-item>
+          <el-form-item label="成本(¥/1k)">
+            <el-input-number
+              v-model="modelForm.cost_per_1k"
+              :min="0"
+              :precision="4"
+              :step="0.001"
+            />
+          </el-form-item>
+          <el-form-item label="NoFC">
+            <el-switch v-model="modelForm.no_fc" />
+            <span class="form-tip">本地 Qwen2.5-3B 不支持 FC，启用走 ReAct 适配器</span>
+          </el-form-item>
+        </details>
       </el-form>
       <template #footer>
         <el-button
@@ -1438,7 +1423,7 @@
         <el-button
           type="primary"
           :loading="savingModel"
-          :disabled="savingModel"
+          :disabled="savingModel || !modelForm.source"
           @click="submitModel"
         >
           确定
@@ -1553,14 +1538,19 @@
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import { LlmRoutingApi } from '@/api/llmRouting.js'
 import InferenceConfigPanel from '@/views/llmRouting/InferenceConfigPanel.vue'
+import ModelAccountLimits from './ModelAccountLimits.vue'
+import ModelKeyField from './ModelKeyField.vue'
+import { accountKeyIssues, clearAccountDrafts, confirmModelSourceChange, keepsSingleAccountShape } from './modelAccountKeys'
 import { fmtTime } from '@/utils/time'
 import { isUserReportedError } from '@/utils/errorReporting'
 
 const VALID_TABS = ['models', 'embedding', 'rerank', 'routing', 'fallback', 'cost', 'platform', 'audit', 'modeltype']
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const resolveActiveTab = (value) => VALID_TABS.includes(value) ? value : 'models'
@@ -1621,6 +1611,8 @@ const modelDialogVisible = ref(false);
 const modelDialogTitle = ref('新增模型')
 const modelFormRef = ref()
 const platformLlmProviders = ref([])
+const providersFailed = ref(false)
+const originalAccounts = ref([])
 const openingModelKey = ref('')
 const savingModel = ref(false)
 let modelAccountKeySeed = 0
@@ -1637,25 +1629,30 @@ const emptyModelAccount = () => ({
   weight: 1,
 })
 const emptyModelForm = () => ({
-  source: 'self',
+  source: '',
   platform_provider_name: '',
-  name: '', model: '', base_url: '', api_key: '',
+  name: '', model: '',
   accounts: [emptyModelAccount()],
   quality_score: 0.95, max_rpm: 60, cost_per_1k: 0,
   enabled: true, no_fc: false, _isEdit: false, _originalSource: '',
 })
 const modelForm = ref(emptyModelForm())
-const modelFormRules = {
-  name: [{ required: true, message: '请输入 Provider 名称', trigger: 'blur' }],
-  model: [{ required: true, message: '请输入模型标识', trigger: 'blur' }],
-  platform_provider_name: [{ required: true, message: '请选择平台下发的模型', trigger: 'change' }],
-}
+const modelKeyIssues = computed(() => accountKeyIssues(originalAccounts.value, modelForm.value.accounts, t))
+const keepLegacyModel = computed(() => keepsSingleAccountShape(originalAccounts.value, modelForm.value.accounts))
+const modelFormRules = computed(() => ({
+  source: [{ required: true, message: t('modelJourney.chooseSource'), trigger: 'change' }],
+  name: [{ required: true, whitespace: true, message: t('modelJourney.providerNameRequired'), trigger: 'blur' }],
+  model: [{ required: true, message: t('modelJourney.modelRequired'), trigger: 'blur' }],
+  platform_provider_name: [{ required: true, message: t('modelJourney.providerRequired'), trigger: 'change' }],
+}))
 
 const loadPlatformLlmProviders = async () => {
+  providersFailed.value = false
   try {
     const res = await LlmRoutingApi.getPlatformLlmProviders()
     platformLlmProviders.value = Array.isArray(res) ? res : (res?.list || res?.items || res?.data || [])
   } catch {
+    providersFailed.value = true
     platformLlmProviders.value = []
   }
 }
@@ -1670,6 +1667,7 @@ const removeModelAccount = (index) => {
 }
 
 const onModelSourceChange = (source) => {
+  clearAccountDrafts(modelForm.value.accounts)
   if (source === 'platform') {
     if (!modelForm.value.platform_provider_name && platformLlmProviders.value.length > 0) {
       modelForm.value.platform_provider_name = platformLlmProviders.value[0].provider_name
@@ -1687,8 +1685,6 @@ const onPlatformProviderChange = (providerName) => {
   if (!modelForm.value._isEdit) {
     modelForm.value.name = provider.provider_name
   }
-  modelForm.value.base_url = ''
-  modelForm.value.api_key = ''
 }
 
 const routingDialogVisible = ref(false);
@@ -1888,20 +1884,21 @@ const refreshAll = () => {
 const showModelDialog = async (row) => {
   if (openingModelKey.value) return
   openingModelKey.value = row ? row.name : 'new'
-  const revealSecrets = Boolean(row && row.source !== 'platform')
+  const needsDetail = Boolean(row && row.source !== 'platform')
   try {
-    const detailPromise = revealSecrets
-      ? LlmRoutingApi.getModelDetail(row.name, { include_api_key: 1 })
+    const detailPromise = needsDetail
+      ? LlmRoutingApi.getModelDetail(row.name)
       : Promise.resolve(null)
     const [, detail] = await Promise.all([loadPlatformLlmProviders(), detailPromise])
     if (!row) {
       modelForm.value = emptyModelForm()
+      originalAccounts.value = []
       modelDialogTitle.value = '新增模型'
       modelDialogVisible.value = true
       return
     }
     let revealed = row
-    if (revealSecrets) {
+    if (needsDetail) {
       const data = detail && typeof detail === 'object' && detail.data && typeof detail.data === 'object'
         ? detail.data
         : detail
@@ -1909,12 +1906,25 @@ const showModelDialog = async (row) => {
         throw new Error('empty model detail')
       }
       revealed = { ...row, ...data }
+      const listedAccounts = Array.isArray(row.accounts) ? row.accounts : null
+      const detailedAccounts = Array.isArray(data.accounts) ? data.accounts : null
+      const sameListedEndpoints = listedAccounts === null && detailedAccounts === null
+        ? String(row.base_url || '').trim() === String(data.base_url || '').trim() && String(row.model || '').trim() === String(data.model || '').trim()
+        : listedAccounts !== null && detailedAccounts !== null && listedAccounts.length === detailedAccounts.length && listedAccounts.every((account, index) => {
+          const detailed = detailedAccounts[index]
+          return String(account.base_url || '').trim() === String(detailed?.base_url || '').trim()
+            && String(account.model || '').trim() === String(detailed?.model || '').trim()
+        })
+      if (!sameListedEndpoints) {
+        ElMessage.warning(t('modelJourney.changedConfig'))
+        return
+      }
     }
-    const rawAccounts = Array.isArray(revealed.accounts) && revealed.accounts.length > 0
+    const hasAccountList = Array.isArray(revealed.accounts) && revealed.accounts.length > 0
+    const rawAccounts = hasAccountList
       ? revealed.accounts
       : [{
         base_url: revealed.base_url || '',
-        api_key: revealed.api_key || '',
         api_key_set: !!revealed.api_key_set,
         model: revealed.model || '',
         api_type: revealed.api_type || 'openai',
@@ -1922,23 +1932,32 @@ const showModelDialog = async (row) => {
     const accounts = rawAccounts.map(account => ({
       ...emptyModelAccount(),
       base_url: account.base_url || '',
-      api_key: account.api_key || revealed.api_key || '',
-      api_key_set: !!(account.api_key_set || account.api_key || revealed.api_key),
+      api_key: '',
+      api_key_set: Boolean(account.api_key_set),
       model: account.model || revealed.model || '',
       api_type: account.api_type || 'openai',
       qps: Number(account.qps || 0),
       burst: Number(account.burst || 0),
       max_concurrency: Number(account.max_concurrency || 0),
       weight: Number(account.weight || 1),
+      legacy: !hasAccountList,
     }))
+    originalAccounts.value = accounts.map(account => ({
+      _key: account._key,
+      base_url: account.base_url,
+      model: account.model,
+      api_key_set: account.api_key_set,
+      legacy: account.legacy,
+    }))
+    const source = revealed.source === 'platform' ? 'platform' : 'self'
     modelForm.value = {
       ...emptyModelForm(),
-      source: revealed.source === 'platform' ? 'platform' : 'self',
+      source,
       platform_provider_name: revealed.platform_provider_name || (revealed.source === 'platform' ? revealed.name : ''),
       name: revealed.name,
       model: revealed.source === 'platform' ? revealed.model : (accounts[0]?.model || revealed.model),
       base_url: revealed.base_url,
-      api_key: revealed.api_key || accounts[0]?.api_key || '',
+      api_key: '',
       accounts,
       quality_score: revealed.quality_score,
       max_rpm: revealed.max_rpm,
@@ -1950,12 +1969,8 @@ const showModelDialog = async (row) => {
     }
     modelDialogTitle.value = '编辑模型'
     modelDialogVisible.value = true
-  } catch (e) {
-    if (revealSecrets) {
-      ElMessage.warning('API Key 读取失败，请稍后重试')
-    } else {
-      ElMessage.error(e?.message || '加载模型配置失败')
-    }
+  } catch {
+    ElMessage.error(t('modelJourney.loadFailed'))
   } finally {
     openingModelKey.value = ''
   }
@@ -1969,6 +1984,13 @@ const submitModel = async () => {
     return
   }
   const form = modelForm.value
+  if (form._isEdit && form._originalSource && form.source !== form._originalSource) {
+    try {
+      await confirmModelSourceChange(form._originalSource, form.source, t)
+    } catch {
+      return
+    }
+  }
   const payload = { ...modelForm.value }
   delete payload._isEdit
   delete payload._originalSource
@@ -1988,6 +2010,10 @@ const submitModel = async () => {
       payload.api_type = provider.api_type || 'openai'
     }
   } else {
+    if (modelKeyIssues.value.some(Boolean)) {
+      ElMessage.warning(modelKeyIssues.value.find(Boolean))
+      return
+    }
     const accounts = (form.accounts || []).map(account => ({
       base_url: String(account.base_url || '').trim(),
       api_key: account.api_key || '',
@@ -2005,7 +2031,11 @@ const submitModel = async () => {
     const first = accounts[0]
     payload.source = 'self'
     payload.platform_provider_name = ''
-    payload.accounts = accounts
+    if (keepLegacyModel.value) {
+      delete payload.accounts
+    } else {
+      payload.accounts = accounts
+    }
     payload.base_url = first.base_url
     payload.api_key = first.api_key
     payload.model = first.model
@@ -2023,7 +2053,7 @@ const submitModel = async () => {
     modelDialogVisible.value = false
     loadModels()
   } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error(e?.message || '保存失败')
+    if (!isUserReportedError(e)) ElMessage.error(t('modelJourney.saveFailed'))
   } finally {
     savingModel.value = false
   }
@@ -2205,5 +2235,6 @@ onMounted(() => {
 .model-account-list { width: 100%; display: flex; flex-direction: column; gap: 12px; }
 .model-account-card { width: 100%; }
 .model-account-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 500; }
-.model-account-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+summary { cursor: pointer; color: var(--el-color-primary); margin-bottom: 12px; }
+.model-account-card :deep(.el-form-item) { margin-bottom: 10px; }
 </style>

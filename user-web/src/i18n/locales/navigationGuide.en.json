@@ -1,6 +1,20 @@
 {
   "moduleTour": "Replay this module guide",
   "moduleUnavailable": "This module guide is unavailable. Wait for navigation to finish loading.",
+  "integrationFinder": {
+    "trigger": "Integrations",
+    "title": "Find integration settings by purpose",
+    "description": "Only settings authorized and available to this account are shown. This guide locates configuration pages; it does not confirm that an integration or business call succeeded.",
+    "model": "Models and inference",
+    "platform": "Channel platform apps",
+    "extension": "Extension identifiers",
+    "knowledgePush": "Knowledge API tokens",
+    "knowledgePull": "External knowledge import",
+    "knowledgeApi": "Knowledge OpenAPI",
+    "agentTools": "Agent tool integrations",
+    "mcp": "MCP credentials",
+    "callbacks": "Business callbacks and third-party integrations"
+  },
   "steps": {
     "navigation": "Choose a workflow in the sidebar",
     "content": "Complete work on the current page"
@@ -70,12 +84,12 @@
       "entriesTitle": "Set up the three agents",
       "entries": "For replies, go to @:{'menu.aiAgent'} → @:{'menu.agentManage'} → @:{'menu.aiAgentList'}. Next, open @:{'menu.leadDiscovery'} → @:{'menu.leadConfigGroup'} → @:{'menu.leadMiningAgents'}. In @:{'menu.customer'}, open @:{'menu.customerProfileAgents'} in the sidebar.",
       "bindTitle": "Assign the agents to one account",
-      "bind": "Enable a test account under @:{'menu.channels'} → @:{'channels.accounts'}, open the account edit dialog, and configure account status, owner, data scope, group policy, and private-chat policy together. Customer profiling runs when new messages trigger profiling. Assign an enabled agent to each feature you use.",
+      "bind": "Edit a test account in @:{'menu.channels'} → @:{'channels.accounts'}. Check status and ownership. Add features, assign an active agent and select the chat types. Profiling defaults to 100 eligible new messages in groups and 1 in direct chats.",
       "messagePolicyTitle": "Set group and direct chat policies",
       "messagePolicyHint": "Group and direct chats have separate switches. Bind a support agent and enable group replies, then edit the account to grant stable group IDs with topics, help expressions, and exclusions. Revoking a grant blocks new group reply dispatches.",
       "demoTitle": "Check the results with two questions",
       "demo": "In one test direct chat, have the customer ask “What does the team plan cost?” and then “Can we deploy it on our own network?” Check replies in @:{'menu.unifiedInbox'}, look up the judgement ID in @:{'menu.leadEvidence'} and review tags in @:{'menu.customer360'}.",
-      "profileTrigger": "New messages in enabled group or direct chats trigger background profiling.",
+      "profileTrigger": "Background profiling starts when eligible messages reach the configured threshold.",
       "groupProfile": "Group chat profiling",
       "privateProfile": "Direct chat profiling",
       "groupGrantsTitle": "Configure support group grants",
@@ -127,8 +141,8 @@
       "configure": "Add an agent and put candidate tags such as “Interested in on-premises deployment” in the tag pool. Set keywords, rules, model and prompt. Enable the rule and agent, then save.",
       "bindTitle": "Assign the profiling agent",
       "bind": "Go to @:{'menu.channels'} → @:{'channels.accounts'}, edit the account, enable customer profiling and assign the enabled profiling agent.",
-      "triggerTitle": "Update profiles on new messages",
-      "trigger": "Enable profiling for group or direct chats on the account and save. New messages in those chats trigger background analysis of the conversation. Check the assigned account and status in this list.",
+      "triggerTitle": "Configure profiling thresholds",
+      "trigger": "Enable group or direct profiling and save. Background analysis starts when eligible new messages reach the threshold: 100 for groups and 1 for direct chats by default.",
       "reviewTitle": "Review customer profile tags",
       "review": "In @:{'menu.customer360'}, filter by source channel and account, select the customer and review their tags against the original messages. Check who spoke in group chats."
     },

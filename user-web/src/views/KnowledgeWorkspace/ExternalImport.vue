@@ -8,10 +8,16 @@
       show-icon
     >
       <template #default>
-        通过 API Token 鉴权，接入外部系统文档数据。
-        支持两种模式：1) <strong>{{ $t('异步任务') }}</strong> 提交后返回 job_no，2) <strong>{{ $t('同步模式') }}</strong>(sync=true)立即返回处理结果。
+        {{ t('knowledgeJourney.writeModes') }}
       </template>
     </el-alert>
+    <el-alert
+      v-if="writeOutcomeUnknown"
+      class="import-write-outcome-unknown"
+      type="warning"
+      :closable="false"
+      :title="t('knowledgeJourney.writeOutcomeUnknown')"
+    />
 
     <el-row
       :gutter="16"
@@ -21,7 +27,7 @@
         <el-card>
           <template #header>
             <div class="card-header">
-              <span>导入测试</span>
+              <span>{{ t('knowledgeJourney.importTitle') }}</span>
               <el-tag
                 :type="testMode ? 'warning' : 'success'"
                 size="small"
@@ -54,6 +60,12 @@
               >
                 {{ currentSource.hint }}
               </div>
+              <div
+                v-else-if="currentSource?.docIdKey"
+                class="source-hint"
+              >
+                {{ t('knowledgeJourney.remoteIdOnly') }}
+              </div>
             </el-form-item>
             <el-form-item
               :label="t('businessCopy.knowledge.label')"
@@ -74,12 +86,20 @@
             </el-form-item>
             <el-form-item
               v-if="currentSource?.docIdKey"
+              class="import-document-id"
               :label="currentSource.docIdLabel"
             >
               <el-input
                 v-model="form.docId"
                 :placeholder="currentSource.docIdPlaceholder"
               />
+              <el-button
+                class="import-preview-button"
+                :disabled="!form.docId.trim()"
+                @click="createPreview"
+              >
+                {{ t('knowledgeJourney.preview') }}
+              </el-button>
             </el-form-item>
             <el-form-item
               v-if="form.source === 'custom'"
@@ -92,7 +112,42 @@
                 :rows="10"
                 placeholder="JSON 数组,例如:&#10;[{&quot;title&quot;: &quot;FAQ1&quot;, &quot;content&quot;: &quot;...&quot;, &quot;category&quot;: &quot;售后&quot;, &quot;tags&quot;: [&quot;退款&quot;]}]"
               />
+              <el-button
+                class="import-preview-button"
+                :disabled="!form.itemsJson.trim()"
+                @click="createPreview"
+              >
+                {{ t('knowledgeJourney.preview') }}
+              </el-button>
             </el-form-item>
+            <el-alert
+              v-if="previewError"
+              class="import-validation-error"
+              type="error"
+              :closable="false"
+              :title="previewError"
+            />
+            <el-card
+              v-if="activePreview"
+              class="import-preview"
+              shadow="never"
+            >
+              <template v-if="activePreview.kind === 'json'">
+                <strong>{{ activePreview.items.length }} 条</strong>
+                <article
+                  v-for="(item, index) in activePreview.items"
+                  :key="index"
+                >
+                  <h4>{{ item.title }}</h4>
+                  <p>{{ item.content }}</p>
+                </article>
+              </template>
+              <template v-else>
+                <strong>{{ activePreview.sourceLabel }} · {{ activePreview.documentId }}</strong>
+                <p>{{ t('knowledgeJourney.remoteCountPending') }}</p>
+                <p>{{ t('knowledgeJourney.remoteBodyUnread') }}</p>
+              </template>
+            </el-card>
             <el-form-item>
               <el-checkbox v-model="testMode">
                 同步返回(否则异步)
@@ -110,6 +165,7 @@
               <el-button
                 type="primary"
                 :icon="Promotion"
+                class="import-write-button"
                 :loading="importing"
                 :disabled="!canSubmit"
                 style="width: 100%"
@@ -124,6 +180,7 @@
         
         <el-card
           v-if="lastResponse"
+          class="import-result"
           style="margin-top: 16px"
         >
           <template #header>
@@ -137,6 +194,7 @@
               </el-button>
             </div>
           </template>
+          <p>{{ lastResponse.productName }}（{{ lastResponse.productId }}）</p>
           <el-descriptions
             :column="2"
             border
@@ -147,33 +205,36 @@
             </el-descriptions-item>
             <el-descriptions-item label="状态">
               <el-tag :type="statusType(lastResponse.status)">
-                {{ statusLabel(lastResponse.status) }}
+                {{ resultStatusLabel(lastResponse) }}
               </el-tag>
             </el-descriptions-item>
             <el-descriptions-item label="总数">
               {{ lastResponse.total }}
             </el-descriptions-item>
             <el-descriptions-item label="成功">
-              {{ lastResponse.accepted }}
+              {{ lastResponse.accepted ?? lastResponse.done_items ?? 0 }}
             </el-descriptions-item>
             <el-descriptions-item label="失败">
-              {{ lastResponse.failed_items }}
+              {{ lastResponse.rejected ?? lastResponse.failed_items ?? 0 }}
             </el-descriptions-item>
             <el-descriptions-item label="异步">
               <el-tag
                 :type="lastResponse.async ? 'warning' : 'success'"
                 size="small"
               >
-                {{ lastResponse.async ? '异步处理中' : '同步完成' }}
+                {{ lastResponse.async ? t('knowledgeJourney.backgroundAccepted') : t('knowledgeJourney.syncCompleted') }}
               </el-tag>
             </el-descriptions-item>
           </el-descriptions>
+          <p class="import-write-counts">
+            {{ t('knowledgeJourney.writeCounts', { accepted: lastResponse.accepted ?? lastResponse.done_items ?? 0, failed: lastResponse.rejected ?? lastResponse.failed_items ?? 0 }) }}
+          </p>
           <div
             v-if="lastResponse.document_ids && lastResponse.document_ids.length"
             style="margin-top: 12px"
           >
             <el-text size="small">
-              成功文档 ID:
+              {{ t('knowledgeJourney.documentIds') }}
             </el-text>
             <el-tag
               v-for="id in lastResponse.document_ids"
@@ -191,7 +252,7 @@
             style="margin-top: 12px"
           >
             <template #title>
-              失败明细 ({{ lastResponse.errors.length }})
+              {{ t('knowledgeJourney.failedItems', { count: lastResponse.errors.length }) }}
             </template>
             <ul style="margin: 0; padding-left: 20px">
               <li
@@ -215,7 +276,8 @@
             <el-form-item label="Token">
               <el-input
                 v-model="apiToken"
-                type="text"
+                type="password"
+                autocomplete="new-password"
                 placeholder="请先到「API Token 管理」创建"
               />
             </el-form-item>
@@ -288,7 +350,7 @@
                   :type="statusType(row.status)"
                   size="small"
                 >
-                  {{ statusLabel(row.status) }}
+                  {{ statusLabel(row) }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -324,19 +386,16 @@
 </template>
 
 <script setup>
-import i18n from '@/i18n'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-
-const { t } = useI18n()
-
-import { ref, reactive, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
 import { Refresh, Document, Promotion } from '@element-plus/icons-vue'
 import { knowledgeMerchantAPI } from '@/api/knowledgeMerchant'
-import { isUserReportedError } from '@/utils/errorReporting'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
 import { EXTERNAL_IMPORT_SOURCES, findExternalImportSource } from '@/config/externalKnowledgeConnectors'
+import { isUserReportedError } from '@/utils/errorReporting'
 
+const { t } = useI18n()
 const importing = ref(false)
 const jobsLoading = ref(false)
 const productList = ref([])
@@ -344,6 +403,9 @@ const apiToken = ref('')
 const jobFilterProduct = ref('')
 const jobs = ref([])
 const lastResponse = ref(null)
+const preview = ref(null)
+const previewError = ref('')
+const writeOutcomeUnknown = ref(false)
 const importSources = EXTERNAL_IMPORT_SOURCES
 const currentSource = computed(() => findExternalImportSource(form.source))
 
@@ -363,10 +425,17 @@ const duplicatedProductNames = computed(() => {
 })
 const productOptionLabel = (p) => (duplicatedProductNames.value.has(p.name) ? `${p.name}（${p.id}）` : p.name)
 
-const canSubmit = computed(() => {
-  if (!form.product_id) return false
-  if (form.source === 'custom') return form.itemsJson.trim().length > 0
-  return Boolean(currentSource.value?.docIdKey && form.docId.trim())
+const previewInput = computed(() => form.source === 'custom' ? form.itemsJson : form.docId.trim())
+const activePreview = computed(() => preview.value?.signature === `${form.source}:${previewInput.value}` ? preview.value : null)
+const canSubmit = computed(() => Boolean(activePreview.value && form.product_id && apiToken.value.trim() && !importing.value && !writeOutcomeUnknown.value))
+
+watch([() => form.source, () => form.itemsJson, () => form.docId], () => {
+  preview.value = null
+  previewError.value = ''
+})
+
+watch(apiToken, value => {
+  if (value) sessionStorage.setItem('knowledge_merchant_token', value)
 })
 
 const loadProducts = async () => {
@@ -374,62 +443,124 @@ const loadProducts = async () => {
     const res = await ragProductConfigAPI.listProducts()
     if (Array.isArray(res)) productList.value = res
     else if (res?.items) productList.value = res.items
-  } catch (e) {
-    console.error('加载产品失败:', e)
+  } catch {
+    productList.value = []
   }
 }
 
 const handleSourceChange = () => {
   form.docId = ''
   form.itemsJson = ''
+  preview.value = null
+  previewError.value = ''
 }
 
 const loadTemplate = () => {
   form.itemsJson = JSON.stringify([
-    { title: i18n.global.t('退款流程'), content: i18n.global.t('用户可在订单页面提交退款申请,审核通过后 3-5 个工作日原路退回。'), category: '售后', tags: ['退款', '售后'] },
-    { title: i18n.global.t('保修政策'), content: i18n.global.t('产品自购买之日起 12 个月内提供免费保修服务。'), category: '售后', tags: ['保修'] }
+    { title: t('knowledgeJourney.refundTitle'), content: t('knowledgeJourney.refundContent'), category: t('knowledgeJourney.afterSales'), tags: [t('knowledgeJourney.refundTag'), t('knowledgeJourney.afterSales')] },
+    { title: t('knowledgeJourney.warrantyTitle'), content: t('knowledgeJourney.warrantyContent'), category: t('knowledgeJourney.afterSales'), tags: [t('knowledgeJourney.warrantyTag'), t('knowledgeJourney.afterSales')] }
   ], null, 2)
 }
 
-const handleImport = async () => {
-  if (!canSubmit.value) {
-    ElMessage.warning(i18n.global.t('请填写完整信息'))
-    return
+const validateItems = items => {
+  if (!Array.isArray(items) || !items.length) return t('knowledgeJourney.nonEmptyArray')
+  for (const [index, item] of items.entries()) {
+    const line = index + 1
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return t('knowledgeJourney.itemObject', { line })
+    if (typeof item.content !== 'string' || !item.content.trim()) return t('knowledgeJourney.itemContent', { line })
+    for (const field of ['title', 'category', 'source']) {
+      if (item[field] !== undefined && typeof item[field] !== 'string') return t('knowledgeJourney.itemString', { line, field })
+    }
+    if (item.tags !== undefined && (!Array.isArray(item.tags) || item.tags.some(tag => typeof tag !== 'string'))) {
+      return t('knowledgeJourney.itemTags', { line })
+    }
   }
-  if (!apiToken.value) {
-    ElMessage.warning(i18n.global.t('请填写 API Token'))
+  return ''
+}
+
+const createPreview = () => {
+  preview.value = null
+  previewError.value = ''
+  if (currentSource.value?.docIdKey) {
+    const documentId = form.docId.trim()
+    if (!documentId) return
+    preview.value = {
+      kind: 'remote',
+      signature: `${form.source}:${documentId}`,
+      sourceLabel: currentSource.value.label,
+      documentId
+    }
     return
   }
   let items
-  if (form.source === 'custom') {
-    try {
-      items = JSON.parse(form.itemsJson)
-      if (!Array.isArray(items)) throw new Error('items 必须是数组')
-    } catch (e) {
-      ElMessage.error('JSON 格式错误: ' + e.message)
-      return
-    }
+  try {
+    items = JSON.parse(form.itemsJson)
+  } catch {
+    previewError.value = t('knowledgeJourney.jsonSyntax')
+    return
+  }
+  const validationError = validateItems(items)
+  if (validationError) {
+    previewError.value = validationError
+    return
+  }
+  preview.value = {
+    kind: 'json',
+    signature: `${form.source}:${form.itemsJson}`,
+    items: items.map((item, index) => ({
+      ...item,
+      title: item.title?.trim() || t('knowledgeJourney.generatedTitle', { number: index + 1 })
+    }))
+  }
+}
+
+const handleImport = async () => {
+  if (!canSubmit.value || writeOutcomeUnknown.value) return
+  const destination = productList.value.find(product => String(product.id) === String(form.product_id))
+  const count = activePreview.value.kind === 'json'
+    ? t('knowledgeJourney.itemCount', { count: activePreview.value.items.length })
+    : t('knowledgeJourney.remoteCountPending')
+  const confirmation = t('knowledgeJourney.confirmWrite', {
+    product: destination?.name || t('knowledgeJourney.unknownProduct'),
+    id: form.product_id,
+    count,
+    source: currentSource.value.label,
+    documentId: activePreview.value.documentId || t('knowledgeJourney.localJson'),
+    mode: t(testMode.value ? 'knowledgeJourney.syncMode' : 'knowledgeJourney.backgroundMode')
+  })
+  try {
+    await ElMessageBox.confirm(confirmation, t('knowledgeJourney.confirmTitle'), {
+      type: 'warning',
+      confirmButtonText: t('knowledgeJourney.confirmButton'),
+      cancelButtonText: t('knowledgeJourney.cancel')
+    })
+  } catch {
+    return
   }
   importing.value = true
   try {
-    const payload = {
-      source: form.source,
-      product_id: form.product_id,
-      sync: testMode.value
+    const payload = { source: form.source, product_id: form.product_id, sync: testMode.value }
+    if (currentSource.value?.docIdKey) payload[currentSource.value.docIdKey] = form.docId.trim()
+    else payload.items = JSON.parse(form.itemsJson)
+    const response = await knowledgeMerchantAPI.externalImport(payload, apiToken.value)
+    if (!response || typeof response !== 'object') {
+      writeOutcomeUnknown.value = true
+      return
     }
-    if (currentSource.value?.docIdKey) {
-      payload[currentSource.value.docIdKey] = form.docId
-    } else {
-      payload.items = items
+    lastResponse.value = {
+      ...response,
+      async: response.async || response.status === 'pending' || response.status === 'running',
+      productName: destination?.name || t('knowledgeJourney.unknownProduct'),
+      productId: form.product_id
     }
-    const res = await knowledgeMerchantAPI.externalImport(payload, apiToken.value)
-    if (res) {
-      lastResponse.value = res
-      ElMessage.success(res.async ? '任务已提交,异步处理中' : '导入完成')
-      loadJobs()
+    preview.value = null
+    if (!response.async && response.status === 'completed' && Number(response.rejected ?? response.failed_items ?? 0) === 0) {
+      ElMessage.success(t('knowledgeJourney.writeSucceeded'))
     }
-  } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error('提交失败: ' + (e.message || ''))
+    await loadJobs()
+  } catch (error) {
+    writeOutcomeUnknown.value = true
+    if (!isUserReportedError(error)) ElMessage.error(t('knowledgeJourney.writeOutcomeUnknown'))
   } finally {
     importing.value = false
   }
@@ -444,33 +575,43 @@ const loadJobs = async () => {
       page_size: 20
     })
     jobs.value = res?.items || []
-  } catch (e) {
-    console.error('加载任务失败:', e)
+  } catch {
+    jobs.value = []
   } finally {
     jobsLoading.value = false
   }
 }
 
-const statusType = (s) => ({ pending: 'info', running: 'warning', completed: 'success', failed: 'danger' }[s] || '')
-const statusLabel = (s) => ({ pending: '等待中', running: '处理中', completed: '已完成', failed: '失败' }[s] || s)
-const formatDate = (d) => d ? new Date(d).toLocaleString('zh-CN') : '-'
+const statusType = status => ({ pending: 'info', running: 'warning', completed: 'success', failed: 'danger' }[status] || 'info')
+const statusLabel = job => {
+  if (job.status === 'completed' && Number(job.failed_items || 0) > 0) {
+    return Number(job.done_items || 0) > 0 ? t('knowledgeJourney.partialFailure') : t('knowledgeJourney.allFailed')
+  }
+  return ({ pending: '等待中', running: '处理中', completed: '已完成', failed: '失败' }[job.status] || job.status)
+}
+const resultStatusLabel = response => {
+  if (response.async || response.status === 'pending' || response.status === 'running') return t('knowledgeJourney.backgroundAccepted')
+  if (response.status === 'completed') {
+    const failed = Number(response.rejected ?? response.failed_items ?? 0)
+    const accepted = Number(response.accepted ?? response.done_items ?? 0)
+    if (failed && accepted) return t('knowledgeJourney.partialFailure')
+    if (failed) return t('knowledgeJourney.allFailed')
+    return t('knowledgeJourney.writeSucceeded')
+  }
+  return t('knowledgeJourney.statusUnknown')
+}
+const formatDate = value => value ? new Date(value).toLocaleString('zh-CN') : '-'
 
 onMounted(async () => {
-  await loadProducts()
-  await loadJobs()
+  await Promise.all([loadProducts(), loadJobs()])
   if (!sessionStorage.getItem('knowledge_merchant_token')) {
-    const legacyToken = localStorage.getItem('knowledge_merchant_token');
+    const legacyToken = localStorage.getItem('knowledge_merchant_token')
     if (legacyToken) {
       sessionStorage.setItem('knowledge_merchant_token', legacyToken);
       localStorage.removeItem('knowledge_merchant_token');
     }
   }
-  apiToken.value = sessionStorage.getItem('knowledge_merchant_token') || '';
-})
-
-import { watch } from 'vue';
-watch(apiToken, (val) => {
-  if (val) sessionStorage.setItem('knowledge_merchant_token', val)
+  apiToken.value = sessionStorage.getItem('knowledge_merchant_token') || ''
 })
 </script>
 

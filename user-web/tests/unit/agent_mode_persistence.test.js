@@ -5,6 +5,8 @@ import { createPinia } from 'pinia'
 import ElementPlus, { ElMessage } from 'element-plus'
 import { createI18n } from 'vue-i18n'
 import { usePermissionStore } from '@/stores/permission'
+import { useUserStore } from '@/stores/user'
+import agentJourney from '@/i18n/locales/agentJourney.zh.json'
 import zh from '@/i18n/locales/zh.json'
 import { settle } from './settle-helper'
 
@@ -62,13 +64,14 @@ async function open(mode) {
   route.path = mode ? '/aiAgent/edit/7' : '/aiAgent/create'
   api.getAgent.mockResolvedValue(record(mode))
   const pinia = createPinia()
+  useUserStore(pinia).setUserInfo({ role: 'admin' })
   const permission = usePermissionStore(pinia)
   permission.menusLoaded = true
-  permission.menus = [{ key: 'aiAgentList', path: '/aiAgent/list' }]
+  permission.menus = [{ key: 'aiAgentList', path: '/aiAgent/list' }, { key: 'aiAgentCreate', path: '/aiAgent/create' }]
   wrapper = mount(Edit, {
     attachTo: document.body,
     global: {
-      plugins: [pinia, ElementPlus, createI18n({ legacy: false, locale: 'zh', messages: { zh }, missingWarn: false, fallbackWarn: false })],
+      plugins: [pinia, ElementPlus, createI18n({ legacy: false, locale: 'zh', messages: { zh: { ...zh, agentJourney } }, missingWarn: false, fallbackWarn: false })],
       stubs: { ElSelect: SelectStub, ElOption: OptionStub, ElTreeSelect: TreeSelectStub }
     },
   })
@@ -76,7 +79,7 @@ async function open(mode) {
   if (!mode) Object.assign(form(), record('passive'), { id: undefined })
 }
 async function save() {
-  const button = wrapper.findAll('button').find((item) => ['保存更新', '创建智能体'].includes(item.text()))
+  const button = wrapper.get('[data-testid="agent-save"]')
   expect(button).toBeTruthy()
   await button.trigger('click')
   await settle(wrapper)

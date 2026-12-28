@@ -4,6 +4,8 @@ import { reactive } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus, { ElMessageBox } from 'element-plus'
 import { usePermissionStore } from '@/stores/permission'
+import { useUserStore } from '@/stores/user'
+import agentJourney from '@/i18n/locales/agentJourney.zh.json'
 import { createI18n } from 'vue-i18n'
 import zh from '@/i18n/locales/zh.json'
 import { settle } from './settle-helper'
@@ -13,6 +15,7 @@ const bindings = vi.hoisted(() => ({ listByAgent: vi.fn(), replaceAgentKBs: vi.f
 const routing = vi.hoisted(() => ({ route: null, push: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => routing.route, useRouter: () => ({ push: routing.push }) }))
 vi.mock('@/api/aiAgent.js', () => api)
+vi.mock('@/api/llmRouting', () => ({ LlmRoutingApi: { getModelList: async () => [] } }))
 vi.mock('@/api/ragProductConfig', () => ({ ragProductConfigAPI: { getRagProducts: async () => ({ list: [] }) } }))
 vi.mock('@/api/sopAgent.js', () => ({ sopApi: { list: async () => ({ list: [] }) } }))
 vi.mock('@/api/scriptTemplate.js', () => ({ getScriptTemplateList: async () => ({ list: [] }) }))
@@ -32,15 +35,16 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 async function open(create = false) {
   routing.route = reactive({ path: create ? '/aiAgent/create' : '/aiAgent/edit/7', params: create ? {} : { id: '7' } })
   const pinia = createPinia()
+  useUserStore(pinia).setUserInfo({ role: 'admin' })
   const permission = usePermissionStore(pinia)
   permission.menusLoaded = true
-  permission.menus = [{ key: 'aiAgentList', path: '/aiAgent/list' }]
-  wrapper = mount(Edit, { attachTo: document.body, global: { plugins: [pinia, ElementPlus, createI18n({ legacy: false, locale: 'zh', messages: { zh }, missingWarn: false, fallbackWarn: false })] } })
+  permission.menus = [{ key: 'aiAgentList', path: '/aiAgent/list' }, { key: 'aiAgentCreate', path: '/aiAgent/create' }]
+  wrapper = mount(Edit, { attachTo: document.body, global: { plugins: [pinia, ElementPlus, createI18n({ legacy: false, locale: 'zh', messages: { zh: { ...zh, agentJourney } }, missingWarn: false, fallbackWarn: false })] } })
   await settle(wrapper)
   if (create) Object.assign(form(), { agent_code: 'kb-test', name: '绑定验收', persona: '受控人设' })
 }
 async function save() {
-  await wrapper.findAll('button').find((item) => ['保存更新', '创建智能体'].includes(item.text())).trigger('click')
+  await wrapper.get('[data-testid="agent-save"]').trigger('click')
   await settle(wrapper)
 }
 async function reload() {
@@ -116,7 +120,6 @@ describe('知识库绑定读取保护', () => {
     bindings.listByAgent.mockReturnValueOnce(old.promise)
     await open()
     bindings.listByAgent.mockResolvedValueOnce([{ kb_id: 22 }])
-    // 调用同一真实按钮回调，模拟两个已经在途的重试请求。
     const button = wrapper.findAllComponents({ name: 'ElButton' }).find((item) => item.text().includes('加载知识库'))
     button.vm.$emit('click', new MouseEvent('click'))
     await settle(wrapper)

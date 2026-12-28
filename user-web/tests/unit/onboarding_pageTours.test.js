@@ -113,7 +113,8 @@ describe('智能体配置与渠道绑定导览', () => {
       expect(trigger).toMatch(/单聊|direct/i)
       expect(trigger).toMatch(/新消息|new messages?/i)
       if (route === '/customer360/profile-agents') {
-        expect(trigger).not.toMatch(/阈值|条数|累计|threshold|message count/i)
+        expect(trigger).toMatch(/阈值|条数|累计|threshold|message count/i)
+        expect(trigger).toContain('100')
         expect(review).toMatch(/标签|tags/i)
       } else {
         expect(trigger).toMatch(/条数|message count/i)
@@ -129,7 +130,7 @@ describe('智能体配置与渠道绑定导览', () => {
       expect(positions[1]).toBeGreaterThan(positions[0])
       expect(positions[2]).toBeGreaterThan(positions[1])
       expect(guide).toMatch(/绑定|bind|assign/i)
-      expect(guide).toMatch(/客户画像有新消息|new messages trigger profiling/i)
+      expect(guide).toMatch(/画像.*100|profiling.*100/i)
       expect(guide).toMatch(/测试单聊|test direct chat/i)
       for (const key of ['menu.unifiedInbox', 'menu.leadEvidence', 'menu.customer360']) {
         expect(guide).toContain(t(key))

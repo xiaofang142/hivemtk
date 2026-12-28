@@ -19,6 +19,10 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/adapterAccount', () => ({ default: api }))
+const push = vi.hoisted(() => vi.fn())
+const accountOptions = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+vi.mock('@/api/channelAccount', () => ({ default: { accountOptions } }))
 
 const SelectStub = {
   name: 'ElSelect',
@@ -95,8 +99,9 @@ const rows = [
   }
 ]
 
-function mountPage() {
+function mountPage(props = {}) {
   return mount(AdapterAccountManage, {
+    props,
     attachTo: document.body,
     global: {
       plugins: [ElementPlus, i18n],
@@ -117,6 +122,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   i18n.global.locale.value = 'zh'
   api.list.mockResolvedValue({ list: rows, total: rows.length })
+  accountOptions.mockImplementation(async ({ status }) => ({ list: status === 0
+    ? [{ group_code: 'wecomcs', id: 13, name: '已停用客服号' }]
+    : [{ group_code: 'feishu', id: 11, name: '咨询号' }, { group_code: 'telegram', id: 12, name: '错误分组同号' }] }))
   api.get.mockImplementation(async (group, id) => rows.find(row => row.group_code === group && row.id === id))
   api.create.mockResolvedValue({})
   api.update.mockResolvedValue({})
@@ -141,6 +149,79 @@ afterEach(() => {
 })
 
 describe('平台应用凭据管理页', () => {
+  it('按分组和关联ID显示业务账号名，包含停用账号，不以平台 ID 导航', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      expect(wrapper.text()).toContain('咨询号')
+      expect(wrapper.text()).toContain('已停用客服号')
+      expect(wrapper.text()).not.toContain('错误分组同号')
+      await wrapper.get('[data-testid="adapter-continue-feishu-1"]').trigger('click')
+      expect(push).toHaveBeenCalledWith({ path: '/channels/accounts', query: { group_code: 'feishu', source: 'adapters', channel_account_id: '11' } })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('关联不明支持重查并按组查找，不自动创建', async () => {
+    api.list.mockResolvedValueOnce({ list: [{ ...rows[0], channel_account_id: undefined }], total: 1 })
+    const wrapper = mountPage({ initialGroupCode: 'feishu' })
+    try {
+      await settle(wrapper)
+      expect(wrapper.text()).toContain('关联尚未确认')
+      expect(wrapper.find('[data-testid="adapter-continue-feishu-1"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="adapter-open-accounts"]').trigger('click')
+      expect(push).toHaveBeenCalledWith({ path: '/channels/accounts', query: { group_code: 'feishu', source: 'adapters' } })
+      await wrapper.get('[data-testid="adapter-check-feishu-1"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.find('[data-testid="adapter-continue-feishu-1"]').exists()).toBe(true)
+      expect(api.create).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('从分组进入时筛选和新增都使用该组，创建后仅通过确切关联继续', async () => {
+    api.list.mockResolvedValue({ list: [], total: 0 })
+    api.create.mockResolvedValueOnce({ ...rows[3], channel_account_id: 77 })
+    const wrapper = mountPage({ initialGroupCode: 'telegram' })
+    try {
+      await settle(wrapper)
+      expect(api.list).toHaveBeenCalledWith({ group_code: 'telegram' })
+      await wrapper.get('[data-testid="adapter-create"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.get('[data-testid="adapter-group-select"]').element.value).toBe('telegram')
+      await findField(wrapper, 'account_name').setValue('业务机器人')
+      await findField(wrapper, 'bot_token').setValue('private-token')
+      await wrapper.get('[data-testid="adapter-save"]').trigger('click')
+      await settle(wrapper)
+      expect(push).not.toHaveBeenCalled()
+      await wrapper.get('[data-testid="adapter-created-continue"]').trigger('click')
+      expect(push).toHaveBeenCalledWith({ path: '/channels/accounts', query: { group_code: 'telegram', source: 'adapters', channel_account_id: '77' } })
+      expect(api.create).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('加载失败不显示可直接新增的空态，重试后允许切页', async () => {
+    api.list.mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce({ list: [rows[0]], page: 1, page_size: 1, total: 2 })
+      .mockResolvedValueOnce({ list: [rows[1]], page: 2, page_size: 1, total: 2 })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      expect(wrapper.text()).not.toContain('暂无平台应用凭据')
+      await wrapper.get('[data-testid="adapter-list-retry"]').trigger('click')
+      await settle(wrapper)
+      await wrapper.get('.el-pagination .btn-next').trigger('click')
+      await settle(wrapper)
+      expect(api.list).toHaveBeenLastCalledWith({ page: 2, page_size: 1 })
+      expect(wrapper.text()).toContain('企微应用')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('列表按统一接口加载并展示分组、关联渠道账号、识别码与掩码信息', async () => {
     const wrapper = mountPage()
     try {

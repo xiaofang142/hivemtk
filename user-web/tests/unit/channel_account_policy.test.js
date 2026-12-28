@@ -6,6 +6,8 @@ import i18n from '@/i18n'
 import AccountManage from '@/views/channels/account-manage.vue'
 import channelAccountApi from '@/api/channelAccount'
 import channelCatalogApi from '@/api/channelCatalog'
+import { listAgents } from '@/api/aiAgent'
+import { listSystemUsers } from '@/api/systemUser'
 import { settle } from './settle-helper'
 
 vi.mock('@/api/channelAccount', () => ({ default: {
@@ -38,7 +40,7 @@ const defaults = {
   private_lead_enabled: false,
   private_lead_message_threshold: 2
 }
-const mountPage = () => mount(AccountManage, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
+const mountPage = (props = {}) => mount(AccountManage, { props, global: { plugins: [createPinia(), ElementPlus, i18n] } })
 const clickButton = async (wrapper, text) => {
   await wrapper.findAll('button').find(button => button.text() === text).trigger('click')
   await settle(wrapper)
@@ -55,7 +57,117 @@ beforeEach(() => {
 })
 
 describe('渠道账号消息策略', () => {
-  it('列表与表单展示四个有效阈值，群聊与单聊画像按新消息触发', async () => {
+  it('只在编辑已保存账号时显示按需运行检查', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      expect(wrapper.find('[data-testid="account-runtime-check"]').exists()).toBe(false)
+      await clickButton(wrapper, '新增账号')
+      expect(wrapper.find('[data-testid="account-runtime-check"]').exists()).toBe(false)
+      await clickButton(wrapper, '取消')
+      await clickButton(wrapper, '编辑')
+      expect(wrapper.find('[data-testid="account-runtime-check"]').exists()).toBe(true)
+    } finally { wrapper.unmount() }
+  })
+
+  it('接续人员和智能体时显式选择再加入草稿，不能自动开启回复', async () => {
+    listSystemUsers.mockResolvedValueOnce({ list: [{ id: 7, real_name: '测试员工', status: 1 }] })
+    listAgents.mockResolvedValueOnce([{ id: 41, name: '客服回复', agent_type: 'customer_service', status: 1 }])
+    const wrapper = mountPage({ suggestedOwnerId: '7', suggestedReplyAgentId: '41' })
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '新增账号')
+      expect(wrapper.vm.form.ownerUserIDs).toEqual([])
+      expect(wrapper.vm.form.auto_reply_agent_id).toBeNull()
+      await wrapper.get('[data-testid="apply-owner"]').trigger('click')
+      await wrapper.get('[data-testid="apply-reply"]').trigger('click')
+      expect(wrapper.vm.form).toMatchObject({ ownerUserIDs: ['7'], auto_reply_agent_id: 41, private_reply_enabled: false, group_reply_enabled: false })
+      expect(channelAccountApi.createAccount).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
+  it('负责人预览只在草稿中选中负责人后出现', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '新增账号')
+      expect(wrapper.find('[data-testid="owner-notify-preview"]').exists()).toBe(false)
+      wrapper.vm.form.ownerUserIDs = ['7']
+      await settle(wrapper)
+      expect(wrapper.find('[data-testid="owner-notify-preview"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="owner-notify-preview-start"]').exists()).toBe(true)
+    } finally { wrapper.unmount() }
+  })
+
+  it('停用的智能体不可继续绑定，既有阈值保持原值', async () => {
+    listAgents.mockResolvedValueOnce([{ id: 41, name: '客服回复', agent_type: 'customer_service', status: 0 }])
+    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, group_profile_message_threshold: 31 })
+    const wrapper = mountPage({ suggestedReplyAgentId: '41' })
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      expect(wrapper.find('[data-testid="apply-reply"]').exists()).toBe(false)
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+      await wrapper.get('[data-testid="remove-reply"]').trigger('click')
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({ group_profile_message_threshold: 31 }))
+    } finally { wrapper.unmount() }
+  })
+  it('接入页分组用于首次查询和新增，重置后不再套用', async () => {
+    const wrapper = mountPage({ initialGroupCode: 'sagex', entrySource: 'access' })
+    try {
+      await settle(wrapper)
+      expect(channelCatalogApi.managedAccounts).toHaveBeenCalledExactlyOnceWith({ group_code: 'sagex', keyword: '' })
+      await clickButton(wrapper, '新增账号')
+      expect(wrapper.vm.form.group_code).toBe('sagex')
+      expect(wrapper.find('[data-testid="policy-reply"]').exists()).toBe(false)
+      await clickButton(wrapper, '取消')
+      await clickButton(wrapper, '重置')
+      await clickButton(wrapper, '新增账号')
+      expect(wrapper.vm.form.group_code).toBe('')
+    } finally { wrapper.unmount() }
+  })
+
+  it('未知分组不带入新增，也不发起未知组查询', async () => {
+    const wrapper = mountPage({ initialGroupCode: 'unknown' })
+    try {
+      await settle(wrapper)
+      expect(channelCatalogApi.managedAccounts).toHaveBeenCalledExactlyOnceWith({ group_code: undefined, keyword: '' })
+      await clickButton(wrapper, '新增账号')
+      expect(wrapper.vm.form.group_code).toBe('')
+    } finally { wrapper.unmount() }
+  })
+
+  it('暂停保留绑定和阈值；解除绑定同时清两个范围', async () => {
+    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, group_reply_enabled: true, private_reply_enabled: true, private_reply_message_threshold: 5 })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await wrapper.get('[data-testid="reply-pause"]').trigger('click')
+      expect(wrapper.get('[data-testid="policy-reply"]').text()).toContain('保留绑定')
+      expect(wrapper.vm.form).toMatchObject({ auto_reply_agent_id: 41, group_reply_enabled: false, private_reply_enabled: false, private_reply_message_threshold: 5 })
+      await wrapper.get('[data-testid="private-reply-enabled"]').trigger('click')
+      await wrapper.get('[data-testid="remove-reply"]').trigger('click')
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({ auto_reply_agent_id: null, group_reply_enabled: false, private_reply_enabled: false, private_reply_message_threshold: 5 }))
+    } finally { wrapper.unmount() }
+  })
+
+  it('账号缺少对应智能体时标明哪一项需要补齐', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await wrapper.get('[data-testid="add-lead"]').trigger('click')
+      await clickButton(wrapper, '保存')
+      expect(wrapper.get('[data-testid="issue-lead"]').text()).toContain('线索发现')
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
+  it('客户画像群聊默认100条、单聊默认1条，添加能力时两个范围都暂停', async () => {
     const wrapper = mountPage()
     try {
       await settle(wrapper)
@@ -63,14 +175,14 @@ describe('渠道账号消息策略', () => {
       const guide = wrapper.get('[data-testid="account-message-policy-guide"]').text()
       expect(guide).toContain('回复默认群聊20条、单聊2条')
       expect(guide).toContain('线索发现默认群聊20条、单聊2条')
-      expect(guide).toContain('客户画像有新消息时自动整理')
-      expect(wrapper.get('.el-dialog').text()).toContain(guide)
+      expect(guide).toContain('画像默认群聊100条、单聊1条')
+      await wrapper.get('[data-testid="add-profile"]').trigger('click')
+      expect(wrapper.vm.form).toMatchObject({ group_profile_enabled: false, private_profile_enabled: false })
       await wrapper.get('[data-testid="group-profile-enabled"]').trigger('click')
       await wrapper.get('[data-testid="private-profile-enabled"]').trigger('click')
       await settle(wrapper)
-      expect(wrapper.find('[data-testid="group-profile-threshold"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="private-profile-threshold"]').exists()).toBe(false)
-      expect(wrapper.get('.el-dialog').text()).not.toContain('达到阈值后，异步分析客户画像')
+      expect(wrapper.get('[data-testid="group-profile-threshold"] input').element.value).toBe('100')
+      expect(wrapper.get('[data-testid="private-profile-threshold"] input').element.value).toBe('1')
     } finally { wrapper.unmount() }
   })
 
@@ -90,6 +202,24 @@ describe('渠道账号消息策略', () => {
       const saved = channelAccountApi.updateAccount.mock.calls[0][1]
       expect(saved).not.toHaveProperty('group_profile_message_threshold')
       expect(saved).not.toHaveProperty('private_profile_message_threshold')
+    } finally { wrapper.unmount() }
+  })
+
+  it('编辑旧账号时只调整回复阈值不会提交缺失的画像默认值', async () => {
+    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, ...defaults, owner_user_ids: [], data_scope: '{}' })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await wrapper.get('[data-testid="group-reply-enabled"]').trigger('click')
+      await settle(wrapper)
+      await wrapper.get('[data-testid="group-reply-threshold"] input').setValue('3')
+      await wrapper.get('[data-testid="group-reply-threshold"] input').trigger('change')
+      await clickButton(wrapper, '保存')
+      const payload = channelAccountApi.updateAccount.mock.calls[0][1]
+      expect(payload).toHaveProperty('group_reply_message_threshold', 3)
+      expect(payload).not.toHaveProperty('group_profile_message_threshold')
+      expect(payload).not.toHaveProperty('private_profile_message_threshold')
     } finally { wrapper.unmount() }
   })
 
@@ -152,6 +282,7 @@ describe('渠道账号消息策略', () => {
     try {
       await settle(wrapper)
       await clickButton(wrapper, '编辑')
+      await wrapper.get('[data-testid="add-lead"]').trigger('click')
       await wrapper.get('[data-testid="group-lead-enabled"]').trigger('click')
       await settle(wrapper)
       await wrapper.get('[data-testid="group-lead-threshold"] input').setValue('37')
@@ -160,6 +291,7 @@ describe('渠道账号消息策略', () => {
       await wrapper.get('[data-testid="group-lead-enabled"]').trigger('click')
       await settle(wrapper)
       expect(wrapper.find('[data-testid="group-lead-threshold"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="remove-lead"]').trigger('click')
       await clickButton(wrapper, '保存')
       expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({
         ...defaults, private_reply_enabled: true, group_lead_message_threshold: 37
@@ -241,6 +373,7 @@ describe('渠道账号消息策略', () => {
       await wrapper.get('[data-testid="account-status-enabled"]').trigger('click')
       await settle(wrapper)
       expect(wrapper.find('[data-testid="account-disabled-policy-warning"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="add-reply"]').trigger('click')
       await wrapper.get('[data-testid="group-reply-enabled"]').trigger('click')
       await settle(wrapper)
       expect(wrapper.get('[data-testid="account-disabled-policy-warning"]').text())

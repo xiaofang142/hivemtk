@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
+import { createI18n } from 'vue-i18n'
+import modelJourney from '@/i18n/locales/modelJourney.zh.json'
 import InferenceConfigPanel from '@/views/llmRouting/InferenceConfigPanel.vue'
 import { settle, settleBody } from './settle-helper'
 
@@ -40,19 +42,13 @@ const sanitizedConfig = () => ({
   ]
 })
 
-const revealedConfig = () => {
-  const data = sanitizedConfig()
-  data.accounts[0].api_key = 'sk-saved-1'
-  data.accounts[1].api_key = 'sk-saved-2'
-  return data
-}
-
 let wrapper
 
 beforeEach(() => {
-  api.getTenantEmbeddingConfig.mockImplementation(async (params) => ({
-    data: params?.include_api_key === 1 ? revealedConfig() : sanitizedConfig()
-  }))
+  api.getTenantEmbeddingConfig.mockResolvedValue({ data: sanitizedConfig() })
+  api.getTenantRerankConfig.mockResolvedValue(sanitizedConfig())
+  api.getRerankPlatformProviders.mockResolvedValue([])
+  api.updateTenantRerankConfig.mockResolvedValue({})
   api.getEmbeddingPlatformProviders.mockResolvedValue([])
   api.updateTenantEmbeddingConfig.mockResolvedValue({ message: '保存成功' })
 })
@@ -74,33 +70,44 @@ const clickRowEdit = async (rowIndex) => {
   await settleBody()
 }
 
+const mountPanel = async (kind = 'embedding') => {
+  const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: { modelJourney } } })
+  wrapper = mount(InferenceConfigPanel, {
+    props: { kind }, attachTo: document.body, global: { plugins: [ElementPlus, i18n] }
+  })
+  await settle(wrapper)
+}
+
+const enterValue = async (input, value) => {
+  input.value = value
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await settleBody()
+}
+
+const password = () => document.body.querySelector('.el-dialog input[type=password]')
+
 describe('InferenceConfigPanel 列表与编辑弹窗', () => {
-  it('按行编辑只展示选中账号并回显已保存 API Key，取消后恢复原值', async () => {
-    wrapper = mount(InferenceConfigPanel, {
-      props: { kind: 'embedding' },
-      attachTo: document.body,
-      global: { plugins: [ElementPlus] }
-    })
-    await settle(wrapper)
-    await settleBody()
+  it('按行编辑仅取脱敏配置，更换前不显示输入，取消后丢弃草稿', async () => {
+    await mountPanel()
 
     expect(wrapper.find('.config-form').exists()).toBe(false)
     expect(wrapper.findAll('.el-table__row')).toHaveLength(2)
     expect(wrapper.findAll('.el-table__row')[1].text()).toContain('bge-large-2')
 
     await clickRowEdit(1)
-    expect(api.getTenantEmbeddingConfig).toHaveBeenLastCalledWith({ include_api_key: 1 })
+    expect(api.getTenantEmbeddingConfig.mock.calls).toEqual([[], []])
     expect(document.body.querySelectorAll('.el-dialog .account-card')).toHaveLength(1)
     expect(document.body.textContent).toContain('账号 2')
-    expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
+    expect(password()).toBeNull()
+    expect(document.querySelector('.el-dialog details').open).toBe(false)
     const modelInput = findInput('如 text-embedding')
     expect(modelInput.value).toBe('bge-large-2')
 
-    modelInput.value = 'unsaved-model'
-    modelInput.dispatchEvent(new Event('input', { bubbles: true }))
-    findInput('请输入 API Key').value = 'sk-unsaved'
-    findInput('请输入 API Key').dispatchEvent(new Event('input', { bubbles: true }))
+    await enterValue(modelInput, 'unsaved-model')
+    findButton('更换密钥').click()
     await settleBody()
+    expect(password().value).toBe('')
+    await enterValue(password(), 'unsaved')
 
     expect(wrapper.findAll('.el-table__row')[1].text()).toContain('bge-large-2')
     expect(wrapper.findAll('.el-table__row')[1].text()).not.toContain('unsaved-model')
@@ -110,23 +117,14 @@ describe('InferenceConfigPanel 列表与编辑弹窗', () => {
 
     await clickRowEdit(1)
     expect(findInput('如 text-embedding').value).toBe('bge-large-2')
-    expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
+    expect(password()).toBeNull()
+    expect(api.updateTenantEmbeddingConfig).not.toHaveBeenCalled()
   })
 
-  it('弹窗等待 API Key 读取完成后再打开，避免先展示空白密钥', async () => {
-    let resolveReveal
-    const revealPromise = new Promise(resolve => { resolveReveal = resolve })
-    api.getTenantEmbeddingConfig.mockImplementation((params) => {
-      if (params?.include_api_key === 1) return revealPromise
-      return Promise.resolve({ data: sanitizedConfig() })
-    })
-    wrapper = mount(InferenceConfigPanel, {
-      props: { kind: 'embedding' },
-      attachTo: document.body,
-      global: { plugins: [ElementPlus] }
-    })
-    await settle(wrapper)
-    await settleBody()
+  it('等待无密钥详情后打开，读取到行顺序变化时要求重新选择', async () => {
+    await mountPanel()
+    let resolveDetail
+    api.getTenantEmbeddingConfig.mockReturnValueOnce(new Promise(resolve => { resolveDetail = resolve }))
 
     const editButton = wrapper.findAll('.el-table__row')[1].find('button')
     await editButton.trigger('click')
@@ -134,31 +132,28 @@ describe('InferenceConfigPanel 列表与编辑弹窗', () => {
     expect(document.body.querySelector('.el-dialog')).toBeNull()
     expect(editButton.classes()).toContain('is-loading')
 
-    resolveReveal({ data: revealedConfig() })
+    const changed = sanitizedConfig()
+    changed.accounts.reverse()
+    resolveDetail({ data: changed })
     await settleBody()
-    expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
+    expect(document.body.querySelector('.el-dialog')).toBeNull()
+    expect(document.body.textContent).toContain('重新选择')
     expect(wrapper.findAll('.el-table__row')[1].find('button').classes()).not.toContain('is-loading')
   })
 
   it('行编辑移除当前账号后保持弹窗展示剩余账号，并可保存移除结果', async () => {
-    wrapper = mount(InferenceConfigPanel, {
-      props: { kind: 'embedding' },
-      attachTo: document.body,
-      global: { plugins: [ElementPlus] }
-    })
-    await settle(wrapper)
-    await settleBody()
+    await mountPanel()
 
     await clickRowEdit(0)
     expect(document.body.textContent).toContain('账号 1')
-    expect(findInput('请输入 API Key').value).toBe('sk-saved-1')
+    expect(password()).toBeNull()
 
     findButton('移除账号').click()
     await settleBody()
     const dialog = document.body.querySelector('.el-dialog')
     expect(dialog).not.toBeNull()
     expect(findInput('如 text-embedding').value).toBe('bge-large-2')
-    expect(findInput('请输入 API Key').value).toBe('sk-saved-2')
+    expect(password()).toBeNull()
 
     findButton('保存配置').click()
     await settleBody()
@@ -167,27 +162,59 @@ describe('InferenceConfigPanel 列表与编辑弹窗', () => {
     expect(payload.accounts).toHaveLength(1)
     expect(payload.accounts[0].base_url).toBe('https://embed.example/v2')
     expect(payload.accounts[0].model).toBe('bge-large-2')
-    expect(payload.accounts[0].api_key).toBe('sk-saved-2')
+    expect(payload.accounts[0].api_key).toBe('')
   })
 
-  it('API Key 读取失败时提示重试且不打开空白弹窗', async () => {
-    api.getTenantEmbeddingConfig.mockImplementation((params) => {
-      if (params?.include_api_key === 1) return Promise.reject(new Error('boom'))
-      return Promise.resolve({ data: sanitizedConfig() })
-    })
-    wrapper = mount(InferenceConfigPanel, {
-      props: { kind: 'embedding' },
-      attachTo: document.body,
-      global: { plugins: [ElementPlus] }
-    })
-    await settle(wrapper)
+  it('Rerank 换地址不自动沿用密钥，显式更换只影响该行', async () => {
+    await mountPanel('rerank')
+    await clickRowEdit(1)
+    expect(api.getTenantRerankConfig.mock.calls).toEqual([[], []])
+    await enterValue(findInput('API BaseURL'), 'https://replacement.example/v1')
+    findButton('保存配置').click()
     await settleBody()
+    expect(api.updateTenantRerankConfig).not.toHaveBeenCalled()
+    findButton('更换密钥').click()
+    await settleBody()
+    await enterValue(password(), 'replacement')
+    findButton('保存配置').click()
+    await settleBody()
+    expect(api.updateTenantRerankConfig.mock.calls[0][0]).toMatchObject({ api_key: '', accounts: [{ api_key: '' }, { api_key: 'replacement' }] })
+  })
+
+  it('同端点多账号移除首行后阻止错配', async () => {
+    const config = sanitizedConfig()
+    config.accounts[1] = { ...config.accounts[0], qps: 12 }
+    api.getTenantEmbeddingConfig.mockResolvedValue(config)
+    await mountPanel()
+    await clickRowEdit(0)
+    findButton('移除账号').click()
+    await settleBody()
+    findButton('保存配置').click()
+    await settleBody()
+    expect(api.updateTenantEmbeddingConfig).not.toHaveBeenCalled()
+    expect(document.querySelector('.el-dialog').textContent).toContain('无法确认')
+  })
+
+  it('旧版单账号保存仍只传顶层，保留向量维度和协议', async () => {
+    api.getTenantEmbeddingConfig.mockResolvedValue({ enabled: true, ...sanitizedConfig().accounts[0] })
+    await mountPanel()
+    await clickRowEdit(0)
+    findButton('保存配置').click()
+    await settleBody()
+    const payload = api.updateTenantEmbeddingConfig.mock.calls[0][0]
+    expect(payload).not.toHaveProperty('accounts')
+    expect(payload).toMatchObject({ api_key: '', dimensions: 1024, protocol: 'openai', model: 'bge-large' })
+  })
+
+  it('详情读取失败时提示重试且不打开空白弹窗', async () => {
+    await mountPanel()
+    api.getTenantEmbeddingConfig.mockRejectedValueOnce(new Error('boom'))
 
     const editButton = wrapper.findAll('.el-table__row')[1].find('button')
     await editButton.trigger('click')
     await settleBody()
     expect(document.body.querySelector('.el-dialog')).toBeNull()
     expect(editButton.classes()).not.toContain('is-loading')
-    expect(document.body.textContent).toContain('API Key 读取失败，请稍后重试')
+    expect(document.body.textContent).toContain('加载模型配置失败')
   })
 })

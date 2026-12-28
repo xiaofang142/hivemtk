@@ -84,6 +84,56 @@ afterEach(() => {
 })
 
 describe('渠道账号绑定供应链智能体', () => {
+  it.each([true, false])('第二段异常重试先核对保存状态，已生效=%s 时不重放绑定', async alreadyApplied => {
+    channelAccountApi.createAccount.mockResolvedValueOnce({ id: 86 })
+    saveSupplyChainAccountBinding.mockRejectedValueOnce(new Error('timeout'))
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '新增账号')
+      Object.assign(wrapper.vm.form, { group_code: 'sagex', name: '售前', self_identify_name: '售前', supplyChainOn: true, supply_chain_agent_id: 75 })
+      await clickButton(wrapper, '保存')
+      expect(wrapper.get('[data-testid="binding-incomplete"]').text()).toContain('账号已保存')
+      if (alreadyApplied) listSupplyChainBindings.mockResolvedValue([{ channel_account_id: '86', agent_id: 75, enabled: true }])
+      await clickButton(wrapper, '只重试绑定')
+      expect(channelAccountApi.createAccount).toHaveBeenCalledTimes(1)
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+      expect(saveSupplyChainAccountBinding).toHaveBeenCalledTimes(alreadyApplied ? 1 : 2)
+      expect(saveSupplyChainAccountBinding).toHaveBeenLastCalledWith(expect.objectContaining({ channel_account_id: '86', agent_id: 75 }))
+      expect(wrapper.vm.dialogVisible).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('创建无 ID 不按同名旧账号绑定或重复创建', async () => {
+    channelAccountApi.createAccount.mockResolvedValueOnce({})
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '新增账号')
+      Object.assign(wrapper.vm.form, { group_code: account.group_code, name: account.name, self_identify_name: account.self_identify_name, supplyChainOn: true, supply_chain_agent_id: 75 })
+      await clickButton(wrapper, '保存')
+      expect(saveSupplyChainAccountBinding).not.toHaveBeenCalled()
+      expect(channelAccountApi.createAccount).toHaveBeenCalledTimes(1)
+      expect(wrapper.vm.dialogVisible).toBe(false)
+      expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('核对'))
+    } finally { wrapper.unmount() }
+  })
+  it('供应链绑定未确认时阻止再次保存账号', async () => {
+    channelAccountApi.createAccount.mockResolvedValueOnce({ id: 87 })
+    saveSupplyChainAccountBinding.mockRejectedValueOnce(new Error('timeout'))
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '新增账号')
+      Object.assign(wrapper.vm.form, { group_code: 'sagex', name: '售前', self_identify_name: '售前', supplyChainOn: true, supply_chain_agent_id: 75 })
+      await clickButton(wrapper, '保存')
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.createAccount).toHaveBeenCalledTimes(1)
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+      expect(saveSupplyChainAccountBinding).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('[data-testid="binding-incomplete"]').exists()).toBe(true)
+    } finally { wrapper.unmount() }
+  })
   it('编辑账号回填供应链绑定并支持停用保存', async () => {
     listSupplyChainBindings.mockResolvedValue([
       { id: 9, channel_account_id: '1', agent_id: 75, enabled: true, version: 1, account_name: '客服账号', account_status: 1, group_code: 'legacy' }
