@@ -305,15 +305,9 @@ func (s *EmployeeNotifyService) UpdateUserSettings(ctx context.Context, actorID,
 		}
 		senderValues[channel] = id
 	}
-	if len(identityUpdates) > 0 {
-		if err := s.users.UpdateGuarded(ctx, targetID, func(current *model.SystemUser) error {
-			for channel, value := range identityUpdates {
-				model.SetSystemUserNotifyIdentity(current, channel, value)
-			}
-			return nil
-		}); err != nil {
-			return nil, err
-		}
+	senders, err := s.tenantSenderMap(ctx)
+	if err != nil {
+		return nil, err
 	}
 	pref := &model.EmployeeNotifyPreference{
 		UserID:     targetID,
@@ -327,10 +321,14 @@ func (s *EmployeeNotifyService) UpdateUserSettings(ctx context.Context, actorID,
 		}
 		model.SetEmployeeNotifySenderBinding(pref, channel, id)
 	}
-	if err := s.prefs.UpsertPreference(ctx, pref); err != nil {
+	user, storedPref, err := s.prefs.UpdateUserSettingsAtomic(ctx, targetID, identityUpdates, pref)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrUserNotFound
+	}
+	if err != nil {
 		return nil, err
 	}
-	return s.GetUserSettings(ctx, targetID)
+	return s.buildSettingsPtr(ctx, user, storedPref, true, senders), nil
 }
 
 func (s *EmployeeNotifyService) GetSelfSettings(ctx context.Context, userID uint) (*EmployeeNotifySettings, error) {

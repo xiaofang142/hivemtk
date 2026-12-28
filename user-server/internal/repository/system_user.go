@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
@@ -519,30 +520,34 @@ func (r *systemUserRepo) SetEnabledGuarded(ctx context.Context, id uint, enabled
 // （降级角色或禁用）则在锁内复查他人数量不足即拒绝。current 在锁内读，竞态闭环。
 func (r *systemUserRepo) UpdateGuarded(ctx context.Context, id uint, mutate func(current *model.SystemUser) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.lockLastAdminGuardTx(ctx, tx); err != nil {
-			return err
-		}
-		var before model.SystemUser
-		if err := tx.First(&before, id).Error; err != nil {
-			return err
-		}
-		mutated := before // mutate 只改字段；before 留作库内现值的对比基准
-		if err := mutate(&mutated); err != nil {
-			return err
-		}
-		removesAdmin := before.Role == model.SystemUserRoleAdmin &&
-			(mutated.Role != model.SystemUserRoleAdmin || (before.Enabled && !mutated.Enabled))
-		if removesAdmin {
-			n, err := r.countOtherEnabledAdminsTx(tx, id)
-			if err != nil {
-				return err
-			}
-			if n < 1 {
-				return ErrLastAdmin
-			}
-		}
-		return tx.Save(&mutated).Error
+		return r.updateGuardedTx(ctx, tx, id, mutate)
 	})
+}
+
+func (r *systemUserRepo) updateGuardedTx(ctx context.Context, tx *gorm.DB, id uint, mutate func(current *model.SystemUser) error) error {
+	if err := r.lockLastAdminGuardTx(ctx, tx); err != nil {
+		return err
+	}
+	var before model.SystemUser
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&before, id).Error; err != nil {
+		return err
+	}
+	mutated := before
+	if err := mutate(&mutated); err != nil {
+		return err
+	}
+	removesAdmin := before.Role == model.SystemUserRoleAdmin &&
+		(mutated.Role != model.SystemUserRoleAdmin || (before.Enabled && !mutated.Enabled))
+	if removesAdmin {
+		n, err := r.countOtherEnabledAdminsTx(tx, id)
+		if err != nil {
+			return err
+		}
+		if n < 1 {
+			return ErrLastAdmin
+		}
+	}
+	return tx.Save(&mutated).Error
 }
 
 func (r *systemUserRepo) CountEnabledAdmins(ctx context.Context) (int64, error) {

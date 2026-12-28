@@ -94,6 +94,49 @@ func (r *EmployeeNotifyRepository) UpsertPreference(ctx context.Context, pref *m
 	}).Create(pref).Error
 }
 
+func (r *EmployeeNotifyRepository) UpdateUserSettingsAtomic(ctx context.Context, userID uint, identityUpdates map[string]string, pref *model.EmployeeNotifyPreference) (*model.SystemUser, *model.EmployeeNotifyPreference, error) {
+	if userID == 0 || pref == nil || pref.UserID != userID {
+		return nil, nil, errors.New("employee notify settings update invalid")
+	}
+	db, err := r.dbFor(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	tid, err := leadNotifyTenantID(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var user model.SystemUser
+	var storedPref model.EmployeeNotifyPreference
+	err = db.Transaction(func(tx *gorm.DB) error {
+		userRepo := &systemUserRepo{db: tx}
+		if err := userRepo.updateGuardedTx(ctx, tx, userID, func(current *model.SystemUser) error {
+			for channel, value := range identityUpdates {
+				model.SetSystemUserNotifyIdentity(current, channel, value)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		pref.TenantID = tid
+		pref.UpdatedAt = time.Now()
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "user_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"channels", "event_types", "sender_bindings", "updated_by", "updated_at"}),
+		}).Create(pref).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("tenant_id = ? AND id = ?", tid, userID).First(&user).Error; err != nil {
+			return err
+		}
+		return tx.Where("tenant_id = ? AND user_id = ?", tid, userID).First(&storedPref).Error
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &user, &storedPref, nil
+}
+
 func (r *EmployeeNotifyRepository) ListTenantSenders(ctx context.Context) ([]model.TenantNotifySender, error) {
 	db, err := r.dbFor(ctx)
 	if err != nil {
