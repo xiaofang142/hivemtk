@@ -215,7 +215,6 @@ func SetupEgoLiteRoutes(auth *gin.RouterGroup, engine *gin.Engine, gormDB *gorm.
 		// 首次 tick 跑一次 RetentionSweep（幂等 UPDATE，重复执行 no-op）；
 		// keepDays 从 config_params 读（≤0 = 永不清理档）。失败只告警，不拦看门狗主职责。
 		lastRetentionDay := -1
-		govSvc := egolite.NewEgoGovernanceServiceWithDB(gormDB)
 		for range ticker.C {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			// F-S061-02：看门狗/留存是平台级全租户扫描，裸 Background 在 on 模式
@@ -229,7 +228,10 @@ func SetupEgoLiteRoutes(auth *gin.RouterGroup, engine *gin.Engine, gormDB *gorm.
 			}
 			if day := time.Now().UTC().YearDay(); day != lastRetentionDay {
 				lastRetentionDay = day
-				n, err := govSvc.SweepRetention(ctx)
+				n, err := tenant.Fanout(ctx, nil, func(tctx context.Context, _ uint) (int64, error) {
+					days := service.GlobalConfigParam().GetInt(tctx, "egolite", "observation_retention_days", 30)
+					return egolite.RetentionSweep(tctx, gormDB, days)
+				})
 				if err != nil {
 					logger.Warnf("[egolite] 观测留存清理失败（窗口内 %d 行未动）: %v", n, err)
 				}
