@@ -34,6 +34,7 @@ const routeOwners = new Map([
   ['/crm/suppliers', ['/crm/list']],
   ['/crm/service-providers', ['/crm/list']],
   ['/channels/access', ['/channels/accounts', '/channels/manage']],
+  ['/channels/adapters', ['/channels/accounts', '/channels/manage']],
   ['/crm/companies', ['/crm/list']],
   ['/asset-bundle/merchant/:aid', ['/asset-bundle/list', '/asset-bundle/merchant-new']],
   ['/browser-automation/sessions/:id', ['/browser-automation/tasks']],
