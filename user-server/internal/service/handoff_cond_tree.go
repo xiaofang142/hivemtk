@@ -3,7 +3,7 @@
 // 条件树 JSON schema（深度 ≤3，算子白名单）：
 //
 //	{"op":"and"|"or", "conditions":[
-//	  {"attr":"platform","operator":"eq","value":"wecom"},        // leaf
+//	  {"attr":"group_code","operator":"eq","value":"wecom"},        // leaf
 //	  {"op":"or","conditions":[...]}                              // group（嵌套 ≤3 层）
 //	]}
 //

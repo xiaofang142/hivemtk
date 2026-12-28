@@ -32,13 +32,13 @@ func normalizeHubBeforePersist(hub *model.MessageHub) {
 		return
 	}
 
-	// ── 1. Platform 归一 ─────────────────────────────────────────────
+	// ── 1. GroupCode 归一 ────────────────────────────────────────────
 	// 四个渠道里只有抖音/飞书写死小写字面量，其余从常量来。统一 trim + lower，
-	// 避免 "Douyin" / "douyin " 这类脏值让按 platform 聚合与索引命中失效。
+	// 避免 "Douyin" / "douyin " 这类脏值让按 group_code 聚合与索引命中失效。
 	hub.GroupCode = strings.ToLower(strings.TrimSpace(hub.GroupCode))
 
 	// ── 2. Direction 兜底 ────────────────────────────────────────────
-	// MessageHub.direction 参与唯一索引 (platform,msg_id,conv,direction)，
+	// MessageHub.direction 参与唯一索引 (group_code,msg_id,conv,direction)，
 	// 空串会让同一条消息在两个方向各存一行。直落库路径全部是入站，
 	// 但显式兜住比依赖调用方自觉更可靠。
 	if strings.TrimSpace(hub.Direction) == "" {

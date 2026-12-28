@@ -33,7 +33,7 @@ const (
 //
 // 行为：
 //  1. 会话必须存在且有 user_id，否则拒绝。
-//  2. 幂等：若该 user_id+platform 已存在 active 记录，更新 reason/expires_at。
+//  2. 幂等：若该 user_id+group_code 已存在 active 记录，更新 reason/expires_at。
 //  3. 拉黑后立即关闭该会话（status=closed）以防继续对话。
 //  4. 推 WebSocket 给前端（type=handler_changed, event=blacklisted）。
 //
@@ -89,19 +89,19 @@ func (s *CustomerSessionService) BlacklistUser(ctx context.Context, req *Blackli
 }
 
 // UnblacklistUser 解除拉黑
-func (s *CustomerSessionService) UnblacklistUser(ctx context.Context, userID string, platform model.Platform) error {
+func (s *CustomerSessionService) UnblacklistUser(ctx context.Context, userID string, groupCode model.Platform) error {
 	if userID == "" {
 		return errors.New("user_id 必填")
 	}
-	if err := s.blacklistRepo.Remove(ctx, userID, string(platform)); err != nil {
+	if err := s.blacklistRepo.Remove(ctx, userID, string(groupCode)); err != nil {
 		return fmt.Errorf("解除拉黑失败: %w", err)
 	}
 	return nil
 }
 
 // IsUserBlacklisted 判断访客是否在黑名单
-func (s *CustomerSessionService) IsUserBlacklisted(ctx context.Context, userID string, platform model.Platform) (bool, error) {
-	return s.blacklistRepo.IsBlacklisted(ctx, userID, string(platform))
+func (s *CustomerSessionService) IsUserBlacklisted(ctx context.Context, userID string, groupCode model.Platform) (bool, error) {
+	return s.blacklistRepo.IsBlacklisted(ctx, userID, string(groupCode))
 }
 
 // ListActiveBlacklist 分页查询生效中的黑名单

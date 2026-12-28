@@ -201,7 +201,7 @@ func TestFrozenReactResolver_RejectsMissingBindingAndAlteredTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"unbound", "canonical", "source", "tenant", "platform", "conversation", "kind", "sender", "raw", "view", "cancelled", "legacy-store"} {
+	for _, field := range []string{"unbound", "canonical", "source", "tenant", "group_code", "conversation", "kind", "sender", "raw", "view", "cancelled", "legacy-store"} {
 		t.Run(field, func(t *testing.T) {
 			ctx, task, jctx := frozenResolverFixture(t, true)
 			if field != "unbound" {
@@ -218,7 +218,7 @@ func TestFrozenReactResolver_RejectsMissingBindingAndAlteredTask(t *testing.T) {
 				task.SourceRef = "91"
 			case "tenant":
 				task.TenantID = 8
-			case "platform":
+			case "group_code":
 				task.GroupCode = "telegram"
 			case "conversation":
 				task.GroupID = "other"
@@ -313,7 +313,7 @@ func TestFrozenReactResolver_CustomerSessionsRequireUnambiguousMessageProof(t *t
 			}
 			ctx, task, jctx := frozenResolverFixture(t, group)
 			system := database.WithContext(tenant.WithSystemScope(ctx))
-			for _, name := range []string{"allowed", "namespace", "canonical", "numeric", "conversation", "kind", "platform", "tenant", "unlinked", "ambiguous", "mixed"} {
+			for _, name := range []string{"allowed", "namespace", "canonical", "numeric", "conversation", "kind", "group_code", "tenant", "unlinked", "ambiguous", "mixed"} {
 				tid, account, channel := uint(7), "41", task.GroupCode
 				if name == "tenant" {
 					tid = 8
@@ -321,7 +321,7 @@ func TestFrozenReactResolver_CustomerSessionsRequireUnambiguousMessageProof(t *t
 				if name == "numeric" {
 					account = "91"
 				}
-				if name == "platform" {
+				if name == "group_code" {
 					channel = "telegram"
 				}
 				count := 1

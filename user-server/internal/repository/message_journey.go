@@ -59,10 +59,10 @@ func (r *messageJourneyRepo) scoped(ctx context.Context) (*gorm.DB, error) {
 	return r.db.WithContext(ctx).Where("tenant_id = ?", tid), nil
 }
 
-// Sources 按「链路 × 平台」统计真接入量。
+// Sources 按「链路 × 渠道分组」统计真接入量。
 //
 // bus 用 message_hub.extra 里的 sagex/bridge 标记反推：这两条是历史上报链，
-// 各自在 extra 里打了自己的标记（ctx.sagex / bridge），比按平台猜更准。
+// 各自在 extra 里打了自己的标记（ctx.sagex / bridge），比按渠道分组猜更准。
 func (r *messageJourneyRepo) Sources(ctx context.Context, since time.Time) ([]model.JourneyChannelSource, error) {
 	q, err := r.scoped(ctx)
 	if err != nil {

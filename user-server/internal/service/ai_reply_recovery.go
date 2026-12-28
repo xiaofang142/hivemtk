@@ -415,7 +415,7 @@ func (w *AIReplyRecoveryWorker) finishRetry(ctx context.Context, row *model.AIRe
 		aiReplyRecoveryExhaustedTotal.WithLabel().Inc()
 		logger.Ctx(ctx).Error().
 			Str("conv_id", row.ConversationID).
-			Str("platform", row.GroupCode).
+			Str("group_code", row.GroupCode).
 			Str("account_id", row.AccountID).
 			Str("origin", row.Reason).
 			Int("attempts", row.Attempts).

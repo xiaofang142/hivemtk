@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelgroup"
+	"hivemtk-user/internal/pkg/sourcechannel"
 )
 
 // CustomerChannelBindings 把 customer_channels 绑定行折成「渠道 → 身份」。
@@ -14,7 +16,7 @@ import (
 func CustomerChannelBindings(rows []model.CustomerChannel) map[string]string {
 	out := make(map[string]string, len(rows))
 	for _, r := range rows {
-		ch := strings.TrimSpace(r.GroupCode)
+		ch := customerBindingChannel(r.GroupCode)
 		id := strings.TrimSpace(r.ChannelUserID)
 		if ch == "" || id == "" {
 			continue
@@ -24,6 +26,18 @@ func CustomerChannelBindings(rows []model.CustomerChannel) map[string]string {
 		}
 	}
 	return out
+}
+
+func customerBindingChannel(groupCode string) string {
+	normalized := sourcechannel.Normalize(groupCode)
+	switch normalized {
+	case channelgroup.CodeSageX:
+		return ""
+	case "wechat_official":
+		return sourcechannel.Wechat
+	default:
+		return normalized
+	}
 }
 
 // CustomerIdentity 客户身份来源的并集：customers 表的反规范化列 + customer_channels 绑定表。

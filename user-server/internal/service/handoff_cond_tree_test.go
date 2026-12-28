@@ -6,7 +6,7 @@ import (
 
 func TestD20_CondTreeEvaluate(t *testing.T) {
 	tree, err := ParseCondTree(`{"op":"and","conditions":[
-		{"attr":"platform","operator":"eq","value":"wecom"},
+		{"attr":"group_code","operator":"eq","value":"wecom"},
 		{"op":"or","conditions":[
 			{"attr":"ai_reply_count","operator":"gt","value":5},
 			{"attr":"status","operator":"eq","value":"waiting"}
@@ -18,15 +18,15 @@ func TestD20_CondTreeEvaluate(t *testing.T) {
 	if tree == nil {
 		t.Fatal("ParseCondTree 交回 (nil, nil) ⇒ 非空配置却解析成 nil 树")
 	}
-	attrs := map[string]any{"platform": "wecom", "ai_reply_count": 8.0, "status": "active"}
+	attrs := map[string]any{"group_code": "wecom", "ai_reply_count": 8.0, "status": "active"}
 	if !tree.Evaluate(attrs) {
-		t.Error("platform=wecom 且 ai=8（>5）应通过")
+		t.Error("group_code=wecom 且 ai=8（>5）应通过")
 	}
-	attrs2 := map[string]any{"platform": "wecom", "ai_reply_count": 1.0, "status": "active"}
+	attrs2 := map[string]any{"group_code": "wecom", "ai_reply_count": 1.0, "status": "active"}
 	if tree.Evaluate(attrs2) {
 		t.Error("ai=1 且 status!=waiting 应不通过")
 	}
-	attrs3 := map[string]any{"platform": "wecom", "ai_reply_count": 1.0, "status": "waiting"}
+	attrs3 := map[string]any{"group_code": "wecom", "ai_reply_count": 1.0, "status": "waiting"}
 	if !tree.Evaluate(attrs3) {
 		t.Error("status=waiting 分支应通过")
 	}

@@ -374,7 +374,7 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 	start := time.Now()
 	result := &HandleResult{HandlerType: model.HandlerTypeAI}
 	logger.Ctx(ctx).Info().
-		Str("platform", string(in.GroupCode)).
+		Str("group_code", string(in.GroupCode)).
 		Str("account_id", in.AccountID).
 		Str("sender_id", in.SenderID).
 		Str("message_id", in.MessageID).

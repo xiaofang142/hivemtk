@@ -249,7 +249,7 @@ func (sc *webhookRecoveryScanner) recordAttemptFailure(ctx context.Context, evt 
 }
 
 func (sc *webhookRecoveryScanner) recordFailure(ctx context.Context, evt *model.WebhookEvent, attempts int, reason string, deadLetter bool) {
-	logger.Ctx(ctx).Warn().Uint("event_id", evt.ID).Str("event", evt.EventID).Str("platform", evt.GroupCode).
+	logger.Ctx(ctx).Warn().Uint("event_id", evt.ID).Str("event", evt.EventID).Str("group_code", evt.GroupCode).
 		Int("attempts", attempts).Bool("dead_letter", deadLetter).Str("reason", reason).
 		Msg("[WebhookRecovery] replay failed, event stays unprocessed")
 	if err := sc.eventRepo.RecordRecoveryFailure(ctx, evt.ID, attempts, reason, deadLetter); err != nil {

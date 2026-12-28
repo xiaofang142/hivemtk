@@ -133,7 +133,7 @@ func authorizeAfterSaleSubmit(ctx context.Context, req *portcontract.AfterSaleRe
 	return err
 }
 
-func logCapabilityDenial(ctx context.Context, source, platform string, err error) {
+func logCapabilityDenial(ctx context.Context, source, groupCode string, err error) {
 	if err == nil {
 		return
 	}
@@ -144,7 +144,7 @@ func logCapabilityDenial(ctx context.Context, source, platform string, err error
 	logger.Ctx(ctx).Warn().
 		Str("module", "capability_submit").
 		Str("source", source).
-		Str("platform", platform).
+		Str("group_code", groupCode).
 		Str("reason_code", reason).
 		Msg("external submit denied before side effect")
 }

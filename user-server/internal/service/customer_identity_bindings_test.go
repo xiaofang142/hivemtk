@@ -48,6 +48,31 @@ func TestCustomerChannelBindingsSkipsEmptyIdentity(t *testing.T) {
 	}
 }
 
+func TestCustomerChannelBindingsCanonicalWechatOfficialResolvesRawWechat(t *testing.T) {
+	rows := []model.CustomerChannel{
+		{GroupCode: "wechat_official", ChannelUserID: "wx-official"},
+	}
+	got := CustomerChannelBindings(rows)
+
+	if got["wechat"] != "wx-official" {
+		t.Fatalf("canonical wechat_official 绑定应回落 raw wechat，实际 %#v", got)
+	}
+	if _, ok := got["wechat_official"]; ok {
+		t.Fatalf("不应暴露 canonical 分组键作为可发送渠道，实际 %#v", got)
+	}
+}
+
+func TestCustomerChannelBindingsDoesNotFabricateSageXSubchannel(t *testing.T) {
+	rows := []model.CustomerChannel{
+		{GroupCode: "sagex", ChannelUserID: "dy-user"},
+	}
+	got := CustomerChannelBindings(rows)
+
+	if len(got) != 0 {
+		t.Fatalf("sagex 绑定无法判定原始子渠道，不应生成任何 raw 渠道，实际 %#v", got)
+	}
+}
+
 func TestCustomerChannelBindingsFirstRowWins(t *testing.T) {
 	// 同一 (one_id, channel) 唯一约束下不该出现重复；真有重复时按行序取第一条，
 	// 不做"最后一条覆盖"——后写的可能是脏数据，静默采纳它才是错的方向。

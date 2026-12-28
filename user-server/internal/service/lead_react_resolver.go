@@ -244,7 +244,7 @@ func leadReactScopeDiffs(task LeadReactTask, bound leadReactFrozenHistory, tid u
 	}
 	add("tenant", task.TenantID != tid || tid != bound.conversation.TenantID)
 	add("canonical_account", task.CanonicalAccountID != bound.scope.Identity.CanonicalAccountID)
-	add("platform", normalizeServiceGroupCode(task.GroupCode) != normalizeServiceGroupCode(bound.scope.Identity.GroupCode))
+	add("group_code", normalizeServiceGroupCode(task.GroupCode) != normalizeServiceGroupCode(bound.scope.Identity.GroupCode))
 	add("source_ref", task.SourceRef != bound.scope.Identity.AccountID)
 	add("is_group", task.IsGroup != bound.scope.Identity.IsGroup)
 	add("conversation", task.ConversationID != bound.conversation.ConversationID)

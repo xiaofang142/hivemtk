@@ -620,9 +620,13 @@ func (s *ProactiveReachService) loadCustomerPreferredOrder(ctx context.Context, 
 	}
 	ordered := make([]string, 0, len(rows))
 	for _, r := range rows {
+		bound := customerBindingChannel(r.GroupCode)
 		for _, f := range fallback {
-			if r.GroupCode == f {
-				ordered = append(ordered, r.GroupCode)
+			if bound == "" {
+				break
+			}
+			if r.GroupCode == f || bound == f {
+				ordered = append(ordered, f)
 				break
 			}
 		}
