@@ -207,12 +207,13 @@ type channelAccountDisplayProvisioner interface {
 }
 
 type channelAccountService struct {
-	repo             repository.ChannelAccountRepository
-	groups           ChannelGroupService
-	identify         ChannelIdentifyService
-	agents           accountBindingStore
-	platformMappings repository.PlatformChannelAccountRepository
-	displayChannels  channelAccountDisplayProvisioner
+	repo                  repository.ChannelAccountRepository
+	groups                ChannelGroupService
+	identify              ChannelIdentifyService
+	identifyCodeGenerator func() (string, error)
+	agents                accountBindingStore
+	platformMappings      repository.PlatformChannelAccountRepository
+	displayChannels       channelAccountDisplayProvisioner
 }
 
 // NewChannelAccountService 创建渠道账号服务。
@@ -226,7 +227,7 @@ func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) 
 }
 
 func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepository, agents *repository.AIAgentRepository) ChannelAccountService {
-	svc := &channelAccountService{repo: repo, groups: NewChannelGroupService(), identify: NewChannelIdentifyService(), agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
+	svc := &channelAccountService{repo: repo, groups: NewChannelGroupService(), identify: NewChannelIdentifyService(), identifyCodeGenerator: generateIdentifyCode, agents: agents, platformMappings: repository.NewPlatformChannelAccountRepository()}
 	if chatRepo := repository.NewChatChannelRepositoryForAccounts(repo); chatRepo != nil {
 		if chatSvc, err := NewChatChannelService(chatRepo); err == nil {
 			svc.displayChannels = chatSvc
@@ -472,22 +473,24 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	if in.DataScope != "" {
 		acc.DataScope = in.DataScope
 	}
+	if s.identify != nil {
+		generator := s.identifyCodeGenerator
+		if generator == nil {
+			generator = generateIdentifyCode
+		}
+		code, err := generator()
+		if err != nil {
+			return nil, fmt.Errorf("生成渠道账号识别码失败: %w", err)
+		}
+		if strings.TrimSpace(code) == "" {
+			return nil, fmt.Errorf("生成渠道账号识别码失败: 识别码为空")
+		}
+		acc.IdentifyCode = code
+	}
 	if err := saveWithAccountBindings(ctx, s.agents, tenantID, accountAgentPolicies(in), func(txCtx context.Context) error {
 		return s.repo.Create(txCtx, acc)
 	}); err != nil {
 		return nil, err
-	}
-	// 新建账号即刻生成识别码：桥接扩展用 identify_code 上报，空码等于账号不可用，
-	// 必须再点一次“重置识别码”才能接入（2026-11-28 深审计 D-11）。生成失败视为
-	// 创建失败，不把不可上报的账号交给调用方。
-	if s.identify != nil && strings.TrimSpace(acc.IdentifyCode) == "" {
-		view, err := s.identify.CreateOrRotateForAccount(ctx, tenantID, acc.ID)
-		if err != nil {
-			return nil, fmt.Errorf("生成渠道账号识别码失败: %w", err)
-		}
-		if view != nil {
-			acc.IdentifyCode = view.Code
-		}
 	}
 	if needsDisplay && s.displayChannels != nil {
 		if err := s.displayChannels.EnsureForLinkedAccount(ctx, tenantID, acc.ID, acc.Name); err != nil {

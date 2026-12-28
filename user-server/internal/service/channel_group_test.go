@@ -194,3 +194,35 @@ func TestChannelAccountManagementAndIdentifyUseGroupCodeOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestChannelAccountCreateDoesNotLeaveEmptyIdentifyCode(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.SystemConfigKV{}, &model.ChannelAccount{})
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	if err := database.Create(&model.ChannelGroup{Code: "sagex", Name: "SageX", Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	groupRepo := repository.NewChannelGroupRepositoryWithDB(database)
+	stateRepo := repository.NewChannelGroupStateRepositoryWithDB(database)
+	accountRepo := repository.NewChannelAccountRepositoryWithDB(database)
+	service := &channelAccountService{
+		repo:                  accountRepo,
+		groups:                NewChannelGroupServiceWithDeps(groupRepo, stateRepo),
+		identify:              NewChannelIdentifyServiceWithRepos(accountRepo),
+		identifyCodeGenerator: func() (string, error) { return "", errors.New("identify generator unavailable") },
+	}
+	if _, err := service.Create(ctx, 7, &dto.ChannelAccountSave{GroupCode: "sagex", Name: "Retry account"}); err == nil {
+		t.Fatal("identify generation failure must fail account creation")
+	}
+	var count int64
+	if err := database.Model(&model.ChannelAccount{}).Where("tenant_id = ?", 7).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("failed creation must not leave an account, count=%d", count)
+	}
+	service.identifyCodeGenerator = func() (string, error) { return "cid_retry", nil }
+	created, err := service.Create(ctx, 7, &dto.ChannelAccountSave{GroupCode: "sagex", Name: "Retry account"})
+	if err != nil || created.IdentifyCode != "cid_retry" {
+		t.Fatalf("retry should create a usable account, account=%+v err=%v", created, err)
+	}
+}
