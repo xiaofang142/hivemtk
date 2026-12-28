@@ -1,4 +1,5 @@
 {
+  "ownerDisabled": "This employee is disabled and cannot receive notifications.",
   "defaultSummary": "In-app · Lead discovery",
   "collapseNotifications": "Hide notification settings",
   "retryNotifyOnly": "Retry notification preferences only",

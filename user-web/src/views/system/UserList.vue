@@ -333,7 +333,7 @@
       v-model="dialogVisible"
       :title="form.id ? t('systemUser.editDialogTitle') : t('systemUser.createDialogTitle')"
       width="600px"
-      @close="resetForm"
+      @close="!dialogVisible && resetForm()"
     >
       <el-alert
         v-if="employeeSaveMissingId"
@@ -366,6 +366,7 @@
       <el-form
         ref="formRef"
         :model="form"
+        :disabled="submitting || notifyRetrying"
         :rules="formRules"
         label-width="100px"
       >
@@ -1409,6 +1410,7 @@ const editUser = async (row) => {
 }
 
 const resetForm = () => {
+  submitting.value = false
   userNotifySettingsRevision++
   identityOptionsRevision++
   identityOptionsPromise = null
@@ -1448,8 +1450,7 @@ const resetForm = () => {
   if (formRef.value) formRef.value.clearValidate()
 }
 
-const submitForm = async () => {
-  if (!formRef.value || notifySettingsLoading.value || employeeSaveMissingId.value || pendingNotifySave.value) return
+const buildNotificationPayload = () => {
   const groups = notifyChannelGroups.value
   const identities = {}
   for (const group of groups) {
@@ -1464,54 +1465,69 @@ const submitForm = async () => {
   for (const channel of externalSenderChannels.value) {
     senderBindings[channel] = Number(form.value.sender_bindings?.[channel]) || 0
   }
+  return {
+    channels: [...notifyForm.channels],
+    event_types: [...notifyForm.event_types],
+    notify_identities: identities,
+    sender_bindings: senderBindings
+  }
+}
+
+const submitForm = async () => {
+  if (!formRef.value || submitting.value || notifySettingsLoading.value || employeeSaveMissingId.value || pendingNotifySave.value) return
+  const draft = form.value
+  const isCurrent = () => dialogVisible.value && form.value === draft
   await formRef.value.validate(async (valid) => {
-    if (!valid) return
+    if (!valid || !isCurrent() || submitting.value) return
+    const employeeId = draft.id
+    const wasCreate = !employeeId
+    const skipNotifications = notifySettingsLoadFailed.value
+    const saveNotifications = !skipNotifications && (wasCreate || notifyForm.configured || notifyDirty.value)
+    const notifyPayload = saveNotifications ? buildNotificationPayload() : null
+    if (saveNotifications && !notifyPayload) return
     submitting.value = true
     try {
-      const wasCreate = !form.value.id
-      const employeeName = form.value.name
-      const account = { ...form.value }
+      const employeeName = draft.name
+      const account = { ...draft }
       delete account.notify_identities
       delete account.sender_bindings
       if (!wasCreate) delete account.id
       const savedRes = wasCreate
         ? await createSystemUser(account)
-        : await updateSystemUser(form.value.id, account)
+        : await updateSystemUser(employeeId, account)
       const savedPayload = extractPayload(savedRes)
-      const rawSavedId = wasCreate ? (savedPayload?.id ?? savedPayload?.user?.id) : form.value.id
+      const rawSavedId = wasCreate ? (savedPayload?.id ?? savedPayload?.user?.id) : employeeId
       const savedId = Number(rawSavedId)
+      draft.password = ''
       if (!Number.isSafeInteger(savedId) || savedId <= 0) {
-        employeeSaveMissingId.value = true
-        form.value.password = ''
+        if (isCurrent()) employeeSaveMissingId.value = true
         return
       }
-      form.value.id = savedId
-      form.value.password = ''
-      if (notifySettingsLoadFailed.value) {
+      draft.id = savedId
+      if (skipNotifications) {
+        if (!isCurrent()) return
         ElMessage.warning(t('employeeNotify.accountSavedNotifySkipped'))
         dialogVisible.value = false
         await refreshData()
         return
       }
-      const notifyPayload = {
-        channels: [...notifyForm.channels],
-        event_types: ['lead_discovery'],
-        notify_identities: identities,
-        sender_bindings: senderBindings
-      }
       try {
-        await updateUserNotifySettings(savedId, notifyPayload)
+        if (notifyPayload) await updateUserNotifySettings(savedId, notifyPayload)
       } catch {
         const channel = [...notifyPayload.channels].reverse().find((value) => value !== IN_APP_NOTIFY_CHANNEL) || IN_APP_NOTIFY_CHANNEL
+        if (!isCurrent()) {
+          ElMessage.warning(t('employeeNotify.accountSavedNotifyFailed', { name: employeeName, channel: channelLabel(channel) }))
+          return
+        }
         pendingNotifySave.value = {
           userId: savedId,
-          payload: notifyPayload,
           name: employeeName,
           channel: channelLabel(channel),
           wasCreate
         }
         return
       }
+      if (!isCurrent()) return
       ElMessage.success(wasCreate ? t('systemUser.createSuccess') : t('systemUser.updateSuccess'))
       if (wasCreate) {
         createdEmployeeId.value = String(savedId)
@@ -1520,19 +1536,23 @@ const submitForm = async () => {
       dialogVisible.value = false
       await refreshData()
     } catch (e) {
-      ElMessage.error(e?.message || t('systemUser.operationFailed'))
+      if (isCurrent()) ElMessage.error(e?.message || t('systemUser.operationFailed'))
     } finally {
-      submitting.value = false
+      if (form.value === draft) submitting.value = false
     }
   })
 }
 
 const retryNotifyOnly = async () => {
   const pending = pendingNotifySave.value
-  if (!pending || notifyRetrying.value) return
+  if (!pending || notifyRetrying.value || pending.userId !== form.value.id || !dialogVisible.value) return
+  const payload = buildNotificationPayload()
+  if (!payload) return
+  const draft = form.value
   notifyRetrying.value = true
   try {
-    await updateUserNotifySettings(pending.userId, pending.payload)
+    await updateUserNotifySettings(pending.userId, payload)
+    if (pending !== pendingNotifySave.value || !dialogVisible.value) return
     pendingNotifySave.value = null
     if (pending.wasCreate) {
       createdEmployeeId.value = String(pending.userId)
@@ -1542,9 +1562,9 @@ const retryNotifyOnly = async () => {
     dialogVisible.value = false
     await refreshData()
   } catch {
-    ElMessage.warning(t('employeeNotify.accountSavedNotifyFailed', { name: pending.name, channel: pending.channel }))
+    if (pending === pendingNotifySave.value) ElMessage.warning(t('employeeNotify.accountSavedNotifyFailed', { name: pending.name, channel: pending.channel }))
   } finally {
-    notifyRetrying.value = false
+    if (form.value === draft) notifyRetrying.value = false
   }
 }
 

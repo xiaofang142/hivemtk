@@ -24,6 +24,7 @@
       >
         <strong>{{ owner.employee?.real_name || owner.employee?.username || t('employeeJourney.ownerPreviewHistorical') }}</strong>
         <span v-if="!owner.employee">{{ t('employeeJourney.ownerPreviewHistorical') }}</span>
+        <span v-else-if="owner.disabled">{{ t('employeeJourney.ownerDisabled') }}</span>
         <span v-else-if="loading && !results[owner.key]">{{ t('employeeJourney.ownerPreviewLoading') }}</span>
         <span v-else-if="results[owner.key] === null">{{ t('employeeJourney.ownerPreviewUnknown') }}</span>
         <template v-else-if="results[owner.key]">
@@ -77,15 +78,16 @@ const validOwnerId = (value) => {
 const owners = computed(() => {
   const employeesById = new Map(props.employees.map((employee) => [validOwnerId(employee?.id), employee]))
   const uniqueIds = [...new Set(props.ownerIds.map((value) => String(value ?? '').trim()).filter(Boolean))]
-  return uniqueIds.map((id) => ({
-    key: id,
-    employee: validOwnerId(id) ? employeesById.get(id) || null : null
-  }))
+  return uniqueIds.map((id) => {
+    const employee = validOwnerId(id) ? employeesById.get(id) || null : null
+    const disabled = employee?.enabled === false || [0, '0', 'disabled', 'inactive'].includes(employee?.status)
+    return { key: id, employee, disabled }
+  })
 })
 
 const ownerInput = computed(() => JSON.stringify([
   props.ownerIds.map(validOwnerId),
-  props.employees.map((employee) => [validOwnerId(employee?.id), employee?.real_name, employee?.username])
+  props.employees.map((employee) => [validOwnerId(employee?.id), employee?.real_name, employee?.username, employee?.status, employee?.enabled])
 ]))
 
 watch(ownerInput, () => {
@@ -122,7 +124,7 @@ async function loadPreview() {
   attempted.value = true
   loading.value = true
   const requests = owners.value.map(async (owner) => {
-    if (!owner.employee) return [owner.key, undefined]
+    if (!owner.employee || owner.disabled) return [owner.key, undefined]
     try {
       const response = await getUserNotifySettings(Number(owner.key))
       const settings = response?.data ?? response

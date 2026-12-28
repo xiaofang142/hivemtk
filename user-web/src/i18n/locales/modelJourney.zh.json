@@ -1,4 +1,5 @@
 {
+  "affectedAccounts": "涉及 {count} 个自有账号。",
   "source": "配置来源",
   "platform": "平台下发配置",
   "direct": "商户自有配置",

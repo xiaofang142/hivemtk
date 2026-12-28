@@ -351,7 +351,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { LlmRoutingApi } from '@/api/llmRouting.js'
@@ -519,14 +519,11 @@ const openEditDialog = async (row, index) => {
           && String(account.base_url || '').trim() === String(saved.base_url || '').trim()
           && String(account.model || '').trim() === String(saved.model || '').trim()
       })
-    if (!endpointsMatch) {
+    if (!endpointsMatch || data.source === 'platform') {
       ElMessage.warning(t('modelJourney.changedConfig'))
       return
     }
-    detailAccounts.forEach((account, accountIndex) => {
-      form.accounts[accountIndex].api_key = ''
-      form.accounts[accountIndex].api_key_set = Boolean(account.api_key_set)
-    })
+    applyConfig(data)
     opened = true
   } catch {
     ElMessage.error(t('modelJourney.loadFailed'))
@@ -626,6 +623,26 @@ const loadProviders = async () => {
   }
 }
 
+const normalizedConfig = (config) => {
+  const hasAccountList = Array.isArray(config.accounts) && config.accounts.length > 0
+  const accounts = hasAccountList ? config.accounts : [{ ...config, legacy: true }]
+  return {
+    enabled: Boolean(config.enabled),
+    source: config.source === 'platform' ? 'platform' : 'direct',
+    model: config.model || '',
+    protocol: config.protocol || '',
+    provider_name: config.provider_name || '',
+    accounts: accounts.map(normalizeAccount)
+  }
+}
+
+const applyConfig = config => {
+  Object.assign(persisted, normalizedConfig(config))
+  resetFormFromPersisted()
+}
+
+const configurationSignature = config => JSON.stringify(config, (key, value) => key === '_key' ? undefined : value)
+
 const load = async () => {
   loading.value = true
   try {
@@ -635,25 +652,7 @@ const load = async () => {
         : LlmRoutingApi.getTenantRerankConfig(),
       loadProviders()
     ])
-    const data = normalizeConfig(configResponse) || {}
-    persisted.enabled = Boolean(data.enabled)
-    persisted.source = data.source === 'platform' ? 'platform' : 'direct'
-    persisted.model = data.model || ''
-    persisted.protocol = data.protocol || ''
-    persisted.provider_name = data.provider_name || ''
-    const hasAccountList = Array.isArray(data.accounts) && data.accounts.length > 0
-    const rawAccounts = hasAccountList
-      ? data.accounts
-      : [{
-          base_url: data.base_url || '',
-          api_key_set: Boolean(data.api_key_set),
-          model: data.model || '',
-          protocol: data.protocol || '',
-          dimensions: data.dimensions ?? (isEmbedding.value ? 1024 : 0),
-          legacy: true
-        }]
-    persisted.accounts = rawAccounts.map(normalizeAccount)
-    resetFormFromPersisted()
+    applyConfig(normalizeConfig(configResponse) || {})
   } catch {
     ElMessage.error(t('modelJourney.loadFailed'))
   } finally {
@@ -686,6 +685,8 @@ const validateDirectAccounts = (accounts) => {
 }
 
 const save = async () => {
+  if (saving.value) return
+  const session = dialogSession.value
   const platformSource = form.source === 'platform'
   if (platformSource && (!String(form.provider_name || '').trim() || !String(form.model || '').trim())) {
     ElMessage.warning('平台代理模式需要选择 provider_name 与 model')
@@ -723,9 +724,31 @@ const save = async () => {
         ? 1024
         : (Number(firstAccount.dimensions) || 0)
     }
+    if (form.source !== persisted.source) {
+      const impact = platformSource
+        ? `${t('modelJourney.switchPlatform')} ${t('modelJourney.affectedAccounts', { count: persisted.accounts.length })}`
+        : t('modelJourney.switchDirect')
+      try {
+        await ElMessageBox.confirm(impact, t('modelJourney.switchTitle'), {
+          type: 'warning', confirmButtonText: t('modelJourney.confirmSwitch'), cancelButtonText: t('modelJourney.cancel')
+        })
+      } catch {
+        return
+      }
+    }
+    if (!editDialogVisible.value || session !== dialogSession.value) return
+    const latest = normalizeConfig(isEmbedding.value
+      ? await LlmRoutingApi.getTenantEmbeddingConfig()
+      : await LlmRoutingApi.getTenantRerankConfig())
+    if (!editDialogVisible.value || session !== dialogSession.value) return
+    if (!latest || configurationSignature(normalizedConfig(latest)) !== configurationSignature(persisted)) {
+      ElMessage.warning(t('modelJourney.changedConfig'))
+      return
+    }
     const res = isEmbedding.value
       ? await LlmRoutingApi.updateTenantEmbeddingConfig(payload)
       : await LlmRoutingApi.updateTenantRerankConfig(payload)
+    if (session !== dialogSession.value) return
     ElMessage.success(res?.message || '保存成功')
     await load()
     editDialogVisible.value = false

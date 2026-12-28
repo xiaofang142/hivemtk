@@ -68,3 +68,19 @@ describe('负责人通知预览', () => {
     }
   })
 })
+
+it('E3 停用后重新评估接收资格', async () => {
+  getUserNotifySettings.mockResolvedValueOnce({ user_id: 7, configured: true, channels: ['in_app'], event_types: ['lead_discovery'], channel_ready: { in_app: true } })
+  const wrapper = mountPreview(['7'])
+  try {
+    await wrapper.get('[data-testid="owner-notify-preview-start"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.text()).toContain('可用')
+    await wrapper.setProps({ employees: [{ ...employees[0], status: 0, enabled: false }, employees[1]] })
+    expect(wrapper.text()).not.toContain('可用')
+    await wrapper.get('[data-testid="owner-notify-preview-start"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.text()).toContain('停用')
+    expect(wrapper.text()).not.toContain('可用')
+  } finally { wrapper.unmount() }
+})

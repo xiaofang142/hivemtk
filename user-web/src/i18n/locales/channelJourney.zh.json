@@ -1,4 +1,15 @@
 {
+  "providerStatus": "已加载 {loaded}，匹配 {matching} · {reason}",
+  "reasons": {
+    "available": "可用",
+    "disabled": "已停用",
+    "rate_limit": "达到调用限额",
+    "no_route": "无匹配路由",
+    "unselectable": "暂不可选",
+    "unspecified": "未指定模型",
+    "global_override": "使用全局配置",
+    "unregistered": "未注册"
+  },
   "runtimeTitle": "已保存配置检查",
   "runtimeDescription": "按需读取已保存的账号、平台关联和智能体模型状态；此检查不会发送消息。",
   "runRuntimeCheck": "检查已保存配置",

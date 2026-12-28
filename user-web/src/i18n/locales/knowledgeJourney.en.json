@@ -1,4 +1,7 @@
 {
+  "changedDraft": "Import settings changed. Preview and confirm again.",
+  "checkItem": "Item {line}: check the content and field formats.",
+  "checkSource": "Check the source, permissions and content format.",
   "writeModes": "Both synchronous and background imports write to the knowledge base. Preview the content and verify the destination before confirming.",
   "importTitle": "Connect external knowledge",
   "preview": "Preview and validate",

@@ -262,9 +262,42 @@
       width="min(680px, 94vw)"
       top="5vh"
     >
+      <el-alert
+        v-if="pendingSupplyChainBinding"
+        :title="t('accountJourney.bindingFailed')"
+        type="warning"
+        :closable="false"
+        data-testid="binding-incomplete"
+      >
+        <p>{{ t('accountJourney.bindingTarget', { account: editingId, agent: pendingSupplyChainBinding.target.agentId, state: t(pendingSupplyChainBinding.target.enabled ? 'accountJourney.enableBinding' : 'accountJourney.disableBinding') }) }}</p>
+        <p
+          v-if="pendingSupplyChainBinding.conflict"
+          data-testid="binding-conflict"
+        >
+          {{ t('accountJourney.conflict') }}
+        </p>
+        <el-button
+          link
+          type="primary"
+          data-testid="retry-supply-chain-binding"
+          :loading="retryingBinding"
+          :disabled="!detailReady || saving"
+          @click="retrySupplyChainBinding"
+        >
+          {{ t('accountJourney.retry') }}
+        </el-button>
+        <el-button
+          link
+          :disabled="retryingBinding || !detailReady || saving"
+          data-testid="discard-binding"
+          @click="discardBindingRetry"
+        >
+          {{ t('accountJourney.discardBinding') }}
+        </el-button>
+      </el-alert>
       <el-form
         :model="form"
-        :disabled="!detailReady || saving"
+        :disabled="!detailReady || saving || !!pendingSupplyChainBinding"
         label-width="130px"
         size="small"
       >
@@ -393,106 +426,44 @@
           {{ $t('channels.disabledWithPolicyWarning') }}
         </el-alert>
 
-        <el-alert
-          v-if="pendingSupplyChainBinding"
-          :title="t('accountJourney.bindingFailed')"
-          type="warning"
-          :closable="false"
-          data-testid="binding-incomplete"
-        >
-          <el-button
-            link
-            type="primary"
-            data-testid="retry-supply-chain-binding"
-            :loading="retryingBinding"
-            @click="retrySupplyChainBinding"
-          >
-            {{ t('accountJourney.retry') }}
-          </el-button>
-        </el-alert>
-        <el-alert
-          v-if="bindingConflict"
-          :title="t('accountJourney.conflict')"
-          type="warning"
-          :closable="false"
-          data-testid="binding-conflict"
-        />
         <p class="hint account-feature-guide">
           {{ t('accountJourney.pick') }}
         </p>
         <div class="account-feature-actions">
-          <el-button
-            v-if="!featureAdded('reply')"
-            data-testid="add-reply"
-            @click="addFeature('reply')"
+          <div
+            v-for="feature in featureKinds"
+            :key="feature.kind"
+            class="account-feature-row"
           >
-            {{ t('accountJourney.add', { feature: t('accountJourney.reply') }) }}
-          </el-button>
-          <template v-else>
             <el-button
-              data-testid="reply-pause"
-              @click="pauseFeature('reply')"
+              v-if="!featureAdded(feature.kind)"
+              :data-testid="`add-${feature.kind}`"
+              @click="addFeature(feature.kind)"
             >
-              {{ t('accountJourney.pause') }}
+              {{ t('accountJourney.add', { feature: t(`accountJourney.${feature.kind}`) }) }}
             </el-button>
-            <el-button
-              data-testid="remove-reply"
-              @click="removeFeature('reply')"
-            >
-              {{ t('accountJourney.remove') }}
-            </el-button>
-          </template>
-          <el-button
-            v-if="!featureAdded('lead')"
-            data-testid="add-lead"
-            @click="addFeature('lead')"
-          >
-            {{ t('accountJourney.add', { feature: t('accountJourney.lead') }) }}
-          </el-button>
-          <template v-else>
-            <el-button
-              data-testid="lead-pause"
-              @click="pauseFeature('lead')"
-            >
-              {{ t('accountJourney.pause') }}
-            </el-button>
-            <el-button
-              data-testid="remove-lead"
-              @click="removeFeature('lead')"
-            >
-              {{ t('accountJourney.remove') }}
-            </el-button>
-          </template>
-          <el-button
-            v-if="!featureAdded('profile')"
-            data-testid="add-profile"
-            @click="addFeature('profile')"
-          >
-            {{ t('accountJourney.add', { feature: t('accountJourney.profile') }) }}
-          </el-button>
-          <template v-else>
-            <el-button
-              data-testid="profile-pause"
-              @click="pauseFeature('profile')"
-            >
-              {{ t('accountJourney.pause') }}
-            </el-button>
-            <el-button
-              data-testid="remove-profile"
-              @click="removeFeature('profile')"
-            >
-              {{ t('accountJourney.remove') }}
-            </el-button>
-          </template>
+            <template v-else>
+              <el-button
+                :data-testid="`${feature.kind}-pause`"
+                @click="pauseFeature(feature.kind)"
+              >
+                {{ t('accountJourney.pauseFeature', { feature: t(`accountJourney.${feature.kind}`) }) }}
+              </el-button>
+              <el-button
+                :data-testid="`remove-${feature.kind}`"
+                @click="removeFeature(feature.kind)"
+              >
+                {{ t('accountJourney.removeFeature', { feature: t(`accountJourney.${feature.kind}`) }) }}
+              </el-button>
+              <span
+                class="hint account-feature-status"
+                :data-testid="`policy-${feature.kind}`"
+              >
+                {{ featureStatusText(feature) }}
+              </span>
+            </template>
+          </div>
         </div>
-        <p
-          v-for="feature in enabledFeatures"
-          :key="feature.kind"
-          class="hint account-feature-status"
-          :data-testid="`policy-${feature.kind}`"
-        >
-          {{ featureStatusText(feature.kind) }}
-        </p>
         <p
           v-for="issue in validationIssues"
           :key="issue.kind"
@@ -505,6 +476,15 @@
         <el-divider content-position="left">
           自动回复智能体
         </el-divider>
+        <el-form-item v-if="canCreateReplyAgent">
+          <el-button
+            data-testid="create-reply-agent"
+            @click="openReplyEditor"
+          >
+            {{ t('accountJourney.createAgent') }}
+          </el-button>
+          <span class="hint">{{ t('accountJourney.draftHint') }}</span>
+        </el-form-item>
         <el-form-item label="启用自动回复">
           <el-switch
             v-model="form.autoReplyOn"
@@ -643,6 +623,7 @@
             :min="1"
             :max="10000"
             :precision="0"
+            @change="writableThresholds.add('group_reply_message_threshold')"
           />
           <span class="hint">{{ $t('channels.replyThresholdHint') }}</span>
         </el-form-item>
@@ -673,6 +654,7 @@
             :min="1"
             :max="10000"
             :precision="0"
+            @change="writableThresholds.add('group_lead_message_threshold')"
           />
           <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
         </el-form-item>
@@ -692,6 +674,7 @@
             :min="1"
             :max="10000"
             :precision="0"
+            @change="writableThresholds.add('private_reply_message_threshold')"
           />
           <span class="hint">{{ $t('channels.replyThresholdHint') }}</span>
         </el-form-item>
@@ -711,6 +694,7 @@
             :min="1"
             :max="10000"
             :precision="0"
+            @change="writableThresholds.add('private_lead_message_threshold')"
           />
           <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
         </el-form-item>
@@ -726,7 +710,7 @@
             :min="1"
             :max="10000"
             :precision="0"
-            @change="markProfileThresholdPresent('group')"
+            @change="writableThresholds.add('group_profile_message_threshold')"
           />
         </el-form-item>
         <el-form-item :label="$t('navigationGuide.pages.channelAccount.privateProfile')">
@@ -741,7 +725,7 @@
             :min="1"
             :max="10000"
             :precision="0"
-            @change="markProfileThresholdPresent('private')"
+            @change="writableThresholds.add('private_profile_message_threshold')"
           />
         </el-form-item>
       </el-form>
@@ -756,13 +740,30 @@
         <el-button
           type="primary"
           :loading="saving"
-          :disabled="!detailReady"
+          :disabled="!detailReady || !!pendingSupplyChainBinding"
           data-testid="account-save"
           @click="onSave"
         >
           保存
         </el-button>
       </template>
+    </el-dialog>
+
+    <el-dialog
+      v-if="replyEditor && canCreateReplyAgent && dialogVisible"
+      :model-value="true"
+      :show-close="false"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      :title="t('accountJourney.createAgent')"
+      width="min(1080px, 96vw)"
+      top="3vh"
+    >
+      <ReplyAgentEditor
+        :embedded="true"
+        @created="replyEditor.accept"
+        @cancel="replyEditor = null"
+      />
     </el-dialog>
 
     <el-dialog
@@ -870,7 +871,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed, watch } from 'vue'
+import { ref, reactive, onMounted, computed, watch, defineAsyncComponent, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
@@ -879,7 +880,7 @@ import { listChannelGroupOptions } from '@/api/channelGroup.js'
 import channelCatalogApi from '@/api/channelCatalog.js'
 import channelIdentifyCodeApi from '@/api/channelIdentifyCode.js'
 import { listAgents } from '@/api/aiAgent.js'
-import { filterReplyAiAgents } from '@/constants/aiAgentType'
+import { filterReplyAiAgents, isReplyAiAgentType } from '@/constants/aiAgentType'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import OwnerNotifyPreview from '@/views/channels/OwnerNotifyPreview.vue'
 import { listSupplyChainAgents, listSupplyChainBindings, saveSupplyChainAccountBinding } from '@/api/supplyChain'
@@ -888,6 +889,13 @@ import ReplyGroupGrants from '@/components/ReplyGroupGrants.vue'
 import AccountRuntimeCheck from '@/views/channels/AccountRuntimeCheck.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import { useUserStore } from '@/stores/user'
+import { usePermissionStore } from '@/stores/permission'
+
+const ReplyAgentEditor = defineAsyncComponent(() => import('@/views/aiAgent/Edit.vue'))
+const permission = usePermissionStore()
+const canCreateReplyAgent = computed(() => permission.isAdmin && permission.hasGrantedMenuPath('/aiAgent/create') && permission.hasGrantedMenuPath('/channels/accounts'))
+const replyEditor = shallowRef(null)
+const createdReplyAgent = ref(null)
 
 const catalog = useChannelCatalogStore()
 const userStore = useUserStore()
@@ -908,7 +916,10 @@ const autoReplyAgents = ref([])
 const leadMiningAgents = ref([])
 const profileAgents = ref([])
 const supplyChainAgents = ref([])
-const supplyChainBindings = ref([])
+const originalBinding = ref(null)
+const bindingLoaded = ref(false)
+const originalAgents = reactive({})
+const originalStatus = ref(null)
 const employees = ref([])
 const employeesLoaded = ref(false)
 const replyAgentsLoaded = ref(false)
@@ -916,10 +927,10 @@ const filter = reactive({ group_code: '', keyword: '' })
 const groupOptions = ref([])
 const initialCreateGroupCode = ref('')
 let initialGroupHandled = false
-const pendingSupplyChainBinding = ref(null)
-const bindingConflict = ref(false)
+const pendingBindings = reactive(new Map())
+const pendingSupplyChainBinding = computed(() => pendingBindings.get(String(editingId.value)))
 const retryingBinding = ref(false)
-const profileThresholdPresence = reactive({ group: false, private: false })
+const writableThresholds = new Set()
 
 function normalizeListPayload(payload) {
   if (Array.isArray(payload)) return payload
@@ -987,6 +998,25 @@ const editingId = ref(null)
 const savedGroupReplyEnabled = ref(false)
 const detailReady = ref(true)
 let editRevision = 0
+watch([dialogVisible, editingId, canCreateReplyAgent], () => {
+  replyEditor.value = null
+  createdReplyAgent.value = null
+}, { flush: 'sync' })
+
+function openReplyEditor() {
+  if (!canCreateReplyAgent.value || !detailReady.value || saving.value || !dialogVisible.value) return
+  const revision = editRevision
+  const accept = agent => {
+    if (replyEditor.value?.accept !== accept || revision !== editRevision || !dialogVisible.value || !canCreateReplyAgent.value) return
+    replyEditor.value = null
+    if (agent?.status !== 1 || !isReplyAiAgentType(agent.agent_type) || !Number.isSafeInteger(Number(agent.id)) || Number(agent.id) <= 0) {
+      ElMessage.warning(t('accountJourney.unavailable'))
+      return
+    }
+    createdReplyAgent.value = { id: agent.id, name: agent.name, agent_type: agent.agent_type, status: agent.status }
+  }
+  replyEditor.value = { accept }
+}
 const defaultMessagePolicy = {
   group_reply_enabled: false,
   group_reply_message_threshold: 20,
@@ -1085,6 +1115,8 @@ async function loadList() {
 }
 
 function resetFilter() {
+  initialGroupHandled = true
+  initialCreateGroupCode.value = ''
   filter.group_code = ''
   filter.keyword = ''
   loadList()
@@ -1099,8 +1131,13 @@ function resetForm() {
     supplyChainOn: false, supply_chain_agent_id: null,
     ownerUserIDs: [], dataScope: ''
   })
-  profileThresholdPresence.group = true
-  profileThresholdPresence.private = true
+  writableThresholds.clear()
+  originalBinding.value = null
+  bindingLoaded.value = false
+  originalStatus.value = null
+  for (const key of Object.keys(originalAgents)) delete originalAgents[key]
+  replyEditor.value = null
+  createdReplyAgent.value = null
 }
 
 function openCreate() {
@@ -1113,10 +1150,14 @@ function openCreate() {
   dialogVisible.value = true
 }
 
-function fillAccountForm(row, thresholdPresence = null) {
-  profileThresholdPresence.group = thresholdPresence?.group ?? Object.prototype.hasOwnProperty.call(row, 'group_profile_message_threshold')
-  profileThresholdPresence.private = thresholdPresence?.private ?? Object.prototype.hasOwnProperty.call(row, 'private_profile_message_threshold')
-  const supplyChainBinding = supplyChainBindings.value.find((item) => String(item.channel_account_id) === String(row.id ?? row.channel_account_id ?? ''))
+function fillAccountForm(row, detail = row, binding = null) {
+  writableThresholds.clear()
+  for (const key of Object.keys(defaultMessagePolicy)) {
+    if (key.endsWith('_message_threshold') && detail[key] != null) writableThresholds.add(key)
+  }
+  originalStatus.value = row.status
+  originalBinding.value = binding
+  for (const key of ['auto_reply_agent_id', 'lead_mining_agent_id', 'customer_profile_agent_id']) originalAgents[key] = detail[key] || null
   Object.assign(form, {
     ...messagePolicyFrom(row),
     group_code: row.group_code || '',
@@ -1130,8 +1171,8 @@ function fillAccountForm(row, thresholdPresence = null) {
     auto_reply_agent_id: row.auto_reply_agent_id || null,
     lead_mining_agent_id: row.lead_mining_agent_id || null,
     customer_profile_agent_id: row.customer_profile_agent_id || null,
-    supplyChainOn: !!supplyChainBinding?.enabled,
-    supply_chain_agent_id: supplyChainBinding?.agent_id || null,
+    supplyChainOn: !!binding?.enabled,
+    supply_chain_agent_id: binding?.agentId || null,
     ownerUserIDs: (row.owner_user_ids || []).map(String), dataScope: row.data_scope || ''
   })
   savedGroupReplyEnabled.value = !!row.group_reply_enabled
@@ -1139,19 +1180,18 @@ function fillAccountForm(row, thresholdPresence = null) {
 
 async function openEdit(row) {
   const revision = ++editRevision
+  resetForm()
   detailReady.value = false
   editingId.value = row.id
   fillAccountForm(row)
   dialogVisible.value = true
   try {
-    await loadSupplyChainBindings()
+    const binding = await loadSupplyChainBinding(row.id)
     const detail = await channelAccountApi.getAccount(row.id)
     if (revision !== editRevision || !dialogVisible.value) return
     if (!detail || (detail.id != null && detail.id !== row.id)) throw new Error(t('channels.accountDetailMismatch'))
-    fillAccountForm({ ...row, ...detail }, {
-      group: Object.prototype.hasOwnProperty.call(detail, 'group_profile_message_threshold'),
-      private: Object.prototype.hasOwnProperty.call(detail, 'private_profile_message_threshold')
-    })
+    bindingLoaded.value = binding !== undefined
+    fillAccountForm({ ...row, ...detail }, detail, binding)
     detailReady.value = true
   } catch (e) {
     if (revision !== editRevision || !dialogVisible.value) return
@@ -1168,14 +1208,12 @@ async function openEditByID(rawID) {
   editingId.value = id
   dialogVisible.value = true
   try {
-    await loadSupplyChainBindings()
+    const binding = await loadSupplyChainBinding(id)
     const detail = await channelAccountApi.getAccount(id)
     if (revision !== editRevision || !dialogVisible.value) return
     if (!detail || (detail.id != null && Number(detail.id) !== id)) throw new Error(t('channels.accountDetailMismatch'))
-    fillAccountForm(detail, {
-      group: Object.prototype.hasOwnProperty.call(detail, 'group_profile_message_threshold'),
-      private: Object.prototype.hasOwnProperty.call(detail, 'private_profile_message_threshold')
-    })
+    bindingLoaded.value = binding !== undefined
+    fillAccountForm(detail, detail, binding)
     detailReady.value = true
   } catch (e) {
     if (revision !== editRevision || !dialogVisible.value) return
@@ -1215,6 +1253,7 @@ const suggestedOwner = computed(() => {
   return id ? employees.value.find(employee => String(employee.id) === id && (employee.status == null || employee.status === 1 || employee.status === 'active')) || null : null
 })
 const suggestedReplyAgent = computed(() => {
+  if (canCreateReplyAgent.value && createdReplyAgent.value) return createdReplyAgent.value
   const id = String(props.suggestedReplyAgentId || '').trim()
   return id ? autoReplyAgents.value.find(agent => String(agent.id) === id && isActiveAgent(agent)) || null : null
 })
@@ -1234,7 +1273,11 @@ function applySuggestedOwner() {
 
 function applySuggestedReplyAgent() {
   if (!suggestedReplyAgent.value) return
+  if (createdReplyAgent.value) {
+    autoReplyAgents.value = [...autoReplyAgents.value.filter(agent => String(agent.id) !== String(createdReplyAgent.value.id)), createdReplyAgent.value]
+  }
   form.auto_reply_agent_id = suggestedReplyAgent.value.id
+  createdReplyAgent.value = null
   form.autoReplyOn = true
   form.group_reply_enabled = false
   form.private_reply_enabled = false
@@ -1275,12 +1318,13 @@ const featureKinds = [
   { kind: 'lead', enabled: 'leadMiningOn', agent: 'lead_mining_agent_id', options: leadMiningAgents },
   { kind: 'profile', enabled: 'profileAgentOn', agent: 'customer_profile_agent_id', options: profileAgents }
 ]
-const enabledFeatures = computed(() => featureKinds.filter(feature => form[feature.enabled] || form[feature.agent]))
 const validationIssues = computed(() => featureKinds.filter(feature => {
   const hasScope = form[`group_${feature.kind}_enabled`] || form[`private_${feature.kind}_enabled`]
-  if (!form[feature.enabled] && !hasScope) return false
+  if (!hasScope && !form[feature.enabled] && !form[feature.agent]) return false
   const selectedAgent = feature.options.value.find(agent => String(agent.id) === String(form[feature.agent]))
-  return !selectedAgent || !isActiveAgent(selectedAgent)
+  if (!selectedAgent) return true
+  const keepingPausedAgent = !hasScope && String(originalAgents[feature.agent]) === String(selectedAgent.id)
+  return !keepingPausedAgent && !isActiveAgent(selectedAgent)
 }))
 
 function featureAdded(kind) {
@@ -1288,20 +1332,18 @@ function featureAdded(kind) {
   return !!feature && (form[feature.enabled] || !!form[feature.agent])
 }
 
-function featureStatusText(kind) {
-  if (!form.statusOn) return t('accountJourney.disabled')
-  const feature = featureKinds.find(item => item.kind === kind)
-  if (!feature) return ''
+function featureStatusText(feature) {
+  const kind = feature.kind
+  const id = form[feature.agent]
+  const agent = feature.options.value.find(option => String(option.id) === String(id))
+  const label = `${t(`accountJourney.${kind}`)} · ${agent?.name || (id ? `#${id}` : t('accountJourney.agent'))}`
+  if (!form.statusOn) return `${label} · ${t('accountJourney.disabled')}`
   const selectedScopes = [
     form[`group_${kind}_enabled`] ? t('accountJourney.group') : '',
     form[`private_${kind}_enabled`] ? t('accountJourney.private') : ''
   ].filter(Boolean)
-  if (!selectedScopes.length) return t('accountJourney.paused')
-  return t('accountJourney.enabled', { scopes: selectedScopes.join('、') })
-}
-
-function markProfileThresholdPresent(scope) {
-  profileThresholdPresence[scope] = true
+  const state = selectedScopes.length ? t('accountJourney.enabled', { scopes: selectedScopes.join('、') }) : t('accountJourney.paused')
+  return `${label} · ${state}`
 }
 
 function accountModuleEnabled(account, kind) {
@@ -1350,16 +1392,34 @@ async function loadSupplyChainAgents() {
   }
 }
 
-async function loadSupplyChainBindings() {
+async function loadSupplyChainBinding(accountId) {
   try {
-    supplyChainBindings.value = normalizeOptionList(await listSupplyChainBindings())
+    const response = await listSupplyChainBindings()
+    const rows = response?.data?.list ?? response?.data ?? response?.list ?? response
+    if (!Array.isArray(rows)) throw new Error()
+    const matches = rows.filter(item => String(item.channel_account_id) === String(accountId))
+    if (!matches.length) return null
+    const [binding] = matches
+    if (matches.length !== 1 || !(Number(binding.agent_id) > 0) || ![true, false, 1, 0, '1', '0'].includes(binding.enabled)) throw new Error()
+    return { agentId: Number(binding.agent_id), enabled: [true, 1, '1'].includes(binding.enabled) }
   } catch {
-    ElMessage.warning('加载供应链账号绑定失败')
+    ElMessage.warning(t('accountJourney.bindingUnknown'))
+    return undefined
   }
 }
 
+function sameBinding(left, right) {
+  return left === right || (!!left && !!right && left.agentId === right.agentId && left.enabled === right.enabled)
+}
+
+function writeBinding(accountId, target) {
+  return saveSupplyChainAccountBinding({
+    channel_account_id: String(accountId), agent_id: target.agentId, enabled: target.enabled, reason: '渠道账号页同步绑定'
+  })
+}
+
 async function onSave() {
-  if (!detailReady.value || saving.value) return
+  if (!detailReady.value || saving.value || retryingBinding.value || !dialogVisible.value) return
   if (pendingSupplyChainBinding.value && String(pendingSupplyChainBinding.value.accountId) === String(editingId.value)) {
     ElMessage.warning(t('accountJourney.bindingFailed'))
     return
@@ -1381,6 +1441,21 @@ async function onSave() {
     ElMessage.warning('请选择已启用的供应链智能体')
     return
   }
+  const revision = editRevision
+  const current = () => revision === editRevision && dialogVisible.value
+  const previous = originalBinding.value
+  const target = form.supplyChainOn
+    ? { agentId: Number(form.supply_chain_agent_id), enabled: true }
+    : previous && { ...previous, enabled: false }
+  const changeBinding = !sameBinding(previous, target)
+  if (changeBinding && editingId.value && !bindingLoaded.value) {
+    ElMessage.warning(t('accountJourney.bindingUnknown'))
+    return
+  }
+  if (changeBinding && !form.statusOn && (target.enabled || originalStatus.value !== 1)) {
+    ElMessage.warning(t('accountJourney.requiresActive'))
+    return
+  }
   saving.value = true
   const payload = {
     ...messagePolicyFrom(form),
@@ -1396,91 +1471,101 @@ async function onSave() {
     data_scope: form.dataScope || ''
   }
   if (editingId.value) {
-    if (!profileThresholdPresence.group && !form.group_profile_enabled) delete payload.group_profile_message_threshold
-    if (!profileThresholdPresence.private && !form.private_profile_enabled) delete payload.private_profile_message_threshold
+    for (const key of Object.keys(defaultMessagePolicy)) {
+      if (key.endsWith('_message_threshold') && !writableThresholds.has(key)) delete payload[key]
+    }
   }
   let accountId = editingId.value
+  const disableFirst = changeBinding && payload.status === 0
+  let bindingDisabled = false
   try {
+    if (disableFirst) {
+      const actual = await loadSupplyChainBinding(accountId)
+      if (!current()) return
+      if (!sameBinding(actual, target)) {
+        if (!sameBinding(actual, previous)) {
+          ElMessage.warning(t('accountJourney.bindingUnknown'))
+          return
+        }
+        try {
+          await writeBinding(accountId, target)
+        } catch {
+          const verified = await loadSupplyChainBinding(accountId)
+          if (!sameBinding(verified, target)) {
+            ElMessage.warning(t('accountJourney.disableFailed'))
+            return
+          }
+        }
+      }
+      bindingDisabled = true
+      if (current()) originalBinding.value = target
+    }
     if (accountId) {
       await channelAccountApi.updateAccount(accountId, payload)
     } else {
       const created = await channelAccountApi.createAccount(payload)
       accountId = created?.id ?? created?.data?.id ?? created?.data?.data?.id ?? null
       if (!/^[1-9]\d*$/.test(String(accountId ?? '').trim())) {
-        dialogVisible.value = false
+        if (current()) dialogVisible.value = false
         ElMessage.warning(t('accountJourney.noId'))
         await loadList()
         return
       }
-      editingId.value = accountId
+      if (current()) editingId.value = accountId
     }
-    const existingBinding = supplyChainBindings.value.find(item => String(item.channel_account_id) === String(accountId))
-    const desiredBinding = form.supplyChainOn
-      ? { accountId: String(accountId), agentId: Number(form.supply_chain_agent_id), enabled: true }
-      : existingBinding && Number(existingBinding.agent_id) > 0
-        ? { accountId: String(accountId), agentId: Number(existingBinding.agent_id), enabled: false }
-        : null
-    if (desiredBinding) {
+    if (changeBinding && !disableFirst) {
       try {
-        await saveSupplyChainAccountBinding({
-          channel_account_id: desiredBinding.accountId,
-          agent_id: desiredBinding.agentId,
-          enabled: desiredBinding.enabled,
-          reason: '渠道账号页同步绑定'
-        })
-        pendingSupplyChainBinding.value = null
-        bindingConflict.value = false
-        loadSupplyChainBindings()
+        await writeBinding(accountId, target)
       } catch {
-        pendingSupplyChainBinding.value = desiredBinding
-        bindingConflict.value = false
+        pendingBindings.set(String(accountId), { accountId: String(accountId), previous, target, conflict: false })
         ElMessage.warning(t('accountJourney.bindingFailed'))
+        await refreshAccounts()
         return
       }
     }
-    ElMessage.success('保存成功')
-    dialogVisible.value = false
+    if (current()) {
+      ElMessage.success('保存成功')
+      dialogVisible.value = false
+    }
     await refreshAccounts()
-  } catch (e) {
-    ElMessage.error('保存失败：' + (e.message || '未知错误'))
+  } catch {
+    ElMessage.error(bindingDisabled ? t('accountJourney.accountUnconfirmed', { account: accountId }) : t('accountJourney.saveFailed'))
   } finally {
     saving.value = false
   }
 }
 
+function discardBindingRetry() {
+  const pending = pendingSupplyChainBinding.value
+  if (!pending || retryingBinding.value || saving.value) return
+  pendingBindings.delete(pending.accountId)
+  openEditByID(pending.accountId)
+}
+
 async function retrySupplyChainBinding() {
   const pending = pendingSupplyChainBinding.value
-  if (!pending || retryingBinding.value) return
+  if (!pending || retryingBinding.value || saving.value || !detailReady.value || !dialogVisible.value) return
+  const revision = editRevision
+  const current = () => revision === editRevision && dialogVisible.value && pendingSupplyChainBinding.value === pending
   retryingBinding.value = true
-  bindingConflict.value = false
+  pending.conflict = false
   try {
-    const current = normalizeOptionList(await listSupplyChainBindings())
-    supplyChainBindings.value = current
-    const accountBindings = current.filter(item => String(item.channel_account_id) === pending.accountId)
-    if (accountBindings.some(item => Number(item.agent_id) !== pending.agentId)) {
-      bindingConflict.value = true
-      return
+    const actual = await loadSupplyChainBinding(pending.accountId)
+    if (!current() || actual === undefined) return
+    if (!sameBinding(actual, pending.target)) {
+      if (!sameBinding(actual, pending.previous)) {
+        pending.conflict = true
+        return
+      }
+      await writeBinding(pending.accountId, pending.target)
     }
-    const alreadyApplied = accountBindings.some(item =>
-      Number(item.agent_id) === pending.agentId &&
-      (item.enabled === true || item.enabled === 1 || item.enabled === '1') === pending.enabled
-    )
-    if (!alreadyApplied) {
-      await saveSupplyChainAccountBinding({
-        channel_account_id: pending.accountId,
-        agent_id: pending.agentId,
-        enabled: pending.enabled,
-        reason: '渠道账号页同步绑定'
-      })
-    }
-    pendingSupplyChainBinding.value = null
-    bindingConflict.value = false
+    if (!current()) return
+    pendingBindings.delete(pending.accountId)
     ElMessage.success('保存成功')
     dialogVisible.value = false
-    loadSupplyChainBindings()
     await refreshAccounts()
   } catch {
-    bindingConflict.value = true
+    if (current()) ElMessage.warning(t('accountJourney.bindingFailed'))
   } finally {
     retryingBinding.value = false
   }
@@ -1591,11 +1676,13 @@ onMounted(() => {
   loadAgentOptions(() => customerProfileAgentApi.listAgents({}), profileAgents,
     agents => agents.filter(agent => agent.agent_type === 'customer_profile'), 'navigationGuide.pages.channelAccount.profileLoadFailed')
   loadSupplyChainAgents()
-  loadSupplyChainBindings()
 })
 </script>
 
 <style scoped>
+.account-feature-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.account-feature-row .el-button { margin: 0; }
+.account-feature-row .account-feature-status { flex: 1 1 200px; margin: 0; color: var(--el-text-color-regular); }
 .card-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .account-actions .el-button { margin: 0; }

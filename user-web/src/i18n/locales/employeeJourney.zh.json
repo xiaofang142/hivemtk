@@ -1,4 +1,5 @@
 {
+  "ownerDisabled": "员工已停用，无法接收通知。",
   "defaultSummary": "站内 · 线索发现",
   "collapseNotifications": "收起通知配置",
   "retryNotifyOnly": "只重试通知偏好",

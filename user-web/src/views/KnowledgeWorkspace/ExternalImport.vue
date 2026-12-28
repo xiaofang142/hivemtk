@@ -194,7 +194,7 @@
               </el-button>
             </div>
           </template>
-          <p>{{ lastResponse.productName }}（{{ lastResponse.productId }}）</p>
+          <p>{{ lastResponse.productName }}（{{ lastResponse.productId }}） · {{ lastResponse.sourceLabel }}</p>
           <el-descriptions
             :column="2"
             border
@@ -204,7 +204,7 @@
               {{ lastResponse.job_no }}
             </el-descriptions-item>
             <el-descriptions-item label="状态">
-              <el-tag :type="statusType(lastResponse.status)">
+              <el-tag :type="statusType(lastResponse)">
                 {{ resultStatusLabel(lastResponse) }}
               </el-tag>
             </el-descriptions-item>
@@ -219,10 +219,10 @@
             </el-descriptions-item>
             <el-descriptions-item label="异步">
               <el-tag
-                :type="lastResponse.async ? 'warning' : 'success'"
+                type="info"
                 size="small"
               >
-                {{ lastResponse.async ? t('knowledgeJourney.backgroundAccepted') : t('knowledgeJourney.syncCompleted') }}
+                {{ lastResponse.sync ? t('knowledgeJourney.syncMode') : t('knowledgeJourney.backgroundMode') }}
               </el-tag>
             </el-descriptions-item>
           </el-descriptions>
@@ -259,7 +259,7 @@
                 v-for="(e, idx) in lastResponse.errors"
                 :key="idx"
               >
-                {{ e }}
+                {{ publicFailure(e) }}
               </li>
             </ul>
           </el-alert>
@@ -347,7 +347,7 @@
             >
               <template #default="{ row }">
                 <el-tag
-                  :type="statusType(row.status)"
+                  :type="statusType(row)"
                   size="small"
                 >
                   {{ statusLabel(row) }}
@@ -435,8 +435,12 @@ watch([() => form.source, () => form.itemsJson, () => form.docId], () => {
 })
 
 watch(apiToken, value => {
-  if (value) sessionStorage.setItem('knowledge_merchant_token', value)
-})
+  if (value.trim()) sessionStorage.setItem('knowledge_merchant_token', value)
+  else {
+    sessionStorage.removeItem('knowledge_merchant_token')
+    localStorage.removeItem('knowledge_merchant_token')
+  }
+}, { flush: 'sync' })
 
 const loadProducts = async () => {
   try {
@@ -516,6 +520,12 @@ const createPreview = () => {
 
 const handleImport = async () => {
   if (!canSubmit.value || writeOutcomeUnknown.value) return
+  const confirmedPreview = activePreview.value
+  const token = apiToken.value
+  const sourceLabel = currentSource.value.label
+  const payload = { source: form.source, product_id: form.product_id, sync: testMode.value }
+  if (currentSource.value?.docIdKey) payload[currentSource.value.docIdKey] = confirmedPreview.documentId
+  else payload.items = JSON.parse(form.itemsJson)
   const destination = productList.value.find(product => String(product.id) === String(form.product_id))
   const count = activePreview.value.kind === 'json'
     ? t('knowledgeJourney.itemCount', { count: activePreview.value.items.length })
@@ -528,6 +538,7 @@ const handleImport = async () => {
     documentId: activePreview.value.documentId || t('knowledgeJourney.localJson'),
     mode: t(testMode.value ? 'knowledgeJourney.syncMode' : 'knowledgeJourney.backgroundMode')
   })
+  importing.value = true
   try {
     await ElMessageBox.confirm(confirmation, t('knowledgeJourney.confirmTitle'), {
       type: 'warning',
@@ -535,26 +546,29 @@ const handleImport = async () => {
       cancelButtonText: t('knowledgeJourney.cancel')
     })
   } catch {
+    importing.value = false
     return
   }
-  importing.value = true
   try {
-    const payload = { source: form.source, product_id: form.product_id, sync: testMode.value }
-    if (currentSource.value?.docIdKey) payload[currentSource.value.docIdKey] = form.docId.trim()
-    else payload.items = JSON.parse(form.itemsJson)
-    const response = await knowledgeMerchantAPI.externalImport(payload, apiToken.value)
-    if (!response || typeof response !== 'object') {
-      writeOutcomeUnknown.value = true
+    if (confirmedPreview !== activePreview.value || payload.product_id !== form.product_id || payload.sync !== testMode.value || token !== apiToken.value) {
+      preview.value = null
+      previewError.value = t('knowledgeJourney.changedDraft')
       return
     }
+    const response = await knowledgeMerchantAPI.externalImport(payload, token)
+    const known = typeof response?.job_no === 'string' && response.job_no.trim() &&
+      ['pending', 'running', 'completed', 'failed'].includes(response.status) &&
+      (response.status !== 'completed' || [response.accepted ?? response.done_items, response.rejected ?? response.failed_items].every(count => Number.isSafeInteger(count) && count >= 0))
+    writeOutcomeUnknown.value = !known
     lastResponse.value = {
-      ...response,
-      async: response.async || response.status === 'pending' || response.status === 'running',
+      ...(known ? response : { status: 'unknown' }),
+      sourceLabel,
+      sync: payload.sync,
       productName: destination?.name || t('knowledgeJourney.unknownProduct'),
-      productId: form.product_id
+      productId: payload.product_id
     }
-    preview.value = null
-    if (!response.async && response.status === 'completed' && Number(response.rejected ?? response.failed_items ?? 0) === 0) {
+    if (confirmedPreview === activePreview.value) preview.value = null
+    if (known && response.status === 'completed' && statusType(response) === 'success') {
       ElMessage.success(t('knowledgeJourney.writeSucceeded'))
     }
     await loadJobs()
@@ -582,7 +596,16 @@ const loadJobs = async () => {
   }
 }
 
-const statusType = status => ({ pending: 'info', running: 'warning', completed: 'success', failed: 'danger' }[status] || 'info')
+const publicFailure = detail => {
+  const line = typeof detail === 'string' && detail.match(/^第\s*(\d{1,8})\s*项/)
+  return line ? t('knowledgeJourney.checkItem', { line: line[1] }) : t('knowledgeJourney.checkSource')
+}
+const statusType = result => {
+  if (result.status === 'failed') return 'danger'
+  if (result.status !== 'completed') return 'warning'
+  if (Number(result.rejected ?? result.failed_items) > 0) return Number(result.accepted ?? result.done_items) > 0 ? 'warning' : 'danger'
+  return 'success'
+}
 const statusLabel = job => {
   if (job.status === 'completed' && Number(job.failed_items || 0) > 0) {
     return Number(job.done_items || 0) > 0 ? t('knowledgeJourney.partialFailure') : t('knowledgeJourney.allFailed')
@@ -590,7 +613,8 @@ const statusLabel = job => {
   return ({ pending: '等待中', running: '处理中', completed: '已完成', failed: '失败' }[job.status] || job.status)
 }
 const resultStatusLabel = response => {
-  if (response.async || response.status === 'pending' || response.status === 'running') return t('knowledgeJourney.backgroundAccepted')
+  if (response.status === 'pending' || response.status === 'running') return t('knowledgeJourney.backgroundAccepted')
+  if (response.status === 'failed') return t('knowledgeJourney.allFailed')
   if (response.status === 'completed') {
     const failed = Number(response.rejected ?? response.failed_items ?? 0)
     const accepted = Number(response.accepted ?? response.done_items ?? 0)
@@ -603,7 +627,6 @@ const resultStatusLabel = response => {
 const formatDate = value => value ? new Date(value).toLocaleString('zh-CN') : '-'
 
 onMounted(async () => {
-  await Promise.all([loadProducts(), loadJobs()])
   if (!sessionStorage.getItem('knowledge_merchant_token')) {
     const legacyToken = localStorage.getItem('knowledge_merchant_token')
     if (legacyToken) {
@@ -612,6 +635,7 @@ onMounted(async () => {
     }
   }
   apiToken.value = sessionStorage.getItem('knowledge_merchant_token') || ''
+  await Promise.all([loadProducts(), loadJobs()])
 })
 </script>
 

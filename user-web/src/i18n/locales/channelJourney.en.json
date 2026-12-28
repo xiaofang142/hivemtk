@@ -1,4 +1,15 @@
 {
+  "providerStatus": "Loaded: {loaded}, matching: {matching} · {reason}",
+  "reasons": {
+    "available": "Available",
+    "disabled": "Disabled",
+    "rate_limit": "Rate limited",
+    "no_route": "No matching route",
+    "unselectable": "Unavailable for selection",
+    "unspecified": "Model unspecified",
+    "global_override": "Global override",
+    "unregistered": "Unregistered"
+  },
   "runtimeTitle": "Saved configuration check",
   "runtimeDescription": "On demand, read the saved account, platform association and agent model status. This check does not send messages.",
   "runRuntimeCheck": "Check saved configuration",

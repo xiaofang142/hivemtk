@@ -1,4 +1,7 @@
 {
+  "changedDraft": "导入参数已变更，请重新预览并确认。",
+  "checkItem": "第 {line} 项：请核对内容和字段格式。",
+  "checkSource": "请核对来源、访问权限和内容格式。",
   "writeModes": "同步和后台导入都会写入知识库。先预览内容并核对目标，再确认写入。",
   "importTitle": "接入外部知识",
   "preview": "预览并校验",

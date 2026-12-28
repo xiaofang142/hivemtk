@@ -102,9 +102,11 @@ function normalizedAccountId(value) {
 
 function statusLabel(status) {
   if (!status) return t('channelJourney.modelStatusUnknown')
-  if (status.loaded === true || status.loaded === 1) return t('channelJourney.modelLoaded')
-  if (status.loaded === false || status.loaded === 0) return t('channelJourney.modelNotLoaded')
-  return t('channelJourney.modelStatusUnknown')
+  const unknown = t('channelJourney.modelStatusUnknown')
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : unknown
+  const reasons = ['available', 'disabled', 'rate_limit', 'no_route', 'unselectable', 'unspecified', 'global_override', 'unregistered']
+  const reason = reasons.includes(status.reason) ? t(`channelJourney.reasons.${status.reason}`) : unknown
+  return t('channelJourney.providerStatus', { loaded: count(status.loaded), matching: count(status.matching), reason })
 }
 
 function findPlatformAccount(payload, accountId) {

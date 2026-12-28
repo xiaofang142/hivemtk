@@ -122,3 +122,12 @@ describe('渠道账号运行证据检查', () => {
     expect(wrapper.text()).not.toContain('model-a')
   })
 })
+
+it.each([[2, 1, 'available', '可用'], [1, 0, 'disabled', '停用']])('D1 加载 %i 匹配 %i 原因 %s 展示 %s', async (loaded, matching, reason, label) => {
+  agentModelStatusApi.get.mockResolvedValueOnce({ ...modelStatus, registered: loaded, enabled: matching, loaded, matching, reason })
+  mountCheck()
+  await wrapper.get('[data-testid="runtime-check-start"]').trigger('click')
+  await settle(wrapper)
+  expect(wrapper.get('.runtime-model-status').text()).toContain(label)
+  expect(wrapper.get('.runtime-model-status').text()).toContain(`已加载 ${loaded}，匹配 ${matching}`)
+})

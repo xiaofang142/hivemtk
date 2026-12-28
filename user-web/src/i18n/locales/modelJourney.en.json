@@ -1,4 +1,5 @@
 {
+  "affectedAccounts": "Custom accounts affected: {count}.",
   "source": "Configuration source",
   "platform": "Platform model",
   "direct": "Your own account",

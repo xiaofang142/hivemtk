@@ -3,6 +3,8 @@ import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { createPinia } from 'pinia'
 import i18n from '@/i18n'
+import { useUserStore } from '@/stores/user'
+import { usePermissionStore } from '@/stores/permission'
 import AccountManage from '@/views/channels/account-manage.vue'
 import channelAccountApi from '@/api/channelAccount'
 import channelCatalogApi from '@/api/channelCatalog'
@@ -101,7 +103,7 @@ describe('渠道账号消息策略', () => {
 
   it('停用的智能体不可继续绑定，既有阈值保持原值', async () => {
     listAgents.mockResolvedValueOnce([{ id: 41, name: '客服回复', agent_type: 'customer_service', status: 0 }])
-    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, group_profile_message_threshold: 31 })
+    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, group_reply_enabled: true, group_profile_message_threshold: 31 })
     const wrapper = mountPage({ suggestedReplyAgentId: '41' })
     try {
       await settle(wrapper)
@@ -267,13 +269,9 @@ describe('渠道账号消息策略', () => {
       expect(wrapper.get('[data-testid="private-reply-threshold"] input').attributes('min')).toBe('1')
       expect(wrapper.get('[data-testid="private-reply-threshold"] input').attributes('max')).toBe('10000')
       await clickButton(wrapper, '保存')
-      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({
-        ...defaults,
-        group_reply_enabled: true,
-        group_reply_message_threshold: 20,
-        private_reply_enabled: true,
-        private_reply_message_threshold: 2
-      }))
+      const payload = channelAccountApi.updateAccount.mock.calls[0][1]
+      expect(payload).toMatchObject({ group_reply_enabled: true, private_reply_enabled: true })
+      expect(Object.keys(payload).filter(key => key.endsWith('_message_threshold'))).toEqual([])
     } finally { wrapper.unmount() }
   })
 
@@ -416,4 +414,66 @@ describe('渠道账号分组隔离', () => {
       expect(wrapper.get('.el-table').text()).toContain('客服账号')
     } finally { wrapper.unmount() }
   })
+})
+
+it('A5 重置同时清除首次新增分组', async () => {
+  const wrapper = mountPage({ initialGroupCode: 'sagex', entrySource: 'access' })
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '重置')
+    expect(channelCatalogApi.managedAccounts).toHaveBeenLastCalledWith({ group_code: undefined, keyword: '' })
+    await clickButton(wrapper, '新增账号')
+    expect(wrapper.vm.form.group_code).toBe('')
+  } finally { wrapper.unmount() }
+})
+
+it('A6 区分各能力的操作与智能体', async () => {
+  channelAccountApi.listLeadMiningAgents.mockResolvedValueOnce([{ id: 51, agent_type: 'lead_mining', name: '找线索', status: 1 }])
+  channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, lead_mining_agent_id: 51, group_reply_enabled: true, group_lead_enabled: true })
+  const wrapper = mountPage()
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '编辑')
+    expect(wrapper.get('[data-testid="policy-reply"]').text()).toContain('客服回复')
+    expect(wrapper.get('[data-testid="policy-lead"]').text()).toContain('找线索')
+    expect(wrapper.get('[data-testid="reply-pause"]').text()).toContain('自动回复')
+    expect(wrapper.get('[data-testid="remove-lead"]').text()).toContain('线索发现')
+  } finally { wrapper.unmount() }
+})
+
+it('A7 允许暂停已有停用助手并保留阈值', async () => {
+  listAgents.mockResolvedValueOnce([{ id: 41, name: '客服回复', agent_type: 'customer_service', status: 0 }])
+  channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, group_reply_enabled: true, group_reply_message_threshold: 8 })
+  const wrapper = mountPage()
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '编辑')
+    await wrapper.get('[data-testid="reply-pause"]').trigger('click')
+    await clickButton(wrapper, '保存')
+    expect(channelAccountApi.updateAccount).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({ auto_reply_agent_id: 41, group_reply_enabled: false, private_reply_enabled: false, group_reply_message_threshold: 8 }))
+  } finally { wrapper.unmount() }
+})
+
+it('账号弹窗创建助手后保留草稿并等待人工采纳', async () => {
+  const pinia = createPinia()
+  useUserStore(pinia).setUserInfo({ role: 'admin' })
+  const permission = usePermissionStore(pinia)
+  permission.menusLoaded = true
+  permission.menus = [{ key: 'aiAgentCreate', path: '/aiAgent/create' }, { key: 'channelAccount', path: '/channels/accounts' }]
+  const wrapper = mount(AccountManage, { global: { plugins: [pinia, ElementPlus, i18n], stubs: { ReplyAgentEditor: { name: 'ReplyAgentEditor', props: ['embedded'], emits: ['created', 'cancel'], template: '<div />' } } } })
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '新增账号')
+    Object.assign(wrapper.vm.form, { group_code: 'sagex', remark: '保留草稿' })
+    await wrapper.get('[data-testid="create-reply-agent"]').trigger('click')
+    await settle(wrapper)
+    const editor = wrapper.getComponent({ name: 'ReplyAgentEditor' })
+    expect(editor.props('embedded')).toBe(true)
+    editor.vm.$emit('created', { id: 88, name: '新助手', agent_type: 'customer_service', status: 1 })
+    await settle(wrapper)
+    expect(wrapper.vm.form.auto_reply_agent_id).toBeNull()
+    await wrapper.get('[data-testid="apply-reply"]').trigger('click')
+    expect(wrapper.vm.form).toMatchObject({ group_code: 'sagex', remark: '保留草稿', auto_reply_agent_id: 88, group_reply_enabled: false, private_reply_enabled: false })
+    expect(channelAccountApi.createAccount).not.toHaveBeenCalled()
+  } finally { wrapper.unmount() }
 })

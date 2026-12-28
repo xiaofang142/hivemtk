@@ -218,3 +218,50 @@ describe('InferenceConfigPanel 列表与编辑弹窗', () => {
     expect(document.body.textContent).toContain('加载模型配置失败')
   })
 })
+
+it.each(['embedding', 'rerank'])('M1 %s 切换平台确认整组影响', async kind => {
+  const update = kind === 'embedding' ? api.updateTenantEmbeddingConfig : api.updateTenantRerankConfig
+  const { ElMessageBox } = await import('element-plus')
+  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue('cancel')
+  try {
+    const providers = kind === 'embedding' ? api.getEmbeddingPlatformProviders : api.getRerankPlatformProviders
+    providers.mockResolvedValue([{ provider_name: 'example', model: 'model-c', protocol: 'openai' }])
+    await mountPanel(kind)
+    await clickRowEdit(1)
+    wrapper.getComponent({ name: 'ElRadioGroup' }).vm.$emit('update:modelValue', 'platform')
+    await settleBody()
+    wrapper.getComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'example||model-c')
+    await settleBody()
+    findButton('保存配置').click()
+    await settleBody()
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('2'), expect.any(String), expect.any(Object))
+    expect(update).not.toHaveBeenCalled()
+    confirm.mockResolvedValueOnce('confirm')
+    findButton('保存配置').click()
+    await settleBody()
+    expect(update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ source: 'platform', provider_name: 'example', accounts: [] }))
+  } finally { confirm.mockRestore() }
+})
+
+it('编辑期间其他行配置已改变时不覆盖', async () => {
+  await mountPanel()
+  await clickRowEdit(0)
+  const latest = sanitizedConfig()
+  latest.accounts[1].qps = 23
+  api.getTenantEmbeddingConfig.mockResolvedValueOnce(latest)
+  findButton('保存配置').click()
+  await settleBody()
+  expect(api.updateTenantEmbeddingConfig).not.toHaveBeenCalled()
+  expect(findButton('保存配置')).toBeTruthy()
+})
+
+it('M2 使用最新未编辑参数', async () => {
+  await mountPanel()
+  const latest = sanitizedConfig()
+  latest.accounts[1].qps = 12
+  api.getTenantEmbeddingConfig.mockResolvedValue(latest)
+  await clickRowEdit(0)
+  findButton('保存配置').click()
+  await settleBody()
+  expect(api.updateTenantEmbeddingConfig.mock.calls[0][0].accounts[1].qps).toBe(12)
+})

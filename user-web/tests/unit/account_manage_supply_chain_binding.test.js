@@ -228,13 +228,150 @@ describe('渠道账号绑定供应链智能体', () => {
       await clickButton(wrapper, '编辑')
       await settle(wrapper)
       await clickButton(wrapper, '保存')
-      expect(saveSupplyChainAccountBinding).toHaveBeenCalledWith({
-        channel_account_id: '1',
-        agent_id: 75,
-        enabled: false,
-        reason: '渠道账号页同步绑定'
-      })
-      expect(saveSupplyChainAccountBinding.mock.calls.some(([payload]) => payload.agent_id === 0)).toBe(false)
+      expect(saveSupplyChainAccountBinding).not.toHaveBeenCalled()
     } finally { wrapper.unmount() }
   })
+})
+
+it('A1 跨账号不显示重试', async () => {
+  channelAccountApi.createAccount.mockResolvedValueOnce({ id: 86 })
+  saveSupplyChainAccountBinding.mockRejectedValueOnce(new Error('timeout'))
+  const wrapper = mountPage()
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '新增账号')
+    Object.assign(wrapper.vm.form, { group_code: 'sagex', name: '账号甲', self_identify_name: '甲', supplyChainOn: true, supply_chain_agent_id: 75 })
+    await clickButton(wrapper, '保存')
+    expect(saveSupplyChainAccountBinding).toHaveBeenCalledTimes(1)
+    await clickButton(wrapper, '取消')
+    await clickButton(wrapper, '编辑')
+    expect(wrapper.vm.editingId).toBe(1)
+    expect(wrapper.vm.form.name).toBe(account.name)
+    expect(wrapper.find('[data-testid="retry-supply-chain-binding"]').exists()).toBe(false)
+    expect(saveSupplyChainAccountBinding).toHaveBeenCalledTimes(1)
+    expect(wrapper.vm.dialogVisible).toBe(true)
+  } finally { wrapper.unmount() }
+})
+
+it('A2 回读原绑定允许仅重试目标绑定', async () => {
+  listSupplyChainAgents.mockResolvedValue([supplyAgent, { ...supplyAgent, id: 76, name: '新助手' }])
+  listSupplyChainBindings.mockResolvedValue([{ channel_account_id: '1', agent_id: 75, enabled: true }])
+  saveSupplyChainAccountBinding.mockRejectedValueOnce(new Error('offline'))
+  const wrapper = mountPage()
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '编辑')
+    await wrapper.get('select[aria-label="选择供应链智能体"]').setValue('76')
+    await clickButton(wrapper, '保存')
+    await clickButton(wrapper, '只重试绑定')
+    expect(saveSupplyChainAccountBinding).toHaveBeenLastCalledWith(expect.objectContaining({ channel_account_id: '1', agent_id: 76, enabled: true }))
+    expect(saveSupplyChainAccountBinding).toHaveBeenCalledTimes(2)
+    expect(channelAccountApi.updateAccount).toHaveBeenCalledTimes(1)
+    expect(wrapper.vm.dialogVisible).toBe(false)
+  } finally { wrapper.unmount() }
+})
+
+it('回读第三个绑定时不覆盖，放弃重试后重新载入', async () => {
+  listSupplyChainAgents.mockResolvedValue([supplyAgent, { ...supplyAgent, id: 76 }, { ...supplyAgent, id: 77 }])
+  listSupplyChainBindings.mockResolvedValue([{ channel_account_id: '1', agent_id: 75, enabled: true }])
+  saveSupplyChainAccountBinding.mockRejectedValueOnce(new Error('offline'))
+  const wrapper = mountPage()
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '编辑')
+    await wrapper.get('select[aria-label="选择供应链智能体"]').setValue('76')
+    await clickButton(wrapper, '保存')
+    listSupplyChainBindings.mockResolvedValue([{ channel_account_id: '1', agent_id: 77, enabled: true }])
+    await clickButton(wrapper, '只重试绑定')
+    expect(wrapper.find('[data-testid="binding-conflict"]').exists()).toBe(true)
+    expect(saveSupplyChainAccountBinding).toHaveBeenCalledTimes(1)
+    await wrapper.get('[data-testid="discard-binding"]').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.vm.form.supply_chain_agent_id).toBe(77)
+    expect(wrapper.find('[data-testid="binding-incomplete"]').exists()).toBe(false)
+    await clickButton(wrapper, '保存')
+    expect(channelAccountApi.updateAccount).toHaveBeenCalledTimes(2)
+    expect(saveSupplyChainAccountBinding).toHaveBeenCalledTimes(1)
+  } finally { wrapper.unmount() }
+})
+
+it('A3 旧账号迟到响应不改变新增弹窗或停用绑定', async () => {
+  const saved = Promise.withResolvers()
+  listSupplyChainBindings.mockResolvedValue([{ channel_account_id: '1', agent_id: 75, enabled: true }])
+  channelAccountApi.updateAccount.mockReturnValueOnce(saved.promise)
+  const wrapper = mountPage()
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '编辑')
+    expect(wrapper.vm.form.supplyChainOn).toBe(true)
+    wrapper.vm.form.remark = '仅改备注'
+    await clickButton(wrapper, '保存')
+    expect(channelAccountApi.updateAccount).toHaveBeenCalledTimes(1)
+    await clickButton(wrapper, '取消')
+    await clickButton(wrapper, '新增账号')
+    expect(wrapper.vm.editingId).toBe(null)
+    expect(wrapper.vm.form.supplyChainOn).toBe(false)
+    saved.resolve({})
+    await settle(wrapper)
+    expect(saveSupplyChainAccountBinding).not.toHaveBeenCalled()
+    expect(wrapper.vm.dialogVisible).toBe(true)
+  } finally { wrapper.unmount() }
+})
+
+it('A4 已开启画像的旧详情不得补写缺失阈值', async () => {
+  customerProfileAgentApi.listAgents.mockResolvedValue([{ id: 50, agent_type: 'customer_profile', status: 1, name: '画像' }])
+  channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, customer_profile_agent_id: 50, group_profile_enabled: true })
+  const wrapper = mountPage()
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '编辑')
+    wrapper.vm.form.remark = '只改备注'
+    await clickButton(wrapper, '保存')
+    const [id, payload] = channelAccountApi.updateAccount.mock.calls[0]
+    expect(id).toBe(1)
+    expect(payload).not.toHaveProperty('group_profile_message_threshold')
+    expect(payload).not.toHaveProperty('private_profile_message_threshold')
+  } finally { wrapper.unmount() }
+})
+
+it.each([true, false])('停绑定超时后按回读结果决定是否继续停账号，仍启用=%s', async enabled => {
+  listSupplyChainBindings.mockResolvedValue([{ channel_account_id: '1', agent_id: 75, enabled: true }])
+  saveSupplyChainAccountBinding.mockImplementationOnce(async () => {
+    listSupplyChainBindings.mockResolvedValue([{ channel_account_id: '1', agent_id: 75, enabled }])
+    throw new Error('timeout')
+  })
+  const wrapper = mountPage()
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '编辑')
+    await wrapper.get('[data-testid="supply-chain-enabled"]').trigger('click')
+    await wrapper.get('[data-testid="account-status-enabled"]').trigger('click')
+    await clickButton(wrapper, '保存')
+    expect(channelAccountApi.updateAccount).toHaveBeenCalledTimes(enabled ? 0 : 1)
+    expect(saveSupplyChainAccountBinding).toHaveBeenCalledTimes(1)
+    expect(wrapper.vm.dialogVisible).toBe(enabled)
+  } finally { wrapper.unmount() }
+})
+
+it('A8 先停供应链绑定再停账号', async () => {
+  let status = 1
+  listSupplyChainBindings.mockResolvedValue([{ channel_account_id: '1', agent_id: 75, enabled: true }])
+  channelAccountApi.updateAccount.mockImplementationOnce(async (id, payload) => { status = payload.status; return { id } })
+  const saveIfActive = async () => {
+    if (status !== 1) throw new Error('account inactive')
+    return {}
+  }
+  saveSupplyChainAccountBinding.mockImplementationOnce(saveIfActive).mockImplementationOnce(saveIfActive)
+  const wrapper = mountPage()
+  try {
+    await settle(wrapper)
+    await clickButton(wrapper, '编辑')
+    await wrapper.get('[data-testid="supply-chain-enabled"]').trigger('click')
+    await wrapper.get('[data-testid="account-status-enabled"]').trigger('click')
+    await clickButton(wrapper, '保存')
+    expect(status).toBe(0)
+    expect(saveSupplyChainAccountBinding).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ channel_account_id: '1', enabled: false, agent_id: 75 }))
+    expect(saveSupplyChainAccountBinding.mock.invocationCallOrder[0]).toBeLessThan(channelAccountApi.updateAccount.mock.invocationCallOrder[0])
+    expect(wrapper.vm.dialogVisible).toBe(false)
+  } finally { wrapper.unmount() }
 })
