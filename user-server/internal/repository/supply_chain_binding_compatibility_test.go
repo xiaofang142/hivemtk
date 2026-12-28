@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"testing"
 
@@ -51,6 +52,9 @@ func TestSupplyChainConfigRepository_RepeatedSaveIsIdempotentAndLegacyUpsertReen
 		t.Fatal(err)
 	}
 	enabledVersion := binding.Version
+	if _, err := configRepository.SaveAccountBinding(ctx, admin.ID, 7, accountID, agent.ID, false, "stale insert", 0); !errors.Is(err, repository.ErrSupplyChainConfigVersionConflict) {
+		t.Fatalf("stale insert changed a binding: %v", err)
+	}
 	savedAgain, err := configRepository.SaveAccountBinding(ctx, admin.ID, 7, accountID, agent.ID, true, "enable again")
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +62,10 @@ func TestSupplyChainConfigRepository_RepeatedSaveIsIdempotentAndLegacyUpsertReen
 	if savedAgain.Version != enabledVersion {
 		t.Fatalf("same-state save must not bump version or cancel in-flight tasks: before=%d after=%d", enabledVersion, savedAgain.Version)
 	}
-	disabled, err := configRepository.SaveAccountBinding(ctx, admin.ID, 7, accountID, agent.ID, false, "disable")
+	disabled, err := configRepository.SaveAccountBinding(ctx, admin.ID, 7, accountID, agent.ID, false, "disable", enabledVersion)
+	if _, staleErr := configRepository.SaveAccountBinding(ctx, admin.ID, 7, accountID, agent.ID, true, "stale update", enabledVersion); !errors.Is(staleErr, repository.ErrSupplyChainConfigVersionConflict) {
+		t.Fatalf("stale update: %v", staleErr)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

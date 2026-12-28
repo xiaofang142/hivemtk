@@ -1,4 +1,7 @@
 {
+  "leadOnly": "仅采集线索",
+  "ownerWarning": "未指定负责人，线索发现只采集线索，不会通知负责人。需要通知时，请选择在职员工并检查通知预览。",
+  "staleBinding": "绑定已变更，当前智能体 #{actual}，拟保存 #{target}。请重新打开账号核对绑定和启用状态。",
   "pauseFeature": "暂停{feature}",
   "removeFeature": "移除{feature}",
   "draftHint": "创建时保留账号草稿。返回后选用助手，核对会话范围，再保存账号。",

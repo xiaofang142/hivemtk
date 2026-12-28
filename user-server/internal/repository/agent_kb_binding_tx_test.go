@@ -96,6 +96,32 @@ func TestAgentKBBindingRepository_ReplaceRollsBackOnMissingKB(t *testing.T) {
 }
 
 // TestAgentKBBindingRepository_ReplaceEmptyClears 空列表等价于清空挂载。
+func TestAgentKBBindingRepository_ReplaceRejectsStaleSet(t *testing.T) {
+	db := akbTxSetupDB(t)
+	repo := NewAgentKBBindingRepository(db)
+	ctx := context.Background()
+	akbTxSeedAgent(t, db, 8)
+	kb := akbTxSeedKB(t, db, "KB-CAS", model.KnowledgeBaseTypeRAG)
+	if err := repo.BindOverwrite(ctx, 8, kb.ID, 9); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ReplaceByAgent(ctx, 8, nil, []uint{}); !errors.Is(err, ErrAgentKBConflict) {
+		t.Fatalf("stale clear: %v", err)
+	}
+	if err := repo.ReplaceByAgent(ctx, 8, []uint{kb.ID}, []uint{}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := akbTxRows(t, db, 8); len(rows) != 1 || rows[0].Priority != 9 {
+		t.Fatal(rows)
+	}
+	if err := repo.ReplaceByAgent(ctx, 8, nil, []uint{kb.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if len(akbTxRows(t, db, 8)) != 0 {
+		t.Fatal("expected clear")
+	}
+}
+
 func TestAgentKBBindingRepository_ReplaceEmptyClears(t *testing.T) {
 	db := akbTxSetupDB(t)
 	repo := NewAgentKBBindingRepository(db)

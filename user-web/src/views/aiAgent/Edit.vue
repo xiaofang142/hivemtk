@@ -1330,6 +1330,7 @@ const onSave = async (enterTest) => {
     }
     try {
       const bindingIds = normalizeKBIds(form.kb_ids)
+      const expectedBindings = kbBindingsSnapshot.value.slice()
       const replaceBindings = kbBindingsChanged.value
       const targetAgentId = agentId.value
       if (replaceBindings && isEdit.value && bindingIds.length === 0) {
@@ -1420,12 +1421,16 @@ const onSave = async (enterTest) => {
         assertCurrent()
         if (JSON.stringify(actual) !== JSON.stringify(bindingIds)) {
           if (!replaceBindings) throw new Error(t('agentJourney.bindingUnconfirmed'))
+          if (JSON.stringify(actual) !== JSON.stringify(expectedBindings)) throw new Error(t('agentJourney.bindingConflict'))
           let writeError
-          try { await replaceAgentKBs(id, bindingIds) } catch (error) { writeError = error }
+          try { await replaceAgentKBs(id, bindingIds, expectedBindings) } catch (error) { writeError = error }
           assertCurrent()
           actual = readBindingIds(await listAgentKBs(id))
           assertCurrent()
-          if (JSON.stringify(actual) !== JSON.stringify(bindingIds)) throw writeError || new Error(t('agentSaveRecovery.unconfirmed'))
+          if (JSON.stringify(actual) !== JSON.stringify(bindingIds)) {
+            if (JSON.stringify(actual) !== JSON.stringify(expectedBindings)) throw new Error(t('agentJourney.bindingConflict'))
+            throw writeError || new Error(t('agentSaveRecovery.unconfirmed'))
+          }
         }
       }
       stage = 'verification'

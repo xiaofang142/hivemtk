@@ -1,4 +1,5 @@
 {
+  "bindingConflict": "其他管理员已修改知识库绑定。已保留你的选择，请重新加载并合并差异后再保存。",
   "cancel": "取消",
   "create": "仅创建",
   "createForAccount": "创建并返回账号",

@@ -64,6 +64,15 @@ beforeEach(() => {
 afterEach(() => { wrapper?.unmount(); wrapper = null; vi.restoreAllMocks(); document.body.replaceChildren() })
 
 describe('知识库绑定读取保护', () => {
+  it.each([[11, 33], []])('其他管理员已修改为 %j 时保留草稿并拒绝覆盖', async (...current) => {
+    await open()
+    tree().vm.$emit('update:modelValue', ['11', '22'])
+    bindings.listByAgent.mockResolvedValue(current.map(kb_id => ({ kb_id })))
+    await save()
+    expect(bindings.replaceAgentKBs).not.toHaveBeenCalled()
+    expect(form().kb_ids).toEqual(['11', '22'])
+    expect(wrapper.find('[role="alert"]').text()).toContain('其他管理员')
+  })
   it('读取失败后修改名称只保存普通字段，禁止隐式清空绑定', async () => {
     bindings.listByAgent.mockRejectedValueOnce(new Error('读取拒绝'))
     await open()
@@ -91,7 +100,7 @@ describe('知识库绑定读取保护', () => {
     expect(tree().props('disabled')).toBe(false)
     tree().vm.$emit('update:modelValue', ['22'])
     await save()
-    expect(bindings.replaceAgentKBs).toHaveBeenCalledWith('7', ['22'])
+    expect(bindings.replaceAgentKBs).toHaveBeenCalledWith('7', ['22'], ['11'])
   })
   it('显式清空先确认，取消时两个写接口都不调用', async () => {
     await open()
@@ -102,7 +111,7 @@ describe('知识库绑定读取保护', () => {
     expect(api.updateAgent).not.toHaveBeenCalled()
     expect(bindings.replaceAgentKBs).not.toHaveBeenCalled()
     await save()
-    expect(bindings.replaceAgentKBs).toHaveBeenCalledWith('7', [])
+    expect(bindings.replaceAgentKBs).toHaveBeenCalledWith('7', [], ['11'])
   })
   it('读取未完成时普通保存不写绑定，晚到读取不变成隐式写入', async () => {
     const pending = deferred()
@@ -163,10 +172,11 @@ describe('知识库绑定读取保护', () => {
     expect(api.createAgent.mock.calls[0][0]).not.toHaveProperty('kb_ids')
   })
   it('新建时仅把明确选择写入新建成功返回的智能体', async () => {
+    bindings.listByAgent.mockResolvedValue([])
     await open(true)
     tree().vm.$emit('update:modelValue', ['22'])
     await save()
-    expect(bindings.replaceAgentKBs).toHaveBeenCalledWith(8, ['22'])
+    expect(bindings.replaceAgentKBs).toHaveBeenCalledWith(8, ['22'], [])
   })
   it('卸载后晚到的读取不再改写表单快照', async () => {
     const old = deferred()

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -96,7 +97,20 @@ func (c *AgentKBBindingController) ListByKB(ctx *gin.Context) {
 }
 
 type agentKBReplaceReq struct {
-	KbIDs []string `json:"kb_ids"`
+	KbIDs         []string `json:"kb_ids" binding:"required,max=500"`
+	ExpectedKBIDs []string `json:"expected_kb_ids" binding:"required,max=500"`
+}
+
+func parseBindingIDs(values []string) ([]uint, bool) {
+	ids := make([]uint, 0, len(values))
+	for _, value := range values {
+		id, err := strconv.ParseUint(strings.TrimSpace(value), 10, strconv.IntSize)
+		if err != nil || id == 0 {
+			return nil, false
+		}
+		ids = append(ids, uint(id))
+	}
+	return ids, true
 }
 
 // @Summary      整体替换智能体的知识库绑定
@@ -111,19 +125,20 @@ func (c *AgentKBBindingController) ReplaceByAgent(ctx *gin.Context) {
 	}
 	var req agentKBReplaceReq
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误：kb_ids 必须是字符串数组")
+		response.Error(ctx, http.StatusBadRequest, "需要 kb_ids 和 expected_kb_ids 字符串数组，请刷新后重试")
 		return
 	}
-	kbIDs := make([]uint, 0, len(req.KbIDs))
-	for _, s := range req.KbIDs {
-		v, e := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
-		if e != nil {
-			response.Error(ctx, http.StatusBadRequest, "知识库 ID 非法: "+s)
+	kbIDs, valid := parseBindingIDs(req.KbIDs)
+	expected, baselineValid := parseBindingIDs(req.ExpectedKBIDs)
+	if !valid || !baselineValid {
+		response.Error(ctx, http.StatusBadRequest, "知识库 ID 非法")
+		return
+	}
+	if err := c.svc.ReplaceByAgent(ctx.Request.Context(), uint(aid), kbIDs, expected); err != nil {
+		if errors.Is(err, service.ErrAgentKBConflict) {
+			response.Error(ctx, http.StatusConflict, err.Error())
 			return
 		}
-		kbIDs = append(kbIDs, uint(v))
-	}
-	if err := c.svc.ReplaceByAgent(ctx.Request.Context(), uint(aid), kbIDs); err != nil {
 		if errhttp.IsNotFoundError(err) {
 			response.NotFound(ctx, err.Error())
 			return

@@ -1,4 +1,5 @@
 {
+  "bindingConflict": "Another administrator changed the knowledge bases. Your selection is preserved. Reload and merge the changes before saving.",
   "cancel": "Cancel",
   "create": "Create only",
   "createForAccount": "Create and return to account",

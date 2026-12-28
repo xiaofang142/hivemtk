@@ -199,6 +199,13 @@
             >
               {{ row.status === 1 ? '启用' : '停用' }}
             </el-tag>
+            <el-tag
+              v-if="accountModuleEnabled(row, 'lead') && !row.owner_user_ids?.length"
+              type="warning"
+              size="small"
+            >
+              {{ t('accountJourney.leadOnly') }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column
@@ -401,6 +408,11 @@
             />
           </el-select>
           <span class="hint">负责人就是该账号通知（线索、供应链等）的唯一收件人；其企微/飞书/TG 身份在「人员管理」里配置。历史手填的非员工 ID 会原样保留。</span>
+          <span
+            v-if="form.statusOn && form.leadMiningOn && (form.private_lead_enabled || form.group_lead_enabled) && !form.ownerUserIDs.length"
+            role="alert"
+            data-testid="lead-owner-warning"
+          >{{ t('accountJourney.ownerWarning') }}</span>
           <OwnerNotifyPreview
             v-if="form.ownerUserIDs.length"
             :owner-ids="form.ownerUserIDs"
@@ -1077,7 +1089,7 @@ const ownerOptions = computed(() => {
   const options = employees.value.map((employee) => ({
     value: String(employee.id),
     label: `${employee.real_name || employee.username || '员工'}（#${employee.id}）`,
-    disabled: false
+    disabled: employee.enabled === false || [0, '0', 'disabled', 'inactive'].includes(employee.status)
   }))
   for (const ownerID of mergeOwnerUserIDs(form.ownerUserIDs)) {
     if (!employeeIDs.has(ownerID)) {
@@ -1401,7 +1413,8 @@ async function loadSupplyChainBinding(accountId) {
     if (!matches.length) return null
     const [binding] = matches
     if (matches.length !== 1 || !(Number(binding.agent_id) > 0) || ![true, false, 1, 0, '1', '0'].includes(binding.enabled)) throw new Error()
-    return { agentId: Number(binding.agent_id), enabled: [true, 1, '1'].includes(binding.enabled) }
+    if (!Number.isSafeInteger(binding.version) || binding.version < 1) throw new Error()
+    return { agentId: Number(binding.agent_id), enabled: [true, 1, '1'].includes(binding.enabled), version: binding.version }
   } catch {
     ElMessage.warning(t('accountJourney.bindingUnknown'))
     return undefined
@@ -1412,8 +1425,13 @@ function sameBinding(left, right) {
   return left === right || (!!left && !!right && left.agentId === right.agentId && left.enabled === right.enabled)
 }
 
-function writeBinding(accountId, target) {
+function unchangedBinding(actual, previous) {
+  return sameBinding(actual, previous) && actual?.version === previous?.version
+}
+
+function writeBinding(accountId, target, previous) {
   return saveSupplyChainAccountBinding({
+    expected_version: previous?.version ?? 0,
     channel_account_id: String(accountId), agent_id: target.agentId, enabled: target.enabled, reason: '渠道账号页同步绑定'
   })
 }
@@ -1478,17 +1496,19 @@ async function onSave() {
   let accountId = editingId.value
   const disableFirst = changeBinding && payload.status === 0
   let bindingDisabled = false
+  let bindingApplied = false
   try {
-    if (disableFirst) {
+    if (changeBinding && accountId) {
       const actual = await loadSupplyChainBinding(accountId)
-      if (!current()) return
-      if (!sameBinding(actual, target)) {
-        if (!sameBinding(actual, previous)) {
-          ElMessage.warning(t('accountJourney.bindingUnknown'))
-          return
-        }
+      if (!current() || actual === undefined) return
+      bindingApplied = sameBinding(actual, target)
+      if (!bindingApplied && !unchangedBinding(actual, previous)) {
+        ElMessage.warning(t('accountJourney.staleBinding', { actual: actual?.agentId ?? '—', target: target.agentId }))
+        return
+      }
+      if (disableFirst && !bindingApplied) {
         try {
-          await writeBinding(accountId, target)
+          await writeBinding(accountId, target, previous)
         } catch {
           const verified = await loadSupplyChainBinding(accountId)
           if (!sameBinding(verified, target)) {
@@ -1497,8 +1517,8 @@ async function onSave() {
           }
         }
       }
-      bindingDisabled = true
-      if (current()) originalBinding.value = target
+      bindingDisabled = disableFirst
+      if (disableFirst && current()) originalBinding.value = bindingApplied ? actual : { ...target, version: previous.version + 1 }
     }
     if (accountId) {
       await channelAccountApi.updateAccount(accountId, payload)
@@ -1513,9 +1533,9 @@ async function onSave() {
       }
       if (current()) editingId.value = accountId
     }
-    if (changeBinding && !disableFirst) {
+    if (changeBinding && !disableFirst && !bindingApplied) {
       try {
-        await writeBinding(accountId, target)
+        await writeBinding(accountId, target, previous)
       } catch {
         pendingBindings.set(String(accountId), { accountId: String(accountId), previous, target, conflict: false })
         ElMessage.warning(t('accountJourney.bindingFailed'))
@@ -1553,11 +1573,11 @@ async function retrySupplyChainBinding() {
     const actual = await loadSupplyChainBinding(pending.accountId)
     if (!current() || actual === undefined) return
     if (!sameBinding(actual, pending.target)) {
-      if (!sameBinding(actual, pending.previous)) {
+      if (!unchangedBinding(actual, pending.previous)) {
         pending.conflict = true
         return
       }
-      await writeBinding(pending.accountId, pending.target)
+      await writeBinding(pending.accountId, pending.target, pending.previous)
     }
     if (!current()) return
     pendingBindings.delete(pending.accountId)

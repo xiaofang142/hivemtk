@@ -110,7 +110,9 @@ func (s *AgentKBBindingService) ListByKB(ctx context.Context, kbID uint) ([]*mod
 //   - 先删除该智能体全部已有绑定, 再按 kbIDs 重新绑定 (replace 语义)
 //   - 任一 kbID 对应的知识库不存在则整体失败并回滚
 //   - kbIDs 为空: 等价于清空该智能体的所有挂载
-func (s *AgentKBBindingService) ReplaceByAgent(ctx context.Context, agentID uint, kbIDs []uint) error {
+var ErrAgentKBConflict = repository.ErrAgentKBConflict
+
+func (s *AgentKBBindingService) ReplaceByAgent(ctx context.Context, agentID uint, kbIDs []uint, expected ...[]uint) error {
 	if s.bindingRepo == nil {
 		return errors.New("binding repo not initialized")
 	}
@@ -124,7 +126,7 @@ func (s *AgentKBBindingService) ReplaceByAgent(ctx context.Context, agentID uint
 			ids = append(ids, kbID)
 		}
 	}
-	return s.bindingRepo.ReplaceByAgent(ctx, agentID, ids)
+	return s.bindingRepo.ReplaceByAgent(ctx, agentID, ids, expected...)
 }
 
 // BatchBindItem 批量绑定参数项

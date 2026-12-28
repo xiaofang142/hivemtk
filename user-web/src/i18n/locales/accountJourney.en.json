@@ -1,4 +1,7 @@
 {
+  "leadOnly": "Capture only",
+  "ownerWarning": "No owner selected. Leads will be collected without notifying anyone. Select an active employee and check the notification preview to enable notifications.",
+  "staleBinding": "The binding changed. Current agent: #{actual}; your selection: #{target}. Reopen the account to review the agent and enabled status.",
   "pauseFeature": "Pause {feature}",
   "removeFeature": "Remove {feature}",
   "draftHint": "Your account draft stays open. After creation, choose the agent, check the chat scope and save the account.",

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 
 	"hivemtk-user/internal/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // bindingListLimit 绑定列表返回上限：单个智能体/知识库的绑定数量远小于此，
@@ -38,9 +40,12 @@ func (r *AgentKBBindingRepository) Create(ctx context.Context, b *model.AgentKBB
 
 // DeleteByAgentKB 按 (agent_id, kb_id) 删除
 func (r *AgentKBBindingRepository) DeleteByAgentKB(ctx context.Context, agentID, kbID uint) error {
-	return r.db.WithContext(ctx).
-		Where("agent_id = ? AND kb_id = ?", agentID, kbID).
-		Delete(&model.AgentKBBinding{}).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := resolveAgentExists(ctx, tx, agentID); err != nil && !errors.Is(err, ErrAgentNotFound) {
+			return err
+		}
+		return tx.Where("agent_id = ? AND kb_id = ?", agentID, kbID).Delete(&model.AgentKBBinding{}).Error
+	})
 }
 
 // DeleteByAgentAndKB 按 (agent_id, kb_id) 删除 (DeleteByAgentKB 的别名, 兼容老 service 调用)
@@ -202,7 +207,7 @@ func (e *AgentNotFoundError) Is(target error) bool {
 // 与 KB 校验同口径生效。
 func resolveAgentExists(ctx context.Context, tx *gorm.DB, agentID uint) error {
 	var agent model.AIAgent
-	if err := tx.WithContext(ctx).First(&agent, agentID).Error; err != nil {
+	if err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).First(&agent, agentID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return &AgentNotFoundError{ID: agentID}
 		}
@@ -263,7 +268,19 @@ func (r *AgentKBBindingRepository) BindOverwrite(ctx context.Context, agentID, k
 // ReplaceByAgent 全量替换某智能体的知识库挂载（编辑页保存场景）。
 //
 // kbIDs 为空等价于清空；其中任一知识库不存在则整体回滚——半套挂载比没有更难排查。
-func (r *AgentKBBindingRepository) ReplaceByAgent(ctx context.Context, agentID uint, kbIDs []uint) error {
+var ErrAgentKBConflict = errors.New("知识库绑定已变化，请刷新后合并修改")
+
+func bindingIDSet(ids []uint) map[uint]bool {
+	set := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		if id != 0 {
+			set[id] = true
+		}
+	}
+	return set
+}
+
+func (r *AgentKBBindingRepository) ReplaceByAgent(ctx context.Context, agentID uint, kbIDs []uint, expected ...[]uint) error {
 	if r.db == nil {
 		return errors.New("binding repo not initialized")
 	}
@@ -273,15 +290,33 @@ func (r *AgentKBBindingRepository) ReplaceByAgent(ctx context.Context, agentID u
 		if err := resolveAgentExists(ctx, tx, agentID); err != nil {
 			return err
 		}
-		if err := txRepo.DeleteByAgent(ctx, agentID); err != nil {
-			return fmt.Errorf("清除旧绑定失败: %w", err)
+		var currentIDs []uint
+		if err := tx.Model(&model.AgentKBBinding{}).Where("agent_id = ? AND enabled = ?", agentID, true).Pluck("kb_id", &currentIDs).Error; err != nil {
+			return err
 		}
-		for _, kbID := range kbIDs {
-			if kbID == 0 {
+		current, target := bindingIDSet(currentIDs), bindingIDSet(kbIDs)
+		if maps.Equal(current, target) {
+			return nil
+		}
+		if len(expected) > 0 && !maps.Equal(current, bindingIDSet(expected[0])) {
+			return ErrAgentKBConflict
+		}
+		for id := range current {
+			if !target[id] {
+				if err := tx.Where("agent_id = ? AND kb_id = ?", agentID, id).Delete(&model.AgentKBBinding{}).Error; err != nil {
+					return err
+				}
+			}
+		}
+		for kbID := range target {
+			if current[kbID] {
 				continue
 			}
 			kbType, err := resolveKBType(ctx, txKB, kbID)
 			if err != nil {
+				return err
+			}
+			if err := tx.Where("agent_id = ? AND kb_id = ? AND enabled = ?", agentID, kbID, false).Delete(&model.AgentKBBinding{}).Error; err != nil {
 				return err
 			}
 			if err := txRepo.Create(ctx, newBinding(agentID, kbID, kbType, 0)); err != nil {

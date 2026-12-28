@@ -363,6 +363,7 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 	agentID uint64,
 	enabled bool,
 	reason string,
+	expectedVersion ...uint,
 ) (*model.SupplyChainAccountBinding, error) {
 	if repository == nil || repository.db == nil || !supplyChainScopeTenantAllowed(ctx, tenantID) ||
 		actorUserID == 0 || strings.TrimSpace(channelAccountID) == "" || agentID == 0 || strings.TrimSpace(reason) == "" {
@@ -378,7 +379,7 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 			return err
 		}
 		var account model.ChannelAccount
-		if err := transaction.Where("tenant_id = ? AND id = ?", tenantID, accountNumericID).First(&account).Error; err != nil {
+		if err := transaction.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tenantID, accountNumericID).First(&account).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrSupplyChainConfigNotFound
 			}
@@ -404,6 +405,9 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 			Where("tenant_id = ? AND channel_account_id = ?", tenantID, strings.TrimSpace(channelAccountID)).
 			First(&current).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if len(expectedVersion) > 0 && expectedVersion[0] != 0 {
+				return ErrSupplyChainConfigVersionConflict
+			}
 			result = model.SupplyChainAccountBinding{
 				TenantID: tenantID, ChannelAccountID: strings.TrimSpace(channelAccountID),
 				AgentID: agentID, Enabled: enabled, Version: 1,
@@ -424,6 +428,9 @@ func (repository *supplyChainConfigRepository) SaveAccountBinding(
 				current.AccountGroupID == agentGroupID && current.AccountGroupVersion == 1 {
 				result = current
 			} else {
+				if len(expectedVersion) > 0 && expectedVersion[0] != current.Version {
+					return ErrSupplyChainConfigVersionConflict
+				}
 				nextVersion := current.Version + 1
 				if nextVersion == 0 {
 					nextVersion = 1

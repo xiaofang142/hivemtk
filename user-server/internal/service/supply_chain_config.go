@@ -96,6 +96,7 @@ type SupplyChainAgentUpdateRequest struct {
 }
 
 type SupplyChainAccountBindingSaveRequest struct {
+	ExpectedVersion  uint   `json:"expected_version"`
 	TenantID         uint   `json:"tenant_id"`
 	ChannelAccountID string `json:"channel_account_id"`
 	AgentID          uint64 `json:"agent_id"`
@@ -337,7 +338,7 @@ func (service *supplyChainConfigService) SaveAccountBinding(ctx context.Context,
 	if actorUserID == 0 || strings.TrimSpace(request.ChannelAccountID) == "" || request.AgentID == 0 || strings.TrimSpace(request.Reason) == "" || len(request.Reason) > 500 {
 		return nil, ErrSupplyChainConfigInvalid
 	}
-	return service.repository.SaveAccountBinding(ctx, actorUserID, request.TenantID, strings.TrimSpace(request.ChannelAccountID), request.AgentID, request.Enabled, strings.TrimSpace(request.Reason))
+	return service.repository.SaveAccountBinding(ctx, actorUserID, request.TenantID, strings.TrimSpace(request.ChannelAccountID), request.AgentID, request.Enabled, strings.TrimSpace(request.Reason), request.ExpectedVersion)
 }
 
 func (service *supplyChainConfigService) PreviewBinding(ctx context.Context, tenantID, actorUserID uint, channelAccountID string) (*SupplyChainConfigPreview, error) {

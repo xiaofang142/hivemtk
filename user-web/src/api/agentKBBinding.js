@@ -16,8 +16,8 @@ export function listByKB(kbId) {
   return http.get(`/api/agent-kb-bindings/by-kb/${kbId}`)
 }
 
-export function replaceAgentKBs(agentId, kbIds) {
-  return http.put(`/api/agent-kb-bindings/by-agent/${agentId}`, { kb_ids: kbIds })
+export function replaceAgentKBs(agentId, kbIds, expectedKbIds) {
+  return http.put(`/api/agent-kb-bindings/by-agent/${agentId}`, { kb_ids: kbIds, expected_kb_ids: expectedKbIds })
 }
 
 export const agentKBBindingAPI = {
