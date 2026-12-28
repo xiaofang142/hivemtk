@@ -9,7 +9,12 @@ import Profile from '@/views/crm/Profile360.vue'
 import { crmApi } from '@/api/crm'
 import { getCustomerEvents } from '@/api/customer360'
 import { crossAccountSearchApi } from '@/api/crossAccountSearch'
+import { http } from '@/utils/request'
 
+vi.mock('@/utils/request', () => ({ http: { get: vi.fn() } }))
+vi.mock('@/api/supplyChain', () => ({
+  getSupplyChainCustomer360: async () => ({ buyer: { list: [], total: 0 }, seller: { list: [], total: 0 } }),
+}))
 vi.mock('@/api/crm', () => ({ crmApi: { view360: vi.fn(), aiAnalyze: vi.fn(), crossIndustry: vi.fn(), businessDictionary: vi.fn(async () => ({ list: [] })) } }))
 vi.mock('@/api/crossAccountSearch', () => ({ crossAccountSearchApi: { searchCustomers: vi.fn() } }))
 vi.mock('@/api/customer360', () => ({ getCustomerEvents: vi.fn(), getCustomerMessages: vi.fn() }))
@@ -34,6 +39,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   ElMessage.closeAll()
+  expect(http.get).not.toHaveBeenCalled()
   vi.restoreAllMocks()
 })
 
