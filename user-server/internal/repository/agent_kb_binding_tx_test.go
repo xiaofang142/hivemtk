@@ -19,6 +19,28 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestAgentKBDeletionDisablesHistoryAtomically(t *testing.T) {
+	db := akbTxSetupDB(t)
+	ctx := context.Background()
+	agent := akbTxSeedAgent(t, db, 8)
+	kb := akbTxSeedKB(t, db, "delete-history", model.KnowledgeBaseTypeRAG)
+	bindings := NewAgentKBBindingRepository(db)
+	if err := bindings.ReplaceByAgent(ctx, agent.ID, []uint{kb.ID}); err != nil {
+		t.Fatal(err)
+	}
+	agents := NewAIAgentRepositoryWithDB(db)
+	if err := agents.Delete(ctx, agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	rows := akbTxRows(t, db, agent.ID)
+	if len(rows) != 1 || rows[0].Enabled == nil || *rows[0].Enabled {
+		t.Fatalf("expected disabled history, got %+v", rows)
+	}
+	if err := bindings.ReplaceByAgent(ctx, agent.ID, []uint{kb.ID}); !errors.Is(err, ErrAgentNotFound) {
+		t.Fatalf("orphan rebound: %v", err)
+	}
+}
+
 func akbTxSetupDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := testutil.NewTestDB(t, &model.AIAgent{}, &model.KnowledgeBase{}, &model.AgentKBBinding{})

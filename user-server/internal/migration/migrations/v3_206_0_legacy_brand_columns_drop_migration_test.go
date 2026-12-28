@@ -11,6 +11,51 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
+func TestLegacyBrandBindingDetectsNormalizedChatCollision(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.ChannelAgentBinding{})
+	if err := database.Exec(`INSERT INTO channel_agent_bindings (tenant_id,group_code,account_id,chat_id,agent_id,deleted_at)
+		VALUES (7,'g','a',NULL,1,NULL),(7,'g','a','',2,now()),(8,'g','a','',3,NULL)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	err := prepareLegacyUniqueIndexRows(database, "channel_agent_bindings", "idx_channel_binding_unique", `CREATE UNIQUE INDEX idx_channel_binding_unique ON channel_agent_bindings (tenant_id,group_code,account_id,COALESCE(chat_id,''::character varying))`)
+	if err == nil || !strings.Contains(err.Error(), "1 duplicate key groups") {
+		t.Fatalf("expected one normalized conflict including archived rows, got %v", err)
+	}
+}
+
+func TestLegacyBrandCustomerChannelCollisionAbortsBeforeDroppingLegacyColumn(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.CustomerChannel{})
+	if err := database.Exec(`ALTER TABLE customer_channels ADD COLUMN IF NOT EXISTS channel varchar(128)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`DROP INDEX IF EXISTS customer_channels_one_id_channel_key`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`CREATE UNIQUE INDEX customer_channels_one_id_channel_key ON customer_channels (tenant_id, one_id, channel)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`INSERT INTO customer_channels (tenant_id,one_id,group_code,channel,account_id,channel_user_id,created_at,updated_at)
+		VALUES (7,'one-collision','','douyin','account-a','',now(),now()),
+		       (7,'one-collision','','xiaohongshu','account-b','',now(),now())`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	err := NewLegacyBrandColumnsDropMigration(database).Up(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "customer channel key groups") {
+		t.Fatalf("expected normalized customer channel collision, got %v", err)
+	}
+	if !database.Migrator().HasColumn("customer_channels", "channel") {
+		t.Fatal("customer_channels.channel must remain after the migration transaction rolls back")
+	}
+	var groupCodes int64
+	if err := database.Raw(`SELECT COUNT(*) FROM customer_channels WHERE group_code <> ''`).Scan(&groupCodes).Error; err != nil {
+		t.Fatal(err)
+	}
+	if groupCodes != 0 {
+		t.Fatalf("failed migration must roll back group_code backfill, got %d rows", groupCodes)
+	}
+}
+
 func TestLegacyBrandColumnsDropMigrationDropsColumnsAndRebuildsIndexes(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.MessageHub{},
@@ -19,6 +64,7 @@ func TestLegacyBrandColumnsDropMigrationDropsColumnsAndRebuildsIndexes(t *testin
 		&model.ContactPreference{},
 		&model.ReplyDispatchDecision{},
 		&model.BridgeSelectorHealth{},
+		&model.CustomerChannel{},
 	)
 	ctx := context.Background()
 	if err := database.Exec(`ALTER TABLE message_hub ADD COLUMN IF NOT EXISTS platform varchar(32)`).Error; err != nil {

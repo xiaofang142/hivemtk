@@ -143,6 +143,11 @@ func dropLegacyBrandColumn(tx *gorm.DB, target legacyBrandColumnTarget) error {
 	if err := fallbackEmptyLegacyBrandGroupCodes(tx, target.table); err != nil {
 		return err
 	}
+	if target.table == "customer_channels" && hasLegacy {
+		if err := validateCustomerChannelKeyCollisions(tx); err != nil {
+			return err
+		}
+	}
 	if err := tx.Exec(fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s ON %s (group_code)",
 		quoteIdent("idx_"+target.table+"_group_code"), quoteIdent(target.table))).Error; err != nil {
 		return fmt.Errorf("index group_code on %s: %w", target.table, err)
@@ -159,6 +164,21 @@ func dropLegacyBrandColumn(tx *gorm.DB, target legacyBrandColumnTarget) error {
 	if err := tx.Exec(fmt.Sprintf("ALTER TABLE %s DROP COLUMN IF EXISTS %s",
 		quoteIdent(target.table), quoteIdent(target.legacyColumn))).Error; err != nil {
 		return fmt.Errorf("drop legacy %s.%s: %w", target.table, target.legacyColumn, err)
+	}
+	return nil
+}
+
+func validateCustomerChannelKeyCollisions(tx *gorm.DB) error {
+	var conflicts int64
+	if err := tx.Raw(`SELECT COUNT(*) FROM (
+		SELECT 1 FROM customer_channels
+		GROUP BY tenant_id, one_id, group_code
+		HAVING COUNT(*) > 1
+	) duplicates`).Scan(&conflicts).Error; err != nil {
+		return fmt.Errorf("check normalized customer channel keys: %w", err)
+	}
+	if conflicts > 0 {
+		return fmt.Errorf("%d duplicate customer channel key groups after normalizing channel to group_code; reconcile customer_channels before migration", conflicts)
 	}
 	return nil
 }
@@ -301,6 +321,19 @@ func rebuildLegacyBrandIndexes(tx *gorm.DB, table, legacyColumn string) error {
 }
 
 func prepareLegacyUniqueIndexRows(tx *gorm.DB, table, indexName, indexDefinition string) error {
+	if table == "channel_agent_bindings" && indexName == "idx_channel_binding_unique" {
+		var conflicts int64
+		if err := tx.Raw(`SELECT COUNT(*) FROM (
+			SELECT 1 FROM channel_agent_bindings
+			GROUP BY tenant_id, group_code, account_id, COALESCE(chat_id, '') HAVING COUNT(*) > 1
+		) duplicates`).Scan(&conflicts).Error; err != nil {
+			return err
+		}
+		if conflicts > 0 {
+			return fmt.Errorf("%d duplicate key groups after normalizing channel bindings; reconcile account defaults before migration", conflicts)
+		}
+		return nil
+	}
 	if table == "bridge_selector_health" && indexName == "uk_bridge_sel_health" {
 		return mergeBridgeSelectorHealthRows(tx)
 	}

@@ -240,14 +240,20 @@ func (r *AIAgentRepository) UpdateStatus(ctx context.Context, id uint, status in
 // Delete 删除智能体
 // 注意：关联的 channel_agent_bindings 和 customer_service_agents 由数据库外键 ON DELETE CASCADE 自动级联删除
 func (r *AIAgentRepository) Delete(ctx context.Context, id uint) error {
-	result := r.db.WithContext(ctx).Delete(&model.AIAgent{}, id)
-	if result.Error != nil {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var agent model.AIAgent
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&agent, id).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.AgentKBBinding{}).Where("tenant_id = ? AND agent_id = ? AND enabled = ?", agent.TenantID, id, true).Update("enabled", false).Error; err != nil {
+			return err
+		}
+		result := tx.Delete(&agent)
+		if result.Error == nil && result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
 		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	})
 }
 
 func (r *AIAgentRepository) DeleteLeadMiningAgent(ctx context.Context, id uint) error {
