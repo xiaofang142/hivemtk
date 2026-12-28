@@ -20,11 +20,11 @@ func messageRetentionTableSpecs(repo *repository.MessageRetentionRepository) []R
 	return []RetentionSpec{
 		{
 			Table: model.MessageHub{}.TableName(), Model: model.MessageHub{}, TimeCol: "created_at",
-			DefaultDays: 365, AutomaticDeletionApproved: true,
+			DefaultDays: 7, AutomaticDeletionApproved: true,
 			Enabled: messageRetentionEnabled,
 			DryRun:  messageRetentionDryRun,
 			Days: func(ctx context.Context) int {
-				return GlobalConfigParam().GetInt(ctx, "retention", "message_hub_days", 365)
+				return GlobalConfigParam().GetInt(ctx, "retention", "message_hub_days", 7)
 			},
 			Count: func(ctx context.Context, cutoff time.Time) (int64, error) {
 				return repo.CountBefore(ctx, model.MessageHub{}, "created_at", cutoff)
@@ -35,11 +35,11 @@ func messageRetentionTableSpecs(repo *repository.MessageRetentionRepository) []R
 		},
 		{
 			Table: model.SessionMessage{}.TableName(), Model: model.SessionMessage{}, TimeCol: "created_at",
-			DefaultDays: 365, AutomaticDeletionApproved: true,
+			DefaultDays: 7, AutomaticDeletionApproved: true,
 			Enabled: messageRetentionEnabled,
 			DryRun:  messageRetentionDryRun,
 			Days: func(ctx context.Context) int {
-				return GlobalConfigParam().GetInt(ctx, "retention", "session_messages_days", 365)
+				return GlobalConfigParam().GetInt(ctx, "retention", "session_messages_days", 7)
 			},
 			Count: func(ctx context.Context, cutoff time.Time) (int64, error) {
 				return repo.CountBefore(ctx, model.SessionMessage{}, "created_at", cutoff)
@@ -50,11 +50,11 @@ func messageRetentionTableSpecs(repo *repository.MessageRetentionRepository) []R
 		},
 		{
 			Table: model.InboxConversation{}.TableName(), Model: model.InboxConversation{}, TimeCol: "deleted_at",
-			DefaultDays: 365, AutomaticDeletionApproved: true,
+			DefaultDays: 7, AutomaticDeletionApproved: true,
 			Enabled: messageRetentionEnabled,
 			DryRun:  messageRetentionDryRun,
 			Days: func(ctx context.Context) int {
-				return GlobalConfigParam().GetInt(ctx, "retention", "inbox_conversations_days", 365)
+				return GlobalConfigParam().GetInt(ctx, "retention", "inbox_conversations_days", 7)
 			},
 			Count: func(ctx context.Context, cutoff time.Time) (int64, error) {
 				return repo.CountBefore(ctx, model.InboxConversation{}, "deleted_at", cutoff)

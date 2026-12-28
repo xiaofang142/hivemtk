@@ -325,9 +325,9 @@ func TestRetentionSeeds_MatchSpecsParity(t *testing.T) {
 		"operation_logs_days":             "90",
 		"message_retention_enabled":       "false",
 		"message_retention_dry_run":       "true",
-		"message_hub_days":                "365",
-		"session_messages_days":           "365",
-		"inbox_conversations_days":        "365",
+		"message_hub_days":                "7",
+		"session_messages_days":           "7",
+		"inbox_conversations_days":        "7",
 		"webhook_events_days":             "30",
 		"retention_archives_days":         "90",
 	}
