@@ -3321,3 +3321,11 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - API 健康：`https://workapi.xapptool.cn/api/health` 返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`（链 A 部署后与收尾复核均通过）。
   - SPA：`https://work.xapptool.cn/` 入口与本地构建 hash 一致。
   - 浏览器逐元素验收限制：本环境未接管可用的已登录 ego-browser 生产空间进行逐元素人工点击（遵循浏览器规则，未新开独立 profile/未要求重登/未批量脚本点击）；已用公网健康检查、版本/入口 hash 一致性、后端定向/全量测试与覆盖率门禁作为可验证证据。登录态页面需在已登录生产会话中按逐元素规则补验。
+
+## 2026-12-29 线索任务补偿扫描热点修复（链 A）
+
+- 问题（线上真实链路）：`mtk-user-server` 日志持续出现 `bridge_lead_task.go` Reconcile 慢 SQL（~400-677ms/次，按秒级轮询）。只读核查：`message_hub` 157135 行（543MB），`bridge_lead_tasks` 148318 行，租户 18 近 30 分钟入站 219/出站 1/桥接任务 216/无 pending；`EXPLAIN ANALYZE` 显示旧查询按 `message_hub_pkey` 全扫 148299 条 eligible 行并对每行做 NOT EXISTS 反查（actual 677ms，shared hit 618879）。
+- 修复：`5aee4eee5 fix(bridge-lead): 按租户水位收窄补偿扫描`（仅 `user-server/internal/repository/bridge_lead_task.go`）。Reconcile 先取租户 `bridge_lead_tasks.hub_id` 水位，再仅扫描 `id > watermark` 的 eligible 入站消息，保留 NOT EXISTS 兜底。
+- 验证：`go test ./internal/repository -run TestBridgeLeadTask -count=1` 通过；`go vet ./internal/repository/` 通过。
+- 发布：链 A `deploy/deploy-api.sh` 成功，代码 `5aee4eee5`（1 个 user-server 提交），线上二进制 sha256 `383f4e50253464a9…`（完整见 `deploy/.api-deploy-state.json`），容器启动 `2026-12-29T10:59:53.209052566Z`，容器内/公网健康检查通过，默认口令探针 GREEN（401）；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261229-185752`，schema sha256 `a516d2ebb1fa8fb9…`。
+- 发布后证据：部署后 90s 日志中 `bridge_lead_task` 慢 SQL 计数 0；同形态查询 `EXPLAIN ANALYZE`（`id > 267477`）actual 0.342ms、36 行候选、186 buffer hits（对比修复前 677ms/148299 行/618879 hits）。
