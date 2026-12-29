@@ -136,7 +136,7 @@ func (c *AgentKBBindingController) ReplaceByAgent(ctx *gin.Context) {
 	}
 	if err := c.svc.ReplaceByAgent(ctx.Request.Context(), uint(aid), kbIDs, expected); err != nil {
 		if errors.Is(err, service.ErrAgentKBConflict) {
-			response.Error(ctx, http.StatusConflict, err.Error())
+			response.Error(ctx, http.StatusConflict, "知识库绑定已变化，请刷新后合并修改")
 			return
 		}
 		if errhttp.IsNotFoundError(err) {
