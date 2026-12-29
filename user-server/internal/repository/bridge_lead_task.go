@@ -26,10 +26,18 @@ func (r *BridgeLeadTaskRepository) Reconcile(ctx context.Context, limit int) (in
 	}
 	var inserted int64
 	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var maxHubID uint
+		if err := tx.Model(&model.BridgeLeadTask{}).
+			Where("tenant_id = ?", id).
+			Select("COALESCE(MAX(hub_id), 0)").
+			Scan(&maxHubID).Error; err != nil {
+			return err
+		}
 		hubs := []model.MessageHub{}
 		err := tx.Select("id, tenant_id, group_code, account_id, conversation_id").
 			Where("tenant_id = ? AND bridge_lead_eligible AND direction = 'inbound'", id).
 			Where("account_id <> '' AND account_id <> 'default' AND conversation_id <> ''").
+			Where("id > ?", maxHubID).
 			Where("NOT EXISTS (SELECT 1 FROM bridge_lead_tasks AS task WHERE task.tenant_id = message_hub.tenant_id AND task.hub_id = message_hub.id)").
 			Order("id ASC").Limit(bridgeLeadBatchLimit(limit)).Find(&hubs).Error
 		if err != nil || len(hubs) == 0 {
