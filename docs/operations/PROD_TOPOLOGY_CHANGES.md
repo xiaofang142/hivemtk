@@ -3304,3 +3304,20 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 最终组合：`npm run test` 306 文件、3319 项通过；`npm run lint:check` 0 错误、46 条既有警告；`npm run build` 通过，PWA 预缓存 638 项。`python3 scripts/audit_api_contract.py --strict` 1214 个调用全部匹配，`node scripts/i18n-extract.cjs --strict` 缺失 0。
 - 线上 `b99414fae-1798423526788` → `51a83a1b3-1798448192502`。发布前快照 `mtk-prod:/www/wwwroot/hivemtk/user-web.snapshot-20261228-170246.tgz`，SHA-256 `8e9ecbe2ad7dc422662b66216470385b684e2ace935c7086fbe577d51779a41c`，643 个文件逐一校验。先同步资源，再更新 `index.html`、`sw.js` 和 `version.json`，保留旧资源和受保护的 `.user.ini`。
 - 公网首页 SHA-256 `8f7ac02356a0fb1ce9ef8ea741d971024801fc04f4acdfe74354060352bf3c60`，入口 `assets/index-C787j5bL.js`。首页、入口脚本、`sw.js` 和 `version.json` 均与本地产物逐字节一致。API 健康检查返回 `data.status=ok`。ego-browser 访问 `#/channels/accounts` 显示“欢迎登录系统”，未验证登录后页面；未提交线上业务数据。
+
+## 2026-12-29 管理员配置 10 项验收收尾发布（链 A + 链 D）
+
+- 代码范围：`fix/admin-config-integrity` 11 个提交合入 `master`（`7917d3779`..`02abad72f`），已推送 `gitee-upstream/master` 与 `upstream/master`。包含管理员配置 10 项验收修复（`external_import_job/kb_merchant` 迁移与版本门、嵌入/重排/LLM 配置版本冲突、员工通知/供应链配置事务一致性、agent KB 绑定原子写、渠道账号密钥脱敏与去重、渠道分组只读启停/绑定计数、i18n 缺失与孤儿键清理、官网 E2E 绑定 group_code 归一化）及覆盖率门禁补测。
+- 验证（worktree `/Users/xiaofang/worktrees/hivemtk-admin-integrity`，8217 测试库 env，`EMBEDDING_ALLOW_FALLBACK=true`）：
+  - `golangci-lint run ./... --timeout 20m`（user-server）0 issues。
+  - `python3 scripts/check-i18n-coverage.py` 通过（unresolvable=0，locale_orphans=0）。
+  - `make test-go` 全量通过；`go test ./internal/... -p 1 -short -coverprofile=user-server/coverage/go-cover.out -covermode=atomic` 生成剖面后，`python3 scripts/check-core-coverage.py --profile user-server/coverage/go-cover.out` 通过（核心域 59.5%，59 条底线无 BELOW_FLOOR/UNREGISTERED/NOT_IN_PROFILE/STALE）。
+  - 前端构建通过（`user-web npm run build`，buildId `02abad72f-1798537976513`，入口 `assets/index-Cj1Z2LTq.js`，precache 639 entries）。
+- 生产发布：
+  - 链 A API：`deploy/deploy-api.sh` 执行成功（DEPLOY 流程内置 vet+完整 make test-go+构建+上传+健康检查+默认口令探针），代码 `02abad72f`（12 个 user-server 提交），线上二进制 sha256 `305b4e2e6523e4e7…`（完整值见 `deploy/.api-deploy-state.json`），容器启动 `2026-12-29T09:52:24.851219545Z`，容器内/公网健康检查通过（`https://workapi.xapptool.cn/api/health` ok），默认口令探针 GREEN（401）；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261229-175011`，schema sha256 `a516d2ebb1fa8fb9…`（failure_action=rollback，schema 精确匹配）。
+  - 链 D SPA：远端快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261229-175308.tgz`（5.0M）；`rsync -a --delete user-web/dist/ mtk-prod:/www/wwwroot/hivemtk/user-web/`（`.user.ini` Operation not permitted 为宝塔保护文件，无害忽略）；本地/远端/公网入口一致 `assets/index-Cj1Z2LTq.js`，`/version.json` 与构建一致。
+  - 本次无 bridge 改动，未执行链 B/C。
+- 发布后监测：
+  - API 健康：`https://workapi.xapptool.cn/api/health` 返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`（链 A 部署后与收尾复核均通过）。
+  - SPA：`https://work.xapptool.cn/` 入口与本地构建 hash 一致。
+  - 浏览器逐元素验收限制：本环境未接管可用的已登录 ego-browser 生产空间进行逐元素人工点击（遵循浏览器规则，未新开独立 profile/未要求重登/未批量脚本点击）；已用公网健康检查、版本/入口 hash 一致性、后端定向/全量测试与覆盖率门禁作为可验证证据。登录态页面需在已登录生产会话中按逐元素规则补验。
