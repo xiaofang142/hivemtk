@@ -38,7 +38,6 @@
   "checkReceipt": "Request ID: {requestId}. Select Refresh in job history to check the result without resubmitting the import.",
   "receiptUnavailable": "Could not save a request ID for this account. Nothing was submitted. Check your sign-in and browser storage settings.",
   "backgroundAccepted": "Accepted for background processing",
-  "syncCompleted": "Synchronous response",
   "partialFailure": "Partially failed",
   "allFailed": "All failed",
   "interrupted": "Interrupted",

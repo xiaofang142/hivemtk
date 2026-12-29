@@ -15,7 +15,6 @@
   "autoName": "留空自动生成",
   "providerExample": "例如 default",
   "modelRequired": "请输入模型标识",
-  "accountRequired": "请填写每个账号的接入地址和模型标识",
   "addressExample": "API BaseURL，例如 https://api.example.com/v1",
   "configured": "已配置",
   "notConfigured": "未配置",
@@ -38,6 +37,5 @@
   "weight": "权重",
   "loadFailed": "加载模型配置失败，请重试。",
   "changedConfig": "配置已变化，请重新选择账号。",
-  "saveFailed": "保存模型配置失败，请重试。",
-  "saved": "保存成功"
+  "saveFailed": "保存模型配置失败，请重试。"
 }

@@ -38,7 +38,6 @@
   "checkReceipt": "请求号：{requestId}。点击历史任务中的“刷新”核对结果，系统不会重新导入。",
   "receiptUnavailable": "无法为当前账号保存请求号，本次未提交。请检查登录状态和浏览器存储设置。",
   "backgroundAccepted": "后台已受理",
-  "syncCompleted": "同步返回",
   "partialFailure": "部分失败",
   "allFailed": "全部失败",
   "interrupted": "执行中断",

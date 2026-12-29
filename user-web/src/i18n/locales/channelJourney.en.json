@@ -21,8 +21,6 @@
     "lead": "Lead discovery model",
     "profile": "Customer profiling model"
   },
-  "modelLoaded": "Loaded",
-  "modelNotLoaded": "Not loaded",
   "modelStatusUnknown": "Unknown",
   "runtimeScopeUnknown": "This check does not determine whether group authorization or policies dispatched a message.",
   "deliveryReceiptUnknown": "Platform message receipt: unknown",
@@ -38,7 +36,6 @@
   "retry": "Retry",
   "adapterLinkUnknown": "Association not confirmed",
   "continueToAccount": "Continue to business account",
-  "openAccountsForGroup": "Find accounts in this group",
   "continueCreatedAccount": "Continue with created account",
   "listRetry": "Retry loading",
   "createdAccountReady": "The platform app was created and its linked account ID is confirmed.",

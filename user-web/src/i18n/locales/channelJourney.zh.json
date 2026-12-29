@@ -21,8 +21,6 @@
     "lead": "线索发现模型",
     "profile": "客户画像模型"
   },
-  "modelLoaded": "已加载",
-  "modelNotLoaded": "未加载",
   "modelStatusUnknown": "未知",
   "runtimeScopeUnknown": "此检查不判断群聊授权或策略是否实际派发。",
   "deliveryReceiptUnknown": "平台消息回执：未知",
@@ -38,7 +36,6 @@
   "retry": "重试",
   "adapterLinkUnknown": "关联尚未确认",
   "continueToAccount": "继续配置业务账号",
-  "openAccountsForGroup": "按分组查找业务账号",
   "continueCreatedAccount": "继续配置新建账号",
   "listRetry": "重试加载",
   "createdAccountReady": "平台应用已创建，关联账号编号已确认。",

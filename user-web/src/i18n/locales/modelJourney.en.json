@@ -15,7 +15,6 @@
   "autoName": "Leave blank to generate a name",
   "providerExample": "For example, default",
   "modelRequired": "Enter a model ID",
-  "accountRequired": "Enter the service URL and model ID for each account",
   "addressExample": "API BaseURL, e.g. https://api.example.com/v1",
   "configured": "Configured",
   "notConfigured": "Not configured",
@@ -38,6 +37,5 @@
   "weight": "Weight",
   "loadFailed": "Could not load model settings. Please retry.",
   "changedConfig": "Settings changed. Select the account again.",
-  "saveFailed": "Could not save model settings. Please retry.",
-  "saved": "Settings saved"
+  "saveFailed": "Could not save model settings. Please retry."
 }
