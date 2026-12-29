@@ -17,6 +17,7 @@
       type="warning"
       :closable="false"
       :title="t('knowledgeJourney.writeOutcomeUnknown')"
+      :description="t('knowledgeJourney.checkReceipt', { requestId: writeRequestID })"
     />
 
     <el-row
@@ -275,10 +276,11 @@
           <el-form label-width="80px">
             <el-form-item label="Token">
               <el-input
-                v-model="apiToken"
+                :model-value="apiToken"
                 type="password"
                 autocomplete="new-password"
                 placeholder="请先到「API Token 管理」创建"
+                @update:model-value="updateToken"
               />
             </el-form-item>
             <el-form-item>
@@ -299,7 +301,7 @@
               <el-button
                 link
                 :icon="Refresh"
-                @click="loadJobs"
+                @click="refreshHistory"
               >
                 刷新
               </el-button>
@@ -386,7 +388,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { Refresh, Document, Promotion } from '@element-plus/icons-vue'
@@ -394,6 +396,7 @@ import { knowledgeMerchantAPI } from '@/api/knowledgeMerchant'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
 import { EXTERNAL_IMPORT_SOURCES, findExternalImportSource } from '@/config/externalKnowledgeConnectors'
 import { isUserReportedError } from '@/utils/errorReporting'
+import { useUserStore } from '@/stores/user'
 
 const { t } = useI18n()
 const importing = ref(false)
@@ -407,6 +410,17 @@ const preview = ref(null)
 const previewError = ref('')
 const writeOutcomeUnknown = ref(false)
 const writeRequestID = ref('')
+const userStore = useUserStore()
+const accountScope = computed(() => {
+  const tenant = String(userStore.userInfo?.tenant_id ?? '').trim()
+  const account = String(userStore.userInfo?.id ?? '').trim()
+  if (!account || account === '0') return ''
+  const scope = tenant && tenant !== '0' ? encodeURIComponent(tenant) : 'single'
+  return `${scope}:${encodeURIComponent(account)}`
+})
+const receiptKey = computed(() => accountScope.value ? `knowledge-import:${accountScope.value}` : '')
+const tokenKey = computed(() => accountScope.value ? `knowledge_merchant_token:${accountScope.value}` : '')
+let accountVersion = 0
 const importSources = EXTERNAL_IMPORT_SOURCES
 const currentSource = computed(() => findExternalImportSource(form.source))
 
@@ -435,21 +449,26 @@ watch([() => form.source, () => form.itemsJson, () => form.docId], () => {
   previewError.value = ''
 })
 
-watch(apiToken, value => {
-  if (value.trim()) sessionStorage.setItem('knowledge_merchant_token', value)
-  else {
-    sessionStorage.removeItem('knowledge_merchant_token')
-    localStorage.removeItem('knowledge_merchant_token')
+const updateToken = value => {
+  apiToken.value = value
+  if (!tokenKey.value) return
+  try {
+    if (value.trim()) sessionStorage.setItem(tokenKey.value, value)
+    else sessionStorage.removeItem(tokenKey.value)
+  } catch {
+    ElMessage.error(t('knowledgeJourney.receiptUnavailable'))
   }
-}, { flush: 'sync' })
+}
 
+let productLoadVersion = 0
 const loadProducts = async () => {
+  const version = ++productLoadVersion
   try {
     const res = await ragProductConfigAPI.listProducts()
-    if (Array.isArray(res)) productList.value = res
-    else if (res?.items) productList.value = res.items
+    if (version !== productLoadVersion) return
+    productList.value = Array.isArray(res) ? res : res?.items || []
   } catch {
-    productList.value = []
+    if (version === productLoadVersion) productList.value = []
   }
 }
 
@@ -519,8 +538,65 @@ const createPreview = () => {
   }
 }
 
+const importRejectionCodes = new Map([
+  [400, 'INVALID_PARAM_1001'],
+  [401, 'UNAUTHORIZED_2001'],
+  [403, 'FORBIDDEN_2002']
+])
+
+const hasReceipt = (response, requestID) => Boolean(
+  typeof response?.job_no === 'string' && response.job_no.trim() &&
+  (response.request_id === undefined || response.request_id === requestID) &&
+  ['pending', 'running', 'completed', 'partial', 'failed', 'interrupted'].includes(response.status) &&
+  (response.status !== 'completed' || [response.accepted ?? response.done_items, response.rejected ?? response.failed_items]
+    .every(count => Number.isSafeInteger(count) && count >= 0))
+)
+
+const resolveReceipt = (key, requestID) => {
+  try {
+    if (sessionStorage.getItem(key) === requestID) sessionStorage.removeItem(key)
+  } catch {
+    if (key === receiptKey.value) writeOutcomeUnknown.value = true
+    return
+  }
+  if (key !== receiptKey.value || requestID !== writeRequestID.value) return
+  writeRequestID.value = ''
+  writeOutcomeUnknown.value = false
+}
+
+const recoverReceipt = async () => {
+  const version = accountVersion
+  const key = receiptKey.value
+  const requestID = writeRequestID.value
+  if (!key || !requestID || !writeOutcomeUnknown.value || importing.value) return
+  try {
+    const history = await knowledgeMerchantAPI.listExternalJobs({ request_id: requestID, page: 1, page_size: 1 })
+    if (version !== accountVersion || requestID !== writeRequestID.value || sessionStorage.getItem(key) !== requestID) return
+    const job = history?.items?.[0]
+    if (history?.items?.length !== 1 || job?.request_id !== requestID || !hasReceipt(job, requestID)) return
+    const destination = productList.value.find(product => String(product.id) === String(job.product_id))
+    lastResponse.value = {
+      job_no: job.job_no,
+      status: job.status,
+      total: job.total_items,
+      done_items: job.done_items,
+      failed_items: job.failed_items,
+      sourceLabel: findExternalImportSource(job.source).label,
+      sync: !job.async,
+      productName: destination?.name || t('knowledgeJourney.unknownProduct'),
+      productId: job.product_id
+    }
+    preview.value = null
+    resolveReceipt(key, requestID)
+  } catch (error) {
+    if (version === accountVersion && requestID === writeRequestID.value && !isUserReportedError(error)) ElMessage.error(t('knowledgeJourney.writeOutcomeUnknown'))
+  }
+}
+
 const handleImport = async () => {
   if (!canSubmit.value || writeOutcomeUnknown.value) return
+  const version = accountVersion
+  const key = receiptKey.value
   const confirmedPreview = activePreview.value
   const token = apiToken.value
   const sourceLabel = currentSource.value.label
@@ -547,24 +623,40 @@ const handleImport = async () => {
       cancelButtonText: t('knowledgeJourney.cancel')
     })
   } catch {
-    importing.value = false
+    if (version === accountVersion) importing.value = false
     return
   }
   try {
+    if (version !== accountVersion) return
     if (confirmedPreview !== activePreview.value || payload.product_id !== form.product_id || payload.sync !== testMode.value || token !== apiToken.value) {
       preview.value = null
       previewError.value = t('knowledgeJourney.changedDraft')
       return
     }
-    const requestID = writeRequestID.value || (typeof globalThis.crypto?.randomUUID === 'function'
+    if (!key) {
+      ElMessage.error(t('knowledgeJourney.receiptUnavailable'))
+      return
+    }
+    const requestID = typeof globalThis.crypto?.randomUUID === 'function'
       ? globalThis.crypto.randomUUID()
-      : `external-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+      : `external-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    try {
+      const pending = sessionStorage.getItem(key)
+      if (pending) {
+        writeRequestID.value = pending
+        writeOutcomeUnknown.value = true
+        return
+      }
+      sessionStorage.setItem(key, requestID)
+    } catch {
+      ElMessage.error(t('knowledgeJourney.receiptUnavailable'))
+      return
+    }
     writeRequestID.value = requestID
     payload.request_id = requestID
     const response = await knowledgeMerchantAPI.externalImport(payload, token)
-    const known = typeof response?.job_no === 'string' && response.job_no.trim() &&
-      ['pending', 'running', 'completed', 'partial', 'failed', 'interrupted'].includes(response.status) &&
-      (response.status !== 'completed' || [response.accepted ?? response.done_items, response.rejected ?? response.failed_items].every(count => Number.isSafeInteger(count) && count >= 0))
+    if (version !== accountVersion || writeRequestID.value !== requestID) return
+    const known = hasReceipt(response, requestID)
     writeOutcomeUnknown.value = !known
     lastResponse.value = {
       ...(known ? response : { status: 'unknown' }),
@@ -574,20 +666,30 @@ const handleImport = async () => {
       productId: payload.product_id
     }
     if (confirmedPreview === activePreview.value) preview.value = null
-    if (known) writeRequestID.value = ''
+    if (known) resolveReceipt(key, requestID)
     if (known && response.status === 'completed' && statusType(response) === 'success') {
       ElMessage.success(t('knowledgeJourney.writeSucceeded'))
     }
     await loadJobs()
   } catch (error) {
+    const rejectionCode = importRejectionCodes.get(error?.response?.status)
+    const rejected = rejectionCode && error.response.data?.code === rejectionCode
+    if (rejected && payload.request_id) {
+      resolveReceipt(key, payload.request_id)
+      if (version === accountVersion && !isUserReportedError(error)) ElMessage.error(t('knowledgeJourney.checkSource'))
+      return
+    }
+    if (version !== accountVersion || writeRequestID.value !== payload.request_id) return
     writeOutcomeUnknown.value = true
     if (!isUserReportedError(error)) ElMessage.error(t('knowledgeJourney.writeOutcomeUnknown'))
   } finally {
-    importing.value = false
+    if (version === accountVersion) importing.value = false
   }
 }
 
+let historyLoadVersion = 0
 const loadJobs = async () => {
+  const version = ++historyLoadVersion
   jobsLoading.value = true
   try {
     const res = await knowledgeMerchantAPI.listExternalJobs({
@@ -595,13 +697,58 @@ const loadJobs = async () => {
       page: 1,
       page_size: 20
     })
-    jobs.value = res?.items || []
+    if (version === historyLoadVersion) jobs.value = res?.items || []
   } catch {
-    jobs.value = []
+    if (version === historyLoadVersion) jobs.value = []
   } finally {
-    jobsLoading.value = false
+    if (version === historyLoadVersion) jobsLoading.value = false
   }
 }
+
+const refreshHistory = async () => {
+  await Promise.all([loadJobs(), recoverReceipt()])
+}
+
+const restoreImportSession = key => {
+  lastResponse.value = null
+  apiToken.value = ''
+  writeRequestID.value = ''
+  try {
+    if (key) {
+      writeRequestID.value = sessionStorage.getItem(key) || ''
+      apiToken.value = sessionStorage.getItem(tokenKey.value) || ''
+    }
+  } catch {
+    ElMessage.error(t('knowledgeJourney.receiptUnavailable'))
+  }
+  writeOutcomeUnknown.value = Boolean(writeRequestID.value)
+}
+
+const invalidateImports = () => {
+  accountVersion++
+  historyLoadVersion++
+  productLoadVersion++
+}
+
+onBeforeUnmount(invalidateImports)
+watch(receiptKey, async key => {
+  invalidateImports()
+  const version = accountVersion
+  restoreImportSession(key)
+  importing.value = false
+  jobsLoading.value = false
+  preview.value = null
+  previewError.value = ''
+  productList.value = []
+  form.product_id = ''
+  form.docId = ''
+  form.itemsJson = ''
+  jobFilterProduct.value = ''
+  jobs.value = []
+  if (!key) return
+  await Promise.all([loadProducts(), loadJobs()])
+  if (version === accountVersion) await recoverReceipt()
+}, { flush: 'sync', immediate: true })
 
 const publicFailure = detail => {
   const line = typeof detail === 'string' && detail.match(/^第\s*(\d{1,8})\s*项/)
@@ -637,17 +784,6 @@ const resultStatusLabel = response => {
 }
 const formatDate = value => value ? new Date(value).toLocaleString('zh-CN') : '-'
 
-onMounted(async () => {
-  if (!sessionStorage.getItem('knowledge_merchant_token')) {
-    const legacyToken = localStorage.getItem('knowledge_merchant_token')
-    if (legacyToken) {
-      sessionStorage.setItem('knowledge_merchant_token', legacyToken);
-      localStorage.removeItem('knowledge_merchant_token');
-    }
-  }
-  apiToken.value = sessionStorage.getItem('knowledge_merchant_token') || ''
-  await Promise.all([loadProducts(), loadJobs()])
-})
 </script>
 
 <style scoped lang="scss">

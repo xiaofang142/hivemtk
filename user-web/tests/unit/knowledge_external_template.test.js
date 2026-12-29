@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { createI18n } from 'vue-i18n'
 import ExternalImport from '@/views/KnowledgeWorkspace/ExternalImport.vue'
@@ -14,9 +15,13 @@ vi.mock('@/api/ragProductConfig', () => ({
   ragProductConfigAPI: { listProducts: async () => [{ id: 'kb-1', name: '售后库' }, { id: 'kb-2', name: '售后库' }] }
 }))
 
+const currentUser = reactive({ tenant_id: 41, id: 7 })
+vi.mock('@/stores/user', () => ({ useUserStore: () => ({ userInfo: currentUser }) }))
+
 let wrapper
 let confirmWrite
 beforeEach(() => {
+  Object.assign(currentUser, { tenant_id: 41, id: 7 })
   knowledgeMerchantAPI.listExternalJobs.mockReset().mockResolvedValue({ items: [] })
   knowledgeMerchantAPI.externalImport.mockReset()
   confirmWrite = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue('cancel')
@@ -27,6 +32,12 @@ afterEach(() => {
   vi.restoreAllMocks()
   ElMessage.closeAll()
   sessionStorage.removeItem('knowledge_merchant_token')
+  sessionStorage.removeItem('knowledge_merchant_token:41:7')
+  sessionStorage.removeItem('knowledge_merchant_token:41:8')
+  sessionStorage.removeItem('knowledge_merchant_token:single:7')
+  sessionStorage.removeItem('knowledge-import:41:7')
+  sessionStorage.removeItem('knowledge-import:single:7')
+  sessionStorage.removeItem('knowledge-import:41:8')
 })
 
 async function openImport() {
@@ -243,6 +254,219 @@ it('写入结果未知后即使重新编辑也阻止本页再次提交', async (
   expect(wrapper.get('.import-write-button').element.disabled).toBe(true)
   await requestImport()
   expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+})
+
+it.each([true, false])('刷新后按请求号找回原任务，不重复写入 (sync=%s)', async sync => {
+  await openImport()
+  await previewJSON('[{"content":"不能保存的正文"}]')
+  await setDestination()
+  if (sync) await wrapper.get('input[type="checkbox"]').setValue(true)
+  confirmWrite.mockResolvedValue('confirm')
+  knowledgeMerchantAPI.externalImport.mockRejectedValueOnce(new Error('lost response'))
+  await requestImport()
+  const { request_id } = knowledgeMerchantAPI.externalImport.mock.calls[0][0]
+  const pending = sessionStorage.getItem('knowledge-import:41:7')
+  expect(pending).toContain(request_id)
+  expect(pending).not.toContain('不能保存的正文')
+  expect(pending).not.toContain('test-write-token')
+  wrapper.unmount()
+  knowledgeMerchantAPI.listExternalJobs.mockImplementation(async params => ({ items: params.request_id === request_id ? [{
+    request_id, job_no: 'EXT-ORIGINAL', product_id: 'kb-2', source: 'custom', status: 'completed', async: !sync, total_items: 1, done_items: 1, failed_items: 0
+  }] : [] }))
+  await openImport()
+  expect(knowledgeMerchantAPI.listExternalJobs).toHaveBeenCalledWith(expect.objectContaining({ request_id }))
+  const result = wrapper.get('.import-result').text()
+  expect(result).toContain('EXT-ORIGINAL')
+  expect(result).toContain('已写入 1 条，失败 0 条')
+  expect(result).toContain(sync ? '同步写入' : '后台写入')
+  expect(wrapper.find('.import-write-outcome-unknown').exists()).toBe(false)
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBeNull()
+  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+})
+
+it('不接受其他请求的结果，刷新时隔离租户和账号，查不到回执时保持保护', async () => {
+  await openImport()
+  await previewJSON('[{"content":"待核对"}]')
+  await setDestination()
+  confirmWrite.mockResolvedValue('confirm')
+  knowledgeMerchantAPI.externalImport.mockResolvedValueOnce({ request_id: 'other', job_no: 'EXT-WRONG', status: 'completed', accepted: 1, failed_items: 0 })
+  await requestImport()
+  const { request_id } = knowledgeMerchantAPI.externalImport.mock.calls[0][0]
+  expect(ElMessage.success).not.toHaveBeenCalled()
+  expect(wrapper.get('.import-write-outcome-unknown').text()).toContain(request_id)
+  wrapper.unmount()
+  currentUser.tenant_id = 42
+  await openImport()
+  expect(wrapper.text()).not.toContain(request_id)
+  wrapper.unmount()
+  Object.assign(currentUser, { tenant_id: 41, id: 8 })
+  await openImport()
+  expect(wrapper.text()).not.toContain(request_id)
+  expect(knowledgeMerchantAPI.listExternalJobs).not.toHaveBeenCalledWith(expect.objectContaining({ request_id }))
+  wrapper.unmount()
+  currentUser.id = 7
+  knowledgeMerchantAPI.listExternalJobs.mockResolvedValue({ items: [{ request_id: 'other', job_no: 'EXT-WRONG', status: 'completed', done_items: 1, failed_items: 0 }] })
+  await openImport()
+  expect(wrapper.get('.import-write-outcome-unknown').text()).toContain(request_id)
+  await previewJSON('[{"content":"修改后的内容"}]')
+  await setDestination()
+  expect(wrapper.get('.import-write-button').element.disabled).toBe(true)
+  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  [400, 'INVALID_PARAM_1001'],
+  [401, 'UNAUTHORIZED_2001'],
+  [403, 'FORBIDDEN_2002']
+])('明确拒绝导入 (%i) 后允许更正，不重发请求', async (status, code) => {
+  await openImport()
+  await previewJSON('[{"content":"等待更正"}]')
+  await setDestination()
+  confirmWrite.mockResolvedValue('confirm')
+  knowledgeMerchantAPI.externalImport.mockRejectedValueOnce({ response: { status, data: { code } } })
+  await requestImport()
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBeNull()
+  expect(wrapper.find('.import-write-outcome-unknown').exists()).toBe(false)
+  expect(wrapper.get('textarea').element.value).toContain('等待更正')
+  expect(wrapper.get('.import-write-button').element.disabled).toBe(false)
+  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+})
+
+it('单租户登录没有租户编号时仍按账号保留待核对请求', async () => {
+  currentUser.tenant_id = ''
+  await openImport()
+  await previewJSON('[{"content":"单租户内容"}]')
+  await setDestination()
+  confirmWrite.mockResolvedValue('confirm')
+  knowledgeMerchantAPI.externalImport.mockRejectedValueOnce({ response: { status: 504 } })
+  await requestImport()
+  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+  const { request_id } = knowledgeMerchantAPI.externalImport.mock.calls[0][0]
+  expect(sessionStorage.getItem('knowledge-import:single:7')).toBe(request_id)
+  wrapper.unmount()
+  await openImport()
+  expect(wrapper.get('.import-write-outcome-unknown').text()).toContain(request_id)
+  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+})
+
+it('账号切换后忽略此前发出的历史列表和回执查询结果', async () => {
+  const oldHistory = Promise.withResolvers()
+  const oldReceipt = Promise.withResolvers()
+  sessionStorage.setItem('knowledge-import:41:7', 'old-request')
+  knowledgeMerchantAPI.listExternalJobs.mockImplementationOnce(() => oldHistory.promise)
+  await openImport()
+  currentUser.id = 8
+  await settle(wrapper)
+  oldHistory.resolve({ items: [{ job_no: 'OLD-HISTORY', status: 'running' }] })
+  await settle(wrapper)
+  expect(wrapper.text()).not.toContain('OLD-HISTORY')
+  expect(wrapper.text()).not.toContain('old-request')
+  knowledgeMerchantAPI.listExternalJobs.mockImplementation(async params => params.request_id ? oldReceipt.promise : { items: [] })
+  currentUser.id = 7
+  await settle(wrapper)
+  expect(knowledgeMerchantAPI.listExternalJobs).toHaveBeenCalledWith(expect.objectContaining({ request_id: 'old-request' }))
+  currentUser.id = 8
+  await settle(wrapper)
+  oldReceipt.resolve({ items: [{ request_id: 'old-request', job_no: 'OLD-RECEIPT', status: 'completed', done_items: 1, failed_items: 0 }] })
+  await settle(wrapper)
+  expect(wrapper.text()).not.toContain('OLD-RECEIPT')
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBe('old-request')
+  expect(knowledgeMerchantAPI.externalImport).not.toHaveBeenCalled()
+})
+
+it('网关返回不匹配的错误码时保留请求号，手动刷新只查原任务', async () => {
+  await openImport()
+  await previewJSON('[{"content":"待核对"}]')
+  await setDestination()
+  confirmWrite.mockResolvedValue('confirm')
+  knowledgeMerchantAPI.externalImport.mockRejectedValueOnce({ response: { status: 400, data: { code: 9999 } } })
+  await requestImport()
+  const { request_id } = knowledgeMerchantAPI.externalImport.mock.calls[0][0]
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBe(request_id)
+  knowledgeMerchantAPI.listExternalJobs.mockImplementation(async params => ({ items: params.request_id === request_id ? [{
+    request_id, job_no: 'EXT-MANUAL', product_id: 'kb-2', source: 'custom', status: 'interrupted', async: true, total_items: 2, done_items: 1, failed_items: 0
+  }] : [] }))
+  const refresh = wrapper.findAll('button').find(button => button.text() === '刷新')
+  await refresh.trigger('click')
+  await settle(wrapper)
+  expect(wrapper.get('.import-result').text()).toContain('EXT-MANUAL')
+  expect(wrapper.get('.import-result').text()).toContain('执行中断')
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBeNull()
+  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+})
+
+it('只恢复同租户同账号输入的凭据，不采用归属不明的旧值', async () => {
+  sessionStorage.setItem('knowledge_merchant_token', 'legacy-placeholder')
+  await openImport()
+  const token = () => wrapper.get('input[type="password"]').element.value
+  expect(token()).toBe('')
+  await setDestination()
+  wrapper.unmount()
+  await openImport()
+  expect(token()).toBe('test-write-token')
+  currentUser.tenant_id = 42
+  await settle(wrapper)
+  expect(token()).toBe('')
+  Object.assign(currentUser, { tenant_id: 41, id: 8 })
+  await settle(wrapper)
+  expect(token()).toBe('')
+  expect(knowledgeMerchantAPI.externalImport).not.toHaveBeenCalled()
+})
+
+it('切换账号后原提交不能锁住新账号或覆盖新结果', async () => {
+  const oldWrite = Promise.withResolvers()
+  knowledgeMerchantAPI.externalImport.mockReturnValueOnce(oldWrite.promise)
+  await openImport()
+  await previewJSON('[{"content":"原账号"}]')
+  await setDestination()
+  confirmWrite.mockResolvedValue('confirm')
+  await requestImport()
+  const original = knowledgeMerchantAPI.externalImport.mock.calls[0][0].request_id
+  currentUser.id = 8
+  await settle(wrapper)
+  expect(wrapper.get('textarea').element.value).toBe('')
+  await previewJSON('[{"content":"新账号"}]')
+  await setDestination()
+  expect(wrapper.get('.import-write-button').element.disabled).toBe(false)
+  knowledgeMerchantAPI.externalImport.mockImplementationOnce(async ({ request_id }) => ({ request_id, job_no: 'EXT-NEW', status: 'pending' }))
+  await requestImport()
+  oldWrite.resolve({ request_id: original, job_no: 'EXT-OLD', status: 'pending' })
+  await settle(wrapper)
+  expect(wrapper.get('.import-result').text()).toContain('EXT-NEW')
+  expect(wrapper.text()).not.toContain('EXT-OLD')
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBe(original)
+  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(2)
+})
+
+it('确认框打开期间离开页面不会继续写入', async () => {
+  const decision = Promise.withResolvers()
+  confirmWrite.mockReturnValueOnce(decision.promise)
+  await openImport()
+  await previewJSON('[{"content":"不提交"}]')
+  await setDestination()
+  await requestImport()
+  wrapper.unmount()
+  decision.resolve('confirm')
+  await decision.promise
+  expect(knowledgeMerchantAPI.externalImport).not.toHaveBeenCalled()
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBeNull()
+})
+
+it.each(['getItem', 'setItem'])('会话存储 %s 不可用时保留草稿并阻止提交', async method => {
+  const report = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
+  const original = Storage.prototype[method]
+  vi.spyOn(Storage.prototype, method).mockImplementation(function (key, ...args) {
+    if (key.startsWith('knowledge')) throw new DOMException('Storage blocked', 'SecurityError')
+    return original.call(this, key, ...args)
+  })
+  await openImport()
+  await previewJSON('[{"content":"保留这条"}]')
+  await setDestination()
+  confirmWrite.mockResolvedValue('confirm')
+  await requestImport()
+  expect(report).toHaveBeenCalledWith(expect.stringContaining('无法为当前账号保存请求号'))
+  expect(wrapper.get('textarea').element.value).toContain('保留这条')
+  expect(knowledgeMerchantAPI.externalImport).not.toHaveBeenCalled()
 })
 
 it('K1 结果沿用请求目标', async () => {

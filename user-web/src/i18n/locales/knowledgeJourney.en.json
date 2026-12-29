@@ -35,6 +35,8 @@
   "cancel": "Cancel",
   "writeSucceeded": "Write succeeded.",
   "writeOutcomeUnknown": "The write outcome could not be confirmed. Check the job history before retrying.",
+  "checkReceipt": "Request ID: {requestId}. Select Refresh in job history to check the result without resubmitting the import.",
+  "receiptUnavailable": "Could not save a request ID for this account. Nothing was submitted. Check your sign-in and browser storage settings.",
   "backgroundAccepted": "Accepted for background processing",
   "syncCompleted": "Synchronous response",
   "partialFailure": "Partially failed",
