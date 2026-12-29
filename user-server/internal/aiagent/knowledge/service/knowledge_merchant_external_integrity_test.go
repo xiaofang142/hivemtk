@@ -2,10 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/aiagent/knowledge/model"
+	"hivemtk-user/internal/aiagent/knowledge/repository"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
 )
 
 func TestExternalImportFingerprintIgnoresCredentialsAndOperator(t *testing.T) {
@@ -66,5 +70,36 @@ func TestExternalImportFinishContextSurvivesWorkCancellation(t *testing.T) {
 	}
 	if tenantID, ok := tenant.FromContext(finishCtx); !ok || tenantID != 37 {
 		t.Fatalf("finish context lost tenant: %d, %t", tenantID, ok)
+	}
+}
+
+func TestExternalImportPersistsInterruptionAfterDeadline(t *testing.T) {
+	db := testutil.NewTestDB(t, &model.ExternalImportJob{})
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	ctx := tenant.OnlyTenant(context.Background(), 37)
+	merchant := &KnowledgeMerchantService{externalRepo: repository.NewExternalImportJobRepository(db)}
+	job := &model.ExternalImportJob{JobNo: "EXT-TIMEOUT", RequestID: "timeout", ProductID: "kb-1", Source: "custom", Status: "running", Payload: "{}", ResultPayload: "{}"}
+	if err := merchant.externalRepo.Create(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	workCtx, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+	defer cancel()
+	result, err := merchant.runExternalImport(workCtx, job.ProductID, []BatchImportItem{{Content: "timeout"}}, "", job.JobNo)
+	if !errors.Is(err, context.DeadlineExceeded) || result.Status != "interrupted" {
+		t.Fatalf("interrupted work: %+v, %v", result, err)
+	}
+	result.RequestID = job.RequestID
+	if err := merchant.persistExternalImportResult(workCtx, job.JobNo, result, "外部导入执行被中断"); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := merchant.externalRepo.FindByRequestID(ctx, job.RequestID)
+	if err != nil || stored.Status != "interrupted" || stored.FinishedAt == nil || stored.TenantID != 37 {
+		t.Fatalf("terminal receipt: %+v, %v", stored, err)
+	}
+	receipt, err := externalImportResponseFromJob(stored)
+	if err != nil || receipt.Status != "interrupted" || receipt.RequestID != job.RequestID || receipt.Total != 1 {
+		t.Fatalf("retry receipt: %+v, %v", receipt, err)
 	}
 }

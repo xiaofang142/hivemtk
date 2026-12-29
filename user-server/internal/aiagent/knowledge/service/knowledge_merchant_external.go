@@ -190,13 +190,11 @@ func (s *KnowledgeMerchantService) ExternalImport(ctx context.Context, req *Exte
 	if !req.Sync {
 		bgParent := tenant.BackgroundWithTenant(ctx)
 		go func(productID string, items []BatchImportItem, op string) {
-			finishCtx, cancelFinish := externalImportFinishContext(bgParent)
-			defer cancelFinish()
 			defer func() {
 				if r := recover(); r != nil {
 					logger.Errorf("[ExternalImport] panic recovered job_no=%s panic=%v\n%s", jobNo, r, debug.Stack())
 					failed := &ExternalImportResponse{JobNo: jobNo, RequestID: requestID, Async: true, Status: "failed", Total: len(items), Errors: []string{"外部导入执行异常"}}
-					if err := s.persistExternalImportResult(finishCtx, jobNo, failed, "外部导入执行异常"); err != nil {
+					if err := s.persistExternalImportResult(bgParent, jobNo, failed, "外部导入执行异常"); err != nil {
 						logger.Errorf("[ExternalImport] persist panic result failed job_no=%s err=%v", jobNo, err)
 					}
 				}
@@ -204,7 +202,7 @@ func (s *KnowledgeMerchantService) ExternalImport(ctx context.Context, req *Exte
 			workCtx, bgCancel := context.WithTimeout(bgParent, ExternalImportTimeout())
 			defer bgCancel()
 			now := time.Now()
-			if err := s.externalRepo.UpdateStatusByJobNo(finishCtx, jobNo, map[string]any{
+			if err := s.externalRepo.UpdateStatusByJobNo(workCtx, jobNo, map[string]any{
 				"status":     "running",
 				"started_at": &now,
 			}); err != nil {
@@ -225,7 +223,7 @@ func (s *KnowledgeMerchantService) ExternalImport(ctx context.Context, req *Exte
 			} else if runErr != nil {
 				errorDetail = "外部导入执行失败"
 			}
-			if err := s.persistExternalImportResult(finishCtx, jobNo, resp, errorDetail); err != nil {
+			if err := s.persistExternalImportResult(bgParent, jobNo, resp, errorDetail); err != nil {
 				logger.Errorf("[ExternalImport] persist terminal result failed job_no=%s err=%v", jobNo, err)
 			}
 		}(req.ProductID, items, req.Operator)
@@ -294,6 +292,11 @@ func (s *KnowledgeMerchantService) runExternalImport(ctx context.Context, produc
 			BatchNo:    jobNo,
 		})
 		if err != nil {
+			if ctx.Err() != nil {
+				resp.Status = "interrupted"
+				resp.Errors = append(resp.Errors, "外部导入执行被中断")
+				return resp, ctx.Err()
+			}
 			resp.Rejected++
 			resp.FailedItems++
 			resp.Errors = append(resp.Errors, fmt.Sprintf("第 %d 项: %s", idx+1, err.Error()))
@@ -324,7 +327,9 @@ func (s *KnowledgeMerchantService) persistExternalImportResult(ctx context.Conte
 		ed, _ := json.Marshal(resp.Errors)
 		updates["error_detail"] = string(ed)
 	}
-	return s.externalRepo.UpdateStatusByJobNo(ctx, jobNo, updates)
+	finishCtx, cancelFinish := externalImportFinishContext(ctx)
+	defer cancelFinish()
+	return s.externalRepo.UpdateStatusByJobNo(finishCtx, jobNo, updates)
 }
 
 func externalImportResponseFromJob(job *model.ExternalImportJob) (*ExternalImportResponse, error) {
