@@ -284,6 +284,46 @@ it.each([true, false])('刷新后按请求号找回原任务，不重复写入 (
   expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
 })
 
+it.each(['pending', 'running'])('同步导入仍为 %s 时保留请求号，查到终态后才允许新提交', async status => {
+  const job = {
+    request_id: 'unresolved-sync', job_no: 'EXT-SYNC', product_id: 'kb-2', source: 'custom', status,
+    async: false, total_items: 1, done_items: 0, failed_items: 0
+  }
+  sessionStorage.setItem('knowledge-import:41:7', job.request_id)
+  knowledgeMerchantAPI.listExternalJobs.mockImplementation(async params => ({ items: params.request_id === job.request_id ? [{ ...job }] : [] }))
+  await openImport()
+  expect(wrapper.get('.import-result').text()).toContain('EXT-SYNC')
+  expect(wrapper.get('.import-result').text()).toContain('状态待核对')
+  expect(wrapper.get('.import-write-outcome-unknown').text()).toContain(job.request_id)
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBe(job.request_id)
+  await previewJSON('[{"content":"同步任务仍未确认"}]')
+  await setDestination()
+  expect(wrapper.get('.import-write-button').element.disabled).toBe(true)
+  job.status = 'completed'
+  job.done_items = 1
+  await wrapper.findAll('button').find(button => button.text() === '刷新').trigger('click')
+  await settle(wrapper)
+  expect(wrapper.get('.import-result').text()).toContain('已写入 1 条，失败 0 条')
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBeNull()
+  expect(wrapper.find('.import-write-outcome-unknown').exists()).toBe(false)
+  expect(knowledgeMerchantAPI.externalImport).not.toHaveBeenCalled()
+})
+
+it('同步提交只收到待处理回执时不按后台受理解除保护', async () => {
+  await openImport()
+  await previewJSON('[{"content":"同步提交"}]')
+  await setDestination()
+  await wrapper.get('input[type="checkbox"]').setValue(true)
+  confirmWrite.mockResolvedValue('confirm')
+  knowledgeMerchantAPI.externalImport.mockImplementationOnce(async ({ request_id }) => ({ request_id, job_no: 'EXT-SYNC', status: 'pending', async: false }))
+  await requestImport()
+  const { request_id } = knowledgeMerchantAPI.externalImport.mock.calls[0][0]
+  expect(wrapper.get('.import-result').text()).toContain('状态待核对')
+  expect(wrapper.get('.import-write-outcome-unknown').text()).toContain(request_id)
+  expect(sessionStorage.getItem('knowledge-import:41:7')).toBe(request_id)
+  expect(knowledgeMerchantAPI.externalImport).toHaveBeenCalledTimes(1)
+})
+
 it('不接受其他请求的结果，刷新时隔离租户和账号，查不到回执时保持保护', async () => {
   await openImport()
   await previewJSON('[{"content":"待核对"}]')

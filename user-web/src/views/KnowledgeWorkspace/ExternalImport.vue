@@ -552,6 +552,8 @@ const hasReceipt = (response, requestID) => Boolean(
     .every(count => Number.isSafeInteger(count) && count >= 0))
 )
 
+const awaitingSyncResult = response => response.sync && ['pending', 'running'].includes(response.status)
+
 const resolveReceipt = (key, requestID) => {
   try {
     if (sessionStorage.getItem(key) === requestID) sessionStorage.removeItem(key)
@@ -587,7 +589,7 @@ const recoverReceipt = async () => {
       productId: job.product_id
     }
     preview.value = null
-    resolveReceipt(key, requestID)
+    if (!awaitingSyncResult(lastResponse.value)) resolveReceipt(key, requestID)
   } catch (error) {
     if (version === accountVersion && requestID === writeRequestID.value && !isUserReportedError(error)) ElMessage.error(t('knowledgeJourney.writeOutcomeUnknown'))
   }
@@ -657,7 +659,6 @@ const handleImport = async () => {
     const response = await knowledgeMerchantAPI.externalImport(payload, token)
     if (version !== accountVersion || writeRequestID.value !== requestID) return
     const known = hasReceipt(response, requestID)
-    writeOutcomeUnknown.value = !known
     lastResponse.value = {
       ...(known ? response : { status: 'unknown' }),
       sourceLabel,
@@ -666,7 +667,8 @@ const handleImport = async () => {
       productId: payload.product_id
     }
     if (confirmedPreview === activePreview.value) preview.value = null
-    if (known) resolveReceipt(key, requestID)
+    writeOutcomeUnknown.value = !known || awaitingSyncResult(lastResponse.value)
+    if (!writeOutcomeUnknown.value) resolveReceipt(key, requestID)
     if (known && response.status === 'completed' && statusType(response) === 'success') {
       ElMessage.success(t('knowledgeJourney.writeSucceeded'))
     }
@@ -769,6 +771,7 @@ const statusLabel = job => {
   return ({ pending: '等待中', running: '处理中', completed: '已完成', failed: '失败' }[job.status] || job.status)
 }
 const resultStatusLabel = response => {
+  if (awaitingSyncResult(response)) return t('knowledgeJourney.statusUnknown')
   if (response.status === 'pending' || response.status === 'running') return t('knowledgeJourney.backgroundAccepted')
   if (response.status === 'failed') return t('knowledgeJourney.allFailed')
   if (response.status === 'interrupted') return t('knowledgeJourney.interrupted')
