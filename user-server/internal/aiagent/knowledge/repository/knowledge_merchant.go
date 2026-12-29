@@ -241,6 +241,7 @@ func (r *ExternalImportJobRepository) UpdateStatusByJobNo(ctx context.Context, j
 // ExternalJobListFilter 任务列表筛选
 type ExternalJobListFilter struct {
 	ProductID string
+	RequestID string
 	Page      int
 	PageSize  int
 }
@@ -265,13 +266,17 @@ func (r *ExternalImportJobRepository) List(ctx context.Context, filter ExternalJ
 	if filter.ProductID != "" {
 		q = q.Where("product_id = ?", filter.ProductID)
 	}
+	if filter.RequestID != "" {
+		q = q.Where("request_id = ?", filter.RequestID)
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var list []model.ExternalImportJob
 	offset := (filter.Page - 1) * filter.PageSize
-	if err := q.Order("created_at DESC").Offset(offset).Limit(filter.PageSize).Find(&list).Error; err != nil {
+	if err := q.Omit("Payload", "RequestHash", "ResultPayload", "ErrorDetail").
+		Order("created_at DESC").Offset(offset).Limit(filter.PageSize).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil

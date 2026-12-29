@@ -252,7 +252,8 @@ func (s *KnowledgeMerchantService) ExternalImport(ctx context.Context, req *Exte
 		errorDetail = "外部导入执行失败"
 	}
 	if err := s.persistExternalImportResult(ctx, jobNo, resp, errorDetail); err != nil {
-		return nil, fmt.Errorf("保存外部导入结果失败: %w", err)
+		logger.Errorf("[ExternalImport] persist terminal result failed job_no=%s err_type=%T", jobNo, err)
+		return nil, errors.New("保存外部导入结果失败")
 	}
 	return resp, nil
 }
@@ -358,14 +359,47 @@ func externalImportResponseFromJob(job *model.ExternalImportJob) (*ExternalImpor
 	}, nil
 }
 
-// ListExternalJobs 列出外部导入任务
-func (s *KnowledgeMerchantService) ListExternalJobs(ctx context.Context, productID string, page, pageSize int) ([]model.ExternalImportJob, int64, error) {
+type ExternalJobHistoryResponse struct {
+	ID          uint64     `json:"id"`
+	TenantID    uint       `json:"tenant_id"`
+	JobNo       string     `json:"job_no"`
+	RequestID   string     `json:"request_id,omitempty"`
+	ProductID   string     `json:"product_id"`
+	Source      string     `json:"source"`
+	TotalItems  int        `json:"total_items"`
+	DoneItems   int        `json:"done_items"`
+	FailedItems int        `json:"failed_items"`
+	Status      string     `json:"status"`
+	Async       bool       `json:"async"`
+	Operator    string     `json:"operator"`
+	StartedAt   *time.Time `json:"started_at"`
+	FinishedAt  *time.Time `json:"finished_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+func (s *KnowledgeMerchantService) ListExternalJobs(ctx context.Context, productID, requestID string, page, pageSize int) ([]ExternalJobHistoryResponse, int64, error) {
 	s.ensureReposFromDB()
-	return s.externalRepo.List(ctx, repository.ExternalJobListFilter{
+	jobs, total, err := s.externalRepo.List(ctx, repository.ExternalJobListFilter{
 		ProductID: productID,
+		RequestID: strings.TrimSpace(requestID),
 		Page:      page,
 		PageSize:  pageSize,
 	})
+	if err != nil {
+		return nil, 0, err
+	}
+	history := make([]ExternalJobHistoryResponse, 0, len(jobs))
+	for _, job := range jobs {
+		history = append(history, ExternalJobHistoryResponse{
+			ID: job.ID, TenantID: job.TenantID, JobNo: job.JobNo, RequestID: job.RequestID,
+			ProductID: job.ProductID, Source: job.Source, Operator: job.Operator,
+			TotalItems: job.TotalItems, DoneItems: job.DoneItems, FailedItems: job.FailedItems,
+			Status: job.Status, Async: job.Async, StartedAt: job.StartedAt, FinishedAt: job.FinishedAt,
+			CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt,
+		})
+	}
+	return history, total, nil
 }
 
 // externalImportCause 把「抓取上游文档」的失败翻译成业务错误，让 controller 的

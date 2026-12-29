@@ -396,9 +396,10 @@ func (ctrl *KnowledgeMerchantController) ExternalImport(c *gin.Context) {
 
 func (ctrl *KnowledgeMerchantController) ListExternalJobs(c *gin.Context) {
 	productID := c.Query("product_id")
+	requestID := c.Query("request_id")
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
-	list, total, err := ctrl.svc.ListExternalJobs(c.Request.Context(), productID, page, pageSize)
+	list, total, err := ctrl.svc.ListExternalJobs(c.Request.Context(), productID, requestID, page, pageSize)
 	if err != nil {
 		response.ErrorFromDB(c, err, "获取外部导入任务列表失败")
 		return

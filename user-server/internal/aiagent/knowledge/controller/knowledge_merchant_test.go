@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	knowledgeRepo "hivemtk-user/internal/aiagent/knowledge/repository"
 	knowledgesvc "hivemtk-user/internal/aiagent/knowledge/service"
@@ -751,11 +752,58 @@ func TestKM_RevokeToken_OK(t *testing.T) {
 	}
 }
 
-// TestKM_FullFlow_TokenValidate_ExternalImport 完整流程：创建 Token → 用 Token 同步导入
+func setupImportDocumentWorkers(t *testing.T, database *gorm.DB, expected int) {
+	t.Helper()
+	vector := make([]float32, 1024)
+	vector[0] = 1
+	embedder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"index": 0, "embedding": vector}}}); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(embedder.Close)
+	product := model.RagProduct{EmbeddingProviderConfig: model.EmbeddingProviderConfig{
+		BaseURL: embedder.URL, APIType: "openai", Model: "synthetic", Dimension: len(vector),
+	}}
+	updated := database.Model(&model.RagProduct{}).Where("id = ?", "kb-e2e").Updates(&product)
+	if updated.Error != nil || updated.RowsAffected != 1 {
+		t.Fatalf("配置测试向量服务失败：更新行数=%d 错误=%v", updated.RowsAffected, updated.Error)
+	}
+	const callback = "test:track_imported_document_workers"
+	finished := make(chan struct{}, expected)
+	if err := database.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+		fields, ok := tx.Statement.Dest.(map[string]any)
+		if _, document := tx.Statement.Model.(*model.KnowledgeDocument); document && ok && fields["reindex_owner_token"] != nil {
+			context.AfterFunc(tx.Statement.Context, func() { finished <- struct{}{} })
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		defer database.Callback().Update().Remove(callback)
+		deadline := time.After(10 * time.Second)
+		for completed := 0; completed < expected; completed++ {
+			select {
+			case <-finished:
+			case <-deadline:
+				t.Errorf("关闭测试库前应结束 %d 个文档处理任务，实际结束 %d 个", expected, completed)
+				return
+			}
+		}
+		var indexed int64
+		err := database.Model(&model.KnowledgeDocument{}).Where("product_id = ? AND embed_status = ?", "kb-e2e", model.EmbedStatusIndexed).Count(&indexed).Error
+		if err != nil || indexed != int64(expected) {
+			t.Errorf("应完成 %d 份文档索引，实际=%d 错误=%v", expected, indexed, err)
+		}
+	})
+}
+
 func TestKM_FullFlow_TokenValidate_ExternalImport(t *testing.T) {
 	ctrl := NewKnowledgeMerchantController()
 	r := setupKMRouter(t, ctrl)
-	db := db.GetDB() // 当前全局测试句柄（_test.go 允许；与 setup 同库，避免 NewTestDB 二次建库清掉种子）
+	db := db.GetDB()
+	setupImportDocumentWorkers(t, db, 2)
 	body := mustJSON(t, map[string]any{
 		"name":       "full-flow",
 		"product_id": "kb-e2e",
@@ -820,6 +868,20 @@ func TestKM_FullFlow_TokenValidate_ExternalImport(t *testing.T) {
 		t.Errorf("expected at least 2 docs, got %d", docCount)
 	}
 	firstJobNo := impResp.Data.JobNo
+	history := httptest.NewRecorder()
+	r.ServeHTTP(history, httptest.NewRequest(http.MethodGet, "/api/knowledge-merchant/external/jobs?request_id=full-flow-request&page_size=1", nil))
+	var recovered struct {
+		Data struct {
+			Items []model.ExternalImportJob `json:"items"`
+		} `json:"data"`
+	}
+	if history.Code != http.StatusOK || json.Unmarshal(history.Body.Bytes(), &recovered) != nil || len(recovered.Data.Items) != 1 {
+		t.Fatalf("同步导入应查到一条回执，实际状态码=%d 条数=%d", history.Code, len(recovered.Data.Items))
+	}
+	receipt := recovered.Data.Items[0]
+	if receipt.JobNo != firstJobNo || receipt.RequestID != "full-flow-request" || receipt.Async || receipt.Status != "completed" || receipt.DoneItems != 2 {
+		t.Fatalf("历史应返回原同步任务 %s 且完成两条，实际任务=%s 状态=%s 完成=%d", firstJobNo, receipt.JobNo, receipt.Status, receipt.DoneItems)
+	}
 	secondReq, _ := http.NewRequest("POST", "/api/knowledge-merchant/external/import", bytes.NewReader(impBody))
 	secondReq.Header.Set("Content-Type", "application/json")
 	secondReq.Header.Set("X-Knowledge-Token", tokResp.Data.TokenPlain)
@@ -846,7 +908,101 @@ func TestKM_FullFlow_TokenValidate_ExternalImport(t *testing.T) {
 	}
 }
 
-// TestKM_FullFlow_FeedbackStore 反馈数据持久化验证
+func TestKM_ListExternalJobsRecoversOnlyRequestedReceipt(t *testing.T) {
+	router := setupKMRouter(t, NewKnowledgeMerchantController())
+	jobs := []model.ExternalImportJob{
+		{JobNo: "EXT-ORIGINAL", RequestID: "original", ProductID: "kb-1", Source: "custom", Status: "completed", TotalItems: 1, DoneItems: 1, Async: true, Payload: `{"items":[{"content":"private-body"}]}`, ResultPayload: "{}", ErrorDetail: "private-detail", CreatedAt: time.Now().Add(-time.Hour)},
+		{JobNo: "EXT-NEWER", RequestID: "different", ProductID: "kb-1", Source: "custom", Status: "completed", Payload: "{}", ResultPayload: "{}"},
+		{TenantID: 42, JobNo: "EXT-OTHER-TENANT", RequestID: "original", ProductID: "kb-1", Source: "custom", Status: "running", Payload: "{}", ResultPayload: "{}"},
+	}
+	if err := db.GetDB().Create(&jobs).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		query     string
+		wantTotal int
+		wantRows  int
+	}{
+		{"request_id=original&page_size=1", 1, 1},
+		{"request_id=original&page=2&page_size=1", 1, 0},
+		{"request_id=unknown", 0, 0},
+		{"request_id=original&product_id=kb-2", 0, 0},
+		{"product_id=kb-1", 2, 2},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/api/knowledge-merchant/external/jobs?"+test.query, nil)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		var result struct {
+			Data struct {
+				Items []model.ExternalImportJob `json:"items"`
+				Total int                       `json:"total"`
+			} `json:"data"`
+		}
+		if recorder.Code != http.StatusOK || json.Unmarshal(recorder.Body.Bytes(), &result) != nil || result.Data.Total != test.wantTotal || len(result.Data.Items) != test.wantRows {
+			t.Fatalf("%s：应返回总数 %d、本页 %d，实际状态码=%d 总数=%d 本页=%d", test.query, test.wantTotal, test.wantRows, recorder.Code, result.Data.Total, len(result.Data.Items))
+		}
+		if test.wantRows == 1 {
+			job := result.Data.Items[0]
+			if job.RequestID != "original" || job.JobNo != "EXT-ORIGINAL" || job.DoneItems != 1 || !job.Async || job.Status != "completed" {
+				t.Fatalf("应找回完成一条的异步任务 EXT-ORIGINAL，实际任务=%s 状态=%s 完成=%d", job.JobNo, job.Status, job.DoneItems)
+			}
+		}
+		for _, excluded := range []string{"private-", "EXT-OTHER-TENANT", `"payload":`, `"request_hash":`, `"result_payload":`, `"error_detail":`} {
+			if strings.Contains(recorder.Body.String(), excluded) {
+				t.Fatalf("历史列表不应返回字段或内容 %q", excluded)
+			}
+		}
+	}
+}
+
+func TestKM_ExternalImportTerminalWriteFailureKeepsOriginalReceipt(t *testing.T) {
+	controller := NewKnowledgeMerchantController()
+	router := setupKMRouter(t, controller)
+	database := db.GetDB()
+	token, err := controller.svc.CreateToken(context.Background(), &knowledgesvc.CreateTokenRequest{
+		Name: "receipt-test", ProductID: "kb-e2e", Scopes: []string{"write"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const callback = "test:reject_external_import_finish"
+	if err := database.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+		fields, ok := tx.Statement.Dest.(map[string]any)
+		if ok && tx.Statement.Table == "external_import_jobs" && fields["finished_at"] != nil {
+			tx.AddError(errors.New("invalid input syntax for type json: private-detail"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Callback().Update().Remove(callback) })
+	setupImportDocumentWorkers(t, database, 1)
+	submit := func() *httptest.ResponseRecorder {
+		body := `{"source":"custom","product_id":"kb-e2e","sync":true,"request_id":"lost-finish","items":[{"content":"receipt test"}]}`
+		request := httptest.NewRequest(http.MethodPost, "/api/knowledge-merchant/external/import", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-Knowledge-Token", token.TokenPlain)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		return recorder
+	}
+	first := submit()
+	if first.Code != http.StatusInternalServerError || strings.Contains(first.Body.String(), "private-detail") {
+		t.Errorf("导入后保存回执失败应返回无内部详情的 500，实际状态码=%d", first.Code)
+	}
+	var original model.ExternalImportJob
+	if err := database.Where("request_id = ?", "lost-finish").First(&original).Error; err != nil {
+		t.Fatal(err)
+	}
+	retry := submit()
+	if retry.Code != http.StatusOK || !strings.Contains(retry.Body.String(), original.JobNo) {
+		t.Fatalf("重试应返回原任务 %s，实际状态码=%d", original.JobNo, retry.Code)
+	}
+	var documents int64
+	if err := database.Model(&model.KnowledgeDocument{}).Where("product_id = ?", "kb-e2e").Count(&documents).Error; err != nil || documents != 1 {
+		t.Fatalf("重试后应只有一份文档，实际数量=%d 错误=%v", documents, err)
+	}
+}
+
 func TestKM_FullFlow_FeedbackStore(t *testing.T) {
 	ctrl := NewKnowledgeMerchantController()
 	r := setupKMRouter(t, ctrl)
