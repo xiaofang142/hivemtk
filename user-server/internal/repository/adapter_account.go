@@ -643,11 +643,3 @@ func adapterConfigJSON(acc *model.AdapterAccount) string {
 func jsonMarshal(v any) ([]byte, error) {
 	return json.Marshal(v)
 }
-
-func parseUintAccountID(raw string) (uint, bool) {
-	id, err := strconv.ParseUint(raw, 10, 64)
-	if err != nil || id == 0 {
-		return 0, false
-	}
-	return uint(id), true
-}

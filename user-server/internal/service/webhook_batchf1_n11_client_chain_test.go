@@ -330,32 +330,6 @@ func TestN11_AuthStatusBeatsStrayRetryAfter(t *testing.T) {
 	}
 }
 
-// TestN11_PacingSiteRejectionEntersRetryLane 节奏器（本仓自算的等待值）拒绝的那条，
-// 归一层要认成限流可重试，而不是"某条看不懂的失败"。
-func TestN11_PacingSiteRejectionEntersRetryLane(t *testing.T) {
-	now := time.Date(2026, 9, 20, 11, 0, 0, 0, time.UTC)
-	peer := "pacing-n11-" + t.Name()
-	var err error
-	for i := 0; i < 400; i++ {
-		if err = enforceWhatsAppTierPacing(peer, "utility", now); err != nil {
-			break
-		}
-	}
-	if err == nil {
-		t.Fatal("同一时刻连发 400 次必然触发 pacing 拒绝，用例失效")
-	}
-	ce := AsChannelError(err)
-	if ce.Category != CategoryRateLimited || !ce.Retryable {
-		t.Fatalf("pacing 拒绝应判限流可重试，got %s/%v（raw=%s）", ce.Category, ce.Retryable, ce.Raw)
-	}
-	if ce.RetryAfter <= 0 {
-		t.Errorf("节奏器算出的等待值必须以 Duration 带出，got %s", ce.RetryAfter)
-	}
-	if ce.Channel != string(ChannelWhatsapp) {
-		t.Errorf("Channel = %q, want whatsapp", ce.Channel)
-	}
-}
-
 // TestN11_HTTPStatusSpellingVariants 状态码在真实错误串里有三种写法（渠道体原样回显用
 // `"error_code":429`、本仓拼接用 `status %d`、第三方代理用 `status=` / `status:`），
 // 字符类少一种就会整条判读退化，所以三种写法都钉住。

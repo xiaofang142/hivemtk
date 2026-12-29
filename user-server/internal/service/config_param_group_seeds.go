@@ -80,5 +80,6 @@ func DefaultParamGroupDefs() []ParamGroupDef {
 		// SaaS 配置面改造（B6/B15，2026-11-17）：env 迁移新增两组。
 		{Group: "etl", Label: "文档解析/ETL", Description: "外挂解析与图片理解等文档摄取推理服务端点", SortOrder: 292},
 		{Group: "alerting", Label: "告警通道", Description: "系统告警的邮件/Webhook 通知通道（实例级运维面）", SortOrder: 293},
+		{Group: "egolite", Label: "Egolite 观测", Description: "Egolite 运行观测账本的留存与清理", SortOrder: 294},
 	}
 }

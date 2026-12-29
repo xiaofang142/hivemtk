@@ -511,15 +511,6 @@ func employeeNotifySenderIDForChannel(pref *model.EmployeeNotifyPreference, chan
 	return leadNotifySenderID(pref, channel)
 }
 
-func containsEmployeeChannel(channels []string, channel string) bool {
-	for _, item := range channels {
-		if item == channel {
-			return true
-		}
-	}
-	return false
-}
-
 func employeeNotifyExternalReadiness(ctx context.Context, tid uint, user *model.SystemUser, channel string, senderAccountID uint) (bool, string) {
 	label := notifyChannelDisplayLabel(channel)
 	identity := leadNotifyUserIdentity(user, channel)

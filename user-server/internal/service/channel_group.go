@@ -191,20 +191,6 @@ func (s *channelGroupService) GetByCodeForTenant(ctx context.Context, tenantID u
 	return opt, nil
 }
 
-func (s *channelGroupService) lookupGroupID(ctx context.Context, id uint) (*model.ChannelGroup, error) {
-	if s == nil || s.groups == nil || !s.groups.Available() {
-		return nil, repository.ErrChannelGroupStoreUnavailable
-	}
-	group, err := s.groups.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if group == nil || !group.Enabled {
-		return nil, ErrChannelGroupNotFound
-	}
-	return group, nil
-}
-
 func (s *channelGroupService) ResolveAccountGroup(ctx context.Context, tenantID uint, groupCode string) (string, error) {
 	normalized := normalizeKnownOrStoredGroupCode(groupCode)
 	if normalized == "" {

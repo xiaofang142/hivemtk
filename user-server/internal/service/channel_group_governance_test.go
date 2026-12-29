@@ -219,8 +219,12 @@ func TestChannelGroupCRUDAndCustomCodePersistence(t *testing.T) {
 func channelGroupIntPtr(value int) *int { return &value }
 
 func TestChannelGroupCapabilitiesUseDatabaseTruthAndUnifyLegacyAliases(t *testing.T) {
-	resetChannelGroupCapabilityCacheForTest()
-	t.Cleanup(resetChannelGroupCapabilityCacheForTest)
+	reset := func() {
+		channelGroupCapabilityCache.snapshot.Store(nil)
+		channelGroupCapabilityCache.lastLoaded.Store(0)
+	}
+	reset()
+	t.Cleanup(reset)
 	database := testutil.NewTestDB(t, &model.ChannelGroup{}, &model.ChannelAccount{}, &model.SystemConfigKV{})
 	t.Cleanup(func() {
 		_ = database.WithContext(tenant.WithSystemScope(context.Background())).
@@ -295,5 +299,6 @@ func TestChannelGroupCapabilitiesUseDatabaseTruthAndUnifyLegacyAliases(t *testin
 	if !groupHasCapability(channelgroup.CodeWeCom, groupCapabilityWebhookXMLEnvelope) {
 		t.Fatal("fallback seed capability must remain available when db unavailable")
 	}
-	resetChannelGroupCapabilityCacheForTest()
+	channelGroupCapabilityCache.snapshot.Store(nil)
+	channelGroupCapabilityCache.lastLoaded.Store(0)
 }

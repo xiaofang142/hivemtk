@@ -43,17 +43,6 @@ func auditRetentionSource(days int) string {
 	return cutoffSourceLabel(auditRetentionEnv + "=" + v + "(invalid," + strconv.Itoa(days) + ")")
 }
 
-func cutoffSourceLabel(s string) string {
-	if len(s) <= cutoffSourceMaxLen {
-		return s
-	}
-	r := []rune(s)
-	if len(r) > cutoffSourceMaxLen {
-		r = r[:cutoffSourceMaxLen]
-	}
-	return string(r)
-}
-
 func auditRetention() (days int, source string) {
 	days = AuditRetentionDaysFromEnv()
 	return days, auditRetentionSource(days)
@@ -67,15 +56,23 @@ func retentionEnabled(cmdLogRepo repository.BrowserCommandLogRepository, planRep
 	return days > 0
 }
 
+func cutoffSourceLabel(s string) string {
+	if len(s) <= cutoffSourceMaxLen {
+		return s
+	}
+	r := []rune(s)
+	if len(r) > cutoffSourceMaxLen {
+		r = r[:cutoffSourceMaxLen]
+	}
+	return string(r)
+}
+
 func StartAuditRetention(ctx context.Context, cmdLogRepo repository.BrowserCommandLogRepository, planRepo repository.BrowserLLMPlanRepository, daysFn AuditRetentionDaysFunc) {
-	if cmdLogRepo == nil || planRepo == nil {
+	if !retentionEnabled(cmdLogRepo, planRepo) {
 		return
 	}
 	if daysFn == nil {
 		daysFn = func(context.Context) int { return AuditRetentionDaysFromEnv() }
-	}
-	if AuditRetentionDaysFromEnv() < 0 {
-		return
 	}
 	utils.SafeGo(ctx, "browser.retention.audit", func(ctx context.Context) {
 		t := time.NewTicker(time.Hour)
@@ -95,16 +92,17 @@ func pruneAuditOnce(ctx context.Context, cmdLogRepo repository.BrowserCommandLog
 	if daysFn == nil {
 		daysFn = func(context.Context) int { return AuditRetentionDaysFromEnv() }
 	}
+	days := daysFn(ctx)
+	if days < 0 {
+		days = auditRetentionDefault
+	}
+	if days == 0 {
+		return
+	}
+	cutoff := time.Now().AddDate(0, 0, -days)
+	source := auditRetentionSource(days)
 	deleted, err := tenant.Fanout(ctx, nil, func(tctx context.Context, _ uint) (int64, error) {
-		days := daysFn(tctx)
-		if days < 0 {
-			days = auditRetentionDefault
-		}
-		if days == 0 {
-			return 0, nil
-		}
-		cutoff := time.Now().AddDate(0, 0, -days)
-		return cmdLogRepo.PruneBefore(tctx, cutoff, auditRetentionSource(days))
+		return cmdLogRepo.PruneBefore(tctx, cutoff, source)
 	})
 	if err != nil {
 		logger.Warnf("[BrowserRetention] command_log 裁剪失败: %v", err)
@@ -112,14 +110,6 @@ func pruneAuditOnce(ctx context.Context, cmdLogRepo repository.BrowserCommandLog
 		logger.Infof("[BrowserRetention] command_log 裁剪完成: deleted=%d", deleted)
 	}
 	cleared, err := tenant.Fanout(ctx, nil, func(tctx context.Context, _ uint) (int64, error) {
-		days := daysFn(tctx)
-		if days < 0 {
-			days = auditRetentionDefault
-		}
-		if days == 0 {
-			return 0, nil
-		}
-		cutoff := time.Now().AddDate(0, 0, -days)
 		return planRepo.PruneSnapshotText(tctx, cutoff)
 	})
 	if err != nil {

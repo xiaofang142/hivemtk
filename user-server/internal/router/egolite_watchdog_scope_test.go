@@ -38,7 +38,7 @@ func TestEgoWatchdogUsesSystemScope(t *testing.T) {
 		"tenant.WithSystemScope(ctx)",
 		"execSvc.WatchdogSweep(ctx)",
 		"sessionSvc.WatchdogSweep(ctx)",
-		"govSvc.SweepRetention(ctx)",
+		"egolite.RetentionSweep(tctx, gormDB, days)",
 		"logger.Warnf",
 	} {
 		if !strings.Contains(seg, required) {

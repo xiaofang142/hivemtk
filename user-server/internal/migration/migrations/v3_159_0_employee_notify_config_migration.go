@@ -132,10 +132,8 @@ func (m *EmployeeNotifyConfigMigration) Up(ctx context.Context) error {
 		}
 		for tid, senders := range senderByTenantChannel {
 			for channel, accountID := range senders {
-				groupCode := channel
-				if channel == model.LeadNotifyChannelInApp {
-					groupCode = ""
-				} else {
+				groupCode := ""
+				if channel != model.LeadNotifyChannelInApp {
 					groupCode = migrationLegacyGroupCode(channel)
 				}
 				sender := &model.TenantNotifySender{

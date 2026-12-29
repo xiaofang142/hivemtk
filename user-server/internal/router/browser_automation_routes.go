@@ -1,7 +1,6 @@
 package router
 
 import (
-	"hivemtk-user/internal/service"
 	"context"
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
@@ -15,7 +14,7 @@ import (
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	hrepo "hivemtk-user/internal/repository"
-	wfsvc "hivemtk-user/internal/service"
+	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -79,7 +78,7 @@ func SetupBrowserAutomationRoutes(auth *gin.RouterGroup, engine *gin.Engine, gor
 	tooluse.SetBrowserTaskRunner(taskSvc.RunTaskWithRetry)
 
 	// workflow browser_task 动作执行器注入：service.SetWorkflowBrowserTaskRunner → TaskService.RunTaskWithRetry
-	wfsvc.SetWorkflowBrowserTaskRunner(taskSvc.RunTaskWithRetry)
+	service.SetWorkflowBrowserTaskRunner(taskSvc.RunTaskWithRetry)
 
 	// Host 断连清理钩子：该用户所有 running session 置 failed。
 	// 收口写在 SessionService 里而不是这里直接调仓储：钩子拿到的 ctx 无租户（见

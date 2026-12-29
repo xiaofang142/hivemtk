@@ -127,8 +127,8 @@ func TestNormalize_InvalidPlatform(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid platform")
 	}
-	if !strings.Contains(err.Error(), "invalid platform") {
-		t.Errorf("expected invalid platform error, got %v", err)
+	if !strings.Contains(err.Error(), "invalid group_code") {
+		t.Errorf("expected invalid group_code error, got %v", err)
 	}
 }
 

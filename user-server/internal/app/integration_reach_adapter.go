@@ -1167,13 +1167,6 @@ func isPlainReachChannel(channel string) bool {
 	}
 }
 
-// intStatusAccount 是四张"status 为整数、1=启用"的渠道账号表的公共形状。
-type intStatusAccount struct {
-	AccountID string
-	Nickname  string
-	Enabled   bool
-}
-
 func adapterAccountGroupForChannel(channel string) string {
 	switch channel {
 	case "telegram":

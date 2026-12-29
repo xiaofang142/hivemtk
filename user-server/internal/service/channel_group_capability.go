@@ -88,11 +88,6 @@ func refreshChannelGroupCapabilities(ctx context.Context, groups repository.Chan
 	return loadChannelGroupCapabilitySnapshot(ctx, groups)
 }
 
-func resetChannelGroupCapabilityCacheForTest() {
-	channelGroupCapabilityCache.snapshot.Store(nil)
-	channelGroupCapabilityCache.lastLoaded.Store(0)
-}
-
 func currentChannelGroupCapabilitySnapshot() *channelGroupCapabilitySnapshot {
 	version := channelgroup.GroupRegistryVersion()
 	snapshot := channelGroupCapabilityCache.snapshot.Load()
