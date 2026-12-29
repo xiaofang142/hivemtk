@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 
 	"hivemtk-user/internal/model"
@@ -18,6 +20,16 @@ import (
 // 定位数据；以及任何一次误用（拿了别的租户 ID）都会在 SQL 里看得见。
 type TenantConfigParamRepository struct {
 	db *gorm.DB
+}
+
+var ErrTenantConfigParamVersionConflict = errors.New("租户配置已发生变化，请重新读取后再保存")
+
+func ConfigParamValueVersion(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(digest[:])
 }
 
 // NewTenantConfigParamRepositoryDefault 默认构造（全局句柄；与传 GetDB() 同语义）。
@@ -109,6 +121,42 @@ func (r *TenantConfigParamRepository) UpsertOverride(ctx context.Context, tenant
 			Action:     "update",
 			ActorID:    actorID,
 		}).Error
+	})
+}
+
+func (r *TenantConfigParamRepository) UpsertOverrideIfVersion(ctx context.Context, tenantID uint, group, key, newValue, expectedVersion string, actorID uint) error {
+	if group == ReplyRecoveryHistoryGroup && key == ReplyRecoveryHistoryKey {
+		return ErrParamReadOnly
+	}
+	if !r.Available() {
+		return ErrConfigParamStoreUnavailable
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var current model.TenantConfigParam
+		currentValue := ""
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND param_group = ? AND key = ?", tenantID, group, key).First(&current).Error
+		if err == nil {
+			currentValue = current.Value
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if ConfigParamValueVersion(currentValue) != expectedVersion {
+			return ErrTenantConfigParamVersionConflict
+		}
+		row := model.TenantConfigParam{TenantID: tenantID, Group: group, Key: key, Value: newValue, UpdatedBy: actorID}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "param_group"}, {Name: "key"}}, DoNothing: true}).Create(&row)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return ErrTenantConfigParamVersionConflict
+			}
+		} else if err := tx.Model(&current).Select("Value", "UpdatedBy", "UpdatedAt").Updates(&row).Error; err != nil {
+			return err
+		}
+		encOld, encNew := encryptAuditValues(currentValue, newValue)
+		return tx.Create(&model.TenantConfigParamAuditLog{TenantID: tenantID, ParamGroup: group, ParamKey: key, OldValue: encOld, NewValue: encNew, Action: "update", ActorID: actorID}).Error
 	})
 }
 

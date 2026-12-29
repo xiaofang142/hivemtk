@@ -402,6 +402,7 @@ const normalizeAccount = (raw = {}) => ({
 })
 
 const persisted = reactive({
+  version: '',
   enabled: false,
   source: 'direct',
   model: '',
@@ -627,6 +628,7 @@ const normalizedConfig = (config) => {
   const hasAccountList = Array.isArray(config.accounts) && config.accounts.length > 0
   const accounts = hasAccountList ? config.accounts : [{ ...config, legacy: true }]
   return {
+    version: config.version ?? '',
     enabled: Boolean(config.enabled),
     source: config.source === 'platform' ? 'platform' : 'direct',
     model: config.model || '',
@@ -652,7 +654,7 @@ const load = async () => {
         : LlmRoutingApi.getTenantRerankConfig(),
       loadProviders()
     ])
-    applyConfig(normalizeConfig(configResponse) || {})
+    if (!editDialogVisible.value) applyConfig(normalizeConfig(configResponse) || {})
   } catch {
     ElMessage.error(t('modelJourney.loadFailed'))
   } finally {
@@ -709,6 +711,7 @@ const save = async () => {
   try {
     const firstAccount = accounts[0] || {}
     const payload = {
+      expected_version: persisted.version,
       enabled: form.enabled,
       source: platformSource ? 'platform' : '',
       provider_name: platformSource ? form.provider_name : '',
@@ -750,9 +753,14 @@ const save = async () => {
       : await LlmRoutingApi.updateTenantRerankConfig(payload)
     if (session !== dialogSession.value) return
     ElMessage.success(res?.message || '保存成功')
-    await load()
     editDialogVisible.value = false
-  } catch {
+    await load()
+  } catch (error) {
+    if (session !== dialogSession.value) return
+    if (error?.response?.status === 409) {
+      ElMessage.warning(t('modelJourney.changedConfig'))
+      return
+    }
     ElMessage.error(t('modelJourney.saveFailed'))
   } finally {
     saving.value = false

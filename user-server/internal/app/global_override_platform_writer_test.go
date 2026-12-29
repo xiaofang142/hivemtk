@@ -10,9 +10,10 @@ import (
 )
 
 type fakeConfigParamPlatform struct {
-	getValue  string
-	updates   []platformOverrideUpdate
-	updateErr error
+	getValue        string
+	updates         []platformOverrideUpdate
+	updateErr       error
+	expectedVersion string
 }
 
 type platformOverrideUpdate struct {
@@ -48,6 +49,11 @@ func (f *fakeConfigParamPlatform) UpdateValue(_ context.Context, group, key, new
 	return nil
 }
 
+func (f *fakeConfigParamPlatform) UpdateValueIfVersion(ctx context.Context, group, key, newValue, expectedVersion string, actorID uint) error {
+	f.expectedVersion = expectedVersion
+	return f.UpdateValue(ctx, group, key, newValue, actorID)
+}
+
 func resetGlobalOverrideProviders(t *testing.T) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -61,6 +67,8 @@ func resetGlobalOverrideProviders(t *testing.T) {
 		llmpkg.SetEmbeddingTenantOverrideWriter(nil)
 		llmpkg.SetRerankTenantOverrideProvider(nil)
 		llmpkg.SetRerankTenantOverrideWriter(nil)
+		llmpkg.SetEmbeddingTenantOverrideGuardedWriter(nil)
+		llmpkg.SetRerankTenantOverrideGuardedWriter(nil)
 	})
 }
 
@@ -255,5 +263,18 @@ func TestWireRerankTenantOverrideWritesTenantValue(t *testing.T) {
 	readBack := llmpkg.GetTenantRerankOverride(context.Background(), tenantID)
 	if readBack == nil || readBack.Model != "tenant-rerank-model" {
 		t.Fatalf("租户写完立即读回失败：got %+v", readBack)
+	}
+}
+
+func TestWireTenantInferenceExpectedVersion(t *testing.T) {
+	resetGlobalOverrideProviders(t)
+	fake := &fakeConfigParamPlatform{}
+	wireEmbeddingConfigParamsWith(fake)
+	wireRerankConfigParamsWith(fake)
+	if err := llmpkg.SetTenantEmbeddingOverrideIfVersion(context.Background(), &llmpkg.GlobalEmbeddingOverride{}, 23, 19, "embedding-version"); err != nil || fake.expectedVersion != "embedding-version" || len(fake.updates) != 1 || fake.updates[0].group != "embedding" {
+		t.Fatalf("embedding guard: %v", err)
+	}
+	if err := llmpkg.SetTenantRerankOverrideIfVersion(context.Background(), &llmpkg.GlobalRerankOverride{}, 23, 19, "rerank-version"); err != nil || fake.expectedVersion != "rerank-version" || len(fake.updates) != 2 || fake.updates[1].group != "rerank" {
+		t.Fatalf("rerank guard: %v", err)
 	}
 }

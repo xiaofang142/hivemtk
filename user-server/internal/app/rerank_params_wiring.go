@@ -46,6 +46,9 @@ func wireRerankConfigParamsWith(cp globalOverrideConfigParams) []string {
 	llmpkg.SetRerankTenantOverrideWriter(func(ctx context.Context, tenantID uint, raw string, actorID uint) error {
 		return cp.UpdateValue(tenant.OnlyTenant(ctx, tenantID), "rerank", "tenant_override", raw, actorID)
 	})
+	llmpkg.SetRerankTenantOverrideGuardedWriter(func(ctx context.Context, tenantID uint, raw string, actorID uint, expectedVersion string) error {
+		return cp.UpdateValueIfVersion(tenant.OnlyTenant(ctx, tenantID), "rerank", "tenant_override", raw, expectedVersion, actorID)
+	})
 
 	return []string{"rerank.global_override", "rerank.tenant_override"}
 }

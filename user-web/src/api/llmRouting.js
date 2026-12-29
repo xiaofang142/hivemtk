@@ -97,7 +97,7 @@ export const LlmRoutingApi = {
   },
 
   updateTenantEmbeddingConfig: (data) => {
-    return http.put('/api/llm/embedding-config/tenant', data)
+    return http.put('/api/llm/embedding-config/tenant', data, { _silent: true })
   },
 
   getTenantRerankConfig: (params) => {
@@ -105,7 +105,7 @@ export const LlmRoutingApi = {
   },
 
   updateTenantRerankConfig: (data) => {
-    return http.put('/api/llm/rerank-config/tenant', data)
+    return http.put('/api/llm/rerank-config/tenant', data, { _silent: true })
   },
 
   getEmbeddingPlatformProviders: () => {

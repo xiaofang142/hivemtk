@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/api/llmRouting.js', () => ({ LlmRoutingApi: api }))
 
 const sanitizedConfig = () => ({
+  version: 'opened-version',
   enabled: true,
   source: '',
   model: '',
@@ -264,4 +265,36 @@ it('M2 使用最新未编辑参数', async () => {
   findButton('保存配置').click()
   await settleBody()
   expect(api.updateTenantEmbeddingConfig.mock.calls[0][0].accounts[1].qps).toBe(12)
+})
+
+it.each(['embedding', 'rerank'])('%s 仅密钥轮换也会阻止过期提交', async kind => {
+  const get = kind === 'embedding' ? api.getTenantEmbeddingConfig : api.getTenantRerankConfig
+  const update = kind === 'embedding' ? api.updateTenantEmbeddingConfig : api.updateTenantRerankConfig
+  await mountPanel(kind)
+  await clickRowEdit(0)
+  get.mockResolvedValueOnce({ ...sanitizedConfig(), version: 'rotated' })
+  findButton('保存配置').click()
+  await settleBody()
+  expect(update).not.toHaveBeenCalled()
+  expect(findButton('保存配置')).toBeTruthy()
+  expect(document.body.textContent).toContain('配置已变化，请重新选择账号。')
+})
+
+it.each(['embedding', 'rerank'])('%s 以打开时版本保存，冲突保留草稿', async kind => {
+  const update = kind === 'embedding' ? api.updateTenantEmbeddingConfig : api.updateTenantRerankConfig
+  update.mockRejectedValueOnce({ response: { status: 409 } })
+  await mountPanel(kind)
+  await clickRowEdit(0)
+  findButton('更换密钥').click()
+  await settleBody()
+  await enterValue(password(), 'draft-replacement')
+  findButton('保存配置').click()
+  await settleBody()
+  expect(update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ expected_version: 'opened-version' }))
+  expect(document.body.textContent).toContain('配置已变化，请重新选择账号。')
+  expect(document.body.textContent).not.toContain('保存模型配置失败，请重试。')
+  expect(password().value).toBe('draft-replacement')
+  await wrapper.vm.load()
+  await settleBody()
+  expect(password().value).toBe('draft-replacement')
 })

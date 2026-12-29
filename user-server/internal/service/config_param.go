@@ -836,6 +836,61 @@ func (s *ConfigParamService) UpdateValue(ctx context.Context, group, key, newVal
 	return nil
 }
 
+var ErrTenantConfigParamVersionConflict = repository.ErrTenantConfigParamVersionConflict
+
+func (s *ConfigParamService) TenantInferenceSnapshot(ctx context.Context, group string) (string, string, error) {
+	tenantID, scoped := tenantParamScope(ctx)
+	if !scoped || tenantID == 0 {
+		return "", "", repository.ErrTenantParamContextMissing
+	}
+	if group != "embedding" && group != "rerank" {
+		return "", "", repository.ErrParamReadOnly
+	}
+	row, err := s.tenantRepo.GetByGroupKey(tenant.OnlyTenant(ctx, tenantID), tenantID, group, "tenant_override")
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return row.Value, repository.ConfigParamValueVersion(row.Value), nil
+}
+
+func (s *ConfigParamService) UpdateValueIfVersion(ctx context.Context, group, key, newValue, expectedVersion string, actorID uint) error {
+	if s.repo == nil {
+		return fmt.Errorf("config_param repo not initialized")
+	}
+	tenantID, scoped := tenantParamScope(ctx)
+	if !scoped {
+		return repository.ErrTenantParamContextMissing
+	}
+	if s.tenantRepo == nil {
+		return repoNotInitializedErr
+	}
+	p, err := s.definitionForWrite(ctx, group, key)
+	if err != nil {
+		return err
+	}
+	if err := tenantScopedWriteErr(group, key); err != nil {
+		return err
+	}
+	newValue, err = normalizeValueForType(p.ValueType, newValue)
+	if err != nil {
+		return err
+	}
+	if err := validateValue(p.ValueType, newValue, p.Min, p.Max); err != nil {
+		return err
+	}
+	if err := validateParamURLValue(group, key, newValue); err != nil {
+		return err
+	}
+	if err := s.tenantRepo.UpsertOverrideIfVersion(tenant.OnlyTenant(ctx, tenantID), tenantID, group, key, newValue, expectedVersion, actorID); err != nil {
+		return err
+	}
+	s.invalidateTenant(tenantID, group, key)
+	return nil
+}
+
 // definitionForWrite 取平台定义并做只读/下架校验（租户写路径共用）。
 func (s *ConfigParamService) definitionForWrite(ctx context.Context, group, key string) (*model.ConfigParam, error) {
 	p, err := s.repo.GetByGroupKey(ctx, group, key)

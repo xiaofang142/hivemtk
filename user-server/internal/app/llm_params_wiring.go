@@ -14,6 +14,7 @@ import (
 type globalOverrideConfigParams interface {
 	GetString(ctx context.Context, group, key, fallback string) string
 	UpdateValue(ctx context.Context, group, key, newValue string, actorID uint) error
+	UpdateValueIfVersion(ctx context.Context, group, key, newValue, expectedVersion string, actorID uint) error
 	UpdatePlatformDefault(ctx context.Context, group, key, newValue string, actorID uint) error
 }
 

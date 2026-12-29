@@ -50,6 +50,9 @@ func wireEmbeddingConfigParamsWith(cp globalOverrideConfigParams) []string {
 	llmpkg.SetEmbeddingTenantOverrideWriter(func(ctx context.Context, tenantID uint, raw string, actorID uint) error {
 		return cp.UpdateValue(tenant.OnlyTenant(ctx, tenantID), "embedding", "tenant_override", raw, actorID)
 	})
+	llmpkg.SetEmbeddingTenantOverrideGuardedWriter(func(ctx context.Context, tenantID uint, raw string, actorID uint, expectedVersion string) error {
+		return cp.UpdateValueIfVersion(tenant.OnlyTenant(ctx, tenantID), "embedding", "tenant_override", raw, expectedVersion, actorID)
+	})
 
 	return []string{"embedding.global_override", "embedding.tenant_override"}
 }

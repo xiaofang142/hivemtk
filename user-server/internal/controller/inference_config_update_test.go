@@ -32,7 +32,7 @@ func postEmbeddingUpdate(t *testing.T, body map[string]any, cur *llm.GlobalEmbed
 	router := gin.New()
 	var saved *llm.GlobalEmbeddingOverride
 	router.POST("/config", func(ctx *gin.Context) {
-		updateEmbeddingConfigWith(ctx, cur, func(override *llm.GlobalEmbeddingOverride, actorID uint) error {
+		updateEmbeddingConfigWith(ctx, cur, nil, func(override *llm.GlobalEmbeddingOverride, actorID uint) error {
 			saved = override
 			return nil
 		}, validateTestInferenceURL)
@@ -54,7 +54,7 @@ func postRerankUpdate(t *testing.T, body map[string]any, cur *llm.GlobalRerankOv
 	router := gin.New()
 	var saved *llm.GlobalRerankOverride
 	router.POST("/config", func(ctx *gin.Context) {
-		updateRerankConfigWith(ctx, cur, func(override *llm.GlobalRerankOverride, actorID uint) error {
+		updateRerankConfigWith(ctx, cur, nil, func(override *llm.GlobalRerankOverride, actorID uint) error {
 			saved = override
 			return nil
 		}, validateTestInferenceURL)

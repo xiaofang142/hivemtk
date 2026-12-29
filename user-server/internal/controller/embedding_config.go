@@ -8,6 +8,7 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/response"
+	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -25,17 +26,28 @@ func GetEmbeddingConfig(ctx *gin.Context) {
 }
 
 func GetTenantEmbeddingConfig(ctx *gin.Context) {
-	tenantID, ok := tenantInferenceOverrideTenantID(ctx)
+	if _, ok := tenantInferenceOverrideTenantID(ctx); !ok {
+		return
+	}
+	current, version, ok := tenantInferenceSnapshot(ctx, "embedding", llm.ParseTenantEmbeddingOverride)
 	if !ok {
 		return
 	}
-	respondEmbeddingConfig(ctx, llm.GetTenantEmbeddingOverride(ctx.Request.Context(), tenantID))
+	respondEmbeddingConfigWithVersion(ctx, current, &version)
 }
 
 func respondEmbeddingConfig(ctx *gin.Context, o *llm.GlobalEmbeddingOverride) {
-	includeKey := ctx.Query("include_api_key") == "1"
+	respondEmbeddingConfigWithVersion(ctx, o, nil)
+}
+
+func respondEmbeddingConfigWithVersion(ctx *gin.Context, o *llm.GlobalEmbeddingOverride, version *string) {
+	includeKey := version == nil && ctx.Query("include_api_key") == "1"
 	if o == nil {
-		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "dimensions": 0, "source": "", "provider_name": "", "accounts": []interface{}{}}, "ok")
+		body := gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "dimensions": 0, "source": "", "provider_name": "", "accounts": []interface{}{}}
+		if version != nil {
+			body["version"] = *version
+		}
+		response.Success(ctx, body, "ok")
 		return
 	}
 	accounts := make([]gin.H, 0, len(o.Accounts))
@@ -67,6 +79,9 @@ func respondEmbeddingConfig(ctx *gin.Context, o *llm.GlobalEmbeddingOverride) {
 		"api_key_set":   o.APIKey != "",
 		"accounts":      accounts,
 	}
+	if version != nil {
+		body["version"] = *version
+	}
 	if includeKey {
 		body["api_key"] = o.APIKey
 	}
@@ -96,7 +111,7 @@ func tenantInferenceOverrideTenantID(ctx *gin.Context) (uint, bool) {
 // @Failure      500    {object}  response.Response  "保存失败（含参数中心写口未注入）"
 // @Router       /api/llm/embedding-config [put]
 func UpdateEmbeddingConfig(ctx *gin.Context) {
-	updateEmbeddingConfigWith(ctx, llm.GetGlobalEmbeddingOverride(), func(o *llm.GlobalEmbeddingOverride, actorID uint) error {
+	updateEmbeddingConfigWith(ctx, llm.GetGlobalEmbeddingOverride(), nil, func(o *llm.GlobalEmbeddingOverride, actorID uint) error {
 		return llm.SetGlobalEmbeddingOverride(o, actorID)
 	}, nil)
 }
@@ -110,25 +125,34 @@ func UpdateTenantEmbeddingConfig(ctx *gin.Context) {
 	if tenantID != tenant.DefaultTenantID {
 		validateBaseURL = llm.ValidateEmbeddingBaseURL
 	}
-	updateEmbeddingConfigWith(ctx, llm.GetTenantEmbeddingOverride(ctx.Request.Context(), tenantID), func(o *llm.GlobalEmbeddingOverride, actorID uint) error {
-		return llm.SetTenantEmbeddingOverride(ctx.Request.Context(), o, tenantID, actorID)
+	current, version, ok := tenantInferenceSnapshot(ctx, "embedding", llm.ParseTenantEmbeddingOverride)
+	if !ok {
+		return
+	}
+	updateEmbeddingConfigWith(ctx, current, &version, func(o *llm.GlobalEmbeddingOverride, actorID uint) error {
+		return llm.SetTenantEmbeddingOverrideIfVersion(ctx.Request.Context(), o, tenantID, actorID, version)
 	}, validateBaseURL)
 }
 
-func updateEmbeddingConfigWith(ctx *gin.Context, cur *llm.GlobalEmbeddingOverride, save func(o *llm.GlobalEmbeddingOverride, actorID uint) error, validateBaseURL func(string) error) {
+func updateEmbeddingConfigWith(ctx *gin.Context, cur *llm.GlobalEmbeddingOverride, currentVersion *string, save func(o *llm.GlobalEmbeddingOverride, actorID uint) error, validateBaseURL func(string) error) {
 	var req struct {
-		Enabled      bool                           `json:"enabled"`
-		BaseURL      string                         `json:"base_url"`
-		APIKey       string                         `json:"api_key"`
-		Model        string                         `json:"model"`
-		Protocol     string                         `json:"protocol"`
-		Dimensions   int                            `json:"dimensions"`
-		Source       string                         `json:"source"`
-		ProviderName string                         `json:"provider_name"`
-		Accounts     []llm.EmbeddingProviderAccount `json:"accounts"`
+		Enabled         bool                           `json:"enabled"`
+		BaseURL         string                         `json:"base_url"`
+		APIKey          string                         `json:"api_key"`
+		Model           string                         `json:"model"`
+		Protocol        string                         `json:"protocol"`
+		Dimensions      int                            `json:"dimensions"`
+		Source          string                         `json:"source"`
+		ProviderName    string                         `json:"provider_name"`
+		Accounts        []llm.EmbeddingProviderAccount `json:"accounts"`
+		ExpectedVersion *string                        `json:"expected_version"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "invalid body: "+err.Error())
+		return
+	}
+	if currentVersion != nil && (req.ExpectedVersion == nil || *req.ExpectedVersion != *currentVersion) {
+		inferenceWriteError(ctx, service.ErrTenantConfigParamVersionConflict)
 		return
 	}
 	req.Protocol = strings.ToLower(strings.TrimSpace(req.Protocol))
@@ -244,7 +268,7 @@ func updateEmbeddingConfigWith(ctx *gin.Context, cur *llm.GlobalEmbeddingOverrid
 		ProviderName: req.ProviderName,
 		Accounts:     req.Accounts,
 	}, actorID); err != nil {
-		response.ErrorFromDB(ctx, err, "保存失败，请稍后重试")
+		inferenceWriteError(ctx, err)
 		return
 	}
 	response.Success(ctx, gin.H{"ok": true}, "已保存（本进程立即生效，其余实例最多等一个缓存周期）")

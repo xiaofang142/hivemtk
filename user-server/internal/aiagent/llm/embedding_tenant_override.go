@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 
@@ -15,8 +16,9 @@ import (
 )
 
 var (
-	embeddingTenantOverrideProvider func(ctx context.Context, tenantID uint) string
-	embeddingTenantOverrideWriter   func(ctx context.Context, tenantID uint, raw string, actorID uint) error
+	embeddingTenantOverrideProvider      func(ctx context.Context, tenantID uint) string
+	embeddingTenantOverrideWriter        func(ctx context.Context, tenantID uint, raw string, actorID uint) error
+	embeddingTenantOverrideGuardedWriter func(ctx context.Context, tenantID uint, raw string, actorID uint, expectedVersion string) error
 )
 
 type cachedEmbeddingTenantService struct {
@@ -36,6 +38,10 @@ func SetEmbeddingTenantOverrideWriter(fn func(ctx context.Context, tenantID uint
 	embeddingTenantOverrideWriter = fn
 }
 
+func SetEmbeddingTenantOverrideGuardedWriter(fn func(ctx context.Context, tenantID uint, raw string, actorID uint, expectedVersion string) error) {
+	embeddingTenantOverrideGuardedWriter = fn
+}
+
 func GetTenantEmbeddingOverride(ctx context.Context, tenantID uint) *GlobalEmbeddingOverride {
 	p := embeddingTenantOverrideProvider
 	if p == nil {
@@ -44,20 +50,27 @@ func GetTenantEmbeddingOverride(ctx context.Context, tenantID uint) *GlobalEmbed
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	raw := p(ctx, tenantID)
-	if raw == "" {
+	out, err := ParseTenantEmbeddingOverride(p(ctx, tenantID))
+	if err != nil {
+		logger.Warnf("[embedding] 参数中心 embedding.tenant_override 解析失败 tenant=%d: %v", tenantID, err)
 		return nil
+	}
+	return out
+}
+
+func ParseTenantEmbeddingOverride(raw string) (*GlobalEmbeddingOverride, error) {
+	if raw == "" {
+		return nil, nil
 	}
 	var out GlobalEmbeddingOverride
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		logger.Warnf("[embedding] 参数中心 embedding.tenant_override 解析失败 tenant=%d: %v", tenantID, err)
-		return nil
+		return nil, err
 	}
 	out.APIKey = decryptAPIKeyForUse(out.APIKey)
 	for i := range out.Accounts {
 		out.Accounts[i].APIKey = decryptAPIKeyForUse(out.Accounts[i].APIKey)
 	}
-	return &out
+	return &out, nil
 }
 
 func SetTenantEmbeddingOverride(ctx context.Context, o *GlobalEmbeddingOverride, tenantID, actorID uint) error {
@@ -71,7 +84,30 @@ func SetTenantEmbeddingOverride(ctx context.Context, o *GlobalEmbeddingOverride,
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	blob, err := marshalTenantEmbeddingOverride(o)
+	if err != nil {
+		return err
+	}
+	return w(ctx, tenantID, string(blob), actorID)
+}
+
+func SetTenantEmbeddingOverrideIfVersion(ctx context.Context, o *GlobalEmbeddingOverride, tenantID, actorID uint, expectedVersion string) error {
+	if o == nil {
+		return nil
+	}
+	if embeddingTenantOverrideGuardedWriter == nil {
+		return ErrEmbeddingTenantOverrideUnwired
+	}
+	blob, err := marshalTenantEmbeddingOverride(o)
+	if err != nil {
+		return err
+	}
+	return embeddingTenantOverrideGuardedWriter(ctx, tenantID, string(blob), actorID, expectedVersion)
+}
+
+func marshalTenantEmbeddingOverride(o *GlobalEmbeddingOverride) ([]byte, error) {
 	stored := *o
+	stored.Accounts = slices.Clone(o.Accounts)
 	if stored.APIKey != "" {
 		stored.APIKey = encryptAPIKeyForStorage(stored.APIKey)
 	}
@@ -80,11 +116,7 @@ func SetTenantEmbeddingOverride(ctx context.Context, o *GlobalEmbeddingOverride,
 			stored.Accounts[i].APIKey = encryptAPIKeyForStorage(stored.Accounts[i].APIKey)
 		}
 	}
-	blob, err := json.Marshal(stored)
-	if err != nil {
-		return err
-	}
-	return w(ctx, tenantID, string(blob), actorID)
+	return json.Marshal(stored)
 }
 
 func TenantEmbeddingService(ctx context.Context, tenantID uint) (*EmbeddingService, bool) {

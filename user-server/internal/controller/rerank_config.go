@@ -9,6 +9,7 @@ import (
 	ragretrieval "hivemtk-user/internal/aiagent/rag/retrieval"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/response"
+	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -25,17 +26,28 @@ func GetRerankConfig(ctx *gin.Context) {
 }
 
 func GetTenantRerankConfig(ctx *gin.Context) {
-	tenantID, ok := tenantInferenceOverrideTenantID(ctx)
+	if _, ok := tenantInferenceOverrideTenantID(ctx); !ok {
+		return
+	}
+	current, version, ok := tenantInferenceSnapshot(ctx, "rerank", llm.ParseTenantRerankOverride)
 	if !ok {
 		return
 	}
-	respondRerankConfig(ctx, llm.GetTenantRerankOverride(ctx.Request.Context(), tenantID))
+	respondRerankConfigWithVersion(ctx, current, &version)
 }
 
 func respondRerankConfig(ctx *gin.Context, o *llm.GlobalRerankOverride) {
-	includeKey := ctx.Query("include_api_key") == "1"
+	respondRerankConfigWithVersion(ctx, o, nil)
+}
+
+func respondRerankConfigWithVersion(ctx *gin.Context, o *llm.GlobalRerankOverride, version *string) {
+	includeKey := version == nil && ctx.Query("include_api_key") == "1"
 	if o == nil {
-		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "source": "", "provider_name": "", "accounts": []interface{}{}}, "ok")
+		body := gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "source": "", "provider_name": "", "accounts": []interface{}{}}
+		if version != nil {
+			body["version"] = *version
+		}
+		response.Success(ctx, body, "ok")
 		return
 	}
 	accounts := make([]gin.H, 0, len(o.Accounts))
@@ -65,6 +77,9 @@ func respondRerankConfig(ctx *gin.Context, o *llm.GlobalRerankOverride) {
 		"api_key_set":   o.APIKey != "",
 		"accounts":      accounts,
 	}
+	if version != nil {
+		body["version"] = *version
+	}
 	if includeKey {
 		body["api_key"] = o.APIKey
 	}
@@ -85,7 +100,7 @@ func respondRerankConfig(ctx *gin.Context, o *llm.GlobalRerankOverride) {
 // @Failure      500    {object}  response.Response  "保存失败（含参数中心写口未注入）"
 // @Router       /api/llm/rerank-config [put]
 func UpdateRerankConfig(ctx *gin.Context) {
-	updateRerankConfigWith(ctx, llm.GetGlobalRerankOverride(), func(o *llm.GlobalRerankOverride, actorID uint) error {
+	updateRerankConfigWith(ctx, llm.GetGlobalRerankOverride(), nil, func(o *llm.GlobalRerankOverride, actorID uint) error {
 		return llm.SetGlobalRerankOverride(o, actorID)
 	}, nil)
 }
@@ -99,24 +114,33 @@ func UpdateTenantRerankConfig(ctx *gin.Context) {
 	if tenantID != tenant.DefaultTenantID {
 		validateBaseURL = ragretrieval.ValidateRerankBaseURL
 	}
-	updateRerankConfigWith(ctx, llm.GetTenantRerankOverride(ctx.Request.Context(), tenantID), func(o *llm.GlobalRerankOverride, actorID uint) error {
-		return llm.SetTenantRerankOverride(ctx.Request.Context(), o, tenantID, actorID)
+	current, version, ok := tenantInferenceSnapshot(ctx, "rerank", llm.ParseTenantRerankOverride)
+	if !ok {
+		return
+	}
+	updateRerankConfigWith(ctx, current, &version, func(o *llm.GlobalRerankOverride, actorID uint) error {
+		return llm.SetTenantRerankOverrideIfVersion(ctx.Request.Context(), o, tenantID, actorID, version)
 	}, validateBaseURL)
 }
 
-func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, save func(o *llm.GlobalRerankOverride, actorID uint) error, validateBaseURL func(string) error) {
+func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, currentVersion *string, save func(o *llm.GlobalRerankOverride, actorID uint) error, validateBaseURL func(string) error) {
 	var req struct {
-		Enabled      bool                        `json:"enabled"`
-		BaseURL      string                      `json:"base_url"`
-		APIKey       string                      `json:"api_key"`
-		Model        string                      `json:"model"`
-		Protocol     string                      `json:"protocol"`
-		Source       string                      `json:"source"`
-		ProviderName string                      `json:"provider_name"`
-		Accounts     []llm.RerankProviderAccount `json:"accounts"`
+		Enabled         bool                        `json:"enabled"`
+		BaseURL         string                      `json:"base_url"`
+		APIKey          string                      `json:"api_key"`
+		Model           string                      `json:"model"`
+		Protocol        string                      `json:"protocol"`
+		Source          string                      `json:"source"`
+		ProviderName    string                      `json:"provider_name"`
+		Accounts        []llm.RerankProviderAccount `json:"accounts"`
+		ExpectedVersion *string                     `json:"expected_version"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "invalid body: "+err.Error())
+		return
+	}
+	if currentVersion != nil && (req.ExpectedVersion == nil || *req.ExpectedVersion != *currentVersion) {
+		inferenceWriteError(ctx, service.ErrTenantConfigParamVersionConflict)
 		return
 	}
 	req.Protocol = strings.ToLower(strings.TrimSpace(req.Protocol))
@@ -223,7 +247,7 @@ func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, sav
 		ProviderName: req.ProviderName,
 		Accounts:     req.Accounts,
 	}, actorID); err != nil {
-		response.ErrorFromDB(ctx, err, "保存失败，请稍后重试")
+		inferenceWriteError(ctx, err)
 		return
 	}
 	response.Success(ctx, gin.H{"ok": true}, "已保存（本进程立即生效，其余实例最多等一个缓存周期）")
