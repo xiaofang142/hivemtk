@@ -75,7 +75,7 @@ func TestWebsiteE2E_ProductQuestionAnsweredByFAQ(t *testing.T) {
 		_ = db.Exec(`DELETE FROM ai_agents WHERE id = ?`, agentID).Error
 	})
 	if err := db.Exec(`INSERT INTO channel_agent_bindings (tenant_id, group_code, account_id, agent_id, is_primary, enabled, priority, created_at, updated_at)
-		VALUES (1, 'web_embed', 'e2e_faq_website', ?, TRUE, TRUE, 0, NOW(), NOW())`, agentID).Error; err != nil {
+		VALUES (1, 'web', 'e2e_faq_website', ?, TRUE, TRUE, 0, NOW(), NOW())`, agentID).Error; err != nil {
 		t.Fatalf("插入渠道绑定失败: %v", err)
 	}
 
