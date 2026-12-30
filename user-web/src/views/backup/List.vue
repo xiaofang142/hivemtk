@@ -13,6 +13,7 @@
           {{ $t('刷新') }}
         </el-button>
         <el-button
+          v-if="!accessDenied"
           type="primary"
           :loading="creating"
           @click="openCreateDialog"
@@ -22,6 +23,16 @@
         </el-button>
       </div>
     </el-card>
+
+    <el-alert
+      v-if="accessDenied"
+      class="access-alert"
+      type="warning"
+      :title="$t('备份恢复仅平台运营方可用')"
+      :description="$t('当前账号可查看页面说明，备份、恢复与策略操作需使用平台运营方账号')"
+      :closable="false"
+      show-icon
+    />
 
     <el-row
       :gutter="20"
@@ -78,7 +89,7 @@
     </el-row>
 
     <el-card
-      v-if="userStore.isAdmin"
+      v-if="userStore.isAdmin && !accessDenied"
       class="strategy-card"
     >
       <template #header>
@@ -298,7 +309,7 @@
                 <el-button
                   link
                   type="primary"
-                  :disabled="row.status !== 'completed'"
+                  :disabled="accessDenied || row.status !== 'completed'"
                   @click="openPreview(row)"
                 >
                   预览影响
@@ -306,7 +317,7 @@
                 <el-button
                   link
                   type="success"
-                  :disabled="row.status !== 'completed'"
+                  :disabled="accessDenied || row.status !== 'completed'"
                   @click="openRestoreDialog(row)"
                 >
                   恢复
@@ -314,6 +325,7 @@
                 <el-button
                   link
                   type="danger"
+                  :disabled="accessDenied"
                   @click="doDeleteBackup(row)"
                 >
                   删除
@@ -706,6 +718,13 @@ import {
 const userStore = useUserStore()
 
 const activeTab = ref('backup')
+const accessDenied = ref(false)
+const isForbiddenError = (error) => error?.status === 403 || error?.response?.status === 403
+const handleForbidden = (error) => {
+  if (!isForbiddenError(error)) return false
+  accessDenied.value = true
+  return true
+}
 
 const loading = ref(false);
 const backups = ref([])
@@ -778,9 +797,11 @@ const weeklyTime = computed({
 const loadStrategy = async () => {
   if (!userStore.isAdmin) return
   try {
-    const s = await http.get('/api/backup/strategy')
+    const s = await http.get('/api/backup/strategy', undefined, { _silent: true })
     if (s && typeof s === 'object') Object.assign(strategy, s)
-  } catch { /* 策略回显失败不阻塞页面，保持默认值 */ }
+  } catch (e) {
+    handleForbidden(e)
+  }
 }
 
 const saveStrategy = async () => {
@@ -795,10 +816,10 @@ const saveStrategy = async () => {
       weekly_minute: strategy.weeklyMinute,
       retention_days: strategy.retentionDays,
       checksum: strategy.checksum
-    })
+    }, { _silent: true })
     ElMessage.success(i18n.global.t('策略已保存'))
   } catch (e) {
-    ElMessage.error(e?.message || i18n.global.t('保存策略失败'))
+    if (!handleForbidden(e)) ElMessage.error(e?.message || i18n.global.t('保存策略失败'))
   } finally {
     savingStrategy.value = false
   }
@@ -816,10 +837,11 @@ const openPreview = async (row) => {
   previewVisible.value = true
   previewLoading.value = true
   try {
-    const data = await http.get(`/api/backup/${row.id}/preview`)
+    const data = await http.get(`/api/backup/${row.id}/preview`, undefined, { _silent: true })
     previewData.value = Array.isArray(data) ? data : (data?.list || [])
   } catch (e) {
-    ElMessage.error(e?.message || i18n.global.t('加载影响预览失败'))
+    if (handleForbidden(e)) previewVisible.value = false
+    else ElMessage.error(e?.message || i18n.global.t('加载影响预览失败'))
   } finally {
     previewLoading.value = false
   }
@@ -829,13 +851,14 @@ const confirmRestoreFromPreview = async () => {
   if (!previewTarget.value) return
   restoring.value = true
   try {
-    await callRestoreApi({ backup_id: previewTarget.value.id })
+    await callRestoreApi({ backup_id: previewTarget.value.id }, { _silent: true })
     ElMessage.success(i18n.global.t('恢复任务已创建，请稍后查看进度'))
     previewVisible.value = false
     activeTab.value = 'restore'
     await loadRestores()
   } catch (e) {
-    ElMessage.error(e?.message || '恢复失败')
+    if (handleForbidden(e)) previewVisible.value = false
+    else ElMessage.error(e?.message || '恢复失败')
   } finally {
     restoring.value = false
   }
@@ -921,12 +944,13 @@ const loadData = async () => {
     const res = await getBackupList({
       page: pagination.page,
       page_size: pagination.size
-    })
+    }, { _silent: true })
     const data = res || {}
     backups.value = data.list || []
     pagination.total = data.total || 0
-  } catch  {
-    ElMessage.error(i18n.global.t('加载备份列表失败'))
+    accessDenied.value = false
+  } catch (e) {
+    if (!handleForbidden(e)) ElMessage.error(i18n.global.t('加载备份列表失败'))
     backups.value = []
   } finally {
     loading.value = false
@@ -934,17 +958,18 @@ const loadData = async () => {
 }
 
 const loadRestores = async () => {
+  if (accessDenied.value) return
   restoreLoading.value = true
   try {
     const res = await getRestoreList({
       page: restorePagination.page,
       page_size: restorePagination.size
-    })
+    }, { _silent: true })
     const data = res || {}
     restores.value = data.list || []
     restorePagination.total = data.total || 0
-  } catch  {
-    ElMessage.error(i18n.global.t('加载恢复记录失败'))
+  } catch (e) {
+    if (!handleForbidden(e)) ElMessage.error(i18n.global.t('加载恢复记录失败'))
     restores.value = []
   } finally {
     restoreLoading.value = false
@@ -952,7 +977,7 @@ const loadRestores = async () => {
 }
 
 const onTabChange = (name) => {
-  if (name === 'restore' && restores.value.length === 0) loadRestores()
+  if (name === 'restore' && !accessDenied.value && restores.value.length === 0) loadRestores()
 }
 
 const openCreateDialog = () => {
@@ -970,12 +995,13 @@ const submitCreate = async () => {
       await createBackup({
         backup_name: createForm.backup_name,
         backup_type: createForm.backup_type
-      })
+      }, { _silent: true })
       ElMessage.success(i18n.global.t('备份任务已创建'))
       createVisible.value = false
       await loadData()
     } catch (e) {
-      ElMessage.error(e?.message || '创建备份失败')
+      if (handleForbidden(e)) createVisible.value = false
+      else ElMessage.error(e?.message || '创建备份失败')
     } finally {
       creating.value = false
     }
@@ -991,13 +1017,14 @@ const submitRestore = async () => {
   if (!restoreTarget.value) return
   restoring.value = true
   try {
-    await callRestoreApi({ backup_id: restoreTarget.value.id })
+    await callRestoreApi({ backup_id: restoreTarget.value.id }, { _silent: true })
     ElMessage.success(i18n.global.t('恢复任务已创建，请稍后查看进度'))
     restoreVisible.value = false
     activeTab.value = 'restore'
     await loadRestores()
   } catch (e) {
-    ElMessage.error(e?.message || '恢复失败')
+    if (handleForbidden(e)) restoreVisible.value = false
+    else ElMessage.error(e?.message || '恢复失败')
   } finally {
     restoring.value = false
   }
@@ -1010,11 +1037,12 @@ const doDeleteBackup = async (row) => {
       '警告',
       { type: 'warning' }
     )
-    await deleteBackup(row.id)
+    await deleteBackup(row.id, { _silent: true })
     ElMessage.success(i18n.global.t('删除成功'))
     await loadData()
   } catch (e) {
-    if (e !== 'cancel' && e !== 'close') ElMessage.error(i18n.global.t('删除失败'))
+    if (e === 'cancel' || e === 'close') return
+    if (!handleForbidden(e)) ElMessage.error(i18n.global.t('删除失败'))
   }
 }
 
@@ -1071,4 +1099,5 @@ onMounted(() => {
   }
 }
 .error-text { color: #EF4444; }
+.access-alert { margin-bottom: 20px; }
 </style>

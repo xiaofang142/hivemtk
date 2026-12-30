@@ -801,6 +801,8 @@
   "请选择备份类型": "Please select a backup type",
   "加载备份列表失败": "Failed to load backup list",
   "加载恢复记录失败": "Failed to load recovery record",
+  "备份恢复仅平台运营方可用": "O backup e a restauração estão disponíveis apenas para operadores da plataforma",
+  "当前账号可查看页面说明，备份、恢复与策略操作需使用平台运营方账号": "Esta conta só pode visualizar a descrição da página. As operações de backup, restauração e estratégia exigem uma conta de operador da plataforma.",
   "备份任务已创建": "Backup task created",
   "恢复任务已创建，请稍后查看进度": "Recovery task created, please check back later",
   "批量处理线索、客户、消息等数据": "Batch processing of data such as leads, customers, messages, etc.",

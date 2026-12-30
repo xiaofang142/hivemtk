@@ -73,4 +73,18 @@ describe('备份 API', () => {
     await getLastRestore()
     expect(http.get).toHaveBeenCalledWith('/api/restore/last')
   })
+
+  it('可选请求配置仅在传入时透传', async () => {
+    const silent = { _silent: true }
+    await getBackupList({ page: 1 }, silent)
+    expect(http.get).toHaveBeenLastCalledWith('/api/backups', { page: 1 }, silent)
+    await createBackup({ backup_name: 'b2' }, silent)
+    expect(http.post).toHaveBeenLastCalledWith('/api/backups', { backup_name: 'b2' }, silent)
+    await deleteBackup(99, silent)
+    expect(http.delete).toHaveBeenLastCalledWith('/api/backups/99', undefined, silent)
+    await restoreBackup({ backup_id: 5 }, silent)
+    expect(http.post).toHaveBeenLastCalledWith('/api/restore', { backup_id: 5 }, silent)
+    await getRestoreList({ page: 1 }, silent)
+    expect(http.get).toHaveBeenLastCalledWith('/api/restore/list', { page: 1 }, silent)
+  })
 })
