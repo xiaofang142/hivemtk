@@ -52,127 +52,260 @@ type ResponseSample struct {
 //   - 每条客户消息只与其后该员工的首条回复配对，其他员工/AI 回复不参与；
 //   - 观察窗口 [start, end) 对消息 created_at 过滤，显式可复算。
 func (r *SalesPersonaRepository) HumanResponseByStaff(ctx context.Context, staffID uint, start, end time.Time) (ResponseSample, error) {
-	if r == nil || r.db == nil {
-		return ResponseSample{}, nil
-	}
-	var sessions []string
-	if err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Where("agent_id = ? AND created_at < ?", staffID, end).
-		Pluck("session_id", &sessions).Error; err != nil {
+	samples, err := r.HumanResponseByStaffs(ctx, []uint{staffID}, start, end)
+	if err != nil {
 		return ResponseSample{}, err
 	}
-	if len(sessions) == 0 {
-		return ResponseSample{}, nil
-	}
+	return samples[staffID], nil
+}
 
-	type msgRow struct {
-		SessionID  string
-		SenderType string
-		SenderID   string
-		CreatedAt  time.Time
-	}
-	var msgs []msgRow
-	if err := r.db.WithContext(ctx).Table("session_messages").
-		Select("session_id, sender_type, sender_id, created_at").
-		Where("session_id IN ? AND created_at >= ? AND created_at < ? AND is_internal = ?", sessions, start, end, false).
-		Order("created_at ASC, id ASC").
-		Scan(&msgs).Error; err != nil {
-		return ResponseSample{}, err
-	}
+type staffResponseMessageRow struct {
+	AgentID    uint      `gorm:"column:agent_id"`
+	SessionID  string    `gorm:"column:session_id"`
+	SenderType string    `gorm:"column:sender_type"`
+	SenderID   string    `gorm:"column:sender_id"`
+	CreatedAt  time.Time `gorm:"column:created_at"`
+}
 
-	staffIDStr := strconv.FormatUint(uint64(staffID), 10)
-	pending := make(map[string]time.Time)
-	var total float64
-	var sample int64
-	for _, m := range msgs {
+func (r *SalesPersonaRepository) HumanResponseByStaffs(ctx context.Context, staffIDs []uint, start, end time.Time) (map[uint]ResponseSample, error) {
+	if r == nil || r.db == nil || len(staffIDs) == 0 {
+		return map[uint]ResponseSample{}, nil
+	}
+	var rows []staffResponseMessageRow
+	if err := r.db.WithContext(ctx).Table("session_messages AS sm").
+		Select("cs.agent_id AS agent_id, sm.session_id AS session_id, sm.sender_type AS sender_type, sm.sender_id AS sender_id, sm.created_at AS created_at").
+		Joins("JOIN customer_sessions AS cs ON cs.session_id = sm.session_id").
+		Where("cs.agent_id IN ? AND cs.created_at < ? AND cs.deleted_at IS NULL AND sm.created_at >= ? AND sm.created_at < ? AND sm.is_internal = ?", staffIDs, end, start, end, false).
+		Order("sm.created_at ASC, sm.id ASC").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	type personaPairKey struct {
+		staffID   uint
+		sessionID string
+	}
+	pending := make(map[personaPairKey]time.Time)
+	totals := make(map[uint]float64)
+	samples := make(map[uint]int64)
+	for _, m := range rows {
+		key := personaPairKey{staffID: m.AgentID, sessionID: m.SessionID}
 		switch {
 		case m.SenderType == "customer" || m.SenderType == "user":
-			if _, ok := pending[m.SessionID]; !ok {
-				pending[m.SessionID] = m.CreatedAt
+			if _, ok := pending[key]; !ok {
+				pending[key] = m.CreatedAt
 			}
-		case m.SenderType == "agent" && m.SenderID == staffIDStr:
-			if c, ok := pending[m.SessionID]; ok {
-				total += m.CreatedAt.Sub(c).Seconds()
-				sample++
-				delete(pending, m.SessionID)
+		case m.SenderType == "agent" && m.SenderID == strconv.FormatUint(uint64(m.AgentID), 10):
+			if customerAt, ok := pending[key]; ok {
+				totals[m.AgentID] += m.CreatedAt.Sub(customerAt).Seconds()
+				samples[m.AgentID]++
+				delete(pending, key)
 			}
 		}
 	}
-	if sample == 0 {
-		return ResponseSample{}, nil
+	out := make(map[uint]ResponseSample, len(samples))
+	for staffID, sample := range samples {
+		if sample > 0 {
+			out[staffID] = ResponseSample{AvgSec: totals[staffID] / float64(sample), Sample: sample}
+		}
 	}
-	return ResponseSample{AvgSec: total / float64(sample), Sample: sample}, nil
+	return out, nil
 }
 
-// SessionOrderCount 统计窗口内该员工的会话数与归属订单数。
-// 会话按 agent_id=staffID；订单按 account_id ∈ 该员工会话的 account_id 集合归属，
-// 窗口按 order.create_time（unix 秒）过滤，避免把全租户订单算到个人头上。
-func (r *SalesPersonaRepository) SessionOrderCount(ctx context.Context, staffID uint, start, end time.Time) (sessions int64, orders int64, err error) {
-	if r == nil || r.db == nil {
-		return 0, 0, nil
-	}
-	if err = r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Where("agent_id = ? AND created_at >= ? AND created_at < ?", staffID, start, end).
-		Count(&sessions).Error; err != nil {
+type SessionOrderStats struct {
+	Sessions int64
+	Orders   int64
+}
+
+func (r *SalesPersonaRepository) SessionOrderCount(ctx context.Context, staffID uint, start, end time.Time) (int64, int64, error) {
+	statsByStaff, err := r.SessionOrderCountsByStaffs(ctx, []uint{staffID}, start, end)
+	if err != nil {
 		return 0, 0, err
 	}
-	var accounts []string
-	if err = r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Where("agent_id = ? AND created_at >= ? AND created_at < ?", staffID, start, end).
-		Pluck("account_id", &accounts).Error; err != nil {
-		return 0, 0, err
+	stats := statsByStaff[staffID]
+	return stats.Sessions, stats.Orders, nil
+}
+
+type staffSessionAccountRow struct {
+	AgentID   uint   `gorm:"column:agent_id"`
+	AccountID string `gorm:"column:account_id"`
+}
+
+func (r *SalesPersonaRepository) SessionOrderCountsByStaffs(ctx context.Context, staffIDs []uint, start, end time.Time) (map[uint]SessionOrderStats, error) {
+	if r == nil || r.db == nil || len(staffIDs) == 0 {
+		return map[uint]SessionOrderStats{}, nil
 	}
-	if len(accounts) == 0 {
-		return sessions, 0, nil
+	var rows []staffSessionAccountRow
+	if err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
+		Select("agent_id, account_id").
+		Where("agent_id IN ? AND created_at >= ? AND created_at < ?", staffIDs, start, end).
+		Scan(&rows).Error; err != nil {
+		return nil, err
 	}
-	if err = r.db.WithContext(ctx).Table("order").
-		Where("account_id IN ? AND create_time >= ? AND create_time < ?", accounts, start.Unix(), end.Unix()).
-		Count(&orders).Error; err != nil {
-		return 0, 0, err
+	out := make(map[uint]SessionOrderStats, len(staffIDs))
+	accountsByStaff := make(map[uint]map[string]bool, len(staffIDs))
+	allAccountsSet := make(map[string]bool)
+	for _, row := range rows {
+		stats := out[row.AgentID]
+		stats.Sessions++
+		out[row.AgentID] = stats
+		if accountsByStaff[row.AgentID] == nil {
+			accountsByStaff[row.AgentID] = make(map[string]bool)
+		}
+		if !accountsByStaff[row.AgentID][row.AccountID] {
+			accountsByStaff[row.AgentID][row.AccountID] = true
+			allAccountsSet[row.AccountID] = true
+		}
 	}
-	return sessions, orders, nil
+	if len(allAccountsSet) == 0 {
+		return out, nil
+	}
+	allAccounts := make([]string, 0, len(allAccountsSet))
+	for account := range allAccountsSet {
+		allAccounts = append(allAccounts, account)
+	}
+	orderCounts := make(map[string]int64)
+	for _, chunk := range chunkPersonaStrings(allAccounts, salesPersonaQueryChunkSize) {
+		var orderRows []struct {
+			AccountID string `gorm:"column:account_id"`
+			Count     int64  `gorm:"column:count"`
+		}
+		if err := r.db.WithContext(ctx).Table("order").
+			Select("account_id, COUNT(*) AS count").
+			Where("account_id IN ? AND create_time >= ? AND create_time < ?", chunk, start.Unix(), end.Unix()).
+			Group("account_id").
+			Scan(&orderRows).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range orderRows {
+			orderCounts[row.AccountID] = row.Count
+		}
+	}
+	for staffID, accounts := range accountsByStaff {
+		stats := out[staffID]
+		for account := range accounts {
+			stats.Orders += orderCounts[account]
+		}
+		out[staffID] = stats
+	}
+	return out, nil
+}
+
+const salesPersonaQueryChunkSize = 500
+
+func chunkPersonaStrings(values []string, size int) [][]string {
+	if len(values) == 0 {
+		return nil
+	}
+	chunks := make([][]string, 0, (len(values)+size-1)/size)
+	for start := 0; start < len(values); start += size {
+		end := start + size
+		if end > len(values) {
+			end = len(values)
+		}
+		chunks = append(chunks, values[start:end])
+	}
+	return chunks
+}
+
+type staffCountRow struct {
+	StaffID uint  `gorm:"column:staff_id"`
+	Count   int64 `gorm:"column:count"`
 }
 
 func (r *SalesPersonaRepository) CountSopExecutionsByStaff(ctx context.Context, staffID uint, start, end time.Time) (int64, error) {
-	if r == nil || r.db == nil {
-		return 0, nil
-	}
-	var count int64
-	if err := r.db.WithContext(ctx).Table("sop_executions AS se").
-		Joins("JOIN customer_sessions AS cs ON se.session_id = cs.session_id").
-		Where("cs.agent_id = ? AND cs.created_at >= ? AND cs.created_at < ?", staffID, start, end).
-		Count(&count).Error; err != nil {
+	counts, err := r.CountSopExecutionsByStaffs(ctx, []uint{staffID}, start, end)
+	if err != nil {
 		return 0, err
 	}
-	return count, nil
+	return counts[staffID], nil
+}
+
+func (r *SalesPersonaRepository) CountSopExecutionsByStaffs(ctx context.Context, staffIDs []uint, start, end time.Time) (map[uint]int64, error) {
+	if r == nil || r.db == nil || len(staffIDs) == 0 {
+		return map[uint]int64{}, nil
+	}
+	var rows []staffCountRow
+	if err := r.db.WithContext(ctx).Table("sop_executions AS se").
+		Select("cs.agent_id AS staff_id, COUNT(*) AS count").
+		Joins("JOIN customer_sessions AS cs ON se.session_id = cs.session_id").
+		Where("cs.agent_id IN ? AND cs.created_at >= ? AND cs.created_at < ?", staffIDs, start, end).
+		Group("cs.agent_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uint]int64, len(rows))
+	for _, row := range rows {
+		out[row.StaffID] = row.Count
+	}
+	return out, nil
 }
 
 func (r *SalesPersonaRepository) CountRagQueryLogsByUser(ctx context.Context, staffID uint, start, end time.Time) (int64, error) {
-	if r == nil || r.db == nil {
-		return 0, nil
-	}
-	var count int64
-	if err := r.db.WithContext(ctx).Model(&model.RagSession{}).
-		Where("user_id = ? AND created_at >= ? AND created_at < ?", strconv.FormatUint(uint64(staffID), 10), start, end).
-		Count(&count).Error; err != nil {
+	counts, err := r.CountRagQueryLogsByUsers(ctx, []uint{staffID}, start, end)
+	if err != nil {
 		return 0, err
 	}
-	return count, nil
+	return counts[staffID], nil
+}
+
+func (r *SalesPersonaRepository) CountRagQueryLogsByUsers(ctx context.Context, staffIDs []uint, start, end time.Time) (map[uint]int64, error) {
+	if r == nil || r.db == nil || len(staffIDs) == 0 {
+		return map[uint]int64{}, nil
+	}
+	userIDs := make([]string, len(staffIDs))
+	staffByUserID := make(map[string]uint, len(staffIDs))
+	for i, staffID := range staffIDs {
+		userID := strconv.FormatUint(uint64(staffID), 10)
+		userIDs[i] = userID
+		staffByUserID[userID] = staffID
+	}
+	var rows []struct {
+		UserID string `gorm:"column:user_id"`
+		Count  int64  `gorm:"column:count"`
+	}
+	if err := r.db.WithContext(ctx).Model(&model.RagSession{}).
+		Select("user_id, COUNT(*) AS count").
+		Where("user_id IN ? AND created_at >= ? AND created_at < ?", userIDs, start, end).
+		Group("user_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uint]int64, len(rows))
+	for _, row := range rows {
+		if staffID, ok := staffByUserID[row.UserID]; ok {
+			out[staffID] = row.Count
+		}
+	}
+	return out, nil
 }
 
 func (r *SalesPersonaRepository) CountObjectionRecordsByStaff(ctx context.Context, staffID uint, start, end time.Time) (int64, error) {
-	if r == nil || r.db == nil {
-		return 0, nil
-	}
-	var count int64
-	if err := r.db.WithContext(ctx).Table("sop_exec_events AS se").
-		Joins("JOIN sop_executions AS sx ON se.execution_id = sx.id").
-		Joins("JOIN customer_sessions AS cs ON sx.session_id = cs.session_id").
-		Where("se.node_type = ? AND cs.agent_id = ? AND cs.created_at >= ? AND cs.created_at < ?", "objection", staffID, start, end).
-		Count(&count).Error; err != nil {
+	counts, err := r.CountObjectionRecordsByStaffs(ctx, []uint{staffID}, start, end)
+	if err != nil {
 		return 0, err
 	}
-	return count, nil
+	return counts[staffID], nil
+}
+
+func (r *SalesPersonaRepository) CountObjectionRecordsByStaffs(ctx context.Context, staffIDs []uint, start, end time.Time) (map[uint]int64, error) {
+	if r == nil || r.db == nil || len(staffIDs) == 0 {
+		return map[uint]int64{}, nil
+	}
+	var rows []staffCountRow
+	if err := r.db.WithContext(ctx).Table("sop_exec_events AS se").
+		Select("cs.agent_id AS staff_id, COUNT(*) AS count").
+		Joins("JOIN sop_executions AS sx ON se.execution_id = sx.id").
+		Joins("JOIN customer_sessions AS cs ON sx.session_id = cs.session_id").
+		Where("se.node_type = ? AND cs.agent_id IN ? AND cs.created_at >= ? AND cs.created_at < ?", "objection", staffIDs, start, end).
+		Group("cs.agent_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uint]int64, len(rows))
+	for _, row := range rows {
+		out[row.StaffID] = row.Count
+	}
+	return out, nil
 }
 
 type SatisfactionStats struct {
@@ -181,17 +314,37 @@ type SatisfactionStats struct {
 }
 
 func (r *SalesPersonaRepository) SatisfactionByStaff(ctx context.Context, staffID uint, start, end time.Time) (*SatisfactionStats, error) {
-	if r == nil || r.db == nil {
-		return &SatisfactionStats{}, nil
+	statsByStaff, err := r.SatisfactionByStaffs(ctx, []uint{staffID}, start, end)
+	stats, ok := statsByStaff[staffID]
+	if !ok {
+		stats = SatisfactionStats{}
 	}
-	var stats SatisfactionStats
+	return &stats, err
+}
+
+type staffSatisfactionRow struct {
+	StaffID uint    `gorm:"column:staff_id"`
+	Avg     float64 `gorm:"column:avg"`
+	Count   int64   `gorm:"column:count"`
+}
+
+func (r *SalesPersonaRepository) SatisfactionByStaffs(ctx context.Context, staffIDs []uint, start, end time.Time) (map[uint]SatisfactionStats, error) {
+	if r == nil || r.db == nil || len(staffIDs) == 0 {
+		return map[uint]SatisfactionStats{}, nil
+	}
+	var rows []staffSatisfactionRow
 	if err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Select("AVG(rating) as avg, COUNT(rating) as count").
-		Where("agent_id = ? AND rating > 0 AND created_at >= ? AND created_at < ?", staffID, start, end).
-		Scan(&stats).Error; err != nil {
-		return &SatisfactionStats{}, err
+		Select("agent_id AS staff_id, AVG(rating) AS avg, COUNT(rating) AS count").
+		Where("agent_id IN ? AND rating > 0 AND created_at >= ? AND created_at < ?", staffIDs, start, end).
+		Group("agent_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
 	}
-	return &stats, nil
+	out := make(map[uint]SatisfactionStats, len(rows))
+	for _, row := range rows {
+		out[row.StaffID] = SatisfactionStats{Avg: row.Avg, Count: row.Count}
+	}
+	return out, nil
 }
 
 type SessionCloseStats struct {
@@ -200,21 +353,37 @@ type SessionCloseStats struct {
 }
 
 func (r *SalesPersonaRepository) SessionCloseByStaff(ctx context.Context, staffID uint, start, end time.Time) (*SessionCloseStats, error) {
-	if r == nil || r.db == nil {
-		return &SessionCloseStats{}, nil
+	statsByStaff, err := r.SessionCloseByStaffs(ctx, []uint{staffID}, start, end)
+	stats, ok := statsByStaff[staffID]
+	if !ok {
+		stats = SessionCloseStats{}
 	}
-	var stats SessionCloseStats
+	return &stats, err
+}
+
+type staffSessionCloseRow struct {
+	StaffID uint  `gorm:"column:staff_id"`
+	Total   int64 `gorm:"column:total"`
+	Closed  int64 `gorm:"column:closed"`
+}
+
+func (r *SalesPersonaRepository) SessionCloseByStaffs(ctx context.Context, staffIDs []uint, start, end time.Time) (map[uint]SessionCloseStats, error) {
+	if r == nil || r.db == nil || len(staffIDs) == 0 {
+		return map[uint]SessionCloseStats{}, nil
+	}
+	var rows []staffSessionCloseRow
 	if err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Where("agent_id = ? AND created_at >= ? AND created_at < ?", staffID, start, end).
-		Count(&stats.Total).Error; err != nil {
-		return &SessionCloseStats{}, err
+		Select("agent_id AS staff_id, COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'closed') AS closed").
+		Where("agent_id IN ? AND created_at >= ? AND created_at < ?", staffIDs, start, end).
+		Group("agent_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
 	}
-	if err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Where("agent_id = ? AND status = ? AND created_at >= ? AND created_at < ?", staffID, "closed", start, end).
-		Count(&stats.Closed).Error; err != nil {
-		return &SessionCloseStats{}, err
+	out := make(map[uint]SessionCloseStats, len(rows))
+	for _, row := range rows {
+		out[row.StaffID] = SessionCloseStats{Total: row.Total, Closed: row.Closed}
 	}
-	return &stats, nil
+	return out, nil
 }
 
 type StaffSessionCount struct {

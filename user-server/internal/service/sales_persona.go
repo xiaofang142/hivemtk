@@ -85,26 +85,65 @@ type personaSample struct {
 	closeErr error
 }
 
-// collectPersonaSample 读取单个窗口的全部指标；错误逐项保留，不在本层吞掉。
-func (s *SalesPersonaService) collectPersonaSample(ctx context.Context, staffID uint, start, end time.Time) personaSample {
-	var p personaSample
-	resp, err := s.repo.HumanResponseByStaff(ctx, staffID, start, end)
-	p.respAvg, p.respSample, p.respErr = resp.AvgSec, resp.Sample, err
-	p.sessions, p.orders, p.convErr = s.repo.SessionOrderCount(ctx, staffID, start, end)
-	p.sop, p.sopErr = s.repo.CountSopExecutionsByStaff(ctx, staffID, start, end)
-	p.rag, p.ragErr = s.repo.CountRagQueryLogsByUser(ctx, staffID, start, end)
-	p.obj, p.objErr = s.repo.CountObjectionRecordsByStaff(ctx, staffID, start, end)
-	sat, err := s.repo.SatisfactionByStaff(ctx, staffID, start, end)
-	if sat == nil {
-		sat = &repository.SatisfactionStats{}
+func (s *SalesPersonaService) collectPersonaSamples(ctx context.Context, staffIDs []uint, start, end time.Time) map[uint]personaSample {
+	samples := make(map[uint]personaSample, len(staffIDs))
+	for _, staffID := range staffIDs {
+		samples[staffID] = personaSample{}
 	}
-	p.satAvg, p.satCount, p.satErr = sat.Avg, sat.Count, err
-	closeStats, err := s.repo.SessionCloseByStaff(ctx, staffID, start, end)
-	if closeStats == nil {
-		closeStats = &repository.SessionCloseStats{}
+	if len(staffIDs) == 0 {
+		return samples
 	}
-	p.closeTotal, p.closeClosed, p.closeErr = closeStats.Total, closeStats.Closed, err
-	return p
+	respByStaff, respErr := s.repo.HumanResponseByStaffs(ctx, staffIDs, start, end)
+	orderByStaff, convErr := s.repo.SessionOrderCountsByStaffs(ctx, staffIDs, start, end)
+	sopByStaff, sopErr := s.repo.CountSopExecutionsByStaffs(ctx, staffIDs, start, end)
+	ragByStaff, ragErr := s.repo.CountRagQueryLogsByUsers(ctx, staffIDs, start, end)
+	objByStaff, objErr := s.repo.CountObjectionRecordsByStaffs(ctx, staffIDs, start, end)
+	satByStaff, satErr := s.repo.SatisfactionByStaffs(ctx, staffIDs, start, end)
+	closeByStaff, closeErr := s.repo.SessionCloseByStaffs(ctx, staffIDs, start, end)
+	for staffID := range samples {
+		p := personaSample{}
+		if respErr != nil {
+			p.respErr = respErr
+		} else {
+			resp := respByStaff[staffID]
+			p.respAvg, p.respSample = resp.AvgSec, resp.Sample
+		}
+		if convErr != nil {
+			p.convErr = convErr
+		} else {
+			order := orderByStaff[staffID]
+			p.sessions, p.orders = order.Sessions, order.Orders
+		}
+		if sopErr != nil {
+			p.sopErr = sopErr
+		} else {
+			p.sop = sopByStaff[staffID]
+		}
+		if ragErr != nil {
+			p.ragErr = ragErr
+		} else {
+			p.rag = ragByStaff[staffID]
+		}
+		if objErr != nil {
+			p.objErr = objErr
+		} else {
+			p.obj = objByStaff[staffID]
+		}
+		if satErr != nil {
+			p.satErr = satErr
+		} else {
+			sat := satByStaff[staffID]
+			p.satAvg, p.satCount = sat.Avg, sat.Count
+		}
+		if closeErr != nil {
+			p.closeErr = closeErr
+		} else {
+			closeStats := closeByStaff[staffID]
+			p.closeTotal, p.closeClosed = closeStats.Total, closeStats.Closed
+		}
+		samples[staffID] = p
+	}
+	return samples
 }
 
 // trendFrom 由当前窗口与上一窗口的归一化分数（0-100，越高越好）得出趋势。
@@ -152,9 +191,14 @@ func (s *SalesPersonaService) BuildReport(ctx context.Context, staffID uint) (*P
 	now := time.Now()
 	curFrom := now.AddDate(0, 0, -personaWindowDays)
 	prevFrom := curFrom.AddDate(0, 0, -personaWindowDays)
-	cur := s.collectPersonaSample(ctx, staffID, curFrom, now)
-	prev := s.collectPersonaSample(ctx, staffID, prevFrom, curFrom)
+	staffIDs := []uint{staffID}
+	curSamples := s.collectPersonaSamples(ctx, staffIDs, curFrom, now)
+	prevSamples := s.collectPersonaSamples(ctx, staffIDs, prevFrom, curFrom)
+	return buildPersonaReport(staffID, now, curSamples[staffID], prevSamples[staffID]), nil
+}
 
+func buildPersonaReport(staffID uint, now time.Time, cur, prev personaSample) *PersonaReport {
+	curFrom := now.AddDate(0, 0, -personaWindowDays)
 	report := &PersonaReport{
 		StaffID:     staffID,
 		Items:       make([]PersonaItem, 0, 7),
@@ -264,7 +308,7 @@ func (s *SalesPersonaService) BuildReport(ctx context.Context, staffID uint) (*P
 	}
 	report.OverallScore = total / float64(len(report.Items))
 
-	return report, nil
+	return report
 }
 
 // ListStaffs 列出有数据的员工
@@ -275,22 +319,31 @@ func (s *SalesPersonaService) ListStaffs(ctx context.Context) ([]map[string]any,
 		return nil, err
 	}
 	out := make([]map[string]any, len(rows))
+	if len(rows) == 0 {
+		return out, nil
+	}
+	staffIDs := make([]uint, len(rows))
+	for i, r := range rows {
+		staffIDs[i] = r.AgentID
+	}
+	now := time.Now()
+	curFrom := now.AddDate(0, 0, -personaWindowDays)
+	prevFrom := curFrom.AddDate(0, 0, -personaWindowDays)
+	curSamples := s.collectPersonaSamples(ctx, staffIDs, curFrom, now)
+	prevSamples := s.collectPersonaSamples(ctx, staffIDs, prevFrom, curFrom)
 	for i, r := range rows {
 		name := r.AgentName
 		if name == "" {
 			name = strconv.FormatUint(uint64(r.AgentID), 10)
 		}
-		overallScore := 0.0
-		if report, reportErr := s.BuildReport(ctx, r.AgentID); reportErr == nil && report != nil {
-			overallScore = report.OverallScore
-		}
+		report := buildPersonaReport(r.AgentID, now, curSamples[r.AgentID], prevSamples[r.AgentID])
 		out[i] = map[string]any{
 			"id":            r.AgentID,
 			"staff_id":      r.AgentID,
 			"name":          name,
 			"staff_name":    name,
 			"session_count": r.Count,
-			"overall_score": overallScore,
+			"overall_score": report.OverallScore,
 		}
 	}
 	return out, nil
