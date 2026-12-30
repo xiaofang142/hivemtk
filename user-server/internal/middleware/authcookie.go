@@ -103,7 +103,6 @@ func AuthCookieToken(c *gin.Context) string {
 	return tokens[0]
 }
 
-// AuthCookieTokens 返回请求中全部非空认证 Cookie 值。
 func AuthCookieTokens(c *gin.Context) []string {
 	if c == nil || c.Request == nil {
 		return nil
