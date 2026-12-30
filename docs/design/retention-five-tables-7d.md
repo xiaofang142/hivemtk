@@ -154,3 +154,4 @@ SELECT param_group, key, param_value, default_value FROM config_params WHERE par
 
 - 2026-12-17：`trace_events` 3,262,234 行执行 `TRUNCATE TABLE trace_events;`，表大小 2783 MB → 96 KB，数据库 7569 MB → 4808 MB。
 - 2026-12-30：二次审核保留策略补齐并发布 `f8d64190b`；生产执行 `v3.227.0`（两张收据索引建立、`idx_mt_channel` 删除）、37 张 `geo_*` 表非租户 18 数据清理（713,005 行，租户 18 完好）、`message_hub` 历史入站未读保留决策与 `VACUUM (FULL, ANALYZE)` 回收，数据库 4,725 MB → 2,425 MB；详见 `docs/operations/PROD_TOPOLOGY_CHANGES.md`。
+- 2026-12-30 后续轮次：第二轮自动保留清理 `lead_analysis_receipts` 45,442 行（剩余过期 16 行），其余表继续按窗口清理；批次 3 `VACUUM (FULL, ANALYZE)` 后数据库 2,641 MB。观察到删除过期 `lead_analysis_receipts` 后恢复扫描会把 `message_hub` 中缺少收据的旧入站消息重新纳入分析（`recoveryQuery` 的 `receipt.hub_id IS NULL` 条件），导致删除后短时出现 `lead_analysis_cycles`/`lead_mining_judgements` 新增与 TOAST 回升（首轮删除后 16:45 起新增 5,048 条 cycle，表 479 MB → 646 MB）。这是“7 天硬删除收据 + 保留历史 `message_hub`”组合的副作用，本轮按已批准口径保留，不擅自改动；后续需产品决策归档/tombstone 收据或限制恢复扫描窗口，详见 `docs/operations/PROD_TOPOLOGY_CHANGES.md` 对应记录。
