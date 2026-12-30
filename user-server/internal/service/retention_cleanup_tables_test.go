@@ -70,6 +70,18 @@ func retentionSeedRow(t *testing.T, db *gorm.DB, ctx context.Context, table stri
 			TenantID:    tenant.WriteTenantID(ctx),
 			JudgementID: fmt.Sprintf("jm-%d", n), CreatedAt: ts,
 		}).Error
+	case (model.AgentQualityReceipt{}).TableName():
+		err = db.WithContext(ctx).Create(&model.AgentQualityReceipt{
+			TenantID: tenant.WriteTenantID(ctx), HubID: uint(100000 + n), Module: fmt.Sprintf("m-%d", n),
+			AccountID: 1, GroupCode: "g", IsGroup: true, AgentID: 1, PolicyVersion: 1, Mode: "test",
+			Eligibility: "eligible", Reason: "r", InitialPartition: "p", Partition: "p",
+			ReceivedAt: ts, ResultCode: "ok", EffectStatus: "done", CreatedAt: ts,
+		}).Error
+	case (model.LeadAnalysisReceipt{}).TableName():
+		err = db.WithContext(ctx).Create(&model.LeadAnalysisReceipt{
+			TenantID: tenant.WriteTenantID(ctx), HubID: int64(100000 + n), Module: "lead",
+			ScopeID: "scope", State: "consumed", ReceivedAt: ts, CreatedAt: ts,
+		}).Error
 	default:
 		t.Fatalf("未登记表 %s", table)
 	}
@@ -92,8 +104,8 @@ func retentionCountAt(t *testing.T, db *gorm.DB, spec RetentionSpec, tenantID ui
 
 func TestRetentionTableSpecs_RegisteredTables(t *testing.T) {
 	specs := retentionTableSpecs()
-	if len(specs) != 13 {
-		t.Fatalf("规格数 = %d, want 13", len(specs))
+	if len(specs) != 15 {
+		t.Fatalf("规格数 = %d, want 15", len(specs))
 	}
 	seen := map[string]bool{}
 	for _, s := range specs {
@@ -110,6 +122,7 @@ func TestRetentionTableSpecs_RegisteredTables(t *testing.T) {
 		"layer_decision_logs", "handoff_decisions", "trace_events",
 		"platform_llm_usage_records", "operation_logs",
 		"geo_crawler_visits", "lead_analysis_cycles", "message_trace", "lead_mining_judgements",
+		"agent_quality_receipts", "lead_analysis_receipts",
 	} {
 		if !seen[want] {
 			t.Errorf("表 %s 未接入", want)
@@ -117,7 +130,7 @@ func TestRetentionTableSpecs_RegisteredTables(t *testing.T) {
 	}
 	sevenDayTables := map[string]bool{
 		"trace_events": true, "geo_crawler_visits": true, "lead_analysis_cycles": true,
-		"message_trace": true, "lead_mining_judgements": true,
+		"message_trace": true, "lead_mining_judgements": true, "lead_analysis_receipts": true,
 	}
 	for _, s := range specs {
 		if s.Table == "trace_events" && s.TimeCol != "timestamp" {
@@ -125,6 +138,12 @@ func TestRetentionTableSpecs_RegisteredTables(t *testing.T) {
 		}
 		if s.Table == "platform_llm_usage_records" && s.DefaultDays != 180 {
 			t.Errorf("platform_llm_usage_records 兜底窗口 = %d, want 180（PLT-01 读端已上线仍从宽）", s.DefaultDays)
+		}
+		if s.Table == "agent_quality_receipts" && (s.DefaultDays != 30 || !s.AutomaticDeletionApproved) {
+			t.Errorf("agent_quality_receipts 保留配置不完整: DefaultDays=%d Approved=%v", s.DefaultDays, s.AutomaticDeletionApproved)
+		}
+		if s.Table == "llm_routing_logs" && (s.DefaultDays != 90 || !s.AutomaticDeletionApproved) {
+			t.Errorf("llm_routing_logs 保留配置不完整: DefaultDays=%d Approved=%v", s.DefaultDays, s.AutomaticDeletionApproved)
 		}
 		if sevenDayTables[s.Table] {
 			if s.DefaultDays != 7 || !s.AutomaticDeletionApproved {
@@ -134,13 +153,13 @@ func TestRetentionTableSpecs_RegisteredTables(t *testing.T) {
 	}
 }
 
-func TestRetentionCleanupCron_WiredWithNineSpecs(t *testing.T) {
+func TestRetentionCleanupCron_WiredWithAllSpecs(t *testing.T) {
 	if retentionCleanupCron == nil || retentionCleanupCron.cleaner == nil {
 		t.Fatal("init() 未装配 retentionCleanupCron")
 	}
 	specs := retentionCleanupCron.cleaner.specs
-	if len(specs) != 13 {
-		t.Fatalf("cron 规格数 = %d, want 13", len(specs))
+	if len(specs) != 15 {
+		t.Fatalf("cron 规格数 = %d, want 15", len(specs))
 	}
 	hasOpLog := false
 	for _, s := range specs {
@@ -153,14 +172,15 @@ func TestRetentionCleanupCron_WiredWithNineSpecs(t *testing.T) {
 	}
 }
 
-func TestRetentionCleaner_NineTables_TTLBoundaryAndIdempotent(t *testing.T) {
+func TestRetentionCleaner_AllTables_TTLBoundaryAndIdempotent(t *testing.T) {
 	db := testutil.NewTestDB(t,
 		&model.APILog{}, &model.LLMRoutingLog{}, &model.ToolCallAudit{},
 		&model.FeatureFlagEvalLog{}, &model.LayerDecisionLog{},
 		&model.HandoffDecisionRecord{}, &model.TraceEvent{},
 		&model.PlatformLLMUsageRecord{}, &model.OperationLog{},
 		&geomodel.GeoCrawlerVisit{}, &model.LeadAnalysisCycle{},
-		&model.MessageTrace{}, &model.LeadMiningJudgement{})
+		&model.MessageTrace{}, &model.LeadMiningJudgement{},
+		&model.AgentQualityReceipt{}, &model.LeadAnalysisReceipt{})
 	if db == nil {
 		t.Fatal("测试库不可达")
 	}
@@ -180,8 +200,8 @@ func TestRetentionCleaner_NineTables_TTLBoundaryAndIdempotent(t *testing.T) {
 	}
 
 	results := cleaner.RunOnce(context.Background())
-	if len(results) != 13 {
-		t.Fatalf("结果数 = %d, want 13", len(results))
+	if len(results) != 15 {
+		t.Fatalf("结果数 = %d, want 15", len(results))
 	}
 	for _, r := range results {
 		if r.Err != nil || r.Skipped != "" {
@@ -208,14 +228,15 @@ func TestRetentionCleaner_NineTables_TTLBoundaryAndIdempotent(t *testing.T) {
 	}
 }
 
-func TestRetentionCleaner_NineTables_TenantScopeNegative(t *testing.T) {
+func TestRetentionCleaner_AllTables_TenantScopeNegative(t *testing.T) {
 	db := testutil.NewTestDB(t,
 		&model.APILog{}, &model.LLMRoutingLog{}, &model.ToolCallAudit{},
 		&model.FeatureFlagEvalLog{}, &model.LayerDecisionLog{},
 		&model.HandoffDecisionRecord{}, &model.TraceEvent{},
 		&model.PlatformLLMUsageRecord{}, &model.OperationLog{},
 		&geomodel.GeoCrawlerVisit{}, &model.LeadAnalysisCycle{},
-		&model.MessageTrace{}, &model.LeadMiningJudgement{})
+		&model.MessageTrace{}, &model.LeadMiningJudgement{},
+		&model.AgentQualityReceipt{}, &model.LeadAnalysisReceipt{})
 	if db == nil {
 		t.Fatal("测试库不可达")
 	}
@@ -244,8 +265,8 @@ func TestRetentionCleaner_NineTables_TenantScopeNegative(t *testing.T) {
 	}
 
 	results := cleaner.RunOnce(context.Background())
-	if len(results) != 13 {
-		t.Fatalf("结果数 = %d, want 13", len(results))
+	if len(results) != 15 {
+		t.Fatalf("结果数 = %d, want 15", len(results))
 	}
 	for _, r := range results {
 		if r.Err != nil || r.Skipped != "" {
@@ -326,6 +347,8 @@ func TestRetentionSeeds_MatchSpecsParity(t *testing.T) {
 		"platform_llm_usage_records_days": "180",
 		"browser_audit_retention_days":    "90",
 		"operation_logs_days":             "90",
+		"agent_quality_receipts_days":     "30",
+		"lead_analysis_receipts_days":     "7",
 		"message_retention_enabled":       "false",
 		"message_retention_dry_run":       "true",
 		"message_hub_days":                "7",

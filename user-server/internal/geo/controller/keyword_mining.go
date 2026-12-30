@@ -115,14 +115,25 @@ func (c *KeywordMiningController) BuildFunnel(ctx *gin.Context) {
 // TriggerPipeline POST /geo/keyword-mining/pipeline
 // 异步触发关键词批量管线（4业务线×技术栈→展开→落库→有界SEO），执行历史查 /geo/jobs/runs
 func (c *KeywordMiningController) TriggerPipeline(ctx *gin.Context) {
-	started, err := service.GetGeoJobManager().TriggerForTenant(ctx.Request.Context(), service.JobKeywordPipeline)
+	outcome, err := service.GetGeoJobManager().TriggerForTenantOutcome(ctx.Request.Context(), service.JobKeywordPipeline)
 	if err != nil {
 		response.Error(ctx, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if !started {
+	switch outcome {
+	case service.GeoJobTriggerStarted:
+		response.Success(ctx, gin.H{"started": true}, "ok")
+	case service.GeoJobTriggerAccessDenied:
+		response.Error(ctx, http.StatusForbidden, "未配置 GEO 或无主动开通记录，无法触发关键词管线")
+	case service.GeoJobTriggerAccessCheckFailed:
+		response.Error(ctx, http.StatusServiceUnavailable, "GEO 权限校验失败，请稍后重试")
+	case service.GeoJobTriggerAlreadyRunning:
 		response.Success(ctx, gin.H{"started": false}, "管线上一轮仍在运行，已跳过")
-		return
+	case service.GeoJobTriggerLocked:
+		response.Success(ctx, gin.H{"started": false}, "管线正在其他实例运行，已跳过")
+	case service.GeoJobTriggerRecoveryFailed:
+		response.Error(ctx, http.StatusServiceUnavailable, "回收旧运行记录失败，管线未启动")
+	default:
+		response.Error(ctx, http.StatusInternalServerError, "管线触发结果未知")
 	}
-	response.Success(ctx, gin.H{"started": true}, "ok")
 }

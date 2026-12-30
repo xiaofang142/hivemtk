@@ -47,11 +47,12 @@ func newTestJobManager(t *testing.T) (*JobManager, *fakeScheduler) {
 	database := testutil.NewTestDB(t, &model.GeoJobRun{}, &model.GeoConfig{}, &model.GeoKeyword{})
 	db.SetTestDB(database)
 	m := &JobManager{
-		runRepo: repository.NewGeoJobRunRepositoryWithDB(database),
-		cfgRepo: repository.NewGeoConfigRepositoryWithDB(database),
-		running: map[jobKey]*atomic.Bool{},
-		specs:   map[jobKey]string{},
-		entryID: map[jobKey]cron.EntryID{},
+		runRepo:    repository.NewGeoJobRunRepositoryWithDB(database),
+		cfgRepo:    repository.NewGeoConfigRepositoryWithDB(database),
+		accessRepo: &fakeGeoAccessRepository{allowed: true},
+		running:    map[jobKey]*atomic.Bool{},
+		specs:      map[jobKey]string{},
+		entryID:    map[jobKey]cron.EntryID{},
 	}
 	for _, d := range geoJobDefs {
 		m.specs[jobKey{name: d.Name, tenant: tenant.DefaultTenantID}] = d.DefaultSpec
@@ -193,11 +194,12 @@ func TestJobManager_LockSeam(t *testing.T) {
 
 	mkManager := func() *JobManager {
 		return &JobManager{
-			runRepo: repository.NewGeoJobRunRepositoryWithDB(database),
-			cfgRepo: repository.NewGeoConfigRepositoryWithDB(database),
-			running: map[jobKey]*atomic.Bool{},
-			specs:   map[jobKey]string{},
-			entryID: map[jobKey]cron.EntryID{},
+			runRepo:    repository.NewGeoJobRunRepositoryWithDB(database),
+			cfgRepo:    repository.NewGeoConfigRepositoryWithDB(database),
+			accessRepo: &fakeGeoAccessRepository{allowed: true},
+			running:    map[jobKey]*atomic.Bool{},
+			specs:      map[jobKey]string{},
+			entryID:    map[jobKey]cron.EntryID{},
 		}
 	}
 	const tid = uint(42)

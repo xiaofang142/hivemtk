@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 
 	"hivemtk-user/internal/geo/service"
@@ -39,6 +40,10 @@ func (c *SeedTermController) List(ctx *gin.Context) {
 func (c *SeedTermController) Reseed(ctx *gin.Context) {
 	n, err := c.svc.ReseedDefaults(ctx.Request.Context())
 	if err != nil {
+		if errors.Is(err, service.ErrSeedBrandNotConfigured) {
+			response.Error(ctx, http.StatusBadRequest, "未配置 GEO 品牌，无法重播默认种子")
+			return
+		}
 		response.Error(ctx, http.StatusInternalServerError, err.Error())
 		return
 	}

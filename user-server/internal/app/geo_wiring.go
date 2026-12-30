@@ -47,7 +47,8 @@ func InitGeoKeywordMiningRuntime(db *gorm.DB) *GeoKeywordMiningRuntime {
 		KeywordMining: geoservice.NewKeywordMiningService(
 			repository.NewGeoKeywordRepositoryWithDB(db), llmAdapter),
 		SeedTerm: geoservice.NewSeedTermService(
-			repository.NewGeoSeedTermRepositoryWithDB(db)),
+			repository.NewGeoSeedTermRepositoryWithDB(db),
+			repository.NewGeoConfigRepositoryWithDB(db)),
 		Dict: geoservice.NewDictService(
 			repository.NewGeoDictRepositoryWithDB(db)),
 	}

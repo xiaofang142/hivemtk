@@ -56,6 +56,8 @@ func retentionSafetyModels() []retentionSafetyModelCase {
 		{"lead_analysis_cycles", model.LeadAnalysisCycle{}, &model.LeadAnalysisCycle{}, (*model.LeadAnalysisCycle)(nil), "created_at"},
 		{"message_trace", model.MessageTrace{}, &model.MessageTrace{}, (*model.MessageTrace)(nil), "created_at"},
 		{"lead_mining_judgements", model.LeadMiningJudgement{}, &model.LeadMiningJudgement{}, (*model.LeadMiningJudgement)(nil), "created_at"},
+		{"agent_quality_receipts", model.AgentQualityReceipt{}, &model.AgentQualityReceipt{}, (*model.AgentQualityReceipt)(nil), "created_at"},
+		{"lead_analysis_receipts", model.LeadAnalysisReceipt{}, &model.LeadAnalysisReceipt{}, (*model.LeadAnalysisReceipt)(nil), "created_at"},
 		{"retention_archives", model.RetentionArchive{}, &model.RetentionArchive{}, (*model.RetentionArchive)(nil), "archived_at"},
 	}
 }

@@ -31,7 +31,7 @@ func geoPipelineBatchPerRun(ctx context.Context) int {
 // keywordPipelineJob 关键词批量管线定时任务（4 业务线 × 技术/概念 × 品牌 → 万词级 → 队列轮转 LLM SEO，清零 backlog 不遗留）
 //
 // 阶段（零重试、无外部 LLM 直调，全部走 GEO 站内服务）：
-//  1. 种子矩阵：BuildBusinessSeedMatrix（离线确定性，4 业务线一级类目）
+//  1. 种子矩阵：读取当前租户 geo_seed_terms（显式维护，空表跳过）
 //  2. 长尾展开：CombineLongtail（23 模板离线组合，零 LLM 成本）
 //  3. 下拉抓取：CrawlSuggest（5 引擎，限 30 种子，失败仅日志不断链）
 //  4. 意图补全：SaveMiningResults 内启发式 ClassifyIntent（零成本）
@@ -53,8 +53,11 @@ func keywordPipelineJob(ctx context.Context) (string, error) {
 	llmAdapter := NewLLMAdapter()
 	miningSvc := NewKeywordMiningService(keywordRepo, llmAdapter)
 
-	// 1. 种子矩阵（只读取 geo_seed_terms 表；空表或读取失败跳过本轮）
-	seeds, seedLines := NewSeedTermService(repository.NewGeoSeedTermRepository()).LoadSeedMatrix(ctx)
+	// 1. 种子矩阵（只读取 geo_seed_terms 表；空表跳过本轮，读取失败终止本轮）
+	seeds, seedLines, err := NewSeedTermService(repository.NewGeoSeedTermRepository(), repository.NewGeoConfigRepository()).LoadSeedMatrix(ctx)
+	if err != nil {
+		return "", fmt.Errorf("种子词表读取失败: %w", err)
+	}
 	if len(seeds) == 0 {
 		return "种子矩阵为空，跳过本轮", nil
 	}

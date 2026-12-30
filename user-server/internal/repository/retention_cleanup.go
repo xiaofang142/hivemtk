@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"time"
 
 	geomodel "hivemtk-user/internal/geo/model"
@@ -56,6 +57,7 @@ func (r *RetentionCleanupRepo) DeleteBeforeBatch(ctx context.Context, m any, tim
 		model.OperationLog, *model.OperationLog,
 		model.MessageTrace, *model.MessageTrace,
 		model.LeadMiningJudgement, *model.LeadMiningJudgement,
+		model.AgentQualityReceipt, *model.AgentQualityReceipt,
 		geomodel.GeoCrawlerVisit, *geomodel.GeoCrawlerVisit:
 	case model.TraceEvent, *model.TraceEvent:
 		allowedTimeCol = "timestamp"
@@ -63,6 +65,50 @@ func (r *RetentionCleanupRepo) DeleteBeforeBatch(ctx context.Context, m any, tim
 		allowedTimeCol = "archived_at"
 	case model.LeadAnalysisCycle, *model.LeadAnalysisCycle:
 		primaryKeyCol = "cycle_id"
+	case model.LeadAnalysisReceipt, *model.LeadAnalysisReceipt:
+		if timeCol != "created_at" {
+			return 0, errors.New("retention: time column does not match the approved model")
+		}
+		tenantID, bound := tenant.FromContext(ctx)
+		if ctx == nil || !bound || tenant.IsSystemScope(ctx) {
+			return 0, errors.New("retention: isolated tenant context is required")
+		}
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		if batchLimit > 1000 {
+			batchLimit = 1000
+		}
+		db, err := r.conn()
+		if err != nil {
+			return 0, err
+		}
+		var batch []model.LeadAnalysisReceipt
+		if err := db.WithContext(ctx).Select("tenant_id", "hub_id", "module").
+			Where("tenant_id = ?", tenantID).
+			Where("state IN ?", []string{"consumed", "review"}).
+			Where("created_at < ?", before).
+			Order("created_at ASC").
+			Limit(batchLimit).
+			Find(&batch).Error; err != nil {
+			return 0, err
+		}
+		if len(batch) == 0 {
+			return 0, nil
+		}
+		keyClauses := make([]string, 0, len(batch))
+		keyArgs := make([]any, 0, len(batch)*2)
+		for _, receipt := range batch {
+			keyClauses = append(keyClauses, "(hub_id = ? AND module = ?)")
+			keyArgs = append(keyArgs, receipt.HubID, receipt.Module)
+		}
+		res := db.WithContext(ctx).
+			Where("tenant_id = ?", tenantID).
+			Where("state IN ?", []string{"consumed", "review"}).
+			Where("created_at < ?", before).
+			Where("("+strings.Join(keyClauses, " OR ")+")", keyArgs...).
+			Delete(&model.LeadAnalysisReceipt{})
+		return res.RowsAffected, res.Error
 	default:
 		return 0, errors.New("retention: model is not approved for cleanup")
 	}

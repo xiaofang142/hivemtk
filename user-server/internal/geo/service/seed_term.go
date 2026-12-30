@@ -2,21 +2,28 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 
 	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/geo/repository"
-	"hivemtk-user/internal/pkg/utils/logger"
+
+	"gorm.io/gorm"
 )
+
+var ErrSeedBrandNotConfigured = errors.New("未配置 GEO 品牌，无法重播默认种子")
 
 // SeedTermService 关键词种子词条服务：DB 优先，硬编码只做缺省播种包。
 //
 // DB 是唯一真实来源，可经 /geo/seed-terms 维护；缺省播种包只由显式重播写入。
 type SeedTermService struct {
-	repo repository.GeoSeedTermRepository
+	repo       repository.GeoSeedTermRepository
+	configRepo repository.GeoConfigRepository
 }
 
-func NewSeedTermService(repo repository.GeoSeedTermRepository) *SeedTermService {
-	return &SeedTermService{repo: repo}
+func NewSeedTermService(repo repository.GeoSeedTermRepository, configRepo repository.GeoConfigRepository) *SeedTermService {
+	return &SeedTermService{repo: repo, configRepo: configRepo}
 }
 
 // ListTerms 管理端查看全部启用词条
@@ -26,18 +33,30 @@ func (s *SeedTermService) ListTerms(ctx context.Context) ([]*model.GeoSeedTerm, 
 
 // ReseedDefaults 幂等重播缺省包（新增缺省词会上架，已有词条不删除）
 func (s *SeedTermService) ReseedDefaults(ctx context.Context) (int, error) {
+	if s.configRepo == nil {
+		return 0, ErrSeedBrandNotConfigured
+	}
+	cfg, err := s.configRepo.Get(ctx)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, ErrSeedBrandNotConfigured
+		}
+		return 0, fmt.Errorf("读取 GEO 品牌配置失败: %w", err)
+	}
+	if cfg == nil || strings.TrimSpace(cfg.BrandName) == "" {
+		return 0, ErrSeedBrandNotConfigured
+	}
 	return s.repo.UpsertBatch(ctx, buildDefaultSeedRows())
 }
 
-// LoadSeedMatrix 只读取当前租户 DB 种子词条；空表或读取失败返回空矩阵。
-func (s *SeedTermService) LoadSeedMatrix(ctx context.Context) ([]string, map[string]string) {
+// LoadSeedMatrix 只读取当前租户 DB 种子词条；空表返回空矩阵，读取失败返回错误。
+func (s *SeedTermService) LoadSeedMatrix(ctx context.Context) ([]string, map[string]string, error) {
 	rows, err := s.repo.ListActive(ctx)
 	if err != nil {
-		logger.Warnf("[GEO seed_term] 种子词表读取失败，跳过本轮: %v", err)
-		return nil, nil
+		return nil, nil, fmt.Errorf("读取 GEO 种子词条失败: %w", err)
 	}
 	if len(rows) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	var techAttrs []string
@@ -66,7 +85,8 @@ func (s *SeedTermService) LoadSeedMatrix(ctx context.Context) ([]string, map[str
 			lines[i].CoreTerms = cores
 		}
 	}
-	return buildSeedMatrix(techAttrs, lines, brandCombos)
+	seeds, seedLines := buildSeedMatrix(techAttrs, lines, brandCombos)
+	return seeds, seedLines, nil
 }
 
 // buildDefaultSeedRows 缺省播种包（与 buildSeedMatrix 的派生口径一致，sort 保序）

@@ -104,11 +104,7 @@ func errlistStrings(errs []error) []string {
 // RunNegativeMonitor 手动触发负面监控
 // POST /geo/probe/run-negative
 func (c *ProbeController) RunNegativeMonitor(ctx *gin.Context) {
-	if _, err := service.GetGeoJobManager().TriggerForTenant(ctx.Request.Context(), service.JobNegativeMonitor); err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
-		return
-	}
-	response.Success(ctx, gin.H{"started": true}, "已启动负面监控任务")
+	triggerProbeJob(ctx, service.JobNegativeMonitor, "已启动负面监控任务")
 }
 
 // @Summary      已启动 SOV 刷新任务
@@ -117,11 +113,7 @@ func (c *ProbeController) RunNegativeMonitor(ctx *gin.Context) {
 // RunSOVRefresh 手动触发 SOV 刷新（SovBoard.vue 刷新按钮依赖）
 // POST /geo/probe/run-sov
 func (c *ProbeController) RunSOVRefresh(ctx *gin.Context) {
-	if _, err := service.GetGeoJobManager().TriggerForTenant(ctx.Request.Context(), service.JobSOVRefresh); err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
-		return
-	}
-	response.Success(ctx, gin.H{"started": true}, "已启动 SOV 刷新任务")
+	triggerProbeJob(ctx, service.JobSOVRefresh, "已启动 SOV 刷新任务")
 }
 
 // @Summary      已启动信源同步任务
@@ -130,11 +122,31 @@ func (c *ProbeController) RunSOVRefresh(ctx *gin.Context) {
 // RunSourceSync 手动触发信源目录同步
 // POST /geo/probe/run-source-sync
 func (c *ProbeController) RunSourceSync(ctx *gin.Context) {
-	if _, err := service.GetGeoJobManager().TriggerForTenant(ctx.Request.Context(), service.JobSourceSync); err != nil {
+	triggerProbeJob(ctx, service.JobSourceSync, "已启动信源同步任务")
+}
+
+func triggerProbeJob(ctx *gin.Context, jobName, successMessage string) {
+	outcome, err := service.GetGeoJobManager().TriggerForTenantOutcome(ctx.Request.Context(), jobName)
+	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
-	response.Success(ctx, gin.H{"started": true}, "已启动信源同步任务")
+	switch outcome {
+	case service.GeoJobTriggerStarted:
+		response.Success(ctx, gin.H{"started": true}, successMessage)
+	case service.GeoJobTriggerAccessDenied:
+		response.Error(ctx, http.StatusForbidden, "未配置 GEO 或无主动开通记录，无法触发该任务")
+	case service.GeoJobTriggerAccessCheckFailed:
+		response.Error(ctx, http.StatusServiceUnavailable, "GEO 权限校验失败，请稍后重试")
+	case service.GeoJobTriggerAlreadyRunning:
+		response.Success(ctx, gin.H{"started": false}, "任务上一轮仍在运行，已跳过")
+	case service.GeoJobTriggerLocked:
+		response.Success(ctx, gin.H{"started": false}, "任务正在其他实例运行，已跳过")
+	case service.GeoJobTriggerRecoveryFailed:
+		response.Error(ctx, http.StatusServiceUnavailable, "回收旧运行记录失败，任务未启动")
+	default:
+		response.Error(ctx, http.StatusInternalServerError, "任务触发结果未知")
+	}
 }
 
 // @Summary      返回当前装配的所有引擎名

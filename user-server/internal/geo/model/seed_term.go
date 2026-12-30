@@ -16,9 +16,8 @@ const (
 
 // GeoSeedTerm GEO 关键词种子词条（数据库驱动，替代硬编码 TechStackAttrs）。
 //
-// 独立部署的首轮运行时若表为空，由 SeedTermService 用内置缺省包
-// （TechStackAttrs + BusinessLines + 品牌组合）自动播种；之后 DB 即唯一
-// 真实来源，可经 /geo/seed-terms 接口查看与维护。
+// DB 是唯一真实来源，可经 /geo/seed-terms 接口查看与维护；空表不再自动
+// 播种，缺省包（TechStackAttrs + BusinessLines + 品牌组合）只由显式重播写入。
 type GeoSeedTerm struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 

@@ -51,10 +51,11 @@ func TestStartJobForTenant_ReleasesLockWhenNotHandedOff(t *testing.T) {
 
 	lock := &recordingLockRepo{acquired: true}
 	m := &JobManager{
-		runRepo: nil, // 故意不装配 ⇒ Create 必然 panic
-		running: map[jobKey]*atomic.Bool{},
-		specs:   map[jobKey]string{},
-		entryID: map[jobKey]cron.EntryID{},
+		runRepo:    nil, // 故意不装配 ⇒ Create 必然 panic
+		accessRepo: &fakeGeoAccessRepository{allowed: true},
+		running:    map[jobKey]*atomic.Bool{},
+		specs:      map[jobKey]string{},
+		entryID:    map[jobKey]cron.EntryID{},
 	}
 	m.lockRepo = lock
 
@@ -99,11 +100,12 @@ func TestStartJobForTenant_ReleasesLockOnNormalPath(t *testing.T) {
 
 	lock := &recordingLockRepo{acquired: true}
 	m := &JobManager{
-		runRepo: repository.NewGeoJobRunRepositoryWithDB(database),
-		cfgRepo: repository.NewGeoConfigRepositoryWithDB(database),
-		running: map[jobKey]*atomic.Bool{},
-		specs:   map[jobKey]string{},
-		entryID: map[jobKey]cron.EntryID{},
+		runRepo:    repository.NewGeoJobRunRepositoryWithDB(database),
+		cfgRepo:    repository.NewGeoConfigRepositoryWithDB(database),
+		accessRepo: &fakeGeoAccessRepository{allowed: true},
+		running:    map[jobKey]*atomic.Bool{},
+		specs:      map[jobKey]string{},
+		entryID:    map[jobKey]cron.EntryID{},
 	}
 	m.lockRepo = lock
 
@@ -133,9 +135,10 @@ func TestStartJobForTenant_ReleasesLockOnNormalPath(t *testing.T) {
 func TestStartJobForTenant_NoLockMeansNoRelease(t *testing.T) {
 	lock := &recordingLockRepo{acquired: false}
 	m := &JobManager{
-		running: map[jobKey]*atomic.Bool{},
-		specs:   map[jobKey]string{},
-		entryID: map[jobKey]cron.EntryID{},
+		accessRepo: &fakeGeoAccessRepository{allowed: true},
+		running:    map[jobKey]*atomic.Bool{},
+		specs:      map[jobKey]string{},
+		entryID:    map[jobKey]cron.EntryID{},
 	}
 	m.lockRepo = lock
 

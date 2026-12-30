@@ -44,6 +44,41 @@ const (
 	geoJobTerminalWriteTimeout = 5 * time.Second
 )
 
+type GeoJobTriggerOutcome string
+
+const (
+	GeoJobTriggerStarted           GeoJobTriggerOutcome = "started"
+	GeoJobTriggerAccessDenied      GeoJobTriggerOutcome = "access_denied"
+	GeoJobTriggerAccessCheckFailed GeoJobTriggerOutcome = "access_check_failed"
+	GeoJobTriggerAlreadyRunning    GeoJobTriggerOutcome = "already_running"
+	GeoJobTriggerLocked            GeoJobTriggerOutcome = "locked"
+	GeoJobTriggerRecoveryFailed    GeoJobTriggerOutcome = "recovery_failed"
+)
+
+func geoJobOutcomePriority(outcome GeoJobTriggerOutcome) int {
+	switch outcome {
+	case GeoJobTriggerStarted:
+		return 5
+	case GeoJobTriggerAccessCheckFailed:
+		return 4
+	case GeoJobTriggerRecoveryFailed:
+		return 3
+	case GeoJobTriggerAccessDenied:
+		return 2
+	case GeoJobTriggerLocked:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func combineGeoJobOutcomes(current, next GeoJobTriggerOutcome) GeoJobTriggerOutcome {
+	if geoJobOutcomePriority(next) > geoJobOutcomePriority(current) {
+		return next
+	}
+	return current
+}
+
 // jobKey 「任务 × 租户」维度的调度/互斥/记账键。
 //
 // 为什么必须含租户（二审 P1-2）：geo_config.cron_specs 是**逐租户持久化**的
@@ -354,51 +389,60 @@ func (m *JobManager) validSpec(spec string) error {
 // (false, err) 表示任务名未知或租户枚举不可用（fail-closed，不猜测租户集合）。
 // cron 派发走 registerLocked 闭包里的 startJobForTenant（单租户），不经本方法，
 // 因此不存在双重扇出。
-func (m *JobManager) StartJob(name, trigger string) (bool, error) {
+func (m *JobManager) StartJobOutcome(name, trigger string) (GeoJobTriggerOutcome, error) {
 	def, ok := m.defByName(name)
 	if !ok {
-		return false, fmt.Errorf("未知任务: %s", name)
+		return "", fmt.Errorf("未知任务: %s", name)
 	}
-	started := false
+	outcome := GeoJobTriggerAlreadyRunning
 	if _, err := tenant.Fanout(context.Background(), nil, func(ctx context.Context, tid uint) (int64, error) {
-		if m.startJobForTenant(def, ctx, trigger, tid) {
-			started = true
-		}
+		current := m.startJobForTenantOutcome(def, ctx, trigger, tid)
+		outcome = combineGeoJobOutcomes(outcome, current)
 		return 0, nil
 	}); err != nil {
-		return false, err
+		return "", err
 	}
-	return started, nil
+	return outcome, nil
 }
 
-func (m *JobManager) keywordPipelineTenantAllowed(ctx context.Context, tid uint) bool {
+func (m *JobManager) StartJob(name, trigger string) (bool, error) {
+	outcome, err := m.StartJobOutcome(name, trigger)
+	return outcome == GeoJobTriggerStarted, err
+}
+
+func (m *JobManager) checkGeoJobTenantAccess(ctx context.Context, tid uint, jobName string) (bool, GeoJobTriggerOutcome) {
 	if m.accessRepo == nil {
-		logger.Warn(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）缺少 GEO 权限判定仓储，跳过本次触发", JobKeywordPipeline, tid))
-		return false
+		logger.Warn(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）缺少 GEO 权限判定仓储，跳过本次触发", jobName, tid))
+		return false, GeoJobTriggerAccessCheckFailed
 	}
 	allowed, err := m.accessRepo.HasExplicitAccess(tenant.OnlyTenant(ctx, tid))
 	if err != nil {
-		logger.Warn(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）GEO 权限判定失败，跳过本次触发: %v", JobKeywordPipeline, tid, err))
-		return false
+		logger.Warn(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）GEO 权限判定失败，跳过本次触发: %v", jobName, tid, err))
+		return false, GeoJobTriggerAccessCheckFailed
 	}
 	if !allowed {
-		logger.Info(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）未配置 GEO 或无主动开通记录，跳过本次触发", JobKeywordPipeline, tid))
+		logger.Info(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）未配置 GEO 或无主动开通记录，跳过本次触发", jobName, tid))
+		return false, GeoJobTriggerAccessDenied
 	}
-	return allowed
+	return true, ""
 }
 
-// startJobForTenant 单租户启动：running 互斥 → 分布式锁（键含租户）→ 在**本租户**
-// ctx 下落运行记录 → 异步执行。调用方 ctx 必须已绑定 tid（cron 闭包 / Fanout 回调）。
+// startJobForTenant 单租户启动：GEO 准入 → running 互斥 → 分布式锁（键含租户）
+// → 在**本租户** ctx 下落运行记录 → 异步执行；调用方 ctx 必须已绑定 tid。
 // 返回 true 表示本次真的启动了。
 func (m *JobManager) startJobForTenant(def geoJobDef, ctx context.Context, trigger string, tid uint) bool {
-	if def.Name == JobKeywordPipeline && !m.keywordPipelineTenantAllowed(ctx, tid) {
-		return false
+	return m.startJobForTenantOutcome(def, ctx, trigger, tid) == GeoJobTriggerStarted
+}
+
+func (m *JobManager) startJobForTenantOutcome(def geoJobDef, ctx context.Context, trigger string, tid uint) GeoJobTriggerOutcome {
+	if allowed, outcome := m.checkGeoJobTenantAccess(ctx, tid, def.Name); !allowed {
+		return outcome
 	}
 	k := jobKey{name: def.Name, tenant: tid}
 	flag := m.runningFor(k)
 	if !flag.CompareAndSwap(false, true) {
 		logger.Info(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）上一轮仍在运行，跳过本次触发（trigger=%s）", def.Name, tid, trigger))
-		return false
+		return GeoJobTriggerAlreadyRunning
 	}
 
 	// 分布式锁：多实例部署时防止同一任务（同一租户）重复执行。
@@ -414,7 +458,7 @@ func (m *JobManager) startJobForTenant(def geoJobDef, ctx context.Context, trigg
 		case !locked:
 			logger.Info(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）已被其他实例锁定，跳过本次触发（trigger=%s）", def.Name, tid, trigger))
 			flag.Store(false)
-			return false
+			return GeoJobTriggerLocked
 		default:
 			lockHandle = handle
 		}
@@ -435,7 +479,7 @@ func (m *JobManager) startJobForTenant(def geoJobDef, ctx context.Context, trigg
 		cancel()
 		if err != nil {
 			logger.Error(err, fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）回收旧运行记录失败，跳过本次触发", def.Name, tid))
-			return false
+			return GeoJobTriggerRecoveryFailed
 		}
 	}
 
@@ -460,7 +504,7 @@ func (m *JobManager) startJobForTenant(def geoJobDef, ctx context.Context, trigg
 	// 上面的兜底 defer 会以为"没交接"而重复释放（Release 幂等，但语义上不该发生）。
 	handedOff = true
 	go m.execute(def, runID, trigger, ctx, tid, flag, lockHandle)
-	return true
+	return GeoJobTriggerStarted
 }
 
 // acquireDistributedLock 尝试获取分布式锁（基于数据库 advisory lock）
@@ -676,22 +720,31 @@ func (m *JobManager) Trigger(name string) (bool, error) {
 	return m.StartJob(name, "manual")
 }
 
+func (m *JobManager) TriggerOutcome(name string) (GeoJobTriggerOutcome, error) {
+	return m.StartJobOutcome(name, "manual")
+}
+
 // TriggerForTenant 当前请求租户手动触发。普通用户页面上的「刷新/立即执行」
 // 必须走这里：调用 Trigger 会扇出到所有租户，等于用 A 的点击消耗 B 的额度
 // 并写 B 的数据。运行体脱离请求取消，但保留租户绑定。
 func (m *JobManager) TriggerForTenant(ctx context.Context, name string) (bool, error) {
+	outcome, err := m.TriggerForTenantOutcome(ctx, name)
+	return outcome == GeoJobTriggerStarted, err
+}
+
+func (m *JobManager) TriggerForTenantOutcome(ctx context.Context, name string) (GeoJobTriggerOutcome, error) {
 	def, ok := m.defByName(name)
 	if !ok {
-		return false, fmt.Errorf("未知任务: %s", name)
+		return "", fmt.Errorf("未知任务: %s", name)
 	}
 	tid, ok := tenant.FromContext(ctx)
 	if !ok {
 		if tenant.IsMultiTenant() {
-			return false, errors.New("当前请求缺少租户上下文")
+			return "", errors.New("当前请求缺少租户上下文")
 		}
 		tid = tenant.DefaultTenantID
 	}
-	return m.startJobForTenant(def, tenant.WithTenantID(context.Background(), tid), "manual", tid), nil
+	return m.startJobForTenantOutcome(def, tenant.WithTenantID(context.Background(), tid), "manual", tid), nil
 }
 
 func (m *JobManager) defByName(name string) (geoJobDef, bool) {

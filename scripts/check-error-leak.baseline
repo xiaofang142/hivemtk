@@ -337,7 +337,7 @@ internal/geo/controller/keyword_mining.go	1	"response.Error(ctx,http.StatusInter
 internal/geo/controller/keyword_mining.go	3	"response.Error(ctx,http.StatusInternalServerError,err.Error())"
 internal/geo/controller/llm_error.go	1	"response.ErrorWithCode(c,utils.ErrorCodeServiceUnavailable,http.StatusServiceUnavailable,err.Error())"
 internal/geo/controller/platform.go	2	"response.BusinessError(ctx,err.Error())"
-internal/geo/controller/probe.go	4	"response.Error(ctx,http.StatusBadRequest,err.Error())"
+internal/geo/controller/probe.go	2	"response.Error(ctx,http.StatusBadRequest,err.Error())"
 internal/geo/controller/probe.go	1	"response.Error(ctx,http.StatusInternalServerError,err.Error())"
 internal/geo/controller/push.go	1	"response.Error(ctx,http.StatusBadRequest,err.Error())"
 internal/geo/controller/push.go	1	"response.Error(ctx,http.StatusInternalServerError,err.Error())"

@@ -27,11 +27,12 @@ func recoveryTestManager(t *testing.T, mode tenant.Mode) (*JobManager, *gorm.DB)
 	oldDB := testGlobalDBSwap(t, database)
 	t.Cleanup(func() { db.SetTestDB(oldDB) })
 	return &JobManager{
-		runRepo: repository.NewGeoJobRunRepositoryWithDB(database),
-		cfgRepo: repository.NewGeoConfigRepositoryWithDB(database),
-		running: map[jobKey]*atomic.Bool{},
-		specs:   map[jobKey]string{},
-		entryID: map[jobKey]cron.EntryID{},
+		runRepo:    repository.NewGeoJobRunRepositoryWithDB(database),
+		cfgRepo:    repository.NewGeoConfigRepositoryWithDB(database),
+		accessRepo: &fakeGeoAccessRepository{allowed: true},
+		running:    map[jobKey]*atomic.Bool{},
+		specs:      map[jobKey]string{},
+		entryID:    map[jobKey]cron.EntryID{},
 	}, database
 }
 

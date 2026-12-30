@@ -41,7 +41,8 @@ func TestRetentionClosure_OnlyApprovedTablesDeleteExpiredRecords(t *testing.T) {
 		&model.HandoffDecisionRecord{}, &model.TraceEvent{},
 		&model.PlatformLLMUsageRecord{}, &model.OperationLog{},
 		&geomodel.GeoCrawlerVisit{}, &model.LeadAnalysisCycle{},
-		&model.MessageTrace{}, &model.LeadMiningJudgement{})
+		&model.MessageTrace{}, &model.LeadMiningJudgement{},
+		&model.AgentQualityReceipt{}, &model.LeadAnalysisReceipt{})
 	specs := retentionTableSpecs()
 	expiredAt := time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)
 	for index, spec := range specs {
@@ -54,6 +55,7 @@ func TestRetentionClosure_OnlyApprovedTablesDeleteExpiredRecords(t *testing.T) {
 	approved := map[string]bool{
 		"trace_events": true, "geo_crawler_visits": true, "lead_analysis_cycles": true,
 		"message_trace": true, "lead_mining_judgements": true,
+		"llm_routing_logs": true, "agent_quality_receipts": true, "lead_analysis_receipts": true,
 	}
 	for index, spec := range specs {
 		result := results[index]

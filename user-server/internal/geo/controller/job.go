@@ -52,16 +52,27 @@ func (c *JobController) Runs(ctx *gin.Context) {
 // Trigger 手动触发任务
 // POST /geo/jobs/:name/trigger
 func (c *JobController) Trigger(ctx *gin.Context) {
-	started, err := c.jm.Trigger(ctx.Param("name"))
+	outcome, err := c.jm.TriggerOutcome(ctx.Param("name"))
 	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !started {
+	switch outcome {
+	case service.GeoJobTriggerStarted:
+		response.Success(ctx, gin.H{"started": true}, "任务已启动，可在 /geo/jobs/runs 查看执行历史")
+	case service.GeoJobTriggerAccessDenied:
+		response.Error(ctx, http.StatusForbidden, "未配置 GEO 或无主动开通记录，无法触发该任务")
+	case service.GeoJobTriggerAccessCheckFailed:
+		response.Error(ctx, http.StatusServiceUnavailable, "GEO 权限校验失败，请稍后重试")
+	case service.GeoJobTriggerAlreadyRunning:
 		response.Error(ctx, http.StatusConflict, "任务上一轮仍在运行，已跳过本次触发")
-		return
+	case service.GeoJobTriggerLocked:
+		response.Error(ctx, http.StatusConflict, "任务正在其他实例运行，已跳过本次触发")
+	case service.GeoJobTriggerRecoveryFailed:
+		response.Error(ctx, http.StatusServiceUnavailable, "回收旧运行记录失败，任务未启动")
+	default:
+		response.Error(ctx, http.StatusInternalServerError, "任务触发结果未知")
 	}
-	response.Success(ctx, gin.H{"started": true}, "任务已启动，可在 /geo/jobs/runs 查看执行历史")
 }
 
 // @Summary      调度已更新

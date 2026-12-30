@@ -988,6 +988,12 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "retention", Key: "operation_logs_days", Name: "操作日志保留天数（自动调度）",
 			Description: "operation_logs（每管理操作落一行）保留多少天：后台保留清理删除 created_at 早于「现在-本参数天」的行。这是自动调度口径；人工清理端点 POST /api/operation-logs/clean（before_date/days，缺省 90 天）原样保留，两者幂等叠加不冲突。90 天对齐人工端点缺省。读取点 internal/service/retention_cleanup_tables.go 的 operation_logs Days 闭包，每轮清理热读（缓存 TTL 60s）",
 			ValueType:   "int", Unit: "天", DefaultValue: "90", Min: strPtr("1"), Max: strPtr("3650"), Step: strPtr("1"), Category: "日志清理"},
+		{Group: "retention", Key: "agent_quality_receipts_days", Name: "入站资格收据保留天数",
+			Description: "agent_quality_receipts（入站消息资格评估收据，随消息写入）保留多少天：后台保留清理删除 created_at 早于「现在-本参数天」的行。读侧消息旅程最长 30 天窗口、质量周样本按周窗口读取，默认保留 30 天覆盖最大读窗；调小后更早旅程与周样本分母不完整。读取点 internal/service/retention_cleanup_tables.go 的 agent_quality_receipts Days 闭包，每轮清理热读（缓存 TTL 60s）",
+			ValueType:   "int", Unit: "天", DefaultValue: "30", Min: strPtr("1"), Max: strPtr("3650"), Step: strPtr("1"), Category: "日志清理"},
+		{Group: "retention", Key: "lead_analysis_receipts_days", Name: "线索分析收据保留天数",
+			Description: "lead_analysis_receipts（消息进入线索分析批的收据，复合主键）保留多少天：后台保留清理只删除 state 为 consumed/review 且 created_at 早于「现在-本参数天」的行，默认 7 天；pending/frozen 仍可能被活跃分析周期引用，永不自动删除。调小后已消费收据不可回看。读取点 internal/service/retention_cleanup_tables.go 的 lead_analysis_receipts Days 闭包，每轮清理热读（缓存 TTL 60s）",
+			ValueType:   "int", Unit: "天", DefaultValue: "7", Min: strPtr("1"), Max: strPtr("3650"), Step: strPtr("1"), Category: "日志清理"},
 
 		{Group: "retention", Key: "message_retention_enabled", Name: "消息正文保留清理开关",
 			Description: "按租户开关消息正文类表的自动保留清理（message_hub / session_messages / inbox_conversations / webhook_events）。默认 false = 不清理，保持升级前行为；打开后仍受 dry-run 开关与各表保留天数约束。关闭只停自动清理，不影响按客户/会话的显式清理接口。读取点 internal/service/message_retention_tables.go 的 messageRetentionEnabled，每轮清理热读（缓存 TTL 60s）；SaaS 模式按租户覆盖",

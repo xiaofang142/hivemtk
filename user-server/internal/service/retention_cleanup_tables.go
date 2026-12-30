@@ -1,27 +1,8 @@
 package service
 
-// retention_cleanup_tables.go CC-04 刀2：九表接入规格（八张高写入自观测/审计表
-// + operation_logs 自动调度口径）。
-//
-// 窗口定档（逐表依据与种子 DefaultValue 同值；改一处要改两处）：
-//   - api_logs 30d：引擎级每请求落一行、请求/响应体可达 16KB（MA A2 同源），
-//     全仓零读端（纯引擎自观测），对齐 message_trace 掩码窗 30 天量级；
-//   - llm_routing_logs 90d：报表/日报聚合读取窗均有界（controller 缺省 7d、
-//     月度类 ≤90d），对齐 operation_log 缺省 90d；
-//   - tool_call_audits 90d：W-6 工具审计落库链，审计面从宽；
-//   - feature_flag_eval_logs 30d：纯自观测（ListEvalLogs 只读近期 limit）；
-//   - layer_decision_logs 30d：路由决策自观测（Recent/GetByTraceID 近期排障）；
-//   - handoff_decisions 90d：转派决策审计面从宽（转派链 cron 扫的是
-//     customer_sessions，本表无活链读依赖）；
-//   - trace_events 30d：LLM 调用批量落，trace 列表只展示近期 limit 50；
-//   - platform_llm_usage_records 180d：PLT-01 读端已上线（2026-11-11 校准批
-//     裁决），运营分析+审计对账长尾从宽；
-//   - operation_logs 90d：对齐既有手动清理端点缺省 days=90（人工端点保留不动，
-//     本规格只补自动调度）。
-//
-// Days 闭包必须以字面键调 GetInt 且同行 —— 读取点门
-// （scripts/check-config-param-readpoints.py）只认「同一行既有字面键又有 Get*(」
-// 的形状，经变量拼装的键名对门不可见。
+// retentionTableSpecs 返回保留清理规格；Days 闭包必须以字面键调 GetInt 且同行，
+// 读取点门（scripts/check-config-param-readpoints.py）只认「同一行既有字面键又有
+// Get*(」的形状，经变量拼装的键名对门不可见。
 
 import (
 	"context"
@@ -41,7 +22,7 @@ func retentionTableSpecs() []RetentionSpec {
 		},
 		{
 			Table: model.LLMRoutingLog{}.TableName(), Model: model.LLMRoutingLog{}, TimeCol: "created_at",
-			DefaultDays: 90,
+			DefaultDays: 90, AutomaticDeletionApproved: true,
 			Days: func(ctx context.Context) int {
 				return GlobalConfigParam().GetInt(ctx, "retention", "llm_routing_logs_days", 90)
 			},
@@ -107,6 +88,20 @@ func retentionTableSpecs() []RetentionSpec {
 			DefaultDays: 7, AutomaticDeletionApproved: true,
 			Days: func(ctx context.Context) int {
 				return GlobalConfigParam().GetInt(ctx, "retention", "lead_mining_judgements_days", 7)
+			},
+		},
+		{
+			Table: model.AgentQualityReceipt{}.TableName(), Model: model.AgentQualityReceipt{}, TimeCol: "created_at",
+			DefaultDays: 30, AutomaticDeletionApproved: true,
+			Days: func(ctx context.Context) int {
+				return GlobalConfigParam().GetInt(ctx, "retention", "agent_quality_receipts_days", 30)
+			},
+		},
+		{
+			Table: model.LeadAnalysisReceipt{}.TableName(), Model: model.LeadAnalysisReceipt{}, TimeCol: "created_at",
+			DefaultDays: 7, AutomaticDeletionApproved: true,
+			Days: func(ctx context.Context) int {
+				return GlobalConfigParam().GetInt(ctx, "retention", "lead_analysis_receipts_days", 7)
 			},
 		},
 		{

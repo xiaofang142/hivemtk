@@ -203,3 +203,99 @@ func TestDeleteBeforeBatch_ZeroBatchLimitDeletesNothing(t *testing.T) {
 		t.Fatalf("行被误删 = %d, want 保留 1", kept)
 	}
 }
+
+func setupRetentionReceiptsTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	db := testutil.NewTestDB(t, &model.AgentQualityReceipt{}, &model.LeadAnalysisReceipt{})
+	if db == nil {
+		t.Fatal("测试库不可达")
+	}
+	return db
+}
+
+func TestDeleteBeforeBatch_LeadAnalysisReceiptsPreservePendingAndFrozen(t *testing.T) {
+	db := setupRetentionReceiptsTestDB(t)
+	repo := NewRetentionCleanupRepoWithDB(db)
+	now := time.Now()
+	cutoff := now.Add(-7 * 24 * time.Hour).Truncate(time.Microsecond)
+	old := cutoff.Add(-time.Hour)
+	rows := []model.LeadAnalysisReceipt{
+		{TenantID: 7, HubID: 1, Module: "lead", ScopeID: "scope", State: "consumed", ReceivedAt: old, CreatedAt: old},
+		{TenantID: 7, HubID: 2, Module: "lead", ScopeID: "scope", State: "review", ReceivedAt: old, CreatedAt: old},
+		{TenantID: 7, HubID: 3, Module: "lead", ScopeID: "scope", State: "pending", ReceivedAt: old, CreatedAt: old},
+		{TenantID: 7, HubID: 4, Module: "lead", ScopeID: "scope", State: "frozen", CycleID: "cycle", ReceivedAt: old, CreatedAt: old},
+		{TenantID: 7, HubID: 5, Module: "lead", ScopeID: "scope", State: "consumed", ReceivedAt: cutoff, CreatedAt: cutoff},
+		{TenantID: 7, HubID: 6, Module: "lead", ScopeID: "scope", State: "consumed", ReceivedAt: now, CreatedAt: now},
+		{TenantID: 8, HubID: 7, Module: "lead", ScopeID: "scope", State: "consumed", ReceivedAt: old, CreatedAt: old},
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatalf("seed lead receipts: %v", err)
+	}
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	first, err := repo.DeleteBeforeBatch(ctx, model.LeadAnalysisReceipt{}, "created_at", cutoff, 1)
+	if err != nil || first != 1 {
+		t.Fatalf("首批应删 1 行，实际=%d err=%v", first, err)
+	}
+	second, err := repo.DeleteBeforeBatch(ctx, model.LeadAnalysisReceipt{}, "created_at", cutoff, 1)
+	if err != nil || second != 1 {
+		t.Fatalf("第二批应删 1 行，实际=%d err=%v", second, err)
+	}
+	third, err := repo.DeleteBeforeBatch(ctx, model.LeadAnalysisReceipt{}, "created_at", cutoff, 100)
+	if err != nil || third != 0 {
+		t.Fatalf("第三批应删 0 行，实际=%d err=%v", third, err)
+	}
+	var remaining []model.LeadAnalysisReceipt
+	if err := db.Where("tenant_id IN ?", []uint{7, 8}).Order("tenant_id, hub_id").Find(&remaining).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 5 {
+		t.Fatalf("剩余行数=%d，want 5（pending/frozen/边界/窗内/跨租户均保留）: %+v", len(remaining), remaining)
+	}
+	for _, row := range remaining {
+		if row.TenantID == 7 && (row.HubID == 1 || row.HubID == 2) {
+			t.Fatalf("过期终态行被保留: %+v", row)
+		}
+	}
+	keptOld := map[int64]bool{}
+	for _, row := range remaining {
+		if row.CreatedAt.Before(cutoff) && row.TenantID == 7 {
+			keptOld[row.HubID] = true
+		}
+	}
+	if !keptOld[3] || !keptOld[4] {
+		t.Fatalf("pending/frozen 过期行必须保留，实际旧行保留=%v", keptOld)
+	}
+}
+
+func TestDeleteBeforeBatch_AgentQualityReceiptsTTLAndTenantIsolation(t *testing.T) {
+	db := setupRetentionReceiptsTestDB(t)
+	repo := NewRetentionCleanupRepoWithDB(db)
+	now := time.Now()
+	cutoff := now.Add(-30 * 24 * time.Hour).Truncate(time.Microsecond)
+	rows := []model.AgentQualityReceipt{
+		{TenantID: 7, HubID: 1, Module: "lead", AccountID: 1, Eligibility: "eligible", ReceivedAt: cutoff.Add(-time.Hour), CreatedAt: cutoff.Add(-time.Hour)},
+		{TenantID: 7, HubID: 2, Module: "lead", AccountID: 1, Eligibility: "eligible", ReceivedAt: cutoff, CreatedAt: cutoff},
+		{TenantID: 7, HubID: 3, Module: "lead", AccountID: 1, Eligibility: "eligible", ReceivedAt: now, CreatedAt: now},
+		{TenantID: 8, HubID: 4, Module: "lead", AccountID: 1, Eligibility: "eligible", ReceivedAt: cutoff.Add(-time.Hour), CreatedAt: cutoff.Add(-time.Hour)},
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatalf("seed quality receipts: %v", err)
+	}
+	n, err := repo.DeleteBeforeBatch(tenant.WithTenantID(context.Background(), 7), model.AgentQualityReceipt{}, "created_at", cutoff, 100)
+	if err != nil || n != 1 {
+		t.Fatalf("应只删本租户窗外 1 行，实际=%d err=%v", n, err)
+	}
+	var remaining []model.AgentQualityReceipt
+	if err := db.Order("hub_id").Find(&remaining).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 3 {
+		t.Fatalf("剩余行数=%d，want 3: %+v", len(remaining), remaining)
+	}
+	if remaining[0].HubID != 2 || remaining[1].HubID != 3 || remaining[2].HubID != 4 {
+		t.Fatalf("保留行不符: %+v", remaining)
+	}
+}
