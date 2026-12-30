@@ -106,7 +106,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, watch } from 'vue'
 import { geoApi } from '@/api/geo'
 import i18n from '@/i18n'
 const tab = ref('llms')
@@ -138,6 +138,12 @@ async function loadPreview(key) {
   }
 }
 onMounted(() => { loadPreview('llms'); loadPreview('robots') })
+watch(tab, (currentTab) => {
+  if (currentTab !== 'sitemap') return
+  const preview = previews.sitemap
+  if (preview.loaded || preview.loading || preview.error) return
+  loadPreview('sitemap')
+})
 onUnmounted(() => { disposed = true })
 </script>
 
