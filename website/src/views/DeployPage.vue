@@ -83,6 +83,10 @@ function copyText(text) {
     error(t('复制失败'))
   }
 }
+
+function selectMethod(key) {
+  if (key === 'docker' || key === 'source') activeTab.value = key
+}
 </script>
 
 <template>
@@ -113,7 +117,7 @@ function copyText(text) {
             :key="m.key"
             class="method-card glass-card"
             :class="{ active: activeTab === m.key }"
-            @click="activeTab = m.key"
+            @click="selectMethod(m.key)"
           >
             <h3>{{ $t(m.title) }}</h3>
             <p>{{ $t(m.desc) }}</p>
@@ -158,7 +162,7 @@ function copyText(text) {
               {{ $t('复制') }}
             </button>
           </div>
-          <pre id="panel-snippet" role="tabpanel" aria-labelledby="tab-docker" class="snippet-body"><code>{{ activeTab === 'docker' ? dockerSnippet : sourceSnippet }}</code></pre>
+          <pre id="panel-snippet" role="tabpanel" :aria-labelledby="activeTab === 'docker' ? 'tab-docker' : 'tab-source'" class="snippet-body"><code>{{ activeTab === 'docker' ? dockerSnippet : sourceSnippet }}</code></pre>
         </div>
       </div>
     </section>
