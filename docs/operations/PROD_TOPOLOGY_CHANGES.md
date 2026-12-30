@@ -3345,3 +3345,14 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
   - 本次无 `user-web/bridge/**` 改动，未执行链 B/C。
 - 验证摘要：user-web 残余聚焦 18 tests、全量 311 files / 3368 tests、eslint 与 build、i18n strict 0 缺失；website 35 tests、build 与 i18n 0 缺失；user-server 定向 middleware/service/controller Go 测试、`go build ./...`、`go vet`、gofmt；platform-web 20 files / 61 tests、lint 与 build；platform-contributor 9 files / 51 tests、lint 与 build；platform-server 定向 service/repository Go 测试、build 与 vet。
 - 发布后线上复验（固定 ego-browser 空间 `hivemtk-online`，逐元素操作）：work 的 UW-01/P4-06/P4-08/P4-13/UW-P1-05 与 developer 的 CT-01/CT-02/CT-04、官网 WS-01/WS-02 通过；manage 因当前会话无平台管理员登录态未人工复验；UW-P1-02 因无有会话员工数据未直接观察；CT-03/CT-05 部分复验（未执行资料保存写入）。完整证据见 `docs/audits/2026-12-29-online-ui-full/reports/POST-DEPLOY-VERIFY.md`。
+
+## 2026-12-30 GEO 关键词管线租户门控与空表播种取消发布（链 A）
+
+- 数据清理（生产只读核查后执行）：`geo_keywords` 清理前 2,777,089 行（租户 18 为 20,990 行，其余 136 个租户 2,756,099 行、表总 1,628 MB）；执行 `DELETE FROM geo_keywords WHERE tenant_id <> 18`（2,756,099 行）后 `VACUUM (FULL, ANALYZE) geo_keywords`，清理后 20,990 行全部属于租户 18，表 8,928 kB（heap 6,496 kB、索引 2,424 kB）；根盘 used 由 64G 降至 63G、avail 14G（83%）。未删除 `geo_seed_terms` 或其他表数据。
+- 根因与修复（提交 `f56c7eb49 fix(user-server): 按租户门控GEO关键词管线并取消空表自动播种`，已推送双远端）：
+  - 原 `SetupGeoJobs` 经 `tenant.Fanout` 对全部活跃租户注册 GEO 定时任务，`keyword_pipeline` 空表自动播种 207 条通用种子并展开约 2 万关键词/租户，导致 137 个租户均生成关键词；`tenant_modules.geo` 全为 `source=gift` 的自动赠送，不能代表主动开通。
+  - 新增 `internal/geo/repository/access.go`：`HasExplicitAccess` 仅放行存在 `geo_config` 或 `tenant_modules.geo` 为 active、未过期且 `source IN ('purchase','dependency','manual')` 的租户，`gift/default_base` 拒绝；`JobManager.startJobForTenant` 对 `keyword_pipeline`（cron/手动/TriggerForTenant 全入口）在加锁与写 `geo_job_runs` 前逐租户门控，异常 fail-closed，其它 GEO 任务不变。
+  - `LoadSeedMatrix` 取消空表自动 `UpsertBatch` 通用种子与读取失败硬编码默认矩阵兜底，仅读取 `geo_seed_terms`，空表或读取失败返回空；保留显式 `ReseedDefaults` 管理端重播。
+- 验证：`go test -p 1 -count=1 ./internal/geo/...` 全通过（新增 access/seed_term/job_manager 门控单测）；`go vet ./internal/geo/repository ./internal/geo/service`、`scripts/check-architecture.sh`、`./scripts/check_naked_goroutine.sh`、`./scripts/check-gorm-only.sh` 通过。
+- 生产发布：`deploy/deploy-api.sh` 全量 `make test-go` 在 `f56c7eb49` 通过；首次构建因其他会话同期提交 docs-only `835674fae` 触发二进制 revision 校验拒绝（未上传）；核对 `835674fae` 仅修改 `docs/operations/PROD_TOPOLOGY_CHANGES.md` 后以 `--skip-tests` 重跑发布成功（`go vet ./...` + 交叉编译 + 健康检查 + 默认口令探针 GREEN）。线上二进制 sha256 `78b758ee03e0fe055bf5543f824e6c44e2d68d8120fbe5ca377862c9c9272813`，镜像 `sha256:781490121216b80b61e1a6d104d625f7a4046503ec02caa4d9ab66ce36d03502`，容器启动 `2026-12-30T06:26:16.166518649Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261230-142547`，schema sha256 `a516d2ebb1fa8fb9d59dd60d5e48601ad8844924e3a8cba122e7ac6e6f9e0240`；`deploy/.api-deploy-state.json` 已同步。
+- 发布后核查：`mtk-user-server` Up、容器内与公网 `/api/health` 返回 ok；`geo_keywords` 20,990 行且 `tenant_id<>18` 为 0；`geo_config` 仅租户 18、71；`tenant_modules.geo` 仍为 132 条 gift active；启动日志无 panic/fatal（仅既有 `record not found` 查询噪音）。
