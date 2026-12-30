@@ -249,6 +249,7 @@ function isSupplyChainEmployeeDeepLink(to) {
 }
 
 router.beforeEach(async (to, from, next) => {
+  if (to.name !== 'NotFound') ElMessage.closeAll()
   const userStoreEarly = useUserStore()
   const hadTokenAtGuardStart = !!userStoreEarly.token
   const routeLoaded = await ensureRouteLoaded(to.path);
