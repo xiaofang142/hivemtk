@@ -546,7 +546,7 @@
     "customer360SupplyChain": "Цепочка поставок",
     "supplyChainConfig": "Агент цепочки поставок",
     "supplyChainWorkspace": "Рабочая область цепочки поставок",
-    "leadNotifyRoutes": "Маршруты уведомлений",
+    "leadNotifyRoutes": "Настройки уведомлений сотрудников",
     "leadEvidence": "Оценка и доказательства",
     "leadArchive": "Архив лидов",
     "leadScopedList": "Клиенты и сообщения в зоне доступа",

@@ -546,7 +546,7 @@
     "customer360SupplyChain": "供应链",
     "supplyChainConfig": "供应链智能体",
     "supplyChainWorkspace": "供应链工作台",
-    "leadNotifyRoutes": "线索通知路由",
+    "leadNotifyRoutes": "员工通知设置",
     "leadEvidence": "判定与证据",
     "leadArchive": "线索归档",
     "leadScopedList": "权限内客户与消息",

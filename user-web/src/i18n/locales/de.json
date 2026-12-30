@@ -546,7 +546,7 @@
     "customer360SupplyChain": "Lieferkette",
     "supplyChainConfig": "Lieferketten-Agent",
     "supplyChainWorkspace": "Lieferketten-Arbeitsbereich",
-    "leadNotifyRoutes": "Lead-Benachrichtigungsrouten",
+    "leadNotifyRoutes": "Mitarbeiter-Benachrichtigungseinstellungen",
     "leadEvidence": "Bewertung & Beweise",
     "leadArchive": "Lead-Archiv",
     "leadScopedList": "Kunden & Nachrichten im Zugriffsbereich",

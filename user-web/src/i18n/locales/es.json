@@ -546,7 +546,7 @@
     "customer360SupplyChain": "Cadena de suministro",
     "supplyChainConfig": "Agente de cadena de suministro",
     "supplyChainWorkspace": "Área de trabajo de cadena de suministro",
-    "leadNotifyRoutes": "Rutas de notificación",
+    "leadNotifyRoutes": "Configuración de notificaciones de empleados",
     "leadEvidence": "Juicio y evidencias",
     "leadArchive": "Archivo de leads",
     "leadScopedList": "Clientes y mensajes en el ámbito",
