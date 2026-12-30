@@ -106,6 +106,7 @@ export const useUserStore = defineStore('user', () => {
     cookieSession.value = false
     restorePromise = null
     localStorage.removeItem('token')
+    localStorage.removeItem('hmtk_token')
     localStorage.removeItem('user_info')
     // 清掉模块级实体选项缓存：否则 60s TTL 内下一位登录用户会拿到
     // 上一租户/用户的员工与客户姓名+ID（labelOf/optionLabel 直接回显）。
@@ -125,6 +126,7 @@ export const useUserStore = defineStore('user', () => {
       token.value = legacyToken
       localStorage.removeItem('token')
     }
+    localStorage.removeItem('hmtk_token')
     const savedUserInfo = localStorage.getItem('user_info')
     if (savedUserInfo) {
       try {

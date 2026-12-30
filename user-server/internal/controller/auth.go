@@ -253,10 +253,12 @@ func (c *AuthController) Logout(ctx *gin.Context) {
 		if token != "" {
 			_ = c.authService.Logout(ctx.Request.Context(), token)
 		}
-	} else if ck := middleware.AuthCookieToken(ctx); ck != "" {
+	} else if cookieTokens := middleware.AuthCookieTokens(ctx); len(cookieTokens) > 0 {
 		// P2-7：Cookie 通道登出同样要拉黑令牌（HttpOnly 下前端拿不到值，
 		// 吊销只能在服务端做），并撤销 Cookie。
-		_ = c.authService.Logout(ctx.Request.Context(), ck)
+		for _, cookieToken := range cookieTokens {
+			_ = c.authService.Logout(ctx.Request.Context(), cookieToken)
+		}
 	}
 	middleware.ClearAuthCookie(ctx)
 	response.Success(ctx, nil, "登出成功")

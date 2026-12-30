@@ -280,12 +280,17 @@ func (s *SalesPersonaService) ListStaffs(ctx context.Context) ([]map[string]any,
 		if name == "" {
 			name = strconv.FormatUint(uint64(r.AgentID), 10)
 		}
+		overallScore := 0.0
+		if report, reportErr := s.BuildReport(ctx, r.AgentID); reportErr == nil && report != nil {
+			overallScore = report.OverallScore
+		}
 		out[i] = map[string]any{
 			"id":            r.AgentID,
 			"staff_id":      r.AgentID,
 			"name":          name,
 			"staff_name":    name,
 			"session_count": r.Count,
+			"overall_score": overallScore,
 		}
 	}
 	return out, nil

@@ -28,8 +28,8 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
 <style scoped>
 .back-to-top {
   position: fixed;
-  right: 28px;
-  bottom: 28px;
+  right: 24px;
+  bottom: 92px;
   width: 48px;
   height: 48px;
   border-radius: 50%;
@@ -60,6 +60,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
   height: 20px;
   position: relative;
   z-index: 1;
+  pointer-events: none;
 }
 
 /* 印章风内圈装饰 */
@@ -83,8 +84,8 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
 
 @media (max-width: 480px) {
   .back-to-top {
-    right: 20px;
-    bottom: 20px;
+    right: 24px;
+    bottom: 92px;
     width: 44px;
     height: 44px;
   }

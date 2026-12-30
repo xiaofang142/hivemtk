@@ -546,7 +546,7 @@
     "customer360SupplyChain": "サプライチェーン",
     "supplyChainConfig": "サプライチェーンエージェント",
     "supplyChainWorkspace": "サプライチェーンワークスペース",
-    "leadNotifyRoutes": "リード通知ルート",
+    "leadNotifyRoutes": "従業員通知設定",
     "leadEvidence": "判定と証拠",
     "leadArchive": "リードアーカイブ",
     "leadScopedList": "権限内顧客とメッセージ",

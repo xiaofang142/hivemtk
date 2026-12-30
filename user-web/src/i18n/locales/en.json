@@ -546,7 +546,7 @@
     "customer360SupplyChain": "Supply Chain",
     "supplyChainConfig": "Supply Chain Agent",
     "supplyChainWorkspace": "Supply Chain Workspace",
-    "leadNotifyRoutes": "Lead Notify Routes",
+    "leadNotifyRoutes": "Employee Notification Settings",
     "leadEvidence": "Judgement & Evidence",
     "leadArchive": "Lead Archive",
     "leadScopedList": "In-Scope Customers & Messages",

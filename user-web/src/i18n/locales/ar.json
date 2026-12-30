@@ -526,7 +526,7 @@
     "customer360SupplyChain": "سلسلة التوريد",
     "supplyChainConfig": "وكيل سلسلة التوريد",
     "supplyChainWorkspace": "مساحة عمل سلسلة التوريد",
-    "leadNotifyRoutes": "مسارات الإشعارات",
+    "leadNotifyRoutes": "إعدادات إشعارات الموظفين",
     "leadEvidence": "التقييم والأدلة",
     "leadArchive": "أرشيف العملاء المحتملين",
     "leadScopedList": "العملاء والرسائل ضمن النطاق",
