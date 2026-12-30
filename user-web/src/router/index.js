@@ -6,6 +6,7 @@ import { usePermissionStore } from '@/stores/permission'
 import { ElMessage } from 'element-plus'
 import { reportClientDeviceOnce } from '@/utils/clientDevice'
 import { rtEnsureLoaded } from '@/utils/runtimeConfig'
+import { closePreviousPageMessages } from '@/utils/routeMessageCleanup'
 import legacyRedirectRoutes from './modules/legacyRedirects'
 
 const routeModules = import.meta.glob('./modules/*.js');
@@ -249,7 +250,7 @@ function isSupplyChainEmployeeDeepLink(to) {
 }
 
 router.beforeEach(async (to, from, next) => {
-  if (to.name !== 'NotFound') ElMessage.closeAll()
+  if (to.name !== 'NotFound') closePreviousPageMessages()
   const userStoreEarly = useUserStore()
   const hadTokenAtGuardStart = !!userStoreEarly.token
   const routeLoaded = await ensureRouteLoaded(to.path);

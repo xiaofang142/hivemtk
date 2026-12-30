@@ -794,11 +794,27 @@ const weeklyTime = computed({
   }
 })
 
+const applyStrategyResponse = (source) => {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return
+  const readField = (snakeCaseKey, camelCaseKey, fallback) => {
+    const value = source[snakeCaseKey] ?? source[camelCaseKey]
+    return value === undefined ? fallback : value
+  }
+  strategy.enabled = readField('enabled', 'enabled', strategy.enabled)
+  strategy.dailyHour = readField('daily_hour', 'dailyHour', strategy.dailyHour)
+  strategy.dailyMinute = readField('daily_minute', 'dailyMinute', strategy.dailyMinute)
+  strategy.weeklyDay = readField('weekly_day', 'weeklyDay', strategy.weeklyDay)
+  strategy.weeklyHour = readField('weekly_hour', 'weeklyHour', strategy.weeklyHour)
+  strategy.weeklyMinute = readField('weekly_minute', 'weeklyMinute', strategy.weeklyMinute)
+  strategy.retentionDays = readField('retention_days', 'retentionDays', strategy.retentionDays)
+  strategy.checksum = readField('checksum', 'checksum', strategy.checksum)
+}
+
 const loadStrategy = async () => {
   if (!userStore.isAdmin) return
   try {
     const s = await http.get('/api/backup/strategy', undefined, { _silent: true })
-    if (s && typeof s === 'object') Object.assign(strategy, s)
+    applyStrategyResponse(s)
   } catch (e) {
     handleForbidden(e)
   }
