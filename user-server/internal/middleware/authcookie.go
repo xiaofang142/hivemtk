@@ -21,6 +21,7 @@ package middleware
 //     不新增信任面。
 
 import (
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"hivemtk-user/internal/pkg/utils"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/net/publicsuffix"
 )
 
 // AuthCookieName 认证 Cookie 名。改名=全站登出，轻易别动。
@@ -43,28 +45,139 @@ func authCookieSecure() bool {
 
 // SetAuthCookie 登录/换发成功后写入 HttpOnly 会话 Cookie。
 func SetAuthCookie(c *gin.Context, token string) {
-	http.SetCookie(c.Writer, &http.Cookie{
-		Name:     AuthCookieName,
-		Value:    token,
-		Path:     "/",
-		MaxAge:   authCookieMaxAge,
-		HttpOnly: true,
-		Secure:   authCookieSecure(),
-		SameSite: http.SameSiteStrictMode,
-	})
+	http.SetCookie(c.Writer, newAuthCookie(token, "/", "", authCookieMaxAge))
 }
 
 // ClearAuthCookie 登出时撤销 Cookie（MaxAge=-1 即删除）。
 func ClearAuthCookie(c *gin.Context) {
-	http.SetCookie(c.Writer, &http.Cookie{
+	if c == nil || c.Writer == nil {
+		return
+	}
+	requestPath := ""
+	requestHost := ""
+	if c.Request != nil {
+		if c.Request.URL != nil {
+			requestPath = c.Request.URL.EscapedPath()
+			requestHost = c.Request.URL.Host
+		}
+		if c.Request.Host != "" {
+			requestHost = c.Request.Host
+		}
+	}
+	paths := authCookieClearPaths(requestPath)
+	domains := authCookieClearDomains(requestHost)
+	for _, path := range paths {
+		for _, domain := range domains {
+			http.SetCookie(c.Writer, newAuthCookie("", path, domain, -1))
+		}
+	}
+}
+
+func newAuthCookie(value, path, domain string, maxAge int) *http.Cookie {
+	return &http.Cookie{
 		Name:     AuthCookieName,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
+		Value:    value,
+		Path:     path,
+		Domain:   domain,
+		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   authCookieSecure(),
 		SameSite: http.SameSiteStrictMode,
-	})
+	}
+}
+
+func authCookieClearPaths(requestPath string) []string {
+	paths := []string{"/"}
+	seen := map[string]bool{"/": true}
+	addPath := func(path string) {
+		if !validAuthCookiePath(path) || seen[path] {
+			return
+		}
+		seen[path] = true
+		paths = append(paths, path)
+	}
+	if requestPath == "" {
+		return paths
+	}
+	for i := 1; i < len(requestPath); i++ {
+		if requestPath[i] != '/' {
+			continue
+		}
+		prefix := requestPath[:i]
+		addPath(prefix)
+		addPath(prefix + "/")
+	}
+	addPath(requestPath)
+	return paths
+}
+
+func validAuthCookiePath(path string) bool {
+	if path == "" || path[0] != '/' {
+		return false
+	}
+	for i := 0; i < len(path); i++ {
+		b := path[i]
+		if b < 0x20 || b > 0x7e || b == ';' {
+			return false
+		}
+	}
+	return true
+}
+
+func authCookieClearDomains(rawHost string) []string {
+	domains := []string{""}
+	host := normalizeRequestHost(rawHost)
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return domains
+	}
+	if net.ParseIP(host) != nil {
+		return domains
+	}
+	if !validDNSHost(host) || !strings.Contains(host, ".") {
+		return domains
+	}
+	suffix, _ := publicsuffix.PublicSuffix(host)
+	suffixLabelCount := strings.Count(suffix, ".") + 1
+	labels := strings.Split(host, ".")
+	for i := 0; i < len(labels); i++ {
+		if len(labels)-i <= suffixLabelCount {
+			break
+		}
+		domains = append(domains, strings.Join(labels[i:], "."))
+	}
+	return domains
+}
+
+func normalizeRequestHost(rawHost string) string {
+	host := strings.TrimSpace(rawHost)
+	if host == "" {
+		return ""
+	}
+	if parsedHost, _, err := net.SplitHostPort(host); err == nil {
+		host = parsedHost
+	} else if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+func validDNSHost(host string) bool {
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			b := label[i]
+			if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' {
+				continue
+			}
+			return false
+		}
+	}
+	return true
 }
 
 // AuthCookieToken 从 Cookie 取认证令牌；无 Cookie 或值为空返回空串。

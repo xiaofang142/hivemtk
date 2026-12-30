@@ -113,3 +113,153 @@ func TestAuthCookieTokens(t *testing.T) {
 		t.Fatalf("应返回全部非空认证 Cookie，实际 %v", tokens)
 	}
 }
+
+func newAuthCookieTestContext(target, host string) (*gin.Context, *httptest.ResponseRecorder) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodPost, target, nil)
+	if host != "" {
+		req.Host = host
+	}
+	c.Request = req
+	return c, w
+}
+
+func TestAuthCookie_SetSingleContract(t *testing.T) {
+	cases := []struct {
+		name       string
+		secureEnv  string
+		wantSecure bool
+		wantHeader string
+	}{
+		{
+			name:       "insecure",
+			secureEnv:  "",
+			wantSecure: false,
+			wantHeader: AuthCookieName + "=token-value; Path=/; Max-Age=86400; HttpOnly; SameSite=Strict",
+		},
+		{
+			name:       "secure",
+			secureEnv:  "1",
+			wantSecure: true,
+			wantHeader: AuthCookieName + "=token-value; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Strict",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AUTH_COOKIE_SECURE", tc.secureEnv)
+			c, w := newAuthCookieTestContext("https://www.example.com/api/auth/login", "www.example.com")
+			SetAuthCookie(c, "token-value")
+			headers := w.Header().Values("Set-Cookie")
+			if len(headers) != 1 {
+				t.Fatalf("登录只应写入一个认证 Cookie，实际 %d 个: %v", len(headers), headers)
+			}
+			if headers[0] != tc.wantHeader {
+				t.Fatalf("单 Cookie 契约不一致，期望 %q，实际 %q", tc.wantHeader, headers[0])
+			}
+			cookies := w.Result().Cookies()
+			if len(cookies) != 1 {
+				t.Fatalf("应解析出一个 Cookie，实际 %d", len(cookies))
+			}
+			cookie := cookies[0]
+			if cookie.Name != AuthCookieName || cookie.Value != "token-value" || cookie.Path != "/" || cookie.Domain != "" || cookie.MaxAge != authCookieMaxAge || !cookie.HttpOnly || cookie.Secure != tc.wantSecure || cookie.SameSite != http.SameSiteStrictMode {
+				t.Fatalf("登录 Cookie 属性异常: %+v", cookie)
+			}
+		})
+	}
+}
+
+func TestAuthCookie_ClearRemovesPathAndDomainVariants(t *testing.T) {
+	t.Setenv("AUTH_COOKIE_SECURE", "1")
+	c, w := newAuthCookieTestContext("https://www.example.com/api/auth/logout", "www.example.com:8443")
+	ClearAuthCookie(c)
+	cookies := w.Result().Cookies()
+	wantPaths := []string{"/", "/api", "/api/", "/api/auth", "/api/auth/", "/api/auth/logout"}
+	wantDomains := []string{"", "www.example.com", "example.com"}
+	got := map[string]bool{}
+	for _, cookie := range cookies {
+		if cookie.Name != AuthCookieName {
+			t.Fatalf("清理响应不得写入其他 Cookie，实际 %q", cookie.Name)
+		}
+		if cookie.Value != "" || cookie.MaxAge != -1 || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
+			t.Fatalf("清理 Cookie 属性应与登录 Cookie 一致: %+v", cookie)
+		}
+		if cookie.Domain == "com" {
+			t.Fatalf("不得清理公共后缀域 Cookie: %+v", cookie)
+		}
+		key := cookie.Domain + "|" + cookie.Path
+		if got[key] {
+			t.Fatalf("清理 Cookie 重复: %s", key)
+		}
+		got[key] = true
+	}
+	if len(cookies) != len(wantPaths)*len(wantDomains) {
+		t.Fatalf("清理 Cookie 数量应为 %d，实际 %d: %v", len(wantPaths)*len(wantDomains), len(cookies), got)
+	}
+	for _, domain := range wantDomains {
+		for _, path := range wantPaths {
+			key := domain + "|" + path
+			if !got[key] {
+				t.Fatalf("缺少清理 Cookie %s，实际 %v", key, got)
+			}
+		}
+	}
+}
+
+func TestAuthCookie_ClearDomainSafety(t *testing.T) {
+	t.Setenv("AUTH_COOKIE_SECURE", "")
+	cases := []struct {
+		name        string
+		host        string
+		wantDomains []string
+	}{
+		{"localhost with port", "localhost:8080", []string{""}},
+		{"localhost subdomain", "app.localhost:8080", []string{""}},
+		{"ipv4 with port", "127.0.0.1:8080", []string{""}},
+		{"ipv6 with port", "[::1]:8080", []string{""}},
+		{"host with port", "shop.example.com:8443", []string{"", "shop.example.com", "example.com"}},
+		{"nested subdomain", "a.b.example.com", []string{"", "a.b.example.com", "b.example.com", "example.com"}},
+		{"public suffix parent", "app.example.co.uk", []string{"", "app.example.co.uk", "example.co.uk"}},
+		{"single label", "intranet", []string{""}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, w := newAuthCookieTestContext("https://"+tc.host+"/api/auth/logout", tc.host)
+			ClearAuthCookie(c)
+			cookies := w.Result().Cookies()
+			gotDomains := map[string]bool{}
+			for _, cookie := range cookies {
+				if cookie.Name != AuthCookieName {
+					t.Fatalf("清理响应不得写入其他 Cookie，实际 %q", cookie.Name)
+				}
+				if cookie.Value != "" || cookie.MaxAge != -1 || !cookie.HttpOnly || cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
+					t.Fatalf("清理 Cookie 属性异常: %+v", cookie)
+				}
+				gotDomains[cookie.Domain] = true
+			}
+			if len(gotDomains) != len(tc.wantDomains) {
+				t.Fatalf("清理 Domain 变体数量不符，期望 %v，实际 %v", tc.wantDomains, gotDomains)
+			}
+			for _, domain := range tc.wantDomains {
+				if !gotDomains[domain] {
+					t.Fatalf("缺少清理 Domain 变体 %q，实际 %v", domain, gotDomains)
+				}
+			}
+		})
+	}
+}
+
+func TestAuthCookie_ClearRootRequestOnlyClearsRootPath(t *testing.T) {
+	t.Setenv("AUTH_COOKIE_SECURE", "")
+	c, w := newAuthCookieTestContext("http://localhost:3000/", "localhost:3000")
+	ClearAuthCookie(c)
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("根路径且无域变体时只应清理一个 Cookie，实际 %d", len(cookies))
+	}
+	cookie := cookies[0]
+	if cookie.Name != AuthCookieName || cookie.Path != "/" || cookie.Domain != "" || cookie.MaxAge != -1 || !cookie.HttpOnly || cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("根路径清理 Cookie 属性异常: %+v", cookie)
+	}
+}
