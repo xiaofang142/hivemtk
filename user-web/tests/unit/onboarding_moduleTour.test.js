@@ -156,12 +156,13 @@ describe('页内治理工具导览', () => {
   it.each([
     ['/crm/list', '<section class="crm-page"><header class="page-head"></header><div class="el-card"><form class="el-form"></form><div class="el-table"></div></div></section>'],
     ['/leads/mining-agents', '<div class="lead-mining-agents-page"><div class="page-head"></div><div class="el-table"></div></div>'],
+    ['/integration/list', '<section class="merchant-connection-panel"><form class="merchant-connection-target"></form><div class="merchant-connection-status"></div><div class="merchant-connection-actions"></div></section>'],
   ])('%s 没有受权限控制的工作流入口时仍可引导稳定内容，缺表格则拒绝', (route, html) => {
     document.querySelector('.app-main').innerHTML = html
     expect(onboarding.startPageTour(route, true)).toBe(true)
     expect(driverState.instances.at(-1).drive).toHaveBeenCalledOnce()
     onboarding.destroy()
-    document.querySelector('.el-table').remove()
+    document.querySelector('.el-table, .merchant-connection-actions').remove()
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       expect(onboarding.startPageTour(route, true)).toBe(false)

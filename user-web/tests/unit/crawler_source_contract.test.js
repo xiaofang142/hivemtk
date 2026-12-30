@@ -80,4 +80,33 @@ describe('主动 UA 探测来源契约', () => {
     expect(wrapper.text()).toContain('does not establish an external AI engine visit')
     expect(wrapper.text()).toContain('21 UA entries across 8 UA groups')
   })
+  it('关键词表按 50 行分页，翻页切换数据，筛选后回到第 1 页', async () => {
+    const data = report()
+    data.keyword_stats = Array.from({ length: 120 }, (_, index) => ({
+      keyword: `kw-${String(index).padStart(3, '0')}`,
+      engine: 'GPTBot',
+      probe_count: 120 - index,
+    }))
+    api.getCrawlerStats.mockResolvedValue(data)
+    await page()
+    const card = () => wrapper.findAll('.el-card').find(item => item.text().includes('关键词标签 × UA 分组 — 探测成功数量'))
+    const rows = () => card().findAll('.el-table__body tbody tr')
+    expect(card().text()).toContain('120')
+    expect(rows()).toHaveLength(50)
+    expect(rows()[0].text()).toContain('kw-000')
+    expect(rows()[49].text()).toContain('kw-049')
+    await card().find('.btn-next').trigger('click')
+    await settle(wrapper)
+    expect(rows()).toHaveLength(50)
+    expect(rows()[0].text()).toContain('kw-050')
+    expect(rows()[49].text()).toContain('kw-099')
+    await card().find('.el-input__inner').setValue('kw-119')
+    await settle(wrapper)
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].text()).toContain('kw-119')
+    await card().find('.el-input__inner').setValue('')
+    await settle(wrapper)
+    expect(rows()).toHaveLength(50)
+    expect(rows()[0].text()).toContain('kw-000')
+  })
 })

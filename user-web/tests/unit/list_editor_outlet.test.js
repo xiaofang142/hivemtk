@@ -115,4 +115,23 @@ describe('列表内编辑', () => {
       expect(mounted).toHaveBeenCalledTimes(1)
     } finally { wrapper.unmount() }
   })
+
+  it('关闭抽屉并从其他路由再次进入编辑地址时会重新打开', async () => {
+    const { wrapper, router } = await setup([owner, action], owner)
+    try {
+      await router.push(action)
+      await settle(wrapper)
+      expect(document.body.querySelector('[role="dialog"] [data-test="editor"]')).not.toBeNull()
+      document.body.querySelector('[role="dialog"] [data-test="editor"] button:nth-child(1)').click()
+      await settle(wrapper)
+      expect(router.currentRoute.value.path).toBe(owner)
+      expect(document.body.querySelector('[role="dialog"] [data-test="editor"]')).toBeNull()
+      await router.push('/profile')
+      await settle(wrapper)
+      await router.push(action)
+      await settle(wrapper)
+      expect(document.body.querySelector('[role="dialog"] [data-test="editor"]')).not.toBeNull()
+      expect(router.currentRoute.value.path).toBe(action)
+    } finally { wrapper.unmount() }
+  })
 })
