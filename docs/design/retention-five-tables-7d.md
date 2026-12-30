@@ -153,4 +153,4 @@ SELECT param_group, key, param_value, default_value FROM config_params WHERE par
 ## 9. 已执行的线上操作记录
 
 - 2026-12-17：`trace_events` 3,262,234 行执行 `TRUNCATE TABLE trace_events;`，表大小 2783 MB → 96 KB，数据库 7569 MB → 4808 MB。
-- 2026-12-30：二次审核保留策略补齐与生产数据回收记录见 `docs/operations/PROD_TOPOLOGY_CHANGES.md`。
+- 2026-12-30：二次审核保留策略补齐并发布 `f8d64190b`；生产执行 `v3.227.0`（两张收据索引建立、`idx_mt_channel` 删除）、37 张 `geo_*` 表非租户 18 数据清理（713,005 行，租户 18 完好）、`message_hub` 历史入站未读保留决策与 `VACUUM (FULL, ANALYZE)` 回收，数据库 4,725 MB → 2,425 MB；详见 `docs/operations/PROD_TOPOLOGY_CHANGES.md`。
