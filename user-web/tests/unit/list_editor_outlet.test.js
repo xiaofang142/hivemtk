@@ -134,4 +134,24 @@ describe('列表内编辑', () => {
       expect(router.currentRoute.value.path).toBe(action)
     } finally { wrapper.unmount() }
   })
+
+  it('通过 Escape 触发的 before-close 完成回调后，再次进入编辑地址仍会打开抽屉', async () => {
+    const { wrapper, router } = await setup([owner, action], owner)
+    try {
+      await router.push(action)
+      await settle(wrapper)
+      const drawer = wrapper.findComponent({ name: 'ElDrawer' })
+      const done = vi.fn()
+      drawer.props('beforeClose')(done)
+      await settle(wrapper)
+      expect(done).toHaveBeenCalledWith()
+      expect(router.currentRoute.value.path).toBe(owner)
+      expect(document.body.querySelector('[role="dialog"] [data-test="editor"]')).toBeNull()
+      await router.push('/profile')
+      await settle(wrapper)
+      await router.push(action)
+      await settle(wrapper)
+      expect(document.body.querySelector('[role="dialog"] [data-test="editor"]')).not.toBeNull()
+    } finally { wrapper.unmount() }
+  })
 })

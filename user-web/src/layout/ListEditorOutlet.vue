@@ -77,7 +77,13 @@ const close = (path) => {
   }
   return true
 }
-const closeDrawer = () => close(owner.value)
+const closeDrawer = (done) => {
+  if (!close(owner.value)) {
+    if (typeof done === 'function') done(true)
+    return
+  }
+  if (typeof done === 'function') done()
+}
 
 provide(listEditorContext, {
   register(path, refresh) {
