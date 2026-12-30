@@ -23,6 +23,10 @@ package middleware
 import (
 	"net/http"
 	"os"
+	"strings"
+	"time"
+
+	"hivemtk-user/internal/pkg/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -65,9 +69,56 @@ func ClearAuthCookie(c *gin.Context) {
 
 // AuthCookieToken 从 Cookie 取认证令牌；无 Cookie 或值为空返回空串。
 func AuthCookieToken(c *gin.Context) string {
-	v, err := c.Cookie(AuthCookieName)
-	if err != nil {
+	tokens := AuthCookieTokens(c)
+	if len(tokens) == 0 {
 		return ""
 	}
-	return v
+	if len(tokens) == 1 {
+		return tokens[0]
+	}
+	jwtUtils := utils.NewJWTUtils(utils.DefaultJWTConfig)
+	bestToken := ""
+	var bestIssuedAt time.Time
+	for _, token := range tokens {
+		claims, err := jwtUtils.ParseToken(token)
+		if err != nil {
+			continue
+		}
+		if utils.IsJWTBlacklisted(token) ||
+			utils.IsTokenRevoked(c.Request.Context(), claims.UserID, claims.IssuedAt) {
+			continue
+		}
+		issuedAt := time.Time{}
+		if claims.IssuedAt != nil {
+			issuedAt = claims.IssuedAt.Time
+		}
+		if bestToken == "" || issuedAt.After(bestIssuedAt) {
+			bestToken = token
+			bestIssuedAt = issuedAt
+		}
+	}
+	if bestToken != "" {
+		return bestToken
+	}
+	return tokens[0]
+}
+
+// AuthCookieTokens 返回请求中全部非空认证 Cookie 值。
+func AuthCookieTokens(c *gin.Context) []string {
+	if c == nil || c.Request == nil {
+		return nil
+	}
+	cookies := c.Request.Cookies()
+	tokens := make([]string, 0, 1)
+	for _, cookie := range cookies {
+		if cookie.Name != AuthCookieName {
+			continue
+		}
+		value := strings.TrimSpace(cookie.Value)
+		if value == "" {
+			continue
+		}
+		tokens = append(tokens, value)
+	}
+	return tokens
 }
