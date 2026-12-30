@@ -143,10 +143,11 @@ var specParser = cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom
 //  4. cron 表达式可经管理端 API 调整并持久化到 GeoConfig.CronSpecs
 //  5. 分布式锁：多实例部署时防止同一任务重复执行
 type JobManager struct {
-	mu      sync.RWMutex
-	sched   JobScheduler
-	runRepo repository.GeoJobRunRepository
-	cfgRepo repository.GeoConfigRepository
+	mu         sync.RWMutex
+	sched      JobScheduler
+	runRepo    repository.GeoJobRunRepository
+	cfgRepo    repository.GeoConfigRepository
+	accessRepo repository.GeoAccessRepository
 	// lockRepo 分布式锁接缝（AV-04c 批次3：原 *gorm.DB 字段改仓储注入，
 	// 句柄解析留在 repository.GeoJobLockRepository；nil = 未装配 = 不参与锁，
 	// 与改前 m.db == nil 的短路语义一致）。
@@ -178,11 +179,12 @@ func GetGeoJobManager() *JobManager {
 			specs[jobKey{name: d.Name, tenant: tenant.DefaultTenantID}] = d.DefaultSpec
 		}
 		jobManager = &JobManager{
-			runRepo: repository.NewGeoJobRunRepository(),
-			cfgRepo: repository.NewGeoConfigRepository(),
-			running: running,
-			specs:   specs,
-			entryID: map[jobKey]cron.EntryID{},
+			runRepo:    repository.NewGeoJobRunRepository(),
+			cfgRepo:    repository.NewGeoConfigRepository(),
+			accessRepo: repository.NewGeoAccessRepository(),
+			running:    running,
+			specs:      specs,
+			entryID:    map[jobKey]cron.EntryID{},
 		}
 	})
 	return jobManager
@@ -369,10 +371,29 @@ func (m *JobManager) StartJob(name, trigger string) (bool, error) {
 	return started, nil
 }
 
+func (m *JobManager) keywordPipelineTenantAllowed(ctx context.Context, tid uint) bool {
+	if m.accessRepo == nil {
+		logger.Warn(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）缺少 GEO 权限判定仓储，跳过本次触发", JobKeywordPipeline, tid))
+		return false
+	}
+	allowed, err := m.accessRepo.HasExplicitAccess(tenant.OnlyTenant(ctx, tid))
+	if err != nil {
+		logger.Warn(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）GEO 权限判定失败，跳过本次触发: %v", JobKeywordPipeline, tid, err))
+		return false
+	}
+	if !allowed {
+		logger.Info(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）未配置 GEO 或无主动开通记录，跳过本次触发", JobKeywordPipeline, tid))
+	}
+	return allowed
+}
+
 // startJobForTenant 单租户启动：running 互斥 → 分布式锁（键含租户）→ 在**本租户**
 // ctx 下落运行记录 → 异步执行。调用方 ctx 必须已绑定 tid（cron 闭包 / Fanout 回调）。
 // 返回 true 表示本次真的启动了。
 func (m *JobManager) startJobForTenant(def geoJobDef, ctx context.Context, trigger string, tid uint) bool {
+	if def.Name == JobKeywordPipeline && !m.keywordPipelineTenantAllowed(ctx, tid) {
+		return false
+	}
 	k := jobKey{name: def.Name, tenant: tid}
 	flag := m.runningFor(k)
 	if !flag.CompareAndSwap(false, true) {

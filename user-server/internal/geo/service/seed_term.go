@@ -10,9 +10,7 @@ import (
 
 // SeedTermService 关键词种子词条服务：DB 优先，硬编码只做缺省播种包。
 //
-// 独立部署首轮运行时表为空 → 用 TechStackAttrs/BusinessLines/品牌组合
-// 自动播种后返回；之后 DB 即唯一真实来源，可经 /geo/seed-terms 维护。
-// DB 不可读时 fail-open 回硬编码，保证管线不断链。
+// DB 是唯一真实来源，可经 /geo/seed-terms 维护；缺省播种包只由显式重播写入。
 type SeedTermService struct {
 	repo repository.GeoSeedTermRepository
 }
@@ -31,21 +29,15 @@ func (s *SeedTermService) ReseedDefaults(ctx context.Context) (int, error) {
 	return s.repo.UpsertBatch(ctx, buildDefaultSeedRows())
 }
 
-// LoadSeedMatrix 加载种子矩阵：DB 优先，空表自动播种，DB 故障回硬编码。
-// 返回与 BuildBusinessSeedMatrix 同构（seeds 去重保序 + seed→业务线映射）。
+// LoadSeedMatrix 只读取当前租户 DB 种子词条；空表或读取失败返回空矩阵。
 func (s *SeedTermService) LoadSeedMatrix(ctx context.Context) ([]string, map[string]string) {
 	rows, err := s.repo.ListActive(ctx)
 	if err != nil {
-		logger.Warnf("[GEO seed_term] 种子词表读取失败，fail-open 用硬编码缺省: %v", err)
-		return BuildBusinessSeedMatrix()
+		logger.Warnf("[GEO seed_term] 种子词表读取失败，跳过本轮: %v", err)
+		return nil, nil
 	}
 	if len(rows) == 0 {
-		if n, sErr := s.repo.UpsertBatch(ctx, buildDefaultSeedRows()); sErr != nil {
-			logger.Warnf("[GEO seed_term] 缺省播种失败，用内存缺省继续: %v", sErr)
-		} else {
-			logger.Infof("[GEO seed_term] 空表自动播种 %d 词条", n)
-		}
-		return BuildBusinessSeedMatrix()
+		return nil, nil
 	}
 
 	var techAttrs []string

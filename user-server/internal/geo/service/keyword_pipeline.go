@@ -53,7 +53,7 @@ func keywordPipelineJob(ctx context.Context) (string, error) {
 	llmAdapter := NewLLMAdapter()
 	miningSvc := NewKeywordMiningService(keywordRepo, llmAdapter)
 
-	// 1. 种子矩阵（DB 优先：geo_seed_terms 表；空表自动播种，DB 故障回硬编码）
+	// 1. 种子矩阵（只读取 geo_seed_terms 表；空表或读取失败跳过本轮）
 	seeds, seedLines := NewSeedTermService(repository.NewGeoSeedTermRepository()).LoadSeedMatrix(ctx)
 	if len(seeds) == 0 {
 		return "种子矩阵为空，跳过本轮", nil
