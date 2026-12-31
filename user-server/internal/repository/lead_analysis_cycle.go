@@ -601,37 +601,68 @@ func (r *leadAnalysisCycleRepo) recoveryHubQuery(query *gorm.DB, filter leadReco
 }
 
 type leadRecoveryReceiptRef struct {
-	TenantID uint
-	HubID    int64
+	TenantID       uint
+	HubID          int64
+	ScopeID        string
+	BatchThreshold int
 }
 
 func (r *leadAnalysisCycleRepo) recoveryPendingBranch(ctx context.Context, filter leadRecoveryFilter, now time.Time) (*gorm.DB, error) {
 	refQuery := r.db.WithContext(ctx).Table("lead_analysis_receipts").
-		Select("tenant_id, hub_id").
+		Select("tenant_id, hub_id, scope_id, batch_threshold").
 		Where("module = 'lead' AND state = 'pending' AND cycle_id = ''")
 	if filter.tenantID > 0 {
 		refQuery = refQuery.Where("tenant_id = ?", filter.tenantID)
 	}
-	if filter.afterHubID > 0 {
-		refQuery = refQuery.Where("hub_id > ?", filter.afterHubID)
-	}
-	if filter.hasThrough {
-		refQuery = refQuery.Where("hub_id <= ?", filter.throughHub)
-	}
-	order := "hub_id DESC"
-	if filter.ascending {
-		order = "hub_id ASC"
-	}
 	var refs []leadRecoveryReceiptRef
-	if err := refQuery.Order(order).Limit(10000).Scan(&refs).Error; err != nil {
+	if err := refQuery.Scan(&refs).Error; err != nil {
 		return nil, err
 	}
 	if len(refs) == 0 {
 		return nil, nil
 	}
-	placeholders := make([]string, len(refs))
-	args := make([]any, 0, len(refs)*2)
-	for i, ref := range refs {
+	scopePending := map[string]int{}
+	scopeThreshold := map[string]int{}
+	for _, ref := range refs {
+		key := fmt.Sprintf("%d:%s", ref.TenantID, ref.ScopeID)
+		scopePending[key]++
+		threshold := ref.BatchThreshold
+		if threshold < 1 {
+			threshold = 1
+		}
+		if current, ok := scopeThreshold[key]; !ok || threshold < current {
+			scopeThreshold[key] = threshold
+		}
+	}
+	ready := make([]leadRecoveryReceiptRef, 0, len(refs))
+	for _, ref := range refs {
+		key := fmt.Sprintf("%d:%s", ref.TenantID, ref.ScopeID)
+		if scopePending[key] < scopeThreshold[key] {
+			continue
+		}
+		if filter.afterHubID > 0 && ref.HubID <= int64(filter.afterHubID) {
+			continue
+		}
+		if filter.hasThrough && ref.HubID > int64(filter.throughHub) {
+			continue
+		}
+		ready = append(ready, ref)
+	}
+	if len(ready) == 0 {
+		return nil, nil
+	}
+	sort.Slice(ready, func(i, j int) bool {
+		if filter.ascending {
+			return ready[i].HubID < ready[j].HubID
+		}
+		return ready[i].HubID > ready[j].HubID
+	})
+	if len(ready) > 10000 {
+		ready = ready[:10000]
+	}
+	placeholders := make([]string, len(ready))
+	args := make([]any, 0, len(ready)*2)
+	for i, ref := range ready {
 		placeholders[i] = "(?, ?)"
 		args = append(args, ref.TenantID, ref.HubID)
 	}

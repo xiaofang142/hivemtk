@@ -499,6 +499,23 @@ func TestLeadAnalysisCycle_RecoveryLatestFeedsNewestFirst(t *testing.T) {
 	}
 }
 
+func TestLeadAnalysisCycle_RecoverySkipsPendingScopesBelowThreshold(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	for _, id := range []int64{1, 2} {
+		leadCycleMessage(t, database, ctx, id)
+		require.NoError(t, repo.Register(ctx, identity, id))
+	}
+	system := tenant.WithSystemScope(context.Background())
+	latest, err := repo.RecoveryLatest(system, 10)
+	require.NoError(t, err)
+	require.Empty(t, latest)
+	leadCycleMessage(t, database, ctx, 3)
+	require.NoError(t, repo.Register(ctx, identity, 3))
+	latest, err = repo.RecoveryLatest(system, 10)
+	require.NoError(t, err)
+	require.Len(t, latest, 3)
+}
+
 func TestLeadAnalysisCycle_RecoverySkipsMessagesOutsideAnalysisWindow(t *testing.T) {
 	database, ctx, identity, repo := leadCycleFixture(t)
 	leadCycleMessage(t, database, ctx, 10)

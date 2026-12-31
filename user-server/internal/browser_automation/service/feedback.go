@@ -224,6 +224,10 @@ func (f *FeedbackService) StartRetryScanner(ctx context.Context) {
 // 不是「挂到默认租户」而是整条链路当场失败。扇出之后每个租户各自认领、各自的 ctx 往下传。
 // 与仓内其余后台任务同口径（Fanout 在 off 模式退化为单默认租户，行为等价于改造前）。
 func (f *FeedbackService) scanDueRetries(ctx context.Context) {
+	if f.hostUsersFn != nil && len(f.hostUsersFn()) == 0 {
+		logger.Infof("[BrowserFeedback] 本轮重试扫描跳过：本机无 Host 连接（挂起重试留给持有连接的实例认领）")
+		return
+	}
 	if _, err := tenant.Fanout(ctx, nil, func(tctx context.Context, _ uint) (int64, error) {
 		return f.scanDueRetriesForTenant(tctx)
 	}); err != nil {
@@ -240,7 +244,6 @@ func (f *FeedbackService) scanDueRetriesForTenant(ctx context.Context) (int64, e
 	if f.hostUsersFn != nil {
 		owners = f.hostUsersFn()
 		if len(owners) == 0 {
-			logger.Infof("[BrowserFeedback] 本轮重试扫描跳过：本机无 Host 连接（挂起重试留给持有连接的实例认领）")
 			return 0, nil
 		}
 	}
