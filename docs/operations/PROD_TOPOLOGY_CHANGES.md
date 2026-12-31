@@ -3399,3 +3399,11 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 发布后生产核验（2026-12-31 10:48-10:49）：
   - `docker stats` 多轮采样：`mtk-postgres` CPU 0.28%-20.78%（偶发恢复扫描尖峰；峰值期间单次查询 10-22ms），`mtk-user-server` CPU 0.27%-14.44%（多数采样 <10%），内存 user-server 约 322-327MiB、postgres 约 1.65GiB；其余容器 CPU ≤0.43%；宿主 load average 1.18（1/5/15 分钟 1.18/2.10/3.22，发布前 4.6-6.9），内存 used 1.78GiB、available 4.89GiB。
   - 日志（45 秒窗口）：`record not found` 0 条、`SLOW SQL` 0 条；容器内 `/api/health` 返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`；`migration_records` v3.228.0 completed；5 个新索引均存在；`message_hub` 7 天 eligible 53,375 条、24 小时 eligible 5,751 条。
+
+## 2026-12-31 恢复扫描二次收敛与复评（链 A）
+
+- 复评发现：`mismatch` 于 10:53-10:56 生产监控显示 `mtk-user-server` 仍出现 20%-70% 短时 CPU 尖峰并伴随 `lead_analysis_cycle.go` pending 分支 310-452ms 慢 SQL；根因是 129 条 `lead_analysis_receipts` pending 空 cycle 收据均属于尚未达到 batch threshold（1/2 条 vs 阈值 2/3）的 scope，恢复循环每 10 秒重复将这些消息送入队列，worker 反复做 gate/rule/policy/claim 空转；同时 BrowserFeedback 每分钟对 138 个租户逐个打印无 Host 跳过日志。
+- 代码修复 `173c8c212 perf(user-server): skip below-threshold pending lead recovery`（已推送双远端）：pending 分支读取 `scope_id` 与 `batch_threshold`，仅当同租户同 scope 的 pending 收据数达到阈值时才返回消息（恢复真正卡住的可领取 scope）；BrowserFeedback 在 Fanout 前一次检查 Host 连接，无 Host 时仅打印 1 条跳过日志。新增 `TestLeadAnalysisCycle_RecoverySkipsPendingScopesBelowThreshold`。
+- 验证：`go test ./internal/repository -run 'TestLeadAnalysisCycle_Recovery' -count=1` 通过；`go test ./internal/browser_automation/service -run 'Test.*Feedback|Test.*Retry' -count=1` 通过；`go vet ./internal/repository ./internal/browser_automation/service` 通过。
+- 发布：链 A `deploy/deploy-api.sh --skip-tests` 成功，代码 `173c8c2125d7fc415982f69717fa36206d2ad247`，二进制 sha256 `811fd207a09e73869d6bc3aee15aaf2f04201bfc284e226eb1c106065826b4de`，镜像 `sha256:40c9ee68e000aa22c38b41b8c7417052edcac64323ae08c4b5fa88eb900855bd`，容器启动 `2026-12-31T03:00:46.351208687Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261231-105912`，健康检查与默认口令探针通过。
+- 发布后复评（2026-12-31 11:01-11:03）：`docker stats` 12 轮采样（3s 间隔）`mtk-postgres` CPU 0.02%-13.07%，`mtk-user-server` CPU 0.10%-44.36%（短时波动），内存 user-server 约 303-315MiB、postgres 约 1.35-1.45GiB；宿主 load average 0.17/0.49/1.56，used 1.81GiB、available 4.90GiB；60 秒日志窗口 `SLOW SQL` 0 条、`record not found` 0 条、`BrowserFeedback` 1 条、总日志 33 行（此前 5 分钟 1,408 行且 BrowserFeedback 552 条）；`/api/health` 返回 ok。
