@@ -74,15 +74,11 @@ type PoolConfig struct {
 }
 
 // DefaultPoolConfig 默认连接池配置
-//
-// 面向 2000 万/日（主动 1000 万 + 被动 1000 万）单节点工作站。
-// AI 生成已与接入 worker 解耦，DB 连接仅在短暂的读写期间占用、不跨越数秒级 LLM 推理，
-// 因此可将连接池放大以吸收峰值并发；同时设 ConnMaxLifetime 回收长生命周期连接避免陈旧连接。
 var DefaultPoolConfig = PoolConfig{
-	MaxIdleConns:    50,
-	MaxOpenConns:    200,
-	ConnMaxIdleTime: 300,
-	ConnMaxLifetime: 3600,
+	MaxIdleConns:    10,
+	MaxOpenConns:    40,
+	ConnMaxIdleTime: 120,
+	ConnMaxLifetime: 1800,
 }
 
 const (
