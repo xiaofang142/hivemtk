@@ -598,12 +598,44 @@ func (r *leadAnalysisCycleRepo) recoveryHubQuery(query *gorm.DB, filter leadReco
 	return query
 }
 
-func (r *leadAnalysisCycleRepo) recoveryPendingBranch(ctx context.Context, filter leadRecoveryFilter, now time.Time) *gorm.DB {
-	query := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Select("message_hub.*").
-		Joins("JOIN lead_analysis_receipts AS r ON r.tenant_id = message_hub.tenant_id AND r.hub_id = message_hub.id").
-		Where("r.module = 'lead' AND r.state = 'pending' AND r.cycle_id = ''")
-	return r.recoveryHubQuery(query, filter, now)
+type leadRecoveryReceiptRef struct {
+	TenantID uint
+	HubID    int64
+}
+
+func (r *leadAnalysisCycleRepo) recoveryPendingBranch(ctx context.Context, filter leadRecoveryFilter, now time.Time) (*gorm.DB, error) {
+	refQuery := r.db.WithContext(ctx).Table("lead_analysis_receipts").
+		Select("tenant_id, hub_id").
+		Where("module = 'lead' AND state = 'pending' AND cycle_id = ''")
+	if filter.tenantID > 0 {
+		refQuery = refQuery.Where("tenant_id = ?", filter.tenantID)
+	}
+	if filter.afterHubID > 0 {
+		refQuery = refQuery.Where("hub_id > ?", filter.afterHubID)
+	}
+	if filter.hasThrough {
+		refQuery = refQuery.Where("hub_id <= ?", filter.throughHub)
+	}
+	order := "hub_id DESC"
+	if filter.ascending {
+		order = "hub_id ASC"
+	}
+	var refs []leadRecoveryReceiptRef
+	if err := refQuery.Order(order).Limit(10000).Scan(&refs).Error; err != nil {
+		return nil, err
+	}
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	placeholders := make([]string, len(refs))
+	args := make([]any, 0, len(refs)*2)
+	for i, ref := range refs {
+		placeholders[i] = "(?, ?)"
+		args = append(args, ref.TenantID, ref.HubID)
+	}
+	query := r.db.WithContext(ctx).Model(&model.MessageHub{}).Select("message_hub.*").
+		Where("(message_hub.tenant_id, message_hub.id) IN ("+strings.Join(placeholders, ", ")+")", args...)
+	return r.recoveryHubQuery(query, filter, now), nil
 }
 
 func (r *leadAnalysisCycleRepo) recoveryCycleBranch(ctx context.Context, filter leadRecoveryFilter, now time.Time) *gorm.DB {
@@ -623,12 +655,17 @@ func (r *leadAnalysisCycleRepo) recoveryMissingBranch(ctx context.Context, filte
 	return r.recoveryHubQuery(query, filter, now)
 }
 
-func (r *leadAnalysisCycleRepo) recoveryBranches(ctx context.Context, filter leadRecoveryFilter, now time.Time) []*gorm.DB {
-	return []*gorm.DB{
-		r.recoveryPendingBranch(ctx, filter, now),
-		r.recoveryCycleBranch(ctx, filter, now),
-		r.recoveryMissingBranch(ctx, filter, now),
+func (r *leadAnalysisCycleRepo) recoveryBranches(ctx context.Context, filter leadRecoveryFilter, now time.Time) ([]*gorm.DB, error) {
+	pending, err := r.recoveryPendingBranch(ctx, filter, now)
+	if err != nil {
+		return nil, err
 	}
+	branches := make([]*gorm.DB, 0, 3)
+	if pending != nil {
+		branches = append(branches, pending)
+	}
+	branches = append(branches, r.recoveryCycleBranch(ctx, filter, now), r.recoveryMissingBranch(ctx, filter, now))
+	return branches, nil
 }
 
 func mergeRecoveryRows(groups [][]model.MessageHub, ascending bool, limit int) []model.MessageHub {
@@ -661,8 +698,12 @@ func (r *leadAnalysisCycleRepo) recoveryRows(ctx context.Context, filter leadRec
 	if filter.ascending {
 		order = "message_hub.id ASC"
 	}
-	groups := make([][]model.MessageHub, 0, 3)
-	for _, branch := range r.recoveryBranches(ctx, filter, now) {
+	branches, err := r.recoveryBranches(ctx, filter, now)
+	if err != nil {
+		return nil, err
+	}
+	groups := make([][]model.MessageHub, 0, len(branches))
+	for _, branch := range branches {
 		var rows []model.MessageHub
 		if err := branch.Order(order).Limit(filter.limit).Find(&rows).Error; err != nil {
 			return nil, err
@@ -680,7 +721,11 @@ func (r *leadAnalysisCycleRepo) RecoveryTenants(ctx context.Context, afterTenant
 	now := r.now()
 	seen := map[uint]bool{}
 	ids := make([]uint, 0, limit)
-	for _, branch := range r.recoveryBranches(ctx, filter, now) {
+	branches, err := r.recoveryBranches(ctx, filter, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, branch := range branches {
 		var branchIDs []uint
 		if err := branch.Where("message_hub.tenant_id > ?", afterTenantID).
 			Distinct("message_hub.tenant_id").Order("message_hub.tenant_id ASC").Limit(limit).
