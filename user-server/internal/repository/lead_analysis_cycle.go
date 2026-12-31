@@ -566,6 +566,8 @@ func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity Lead
 
 const leadRecoveryWindow = 7 * 24 * time.Hour
 
+const leadMissingReceiptLookback = 24 * time.Hour
+
 type leadRecoveryFilter struct {
 	tenantID   uint
 	afterHubID uint
@@ -651,7 +653,8 @@ func (r *leadAnalysisCycleRepo) recoveryCycleBranch(ctx context.Context, filter 
 func (r *leadAnalysisCycleRepo) recoveryMissingBranch(ctx context.Context, filter leadRecoveryFilter, now time.Time) *gorm.DB {
 	query := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Select("message_hub.*").
-		Where("NOT EXISTS (SELECT 1 FROM lead_analysis_receipts AS r WHERE r.tenant_id = message_hub.tenant_id AND r.hub_id = message_hub.id AND r.module = 'lead')")
+		Where("NOT EXISTS (SELECT 1 FROM lead_analysis_receipts AS r WHERE r.tenant_id = message_hub.tenant_id AND r.hub_id = message_hub.id AND r.module = 'lead')").
+		Where("message_hub.created_at >= ?", now.Add(-leadMissingReceiptLookback))
 	return r.recoveryHubQuery(query, filter, now)
 }
 

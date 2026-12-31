@@ -503,9 +503,12 @@ func TestLeadAnalysisCycle_RecoverySkipsMessagesOutsideAnalysisWindow(t *testing
 	database, ctx, identity, repo := leadCycleFixture(t)
 	leadCycleMessage(t, database, ctx, 10)
 	leadCycleMessage(t, database, ctx, 20)
+	leadCycleMessage(t, database, ctx, 30)
 	require.NoError(t, repo.Register(ctx, identity, 10))
 	require.NoError(t, database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", 10).
 		Update("created_at", time.Now().Add(-leadRecoveryWindow-time.Hour)).Error)
+	require.NoError(t, database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", 30).
+		Update("created_at", time.Now().Add(-leadMissingReceiptLookback-time.Hour)).Error)
 	system := tenant.WithSystemScope(context.Background())
 	latest, err := repo.RecoveryLatest(system, 10)
 	require.NoError(t, err)
