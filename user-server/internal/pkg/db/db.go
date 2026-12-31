@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/dbstate"
+	stdlog "log"
 	"os"
 	"strings"
 	"sync"
@@ -65,7 +66,12 @@ func InitDB() {
 		logLevel = gormLogger.Info
 	}
 	db, err = gorm.Open(postgres.Open(dsn), &gorm.Config{
-		Logger:                                   gormLogger.Default.LogMode(logLevel),
+		Logger: gormLogger.New(stdlog.New(os.Stdout, "\r\n", stdlog.LstdFlags), gormLogger.Config{
+			SlowThreshold:             200 * time.Millisecond,
+			LogLevel:                  logLevel,
+			IgnoreRecordNotFoundError: true,
+			Colorful:                  false,
+		}),
 		DisableForeignKeyConstraintWhenMigrating: true,
 	})
 

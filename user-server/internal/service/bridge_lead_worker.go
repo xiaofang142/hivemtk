@@ -159,7 +159,7 @@ func (w *BridgeLeadWorker) Start(parent context.Context) error {
 	w.cancel, w.done, w.started = cancel, make(chan struct{}), true
 	utils.SafeGo(ctx, "bridge-lead.worker", func(ctx context.Context) {
 		defer close(w.done)
-		ticker := time.NewTicker(time.Second)
+		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for {
 			if ctx.Err() != nil {

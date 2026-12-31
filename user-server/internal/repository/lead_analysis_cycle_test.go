@@ -498,3 +498,32 @@ func TestLeadAnalysisCycle_RecoveryLatestFeedsNewestFirst(t *testing.T) {
 		t.Fatalf("回填路径必须从最老开始，实际 %d", oldest[0].ID)
 	}
 }
+
+func TestLeadAnalysisCycle_RecoverySkipsMessagesOutsideAnalysisWindow(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	leadCycleMessage(t, database, ctx, 10)
+	leadCycleMessage(t, database, ctx, 20)
+	require.NoError(t, repo.Register(ctx, identity, 10))
+	require.NoError(t, database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", 10).
+		Update("created_at", time.Now().Add(-leadRecoveryWindow-time.Hour)).Error)
+	system := tenant.WithSystemScope(context.Background())
+	latest, err := repo.RecoveryLatest(system, 10)
+	require.NoError(t, err)
+	require.Len(t, latest, 1)
+	require.EqualValues(t, 20, latest[0].ID)
+	recoverable, err := repo.Recoverable(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, recoverable, 1)
+	require.EqualValues(t, 20, recoverable[0].ID)
+	paged, ok := repo.(interface {
+		RecoveryCeiling(context.Context) (uint, error)
+		RecoveryPage(context.Context, uint, uint, int) ([]model.MessageHub, error)
+	})
+	require.True(t, ok)
+	ceiling, err := paged.RecoveryCeiling(system)
+	require.NoError(t, err)
+	page, err := paged.RecoveryPage(system, 0, ceiling, 10)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	require.EqualValues(t, 20, page[0].ID)
+}

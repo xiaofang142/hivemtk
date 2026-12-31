@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/model"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // T10 统一收件箱群聊展示的只读查询。
@@ -218,7 +217,13 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	nameRankByStable := map[string]hubRank{}
 	stableConvKeyByGroupID := map[string]string{}
 	ambiguousGroupIDs := map[string]bool{}
-	groupScopes := []clause.Expression{}
+	type groupScope struct {
+		tenantID  uint
+		groupCode string
+		accountID string
+		groupID   string
+	}
+	groupScopes := []groupScope{}
 	seenGroupScopes := map[string]bool{}
 	for _, h := range hubs {
 		gid := strings.TrimSpace(h.GroupID)
@@ -226,12 +231,12 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 			key := stableScopeKey(t10ScopePrefix(h.TenantID, h.GroupCode, h.AccountID), gid)
 			if !seenGroupScopes[key] {
 				seenGroupScopes[key] = true
-				groupScopes = append(groupScopes, clause.And(
-					clause.Eq{Column: "tenant_id", Value: h.TenantID},
-					clause.Eq{Column: "group_code", Value: h.GroupCode},
-					clause.Eq{Column: "account_id", Value: h.AccountID},
-					clause.Eq{Column: "group_id", Value: gid},
-				))
+				groupScopes = append(groupScopes, groupScope{
+					tenantID:  h.TenantID,
+					groupCode: h.GroupCode,
+					accountID: h.AccountID,
+					groupID:   gid,
+				})
 			}
 		}
 	}
@@ -244,9 +249,16 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 			ConversationKey string
 			KeyCount        int64
 		}
+		placeholders := make([]string, len(groupScopes))
+		scopeArgs := make([]any, 0, len(groupScopes)*4)
+		for i, scope := range groupScopes {
+			placeholders[i] = "(?, ?, ?, ?)"
+			scopeArgs = append(scopeArgs, scope.tenantID, scope.groupCode, scope.accountID, scope.groupID)
+		}
 		if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 			Select("tenant_id, group_code, account_id, group_id, MIN(conversation_key) AS conversation_key, COUNT(DISTINCT conversation_key) AS key_count").
-			Where("conversation_key <> ''").Where(clause.Or(groupScopes...)).
+			Where("conversation_key <> ''").
+			Where("(tenant_id, group_code, account_id, group_id) IN ("+strings.Join(placeholders, ", ")+")", scopeArgs...).
 			Group("tenant_id, group_code, account_id, group_id").Scan(&groupKeys).Error; err != nil {
 			return err
 		}

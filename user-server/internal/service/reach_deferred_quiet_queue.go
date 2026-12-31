@@ -172,7 +172,7 @@ func (q *PersistentQuietHoursQueue) Start(ctx context.Context, pipeline SendPipe
 
 	utils.SafeGo(runCtx, "reach_send_pipeline.quiet_hours_persistent_queue", func(ctx context.Context) {
 		defer close(done)
-		ticker := time.NewTicker(time.Second)
+		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {

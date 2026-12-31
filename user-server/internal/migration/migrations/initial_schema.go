@@ -504,4 +504,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewReachPipelineMissingChannelMigration(db))
 	register(NewHistoricalOutboundPendingExpiryMigration(db))
 	register(NewRetentionReceiptsIndexesMigration(db))
+	register(NewMessageHubRecoveryIndexesMigration(db))
 }

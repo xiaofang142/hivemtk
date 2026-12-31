@@ -42,7 +42,7 @@ func TraceMiddleware() gin.HandlerFunc {
 		spanID := llm.GenerateSpanIDStatic()
 
 		if tp, err := traceparent.Parse(c.GetHeader(traceparent.HeaderName)); err == nil && !tp.IsZeroContext() {
-			logger.GetLogger().Info().Str("parsed_trace_id", tp.TraceID).Msg("[TraceMW] W3C parse success")
+			logger.GetLogger().Debug().Str("parsed_trace_id", tp.TraceID).Msg("[TraceMW] W3C parse success")
 			traceID = tp.TraceID
 		} else {
 			logger.GetLogger().Debug().Err(err).Str("raw_header", c.GetHeader(traceparent.HeaderName)).Msg("[TraceMW] W3C parse fail or empty")
@@ -66,10 +66,10 @@ func TraceMiddleware() gin.HandlerFunc {
 		c.Request = c.Request.WithContext(ctx)
 
 		c.Writer.Header().Set(traceHeader, traceID)
-		logger.GetLogger().Info().Str("traceID_len", fmt.Sprintf("%d", len(traceID))).Str("traceID", traceID).Str("spanID", spanID).Msg("[TraceMW] DEBUG args")
+		logger.GetLogger().Debug().Str("traceID_len", fmt.Sprintf("%d", len(traceID))).Str("traceID", traceID).Str("spanID", spanID).Msg("[TraceMW] DEBUG args")
 		if tpHeader, err := traceparent.Build(traceID, spanID, true); err == nil {
 			c.Writer.Header().Set(traceparent.HeaderName, tpHeader)
-			logger.GetLogger().Info().Str("traceparent", tpHeader).Msg("[TraceMW] set traceparent")
+			logger.GetLogger().Debug().Str("traceparent", tpHeader).Msg("[TraceMW] set traceparent")
 		} else {
 			logger.GetLogger().Error().Err(err).Msg("[TraceMW] build failed")
 		}

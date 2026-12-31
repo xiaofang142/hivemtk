@@ -95,7 +95,7 @@ func InitSupplyChainWorkerRuntime(database *gorm.DB) *SupplyChainWorkerRuntime {
 	runtime := &SupplyChainWorkerRuntime{
 		database: database, extraction: extraction,
 		tenantIDs:  workerConfig.tenantIDs,
-		interval:   time.Duration(supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_INTERVAL_SECONDS", 5, 1, 3600)) * time.Second,
+		interval:   time.Duration(supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_INTERVAL_SECONDS", 30, 1, 3600)) * time.Second,
 		limit:      supplyChainWorkerEnvInt("SUPPLY_CHAIN_WORKER_BATCH_SIZE", 50, 1, 500),
 		projection: repository.NewSupplyChainProjectionRepositoryWithDB(database),
 	}

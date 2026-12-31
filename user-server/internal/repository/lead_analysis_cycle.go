@@ -564,29 +564,141 @@ func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity Lead
 	return &model.LeadAnalysisSnapshot{Messages: rows, CycleMessageIDs: append(model.JSONStrings(nil), ids...), BackgroundMessageIDs: backgroundIDs, FrozenAt: time.Now()}, nil
 }
 
+const leadRecoveryWindow = 7 * 24 * time.Hour
+
+type leadRecoveryFilter struct {
+	tenantID   uint
+	afterHubID uint
+	throughHub uint
+	hasThrough bool
+	limit      int
+	ascending  bool
+}
+
 func (r *leadAnalysisCycleRepo) Recoverable(ctx context.Context, limit int) ([]model.MessageHub, error) {
 	return r.RecoverableAfter(ctx, 0, limit)
 }
 
-func (r *leadAnalysisCycleRepo) recoveryQuery(ctx context.Context) *gorm.DB {
-	now := time.Now()
-	return r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Joins("LEFT JOIN lead_analysis_receipts AS receipt ON receipt.tenant_id = message_hub.tenant_id AND receipt.hub_id = message_hub.id AND receipt.module = ?", "lead").
-		Joins("LEFT JOIN lead_analysis_cycles AS cycle ON cycle.tenant_id = receipt.tenant_id AND cycle.cycle_id = receipt.cycle_id").
-		Where("message_hub.direction = ? AND message_hub.is_ai_reply = ?", "inbound", false).
-		Where("message_hub.extra::jsonb ->> 'analysis_eligible' = ?", "true").
+func (r *leadAnalysisCycleRepo) recoveryHubQuery(query *gorm.DB, filter leadRecoveryFilter, now time.Time) *gorm.DB {
+	query = query.Where("message_hub.direction = 'inbound' AND message_hub.is_ai_reply = false").
+		Where("(message_hub.extra::jsonb ->> 'analysis_eligible') = 'true'").
 		Where("message_hub.sender_id <> '' AND message_hub.sender_id = btrim(message_hub.sender_id) AND message_hub.sender_id !~ '[[:cntrl:]]'").
-		Where("receipt.hub_id IS NULL OR (receipt.state = ? AND receipt.cycle_id = '') OR (cycle.status = ? AND cycle.lease_until <= ? AND cycle.due_at <= ?) OR cycle.status = ?", "pending", "running", now, now, "effects_pending")
+		Where("message_hub.created_at >= ?", now.Add(-leadRecoveryWindow))
+	if filter.tenantID > 0 {
+		query = query.Where("message_hub.tenant_id = ?", filter.tenantID)
+	} else {
+		query = query.Where("message_hub.tenant_id > 0")
+	}
+	if filter.afterHubID > 0 {
+		query = query.Where("message_hub.id > ?", filter.afterHubID)
+	}
+	if filter.hasThrough {
+		query = query.Where("message_hub.id <= ?", filter.throughHub)
+	}
+	return query
+}
+
+func (r *leadAnalysisCycleRepo) recoveryPendingBranch(ctx context.Context, filter leadRecoveryFilter, now time.Time) *gorm.DB {
+	query := r.db.WithContext(ctx).Model(&model.MessageHub{}).
+		Select("message_hub.*").
+		Joins("JOIN lead_analysis_receipts AS r ON r.tenant_id = message_hub.tenant_id AND r.hub_id = message_hub.id").
+		Where("r.module = 'lead' AND r.state = 'pending' AND r.cycle_id = ''")
+	return r.recoveryHubQuery(query, filter, now)
+}
+
+func (r *leadAnalysisCycleRepo) recoveryCycleBranch(ctx context.Context, filter leadRecoveryFilter, now time.Time) *gorm.DB {
+	query := r.db.WithContext(ctx).Model(&model.MessageHub{}).
+		Select("message_hub.*").
+		Joins("JOIN lead_analysis_receipts AS r ON r.tenant_id = message_hub.tenant_id AND r.hub_id = message_hub.id").
+		Joins("JOIN lead_analysis_cycles AS c ON c.tenant_id = r.tenant_id AND c.cycle_id = r.cycle_id").
+		Where("r.module = 'lead' AND c.status IN ('running', 'effects_pending')").
+		Where("((c.status = 'running' AND c.lease_until <= ? AND c.due_at <= ?) OR c.status = 'effects_pending')", now, now)
+	return r.recoveryHubQuery(query, filter, now)
+}
+
+func (r *leadAnalysisCycleRepo) recoveryMissingBranch(ctx context.Context, filter leadRecoveryFilter, now time.Time) *gorm.DB {
+	query := r.db.WithContext(ctx).Model(&model.MessageHub{}).
+		Select("message_hub.*").
+		Where("NOT EXISTS (SELECT 1 FROM lead_analysis_receipts AS r WHERE r.tenant_id = message_hub.tenant_id AND r.hub_id = message_hub.id AND r.module = 'lead')")
+	return r.recoveryHubQuery(query, filter, now)
+}
+
+func (r *leadAnalysisCycleRepo) recoveryBranches(ctx context.Context, filter leadRecoveryFilter, now time.Time) []*gorm.DB {
+	return []*gorm.DB{
+		r.recoveryPendingBranch(ctx, filter, now),
+		r.recoveryCycleBranch(ctx, filter, now),
+		r.recoveryMissingBranch(ctx, filter, now),
+	}
+}
+
+func mergeRecoveryRows(groups [][]model.MessageHub, ascending bool, limit int) []model.MessageHub {
+	seen := map[uint]bool{}
+	merged := make([]model.MessageHub, 0, limit)
+	for _, group := range groups {
+		for _, row := range group {
+			if seen[row.ID] {
+				continue
+			}
+			seen[row.ID] = true
+			merged = append(merged, row)
+		}
+	}
+	sort.Slice(merged, func(i, j int) bool {
+		if ascending {
+			return merged[i].ID < merged[j].ID
+		}
+		return merged[i].ID > merged[j].ID
+	})
+	if len(merged) > limit {
+		merged = merged[:limit]
+	}
+	return merged
+}
+
+func (r *leadAnalysisCycleRepo) recoveryRows(ctx context.Context, filter leadRecoveryFilter) ([]model.MessageHub, error) {
+	now := r.now()
+	order := "message_hub.id DESC"
+	if filter.ascending {
+		order = "message_hub.id ASC"
+	}
+	groups := make([][]model.MessageHub, 0, 3)
+	for _, branch := range r.recoveryBranches(ctx, filter, now) {
+		var rows []model.MessageHub
+		if err := branch.Order(order).Limit(filter.limit).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		groups = append(groups, rows)
+	}
+	return mergeRecoveryRows(groups, filter.ascending, filter.limit), nil
 }
 
 func (r *leadAnalysisCycleRepo) RecoveryTenants(ctx context.Context, afterTenantID uint, limit int) ([]uint, error) {
 	if !tenant.IsSystemScope(ctx) || r == nil || r.db == nil || limit < 1 || limit > 1000 {
 		return nil, ErrLeadAnalysisIdentity
 	}
-	var ids []uint
-	err := r.recoveryQuery(ctx).Where("message_hub.tenant_id > ?", afterTenantID).
-		Distinct("message_hub.tenant_id").Order("message_hub.tenant_id ASC").Limit(limit).Pluck("message_hub.tenant_id", &ids).Error
-	return ids, err
+	filter := leadRecoveryFilter{limit: limit, ascending: true}
+	now := r.now()
+	seen := map[uint]bool{}
+	ids := make([]uint, 0, limit)
+	for _, branch := range r.recoveryBranches(ctx, filter, now) {
+		var branchIDs []uint
+		if err := branch.Where("message_hub.tenant_id > ?", afterTenantID).
+			Distinct("message_hub.tenant_id").Order("message_hub.tenant_id ASC").Limit(limit).
+			Pluck("message_hub.tenant_id", &branchIDs).Error; err != nil {
+			return nil, err
+		}
+		for _, id := range branchIDs {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	if len(ids) > limit {
+		ids = ids[:limit]
+	}
+	return ids, nil
 }
 
 func (r *leadAnalysisCycleRepo) RecoverableAfter(ctx context.Context, afterHubID uint, limit int) ([]model.MessageHub, error) {
@@ -594,13 +706,7 @@ func (r *leadAnalysisCycleRepo) RecoverableAfter(ctx context.Context, afterHubID
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || r == nil || r.db == nil || limit < 1 || limit > 1000 {
 		return nil, ErrLeadAnalysisIdentity
 	}
-	var rows []model.MessageHub
-	query := r.recoveryQuery(ctx).Where("message_hub.tenant_id = ? AND message_hub.id > ?", tid, afterHubID).
-		Select("message_hub.*").Order("message_hub.id ASC").Limit(limit)
-	if err := query.Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	return rows, nil
+	return r.recoveryRows(ctx, leadRecoveryFilter{tenantID: tid, afterHubID: afterHubID, limit: limit, ascending: true})
 }
 
 func (r *leadAnalysisCycleRepo) RecoveryCeiling(ctx context.Context) (uint, error) {
@@ -609,7 +715,7 @@ func (r *leadAnalysisCycleRepo) RecoveryCeiling(ctx context.Context) (uint, erro
 	}
 	var ceiling uint
 	err := r.db.WithContext(ctx).Model(&model.MessageHub{}).Where("tenant_id > ?", 0).
-		Where("extra::jsonb ->> 'analysis_eligible' = ?", "true").Select("COALESCE(MAX(id), 0)").Scan(&ceiling).Error
+		Select("COALESCE(MAX(id), 0)").Scan(&ceiling).Error
 	return ceiling, err
 }
 
@@ -617,20 +723,14 @@ func (r *leadAnalysisCycleRepo) RecoveryPage(ctx context.Context, afterHubID, th
 	if !tenant.IsSystemScope(ctx) || r == nil || r.db == nil || limit < 1 || limit > 1000 {
 		return nil, ErrLeadAnalysisIdentity
 	}
-	var rows []model.MessageHub
-	err := r.recoveryQuery(ctx).Where("message_hub.tenant_id > ? AND message_hub.id > ? AND message_hub.id <= ?", 0, afterHubID, throughHubID).
-		Select("message_hub.*").Order("message_hub.id ASC").Limit(limit).Find(&rows).Error
-	return rows, err
+	return r.recoveryRows(ctx, leadRecoveryFilter{afterHubID: afterHubID, throughHub: throughHubID, hasThrough: true, limit: limit, ascending: true})
 }
 
 func (r *leadAnalysisCycleRepo) RecoveryLatest(ctx context.Context, limit int) ([]model.MessageHub, error) {
 	if !tenant.IsSystemScope(ctx) || r == nil || r.db == nil || limit < 1 || limit > 1000 {
 		return nil, ErrLeadAnalysisIdentity
 	}
-	var rows []model.MessageHub
-	err := r.recoveryQuery(ctx).Where("message_hub.tenant_id > ?", 0).
-		Select("message_hub.*").Order("message_hub.id DESC").Limit(limit).Find(&rows).Error
-	return rows, err
+	return r.recoveryRows(ctx, leadRecoveryFilter{limit: limit})
 }
 
 func (r *leadAnalysisCycleRepo) ApplyEffect(ctx context.Context, identity LeadAnalysisIdentity, cycleID, name string, fn func(context.Context) error) error {
